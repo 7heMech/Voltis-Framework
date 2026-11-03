@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { Handler } from "@voltis/modules/Application/Handler";
+import { Listener } from "@voltis/modules/Application/Listener";
 import { Service } from "@voltis/modules/Application/Service";
+import { Subscriber } from "@voltis/modules/Application/Subscriber";
 import { Command } from "@voltis/modules/Console/Command";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
@@ -28,8 +30,9 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
 
 /**
  * The five unit-of-work methods every application base carries —
- * `Service` and `Handler`, `Controller` and `Middleware`, and `Command` —
- * each one line handing its call to the request's unit of work. The
+ * `Service` and `Handler`, `Controller` and `Middleware`, `Command`,
+ * and `Listener` and `Subscriber` — each one line handing its call to
+ * the request's unit of work. The
  * first group's cases run once per base, so a base whose method stopped
  * reaching the unit of work, or reached the wrong one of its methods,
  * fails there. The groups after it pin how the bases' calls compose:
@@ -83,6 +86,10 @@ class NoteCommand extends Command
     }
 }
 
+class NoteListener extends Listener {}
+
+class NoteSubscriber extends Subscriber {}
+
 /**
  * The five methods as these cases call them. `protected` is a
  * compile-time rule, pinned by the types test beside this one; these
@@ -102,6 +109,8 @@ const BASES: readonly (readonly [string, () => UnitOfWorkMethods])[] = [
     ["Controller", (): UnitOfWorkMethods => new NoteControllerDefinition() as unknown as UnitOfWorkMethods],
     ["Middleware", (): UnitOfWorkMethods => new NoteMiddleware() as unknown as UnitOfWorkMethods],
     ["Command", (): UnitOfWorkMethods => new NoteCommand() as unknown as UnitOfWorkMethods],
+    ["Listener", (): UnitOfWorkMethods => new NoteListener() as unknown as UnitOfWorkMethods],
+    ["Subscriber", (): UnitOfWorkMethods => new NoteSubscriber() as unknown as UnitOfWorkMethods],
 ];
 
 const boundDatabases: FakeOrmDatabase[] = [];

@@ -1,9 +1,11 @@
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
+import { UnplaceableRootClassError } from "@voltis/modules/Container/Errors/UnplaceableRootClassError";
 import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import type { Binding } from "@voltis/modules/Container/Types/Binding";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
@@ -11,6 +13,7 @@ import type { DependencyPathStep } from "@voltis/modules/Container/Types/Depende
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 
 type VisitState = "visiting" | "visited";
 
@@ -49,6 +52,14 @@ export type StructuralGraphValidatorOptions = {
      * the same `Function.prototype.name`.
      */
     readonly compiledClassRegistry?: CompiledClassRegistry;
+    /**
+     * Classes the container resolves at runtime though no binding names
+     * them — the event listeners and subscribers the modules registered.
+     * Each is a root of the walk, as a class binding's implementation
+     * is, and must be placed: one the container cannot find among the
+     * scanned classes, or whose file does not export it, fails the boot.
+     */
+    readonly additionalRootConstructors?: readonly ServiceConstructor[];
 };
 
 export class StructuralGraphValidator
@@ -59,6 +70,7 @@ export class StructuralGraphValidator
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
     private readonly frameworkFactoryRegistrationBook: FrameworkFactoryRegistrationBook | null;
     private readonly compiledClassRegistry: CompiledClassRegistry | null;
+    private readonly additionalRootConstructors: readonly ServiceConstructor[];
     // Precomputed set of class keys whose construction is delegated to a user-supplied
     // factory. The validator treats these classes as opaque leaves in the graph walk:
     // their constructor parameters are the factory's responsibility, so we must not
@@ -77,6 +89,7 @@ export class StructuralGraphValidator
         this.frameworkInstanceRegistry = options.frameworkInstanceRegistry;
         this.frameworkFactoryRegistrationBook = options.frameworkFactoryRegistrationBook ?? null;
         this.compiledClassRegistry = options.compiledClassRegistry ?? null;
+        this.additionalRootConstructors = options.additionalRootConstructors ?? [];
         this.factoryBoundClassKeys = this.collectFactoryBoundClassKeys();
         this.constructorTokenBindingsByClassKey = this.collectConstructorTokenBindingsByClassKey();
     }
@@ -121,7 +134,36 @@ export class StructuralGraphValidator
             }
         }
 
+        for (const rootConstructor of this.additionalRootConstructors)
+        {
+            rootClassKeys.add(this.requirePlacedRootClassKey(rootConstructor));
+        }
+
         return [...rootClassKeys];
+    }
+
+    /**
+     * The class key of a root no binding names. A binding's
+     * implementation the scan never saw is left out of the walk; a root
+     * like this must be placed, because the container resolves it at
+     * runtime with nothing else to check it first.
+     */
+    private requirePlacedRootClassKey(rootConstructor: ServiceConstructor): string
+    {
+        const rootClassKey = this.findClassKeyForConstructor(rootConstructor);
+        const rootMetadata = rootClassKey === null ? undefined : this.dependencyMap.get(rootClassKey);
+
+        if (rootClassKey === null || rootMetadata === undefined)
+        {
+            throw new UnplaceableRootClassError(readConstructorName(rootConstructor), "not-found");
+        }
+
+        if (rootMetadata.exportKind === ClassExportKind.NONE)
+        {
+            throw new UnplaceableRootClassError(rootMetadata.className, "not-exported");
+        }
+
+        return rootClassKey;
     }
 
     private collectFactoryBoundClassKeys(): ReadonlySet<string>
@@ -248,8 +290,8 @@ export class StructuralGraphValidator
             // class's first resolution.
             throw new Error(
                 `Ambiguous class name '${concreteConstructor.name}': multiple classes share this name in the scanned userland ` +
-                `(${candidates.join(", ")}). Boot-time graph validation cannot determine which class the binding targets ` +
-                `because the constructor token's .name maps to more than one class. Rename one of the colliding classes ` +
+                `(${candidates.join(", ")}). Boot-time graph validation cannot tell which of them a binding or a registered ` +
+                `listener means, because the class's .name maps to more than one class. Rename one of the colliding classes ` +
                 `so their .name is unique.`
             );
         }

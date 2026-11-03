@@ -1,4 +1,5 @@
 import { dirname as dirnamePath, join as joinPath } from "node:path";
+import { compareByCodeUnits } from "@voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import { userlandModuleFileGlob, userlandSharedModuleFileGlob } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
@@ -55,7 +56,14 @@ export class ModuleDiscoverer
 
         this.assertOneModuleFilePerDirectory(discoveredModuleFiles);
 
-        return discoveredModuleFiles;
+        // The order a glob scan yields files in is the filesystem's. Sorted
+        // by code unit, as a build lists its module entries, modules
+        // register, run their events() hooks and boot in one order in
+        // development and in a build — which fixes, among other things,
+        // the order listeners from different modules run in.
+        return discoveredModuleFiles.sort((firstFile, secondFile) =>
+            compareByCodeUnits(firstFile.relativePath, secondFile.relativePath)
+        );
     }
 
     private assertOneModuleFilePerDirectory(discoveredModuleFiles: readonly DiscoveredModuleFile[]): void

@@ -155,7 +155,7 @@ export class EventRegistrar
     {
         const origin = this.nextOrigin();
 
-        if (EventProtocol.isListenerClass(listener))
+        if (EventRegistrar.isListenerClassWithHandle(listener))
         {
             this.registry.addListenerClass(eventClass, listener as ListenerConstructor<EventType>, origin);
 
@@ -213,6 +213,23 @@ export class EventRegistrar
         this.registrationCount += 1;
 
         return { moduleLabel: this.moduleLabel, position: this.registrationCount };
+    }
+
+    /**
+     * Whether `value` is a class extending `Listener` that declares a
+     * `handle()` method. One without would otherwise be registered and
+     * fail only at its first dispatch.
+     */
+    private static isListenerClassWithHandle(value: unknown): boolean
+    {
+        if (EventProtocol.isListenerClass(value) === false)
+        {
+            return false;
+        }
+
+        const prototype: unknown = Reflect.get(value as object, "prototype");
+
+        return typeof prototype === "object" && prototype !== null && typeof Reflect.get(prototype, "handle") === "function";
     }
 
     /**

@@ -3,6 +3,8 @@ import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/
 import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
+import { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
@@ -157,8 +159,11 @@ export class SystemKernel
         kernelLog.debug("Registering module bindings...");
         moduleRegistrar.registerAll(this.serviceContainer);
 
+        kernelLog.debug("Registering module event listeners...");
+        const listenerClasses = await this.registerEventListeners(moduleRegistrar);
+
         kernelLog.debug("Validating dependency graph...");
-        this.serviceContainer.validateGraph();
+        this.serviceContainer.validateGraph({ additionalRootConstructors: listenerClasses });
         kernelLog.debug("Dependency graph validation succeeded.");
 
         kernelLog.debug("Registering module middleware groups and aliases...");
@@ -463,6 +468,33 @@ export class SystemKernel
         {
             await frameworkModule.boot(serviceContainer);
         }
+    }
+
+    /**
+     * Runs every userland module's `events()` hook inside the event
+     * dispatcher's one registration window, then closes it, so the
+     * listeners are fixed before any module boots. Returns the listener
+     * and subscriber classes registered: graph validation walks their
+     * dependencies, as it walks a class binding's. A kernel booted
+     * without the Events module gives each hook a registrar that refuses
+     * every registration.
+     */
+    private async registerEventListeners(moduleRegistrar: ModuleRegistrar): Promise<readonly ServiceConstructor[]>
+    {
+        if (this.serviceContainer.has(EventDispatcher) === false)
+        {
+            moduleRegistrar.registerEventListeners(ListenerRegistrationWindow.withoutDispatcher());
+
+            return [];
+        }
+
+        const dispatcher = await this.serviceContainer.resolve(EventDispatcher);
+        const registrationWindow = dispatcher.openRegistration();
+
+        moduleRegistrar.registerEventListeners(registrationWindow);
+        registrationWindow.close();
+
+        return registrationWindow.listenerClasses();
     }
 
     private async loadUserlandModules(installedCompiledArtefacts: CompiledArtefacts | null): Promise<ModuleRegistrar>

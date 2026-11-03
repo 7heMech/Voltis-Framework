@@ -25,7 +25,7 @@ this.cache.put(copyOf(post));   // a plain copy no request owns, never the row i
 | A request-scoped service | The scope's own instance store ([The service container](../../core-concepts/service-container.md)). |
 | A row or an entity the ORM hands out | Its request's own: usable in that request alone ([below](#every-object-belongs-to-its-request)). |
 
-The unit of work is not a container service. Nothing injects it and no class names it: the framework binds its engine at boot, and code reaches the request's unit of work through repositories and the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — on `Service`, `Handler`, `Controller`, `Middleware` and `Command` ([The application layer](../../core-concepts/application-layer.md)).
+The unit of work is not a container service. Nothing injects it and no class names it: the framework binds its engine at boot, and code reaches the request's unit of work through repositories and the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — on `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener` and `Subscriber` ([The application layer](../../core-concepts/application-layer.md)).
 
 ---
 

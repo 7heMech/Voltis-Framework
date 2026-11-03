@@ -264,7 +264,7 @@ return context.response.redirect("/login");              // 302 redirect
 
 ## Writing Data — the Commit Methods
 
-`Controller` carries the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — as do `Service`, `Handler`, `Middleware` and `Command`. They reach the request's [unit of work](../database/orm/unit-of-work.md), so an action that changes rows through a [table repository](../database/orm/table-repositories.md) stages them and writes them with `this.commit()`:
+`Controller` carries the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — as do `Service`, `Handler`, `Middleware`, `Command`, `Listener` and `Subscriber`. They reach the request's [unit of work](../database/orm/unit-of-work.md), so an action that changes rows through a [table repository](../database/orm/table-repositories.md) stages them and writes them with `this.commit()`:
 
 ```typescript
 // Illustrative — PostController's store action, over the PostRepository from Table repositories

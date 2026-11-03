@@ -1,5 +1,7 @@
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
 
 /**
  * The base of an application service: application-layer code that
@@ -12,8 +14,9 @@ import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/Tr
  *
  * It declares no constructor: the container reads only a class's own
  * constructor, so a subclass declares the dependencies it needs, and
- * the methods below reach the request's unit of work through the
- * framework rather than through an injected dependency.
+ * the methods below reach the request's unit of work and the event
+ * dispatcher through the framework rather than through an injected
+ * dependency.
  */
 export abstract class Service
 {
@@ -118,5 +121,18 @@ export abstract class Service
     protected clear(): void
     {
         UnitOfWorkGateway.clear();
+    }
+
+    /**
+     * Delivers `event` to its listeners now, resolving once every one
+     * has run: the first to fail stops the dispatch, and its error is
+     * rethrown. A domain event is refused, since the commit that writes
+     * its aggregate releases it. With no application booted, as in a
+     * unit test, no listener can exist, so nothing is delivered and
+     * nothing is checked.
+     */
+    protected async dispatch(event: DispatchableEvent): Promise<void>
+    {
+        await EventDispatchGateway.dispatch(event);
     }
 }

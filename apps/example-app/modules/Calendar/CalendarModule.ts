@@ -85,7 +85,6 @@ export class CalendarModule extends Module
     }
 
     // Future optional hooks (all deferred):
-    // events()     — register event listeners/subscribers
     // commands()   — register or discover CLI commands provided by this module
     // jobs()       — register or discover queued jobs provided by this module
     // schedule()   — register scheduled tasks

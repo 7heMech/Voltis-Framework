@@ -1,5 +1,5 @@
 import { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
+import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
 
 /**
  * The handle `EventDispatcher.openRegistration()` returns, once per
@@ -19,6 +19,17 @@ export class ListenerRegistrationWindow
     public constructor(registry: ListenerRegistry)
     {
         this.registry = registry;
+    }
+
+    /**
+     * The window for an application booted without the Events module:
+     * every registrar it builds refuses every registration, so a module
+     * that registers listeners fails the boot rather than having them
+     * silently ignored.
+     */
+    public static withoutDispatcher(): ListenerRegistrationWindow
+    {
+        return new ListenerRegistrationWindow(ListenerRegistry.withoutDispatcher());
     }
 
     /** The registrar for one module; `moduleLabel` names the module in its refusals. */

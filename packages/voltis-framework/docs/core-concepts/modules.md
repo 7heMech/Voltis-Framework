@@ -166,16 +166,20 @@ At startup, Voltis runs the following steps in order:
 4. Load and instantiate each module class.
 5. Call `config()` on **all** modules and merge their contributions into the global config tree.
 6. Call `register(container)` on **all** modules (in discovery order).
-7. Validate the dependency graph below every class binding ([Boot-time validation](./service-container.md#boot-time-dependency-graph-validation)).
-8. Call `middleware(context)` on **all** modules, registering their middleware groups and aliases.
-9. Call `boot(container)` on **all** modules (in discovery order).
-10. Compile the route table.
-11. Start the server.
+7. Call `events(events)` on **all** modules (in discovery order), registering their listeners, subscribers and publications; registration then closes.
+8. Validate the dependency graph below every class binding and every registered listener and subscriber ([Boot-time validation](./service-container.md#boot-time-dependency-graph-validation)).
+9. Call `middleware(context)` on **all** modules, registering their middleware groups and aliases.
+10. Call `boot(container)` on **all** modules (in discovery order).
+11. Compile the route table.
+12. Start the server.
+
+Discovery order is the order of the modules' file paths, compared character code by character code, so every `modules/` module comes before `shared/SharedModule.ts`. It is the same in development and in a production build.
 
 This ordering guarantees:
 
 - Every module's `register()` sees a fully-built config tree — including other modules' contributions.
 - All bindings are available before any module boots.
+- Every listener is registered before any module boots, so an event dispatched from `boot()` reaches the listeners of every module.
 - All routes are registered before the server accepts requests.
 
 At shutdown the order unwinds: the HTTP listener drains first, `app.onShutdown(...)` callbacks run, then `shutdown(container)` runs on all modules in **reverse** discovery order (the `userland-module-hooks` step of the [shutdown sequence](../system/shutdown.md#the-shutdown-sequence)), followed by the framework's own teardown.

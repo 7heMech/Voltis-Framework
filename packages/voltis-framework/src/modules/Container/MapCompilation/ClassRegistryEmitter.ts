@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
+import { compareByCodeUnits } from "@voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
 import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
@@ -160,7 +161,7 @@ export class ClassRegistryEmitter
         // fixed locale, which would follow the host default locale and could
         // reorder the same keys differently in CI vs a developer machine.
         exportedClassMetadataList.sort((firstMetadata, secondMetadata) =>
-            this.compareStringsUtf16Lexicographic(firstMetadata.classKey, secondMetadata.classKey)
+            compareByCodeUnits(firstMetadata.classKey, secondMetadata.classKey)
         );
 
         return exportedClassMetadataList;
@@ -216,14 +217,15 @@ export class ClassRegistryEmitter
      *
      * File paths are sorted so the generated output is deterministic across
      * runs that produce the same input (UTF-16 lexicographic order — see
-     * {@link ClassRegistryEmitter.compareStringsUtf16Lexicographic}).
+     * `compareByCodeUnits`), the order module discovery sorts by in
+     * development too.
      */
     private buildModuleEntryLines(
         candidateAliasesByModuleFilePath: ReadonlyMap<string, readonly string[]>
     ): string[]
     {
         const sortedModuleFilePaths = [...candidateAliasesByModuleFilePath.keys()].sort(
-            (firstPath, secondPath) => this.compareStringsUtf16Lexicographic(firstPath, secondPath)
+            (firstPath, secondPath) => compareByCodeUnits(firstPath, secondPath)
         );
         const moduleEntryLines: string[] = [];
 
@@ -240,24 +242,5 @@ export class ClassRegistryEmitter
         }
 
         return moduleEntryLines;
-    }
-
-    /**
-     * Lexicographic order by UTF-16 code unit (ECMAScript `OrdStringAbstractRelationalCompare`).
-     * Same result on every engine and host, unlike `localeCompare()` with no locale.
-     */
-    private compareStringsUtf16Lexicographic(first: string, second: string): number
-    {
-        if (first < second)
-        {
-            return -1;
-        }
-
-        if (first > second)
-        {
-            return 1;
-        }
-
-        return 0;
     }
 }

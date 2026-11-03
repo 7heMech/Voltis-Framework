@@ -1,5 +1,6 @@
 import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
 import { ServiceProvider } from "@voltis/modules/System/ModuleRegistry/ServiceProvider";
 
@@ -21,6 +22,19 @@ export abstract class Module
     public middleware(context: MiddlewareRegistrationContext): void
     {
         void context;
+    }
+
+    /**
+     * Wires this module's reactions to events, through `events`:
+     * `listen()`, `subscribe()` and `publish()`. Runs once at boot,
+     * after every module's `register()` and before any `boot()`, and
+     * must not be async: registration closes once every module's hook
+     * has returned, so the listeners never change while the
+     * application runs. Default is a no-op.
+     */
+    public events(events: EventRegistrar): void
+    {
+        void events;
     }
 
     public boot(container: ServiceContainer): void | Promise<void>

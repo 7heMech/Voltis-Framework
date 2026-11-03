@@ -43,7 +43,21 @@ export class ListenerRegistry
 
     private readonly publisherClasses = new Set<object>();
 
-    private state: "open" | "closed" = "open";
+    private state: "open" | "closed" | "without-dispatcher" = "open";
+
+    /**
+     * A registry for an application booted without the Events module,
+     * which refuses every registration: nothing would deliver an event
+     * to what it registered.
+     */
+    public static withoutDispatcher(): ListenerRegistry
+    {
+        const registry = new ListenerRegistry();
+
+        registry.state = "without-dispatcher";
+
+        return registry;
+    }
 
     /** Whether registrations are still accepted. */
     public get isOpen(): boolean
@@ -333,6 +347,16 @@ export class ListenerRegistry
 
     private requireOpen(origin: RegistrationOrigin): void
     {
+        if (this.state === "without-dispatcher")
+        {
+            throw new ListenerRegistrationError(
+                "no-event-dispatcher",
+                origin.moduleLabel,
+                "this application booted without the Events framework module, so no event dispatcher would " +
+                "deliver an event to what it registers."
+            );
+        }
+
         if (this.state === "closed")
         {
             throw new ListenerRegistryClosedError(origin.moduleLabel);

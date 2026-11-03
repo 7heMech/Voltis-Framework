@@ -4,7 +4,8 @@
  * - `not-an-event`: the class to listen to, publish or publish as does
  *   not extend `DispatchableEvent`.
  * - `not-a-listener`: a listener that is neither a class extending
- *   `Listener` nor a closure — a plain class, most often.
+ *   `Listener` with a `handle()` method nor a closure — a plain class,
+ *   most often.
  * - `no-listeners`: `listen()` was given an empty array.
  * - `duplicate-listener`: the same listener class, registered twice
  *   for one event class.
@@ -23,6 +24,11 @@
  *   domain event, or has no static `from()` to build it with.
  * - `duplicate-publication`: the same domain event published as the
  *   same application event twice, inline or through a publisher.
+ * - `async-events-hook`: an `events()` hook that returned a promise.
+ *   Registration closes once every hook has returned, so anything it
+ *   registered after its first `await` would be refused.
+ * - `no-event-dispatcher`: a registration in an application booted
+ *   without the Events module, where nothing would deliver an event.
  */
 export type ListenerRegistrationReason =
     | "not-an-event"
@@ -37,4 +43,6 @@ export type ListenerRegistrationReason =
     | "empty-publisher"
     | "not-a-domain-event"
     | "invalid-publication-target"
-    | "duplicate-publication";
+    | "duplicate-publication"
+    | "async-events-hook"
+    | "no-event-dispatcher";

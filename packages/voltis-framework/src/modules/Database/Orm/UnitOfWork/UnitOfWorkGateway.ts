@@ -8,7 +8,7 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  * The seam for the commit methods of the application's base classes:
  * `commit()`, `transactional()`, `discard()`, `afterCommit()` and
  * `clear()`, one line each on `Service`, `Handler`, `Controller`,
- * `Middleware` and `Command`. Not a facade — no binding, no helper, no
+ * `Middleware`, `Command`, `Listener` and `Subscriber`. Not a facade — no binding, no helper, no
  * container registration — and it reaches the engine through the
  * Database module's slot because two of those bases have no wiring
  * path: the container reads only a class's own constructor, so a

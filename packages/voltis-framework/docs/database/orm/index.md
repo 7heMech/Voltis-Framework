@@ -47,7 +47,7 @@ Both tiers share the rest: the finders `find()`, `findOrFail()`, `findMany()` an
 
 ## Where the ORM runs
 
-Application code reaches the unit of work through the commit methods, protected on `Service` and `Handler` (from `voltis/application`), and on `Controller`, `Middleware` and `Command`:
+Application code reaches the unit of work through the commit methods, protected on `Service`, `Handler`, `Listener` and `Subscriber` (from `voltis/application`), and on `Controller`, `Middleware` and `Command`:
 
 | Method | What it does |
 |---|---|

@@ -13,6 +13,8 @@ import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/Ser
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
 import type { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
 export type ControllerExceptionHandlerConstructor = ServiceConstructor<ControllerExceptionHandler>;
@@ -187,5 +189,18 @@ export abstract class Controller
     protected clear(): void
     {
         UnitOfWorkGateway.clear();
+    }
+
+    /**
+     * Delivers `event` to its listeners now, resolving once every one
+     * has run: the first to fail stops the dispatch, and its error is
+     * rethrown. A domain event is refused, since the commit that writes
+     * its aggregate releases it. With no application booted, as in a
+     * unit test, no listener can exist, so nothing is delivered and
+     * nothing is checked.
+     */
+    protected async dispatch(event: DispatchableEvent): Promise<void>
+    {
+        await EventDispatchGateway.dispatch(event);
     }
 }

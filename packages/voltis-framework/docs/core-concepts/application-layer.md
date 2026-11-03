@@ -2,7 +2,7 @@
 
 The application layer is the code between a module's interface — its controllers, commands and routes — and its domain. It carries out the module's use cases: a handler places an order, an application service imports a file of orders, a query handler answers a screen's read. It loads what it needs through its contracts, asks the domain objects to change, stages what changed — `this.orders.stage(order)` — and writes it with one call, `await this.commit()`.
 
-`voltis/application` gives this layer its bases, `Service` and `Handler`, and the types its code is written against. Both bases carry the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — which reach the request's unit of work, so application code writes through the [ORM](../database/orm/index.md) without touching a connection. The domain objects it works with are taught on [The domain model](./domain-model.md), and the repositories it stages through on [Aggregate repositories](../database/orm/aggregate-repositories.md) and [Table repositories](../database/orm/table-repositories.md).
+`voltis/application` gives this layer its bases — `Service` and `Handler`, and for events `ApplicationEvent`, `Listener`, `Subscriber` and `Publisher` — and the types its code is written against. `Service`, `Handler`, `Listener` and `Subscriber` carry the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — which reach the request's unit of work, so application code writes through the [ORM](../database/orm/index.md) without touching a connection. The domain objects it works with are taught on [The domain model](./domain-model.md), and the repositories it stages through on [Aggregate repositories](../database/orm/aggregate-repositories.md) and [Table repositories](../database/orm/table-repositories.md).
 
 ```typescript
 // modules/Orders/Application/Actions/PlaceOrder/PlaceOrderHandler.ts
@@ -174,7 +174,7 @@ A dependency typed by a contract, such as `OrderRepositoryInterface`, resolves t
 
 ## The commit methods
 
-Every base that runs application work — `Service`, `Handler`, `Controller`, `Middleware` and `Command` — carries the same commit methods, as `protected` members, so a class and its subclasses call them and nothing else can:
+Every base that runs application work — `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener` and `Subscriber` — carries the same commit methods, as `protected` members, so a class and its subclasses call them and nothing else can:
 
 | Method | What it does inside a request scope |
 |---|---|
