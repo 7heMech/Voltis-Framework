@@ -40,9 +40,8 @@ const BASE_PATHS = [
  * binds the Domain module's entity-ownership seam with the engine, so
  * the bridge and the Domain internals it reaches load with it; Domain
  * imports nothing from the modules the bases live in. A commit outside
- * any request scope dispatches the events declared on it through the
- * Events module's dispatch seam, which reaches only the dispatcher's
- * slot.
+ * any request scope hands the events declared on it to the engine, so
+ * the gateway loads nothing of the Events module.
  */
 const GATEWAY_DATABASE_CLOSURE = [
     "Database/Errors/DatabaseError.ts",
@@ -54,8 +53,6 @@ const GATEWAY_DATABASE_CLOSURE = [
     "Domain/Internal/EntityIdentityProtocol.ts",
     "Domain/Internal/EntityOwnership.ts",
     "Domain/Internal/StructuralEquality.ts",
-    "Events/EventDispatchGateway.ts",
-    "Events/Internal/GlobalEventDispatcherAccessor.ts",
 ];
 
 const ENGINE_SPECIFIERS = [
@@ -64,7 +61,7 @@ const ENGINE_SPECIFIERS = [
 ];
 
 describe("the unit-of-work gateway's boundary", () => {
-    test("the gateway loads only the Container module's slots and request scope, two errors, the engine's slot and the Events module's dispatch seam", () => {
+    test("the gateway loads only the Container module's slots and request scope, two errors and the engine's slot", () => {
         const closureOutsideContainer = graph.runtimeClosureOf(GATEWAY_PATH).filter((modulesRelativePath) => modulesRelativePath.startsWith("Container/") === false);
 
         // A new entry is a deliberate act: add it once its own closure

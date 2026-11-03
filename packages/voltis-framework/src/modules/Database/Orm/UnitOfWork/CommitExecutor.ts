@@ -9,6 +9,7 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
+import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
@@ -122,6 +123,17 @@ type CommitStatement =
  * unknown drops its events with its callbacks; one that fails takes
  * neither, and its aggregates keep their events.
  *
+ * A commit whose request scope ends while it runs — one nothing awaited
+ * — applies nothing to the request's objects, which are no longer
+ * usable, and drops its callbacks and events, which would run for a
+ * request that is over. It is refused with `UnitOfWorkUnavailableError`
+ * (`scope-ended`) and a warning counting what it sent and dropped:
+ * before any SQL when the scope ended before its statements were sent,
+ * and once they are back otherwise, when its writes stand or, in a
+ * flush, stand or fall with the transaction. One whose connection was
+ * lost, or whose lone statement's answer did not match, keeps its own
+ * error.
+ *
  * The shapes:
  *
  * - Inside a read-write transaction on the writes' connection, the
@@ -205,6 +217,12 @@ export class CommitExecutor
 
         await this.requireNoOpenManualTransaction(plan.connectionName);
 
+        // The scope may have ended during that wait: refused before any SQL.
+        if (state.isEnded)
+        {
+            this.refuseCommitOutlivingItsScope(plan, callbacks, events, "were never sent");
+        }
+
         if (ambientSession !== null)
         {
             CommitExecutor.requireReadWriteTransaction(ambientSession);
@@ -284,6 +302,11 @@ export class CommitExecutor
             async () => await CommitExecutor.runStatements(statements, true)
         );
 
+        if (state.isEnded)
+        {
+            this.refuseCommitOutlivingItsScope(plan, callbacks, events, "were sent inside the transaction around it, and stand or fall with it");
+        }
+
         // The flush released: its writes stand inside the transaction,
         // and this code runs again in the scope of whoever called
         // commit(), which owns the journal's undo, the callbacks and the
@@ -354,6 +377,11 @@ export class CommitExecutor
         events: CommitEventCapture
     ): CommitCallbacks
     {
+        if (state.isEnded)
+        {
+            this.refuseCommitOutlivingItsScope(plan, callbacks, events, "were sent and stand");
+        }
+
         const journal = RollbackJournal.forStandingCommit(state);
 
         this.applier.apply(plan, executedWrites, state, journal);
@@ -394,7 +422,13 @@ export class CommitExecutor
     {
         state.stagedSet.clearCommitted(plan.committedEntries);
         state.takeAfterCommitCallbacks(callbacks);
-        this.releaser.drop(events);
+
+        // An ended request's aggregates are no longer usable, and no
+        // later commit of it can release their events.
+        if (state.isEnded === false)
+        {
+            this.releaser.drop(events);
+        }
     }
 
     private async runInOwnTransaction(
@@ -469,15 +503,22 @@ export class CommitExecutor
         events: CommitEventCapture
     ): void
     {
-        const trackedInsertCount = this.applier.applyLostCommit(plan, executedWrites, state);
-        const droppedCallbackCount = state.takeAfterCommitCallbacks(callbacks).length;
-        const droppedEventCount = this.releaser.drop(events);
+        const scopeEnded = state.isEnded;
+
+        // An ended request's objects are no longer usable, and its unit
+        // of work has already let go of its staged writes and callbacks.
+        const trackedInsertCount = scopeEnded ? 0 : this.applier.applyLostCommit(plan, executedWrites, state);
+        const droppedCallbackCount = scopeEnded ? callbacks.length : state.takeAfterCommitCallbacks(callbacks).length;
+        const droppedEventCount = scopeEnded ? this.releaser.countHandedOn(events) : this.releaser.drop(events);
+        const trackingOutcome = scopeEnded
+            ? "its request scope had ended, so nothing was applied to its objects"
+            : `${trackedInsertCount} inserted object(s) are tracked as stored, so one that never landed fails with ` +
+                `StaleEntityError on its next update`;
 
         log().channel("Database").warn(
             `commit() lost its connection on '${plan.connectionName}' after its writes were sent, so whether they ` +
             `stand is unknown. Its ${plan.committedEntries.length} staged write(s) are cleared, so a retried ` +
-            `commit() writes nothing twice; ${trackedInsertCount} inserted object(s) are tracked as stored, so one ` +
-            `that never landed fails with StaleEntityError on its next update; ${droppedCallbackCount} afterCommit ` +
+            `commit() writes nothing twice; ${trackingOutcome}; ${droppedCallbackCount} afterCommit ` +
             `callback(s) and ${droppedEventCount} event(s) were dropped.`,
             {
                 connection: plan.connectionName,
@@ -487,6 +528,40 @@ export class CommitExecutor
                 droppedEventCount: droppedEventCount,
             }
         );
+    }
+
+    /**
+     * Refuses a commit whose request scope ended while it ran: the
+     * request's objects are no longer usable, so nothing is applied to
+     * them, and its callbacks and events, which would run for a request
+     * that is over, are dropped. `writesOutcome` says what became of its
+     * writes — never sent, or sent — for the warning that counts what was
+     * dropped, since the request-end report leaves a running commit's
+     * writes and callbacks to it.
+     */
+    private refuseCommitOutlivingItsScope(
+        plan: WritesCommitPlan,
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture,
+        writesOutcome: string
+    ): never
+    {
+        const droppedEventCount = this.releaser.countHandedOn(events);
+
+        log().channel("Database").warn(
+            `commit() on '${plan.connectionName}' was still running when its request scope ended. Its ` +
+            `${plan.committedEntries.length} staged write(s) ${writesOutcome}, but nothing was applied to ` +
+            `the request's objects, and its ${callbacks.length} afterCommit callback(s) and ${droppedEventCount} ` +
+            `event(s) were dropped. Await commit() before the handler or command returns.`,
+            {
+                connection: plan.connectionName,
+                stagedWriteCount: plan.committedEntries.length,
+                droppedCallbackCount: callbacks.length,
+                droppedEventCount: droppedEventCount,
+            }
+        );
+
+        throw new UnitOfWorkUnavailableError("scope-ended", "commit()");
     }
 
     /**

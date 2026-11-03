@@ -1259,6 +1259,28 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return null;
         },
     },
+    "the warning for a commit still running when its request scope ended": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "was still running when its request scope ended" },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const heldInsert = world.database.holdNextStatementContaining("insert");
+            const lateCommits: Promise<unknown>[] = [];
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+                lateCommits.push(world.database.engine.commit().then(() => null, (failure: unknown) => failure));
+                await heldInsert.reached;
+            });
+
+            heldInsert.release();
+
+            expect(await lateCommits[0]).toBeInstanceOf(UnitOfWorkUnavailableError);
+
+            return null;
+        },
+    },
     "the log of an afterCommit callback failing under the log policy": {
         fires: { kind: "log", level: LogLevel.ERROR, phrase: "An afterCommit hook (position 1) on 'primary' failed" },
         sendsPlantedValues: true,
@@ -1368,7 +1390,10 @@ const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
  */
 const ORM_LOG_SITES: Readonly<Record<string, readonly string[]>> = {
     "UnitOfWork/CommitApplier.ts": ["the warning for an object a commit's INSERT displaced"],
-    "UnitOfWork/CommitExecutor.ts": ["the warning for a commit whose COMMIT was sent and lost"],
+    "UnitOfWork/CommitExecutor.ts": [
+        "the warning for a commit whose COMMIT was sent and lost",
+        "the warning for a commit still running when its request scope ended",
+    ],
     "UnitOfWork/ScopeEndReporter.ts": [
         "the request-end report of writes staged and never committed",
         "the request-end report of after-commit callbacks no commit took",

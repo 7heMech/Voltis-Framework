@@ -90,6 +90,25 @@ export class DomainEventReleaser
         return { countedRoots: countedRoots, declaredEvents: DomainEventReleaser.captureDeclaration(declaredEvents) };
     }
 
+    /**
+     * Dispatches the events declared on a commit outside any request
+     * scope, which writes nothing: an array as it is, a function called
+     * now. Every event is checked before any is delivered, so a list
+     * holding a domain event or a non-event delivers none, and a
+     * listener's failure is rethrown as it is.
+     */
+    public async dispatchOutsideAnyScope(declaredEvents: CommitOptions["events"]): Promise<void>
+    {
+        if (declaredEvents === undefined)
+        {
+            return;
+        }
+
+        const events = typeof declaredEvents === "function" ? declaredEvents() : declaredEvents;
+
+        await this.delivery.dispatchDeclaredAtOnce([...events]);
+    }
+
     /** Whether a commit hands on any event: a counted root, or a declaration. */
     public static handsOnEvents(capture: CommitEventCapture): boolean
     {
@@ -158,6 +177,23 @@ export class DomainEventReleaser
         }
 
         return droppedEventCount;
+    }
+
+    /**
+     * How many events a commit hands on, counted without touching an
+     * aggregate: the events each root held when the commit was planned,
+     * and the events declared in an array; a declared function is never
+     * called. For a commit whose request scope ended while it ran, whose
+     * objects are no longer usable.
+     */
+    public countHandedOn(capture: CommitEventCapture): number
+    {
+        const domainEventCount = capture.countedRoots.reduce((count, countedRoot) => count + countedRoot.eventCount, 0);
+        const declaredEventCount = capture.declaredEvents === null || typeof capture.declaredEvents === "function"
+            ? 0
+            : capture.declaredEvents.length;
+
+        return domainEventCount + declaredEventCount;
     }
 
     /**

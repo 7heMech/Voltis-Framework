@@ -10,7 +10,8 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 /**
  * What the unit of work reports when a request scope ends having
  * completed: staged writes that were never committed, and callbacks
- * queued with `afterCommit()` that no commit ever took, in every
+ * queued with `afterCommit()` that no commit ever took — leaving those
+ * a commit still running holds to that commit — in every
  * environment, since a forgotten commit is lost work and a log line is
  * how it is found; and tracked objects changed but never staged,
  * outside production unless `database.orm.warnUnstagedChangesInProduction`
@@ -51,7 +52,7 @@ export class ScopeEndReporter
 
     private reportStagedWritesNeverCommitted(state: UnitOfWorkState): void
     {
-        const stagedEntries = state.stagedSet.entries();
+        const stagedEntries = state.stagedEntriesNoCommitIsWriting();
 
         if (stagedEntries.length === 0)
         {
@@ -88,7 +89,7 @@ export class ScopeEndReporter
      */
     private reportCallbacksNeverRun(state: UnitOfWorkState): void
     {
-        const waitingCallbackCount = state.waitingAfterCommitCallbackCount;
+        const waitingCallbackCount = state.waitingCallbackCountNoCommitHolds;
 
         if (waitingCallbackCount === 0)
         {

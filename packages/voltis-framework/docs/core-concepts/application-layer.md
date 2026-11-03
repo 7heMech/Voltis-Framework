@@ -365,10 +365,10 @@ afterCommit() needs the unit of work, which lives in a request scope, and no sco
 After the scope has ended, its `reason` is `'scope-ended'`:
 
 ```
-commit() was called after the request scope it belongs to had ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
+commit() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
 ```
 
-`commit()`, `discard()` and `clear()` do nothing outside a scope even with nothing booted — a `commit()` only dispatches the events declared on it, to nobody when nothing is booted — which is what lets a handler be tested on its own (below). `transactional()` opens a transaction in a scope and outside one, so it needs the Database module booted: with nothing booted it throws `GlobalServiceNotBoundError` from `voltis/container`, naming the unit of work.
+`commit()`, `discard()` and `clear()` do nothing outside a scope even with nothing booted — a `commit()` only dispatches the events declared on it, every one checked before any is delivered, and with nothing booted does nothing at all — which is what lets a handler be tested on its own (below). `transactional()` opens a transaction in a scope and outside one, so it needs the Database module booted: with nothing booted it throws `GlobalServiceNotBoundError` from `voltis/container`, naming the unit of work.
 
 ---
 

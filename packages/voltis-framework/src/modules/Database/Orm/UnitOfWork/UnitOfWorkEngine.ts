@@ -25,7 +25,6 @@ import { TransactionScope } from "@voltis/modules/Database/Transactions/Transact
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 import { Clock } from "@voltis/modules/DateTime/Clock";
-import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
 
 /**
  * Where a unit-of-work call runs: inside a live request scope, with its
@@ -353,7 +352,8 @@ export class UnitOfWorkEngine
      * and the events `options.events` declares. A declared array holding
      * anything but an application event is refused before any SQL.
      * Outside any request scope nothing is written, and the declared
-     * events are dispatched at once.
+     * events are dispatched at once, every one checked before any is
+     * delivered.
      *
      * Planning, writes and memory application take turns with the other
      * commits of the transaction the calling code runs in, or, outside
@@ -372,14 +372,14 @@ export class UnitOfWorkEngine
         const scope = this.resolveScope();
         const declaredEvents = options?.events;
 
-        this.releaser.requireDeclarable(declaredEvents);
-
         if (scope.status === "frameless")
         {
-            await UnitOfWorkEngine.dispatchOutsideAnyScope(declaredEvents);
+            await this.releaser.dispatchOutsideAnyScope(declaredEvents);
 
             return;
         }
+
+        this.releaser.requireDeclarable(declaredEvents);
 
         if (scope.status === "ended")
         {
@@ -390,6 +390,13 @@ export class UnitOfWorkEngine
 
         const completion = await state.commitInTurn(TransactionScope.innermostSession(), async () =>
         {
+            // The scope may have ended while this commit waited for its
+            // turn, emptying its unit of work: refused before any SQL.
+            if (state.isEnded)
+            {
+                throw new UnitOfWorkUnavailableError("scope-ended", "commit()");
+            }
+
             // Writes and eligible callbacks are captured in this synchronous
             // turn, and the writes held for this commit; anything queued
             // later waits for another commit. Every time it stamps is this
@@ -401,7 +408,7 @@ export class UnitOfWorkEngine
 
             const callbacks = state.captureAfterCommitCallbacks();
 
-            return await state.whileCommitting(plan.committedEntries, async () => await this.commitExecutor.run(plan, state, callbacks, events));
+            return await state.whileCommitting(plan.committedEntries, callbacks, async () => await this.commitExecutor.run(plan, state, callbacks, events));
         });
 
         await this.commitExecutor.runAfterCommit(completion);
@@ -518,27 +525,6 @@ export class UnitOfWorkEngine
         }
 
         scope.state.clear();
-    }
-
-    /**
-     * A commit outside any request scope writes nothing, since nothing
-     * can have been staged, so the events declared on it are dispatched
-     * at once, as `dispatch()` would: to nobody when no application has
-     * booted.
-     */
-    private static async dispatchOutsideAnyScope(declaredEvents: CommitOptions["events"]): Promise<void>
-    {
-        if (declaredEvents === undefined)
-        {
-            return;
-        }
-
-        const events = typeof declaredEvents === "function" ? declaredEvents() : declaredEvents;
-
-        for (const event of events)
-        {
-            await EventDispatchGateway.dispatch(event);
-        }
     }
 
     private requireLiveState(operation: UnitOfWorkOperation): UnitOfWorkState

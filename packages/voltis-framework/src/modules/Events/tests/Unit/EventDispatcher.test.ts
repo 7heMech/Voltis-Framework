@@ -476,6 +476,73 @@ describe("EventDispatcher", () => {
             await FailureCapture.rejection(() => delivery.deliverDeclared(new UserRegisteredEvent(1)), EventDispatcherClosedError);
         });
 
+        test("dispatchDeclaredAtOnce() delivers each event in turn, once every one has been checked", async () => {
+            const delivered: number[] = [];
+            const { delivery } = readyDelivery(createTestServiceContainer(), (events) => events.listen(UserRegisteredEvent, (event) =>
+            {
+                delivered.push(event.userId);
+            }));
+
+            await delivery.dispatchDeclaredAtOnce([new UserRegisteredEvent(1), new UserRegisteredEvent(2)]);
+
+            expect(delivered).toEqual([1, 2]);
+        });
+
+        test("dispatchDeclaredAtOnce() refuses the whole list, before any event is delivered, for a domain event or a non-event anywhere in it", async () => {
+            const delivered: number[] = [];
+            const { delivery } = readyDelivery(createTestServiceContainer(), (events) => events.listen(UserRegisteredEvent, (event) =>
+            {
+                delivered.push(event.userId);
+            }));
+
+            const domainRefusal = await FailureCapture.rejection(
+                () => delivery.dispatchDeclaredAtOnce([new UserRegisteredEvent(1), new OrderPlaced("A-10")]),
+                DomainEventDispatchError
+            );
+            const kindRefusal = await FailureCapture.rejection(
+                () => delivery.dispatchDeclaredAtOnce([new UserRegisteredEvent(2), "an event"]),
+                InvalidEventError
+            );
+
+            expect(domainRefusal.eventName).toBe("OrderPlaced");
+            expect(kindRefusal.receivedKind).toBe("a string");
+            expect(delivered).toEqual([]);
+        });
+
+        test("dispatchDeclaredAtOnce() is refused before registration has closed, once the dispatcher has closed, and from work that outlived its request, delivering nothing", async () => {
+            const delivered: number[] = [];
+            const notReady = new EventDispatcher(createTestServiceContainer());
+
+            notReady.openRegistration();
+
+            await FailureCapture.rejection(() => notReady.connectUnitOfWork().dispatchDeclaredAtOnce([new UserRegisteredEvent(1)]), EventDispatcherNotReadyError);
+
+            const { dispatcher, delivery } = readyDelivery(createTestServiceContainer(), (events) => events.listen(UserRegisteredEvent, (event) =>
+            {
+                delivered.push(event.userId);
+            }));
+            const lateRefusal = await failureOfWorkAfterItsRequestEnded(async () => await delivery.dispatchDeclaredAtOnce([new UserRegisteredEvent(2)]));
+
+            dispatcher.close();
+
+            await FailureCapture.rejection(() => delivery.dispatchDeclaredAtOnce([new UserRegisteredEvent(3)]), EventDispatcherClosedError);
+
+            expect(lateRefusal).toBeInstanceOf(RequestScopeEndedError);
+            expect((lateRefusal as RequestScopeEndedError).serviceLabel).toBe("The dispatch of UserRegisteredEvent");
+            expect(delivered).toEqual([]);
+        });
+
+        test("dispatchDeclaredAtOnce() rethrows a listener's own error, unwrapped, as dispatch() does, since no commit has stood", async () => {
+            const { delivery } = readyDelivery(createTestServiceContainer(), (events) => events.listen(UserRegisteredEvent, () =>
+            {
+                throw new RangeError("the mailer is down");
+            }));
+
+            const failure = await FailureCapture.rejection(() => delivery.dispatchDeclaredAtOnce([new UserRegisteredEvent(1)]), RangeError);
+
+            expect(failure.message).toBe("the mailer is down");
+        });
+
         test("requireDeclarable() passes an application event and refuses a domain event and a non-event", () => {
             const { delivery } = readyDelivery(createTestServiceContainer(), () => undefined);
 

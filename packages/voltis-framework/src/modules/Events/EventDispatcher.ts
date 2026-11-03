@@ -145,6 +145,7 @@ export class EventDispatcher
         return new CommittedEventDelivery(
             async (event) => await this.releaseDomainEvent(event),
             async (event) => await this.deliverDeclaredEvent(event),
+            async (events) => await this.dispatchDeclaredAtOnce(events),
             (event) =>
             {
                 this.requireApplicationEvent(event);
@@ -282,6 +283,29 @@ export class EventDispatcher
         this.requireLiveScope(event, "after-commit delivery");
 
         await this.deliver(event, "wrap");
+    }
+
+    /**
+     * Every event passes the refusals `dispatch()` makes before any is
+     * delivered, so a list holding one that would be refused delivers
+     * none; then each is delivered in turn, as `dispatch()` delivers it.
+     */
+    private async dispatchDeclaredAtOnce(events: readonly unknown[]): Promise<void>
+    {
+        const checkedEvents: DispatchableEvent[] = [];
+
+        for (const event of events)
+        {
+            this.requireApplicationEvent(event);
+            this.requireReadyAndNotShutDown(event);
+            this.requireLiveScope(event, "dispatch");
+            checkedEvents.push(event);
+        }
+
+        for (const checkedEvent of checkedEvents)
+        {
+            await this.deliver(checkedEvent, "rethrow");
+        }
     }
 
     private async resolve<InstanceType>(classToken: ServiceConstructor<InstanceType>): Promise<InstanceType>

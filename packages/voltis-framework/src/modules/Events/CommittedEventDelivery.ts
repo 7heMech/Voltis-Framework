@@ -4,11 +4,13 @@ import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent
  * The handle `EventDispatcher.connectUnitOfWork()` returns, once per
  * boot, to the unit of work it connects: the one path that delivers
  * domain events, and the path that delivers the events a commit or a
- * transaction declared. It is called once a commit has stood.
+ * transaction declared — once the commit has stood, or at once for a
+ * commit outside any request scope, which writes nothing.
  *
- * A listener that fails here fails after the write has stood, so the
- * failure is rethrown as `EventDeliveryFailedError`, naming the
- * listener and the event.
+ * A listener that fails after a commit has stood fails after the write
+ * did, so the failure is rethrown as `EventDeliveryFailedError`, naming
+ * the listener and the event; one that fails at once is rethrown as it
+ * is, as `dispatch()` rethrows it.
  *
  * Both paths refuse, as `dispatch()` does, a delivery before the
  * dispatcher is ready, after it closed at shutdown, and one from work
@@ -25,16 +27,20 @@ export class CommittedEventDelivery
 
     private readonly deliverDeclaredThroughDispatcher: (event: DispatchableEvent) => Promise<void>;
 
+    private readonly dispatchDeclaredAtOnceThroughDispatcher: (events: readonly unknown[]) => Promise<void>;
+
     private readonly requireDeclarableByDispatcher: (event: unknown) => void;
 
     public constructor(
         releaseThroughDispatcher: (event: DispatchableEvent) => Promise<void>,
         deliverDeclaredThroughDispatcher: (event: DispatchableEvent) => Promise<void>,
+        dispatchDeclaredAtOnceThroughDispatcher: (events: readonly unknown[]) => Promise<void>,
         requireDeclarableByDispatcher: (event: unknown) => void
     )
     {
         this.releaseThroughDispatcher = releaseThroughDispatcher;
         this.deliverDeclaredThroughDispatcher = deliverDeclaredThroughDispatcher;
+        this.dispatchDeclaredAtOnceThroughDispatcher = dispatchDeclaredAtOnceThroughDispatcher;
         this.requireDeclarableByDispatcher = requireDeclarableByDispatcher;
     }
 
@@ -67,5 +73,18 @@ export class CommittedEventDelivery
     public async deliverDeclared(event: DispatchableEvent): Promise<void>
     {
         await this.deliverDeclaredThroughDispatcher(event);
+    }
+
+    /**
+     * Dispatches the events declared on a commit outside any request
+     * scope, at once, since it wrote nothing to wait for. Every event is
+     * checked before any is delivered, so a list holding something that
+     * is not an event, or a domain event, delivers none; then each is
+     * delivered in turn, a listener's failure rethrown as it is, since no
+     * commit has stood.
+     */
+    public async dispatchDeclaredAtOnce(events: readonly unknown[]): Promise<void>
+    {
+        await this.dispatchDeclaredAtOnceThroughDispatcher(events);
     }
 }

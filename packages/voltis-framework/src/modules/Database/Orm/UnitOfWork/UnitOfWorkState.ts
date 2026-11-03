@@ -205,6 +205,9 @@ export class UnitOfWorkState
     // no other commit takes meanwhile.
     private readonly entriesInFlight: Set<StagedEntry> = new Set();
 
+    // The callbacks a commit captured with those entries, held as long.
+    private readonly callbacksInFlight: Set<QueuedAfterCommitCallback> = new Set();
+
     private constructor(
         store: RequestScopedInstanceStore,
         requestStore: RequestScopedInstanceStore,
@@ -1374,12 +1377,25 @@ export class UnitOfWorkState
      * them too. Held from this synchronous call, the one its planning
      * ran in, until the writes are done, whether they stood or failed:
      * a failed commit's entries are still staged, for a later commit.
+     * The callbacks it captured are held beside them, so neither is
+     * reported as left behind when the scope ends while the commit runs:
+     * the commit answers for them, its refusal counting them, or a
+     * failure of its own propagating.
      */
-    public async whileCommitting<ReturnType>(committedEntries: readonly StagedEntry[], writes: () => Promise<ReturnType>): Promise<ReturnType>
+    public async whileCommitting<ReturnType>(
+        committedEntries: readonly StagedEntry[],
+        capturedCallbacks: readonly QueuedAfterCommitCallback[],
+        writes: () => Promise<ReturnType>
+    ): Promise<ReturnType>
     {
         for (const committedEntry of committedEntries)
         {
             this.entriesInFlight.add(committedEntry);
+        }
+
+        for (const capturedCallback of capturedCallbacks)
+        {
+            this.callbacksInFlight.add(capturedCallback);
         }
 
         try
@@ -1392,7 +1408,24 @@ export class UnitOfWorkState
             {
                 this.entriesInFlight.delete(committedEntry);
             }
+
+            for (const capturedCallback of capturedCallbacks)
+            {
+                this.callbacksInFlight.delete(capturedCallback);
+            }
         }
+    }
+
+    /** The staged entries no running commit is writing. */
+    public stagedEntriesNoCommitIsWriting(): readonly StagedEntry[]
+    {
+        return this.stagedSet.entries().filter((stagedEntry) => this.entriesInFlight.has(stagedEntry) === false);
+    }
+
+    /** How many waiting callbacks no running commit has captured. */
+    public get waitingCallbackCountNoCommitHolds(): number
+    {
+        return this.pendingAfterCommitCallbacks.filter((queuedCallback) => this.callbacksInFlight.has(queuedCallback) === false).length;
     }
 
     /**

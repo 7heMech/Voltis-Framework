@@ -358,21 +358,37 @@ describe.each(BASES)("%s's event methods", (_baseName, makeBase) => {
         expect(database.writeStatements()).toHaveLength(1);
     });
 
-    test("commit({ events }) outside any request scope writes nothing and dispatches the declared events at once", async () => {
-        resetGlobalUnitOfWorkEngine();
-        resetGlobalDatabaseManager();
-
+    test("commit({ events }) outside any request scope writes nothing and dispatches the declared events at once, through the engine", async () => {
         const heard: string[] = [];
-
-        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) => events.listen(NoteArchivedEvent, () =>
+        const database = bindDatabase((events) => events.listen(NoteArchivedEvent, () =>
         {
             heard.push("listener");
-        })));
+        }));
 
         await makeBase().commit({ events: [new NoteArchivedEvent()] });
         await makeBase().commit({ events: () => [new NoteArchivedEvent()] });
 
         expect(heard).toEqual(["listener", "listener"]);
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("commit({ events }) outside any request scope with nothing booted does nothing: no listener can exist, and a declared function is not called", async () => {
+        resetGlobalUnitOfWorkEngine();
+        resetGlobalDatabaseManager();
+
+        let functionCalls = 0;
+
+        await makeBase().commit({ events: [new NoteArchivedEvent()] });
+        await makeBase().commit({
+            events: () =>
+            {
+                functionCalls += 1;
+
+                return [new NoteArchivedEvent()];
+            },
+        });
+
+        expect(functionCalls).toBe(0);
     });
 
     test("transactional(work, { events }) delivers its events after the COMMIT, with what work returned", async () => {

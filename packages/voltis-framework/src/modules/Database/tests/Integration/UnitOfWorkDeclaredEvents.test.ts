@@ -8,11 +8,9 @@ import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityErr
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
 import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
-import { Events } from "@voltis/modules/Events/Events";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
     Basket,
@@ -22,12 +20,12 @@ import {
     BasketRepository,
 } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
 import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -63,9 +61,10 @@ type BoundWorld = {
 /**
  * A fake holding basket 1 ("weekly"), whose dispatcher's listeners
  * record basket events and reports, each delivery noting the statements
- * the fake had run by then.
+ * the fake had run by then; `registerMoreListeners` adds listeners
+ * after the recording ones.
  */
-function bindWorld(): BoundWorld
+function bindWorld(registerMoreListeners?: (events: EventRegistrar) => void): BoundWorld
 {
     const { transport, restore } = installCapturingLogger();
 
@@ -81,6 +80,7 @@ function bindWorld(): BoundWorld
             events.listen(BasketRenamed, recorder.listenerFor("renamed"));
             events.listen(BasketReportedEvent, recorder.listenerFor("reported"));
             events.listen(ReportSentEvent, recorder.listenerFor("sent"));
+            registerMoreListeners?.(events);
         },
     })
         .hold("baskets", [{ id: 1, label: "weekly", deleted_at: null }])
@@ -132,7 +132,6 @@ afterEach(async () =>
         restore();
     }
 
-    resetFrameworkGlobals();
 });
 
 describe("commit({ events }) delivers its events once the commit stands, in each shape it takes", () => {
@@ -538,53 +537,89 @@ describe("transactional(work, { events }) delivers its events after the outermos
     });
 });
 
-describe("outside any request scope a commit writes nothing, and its declared events are dispatched at once", () => {
-    test("through the engine, to the dispatcher the application bound, an array and a function alike", async () => {
-        const { database } = bindWorld();
-        const appRecorder = new EventRecorder();
+describe("outside any request scope a commit writes nothing, and dispatches its declared events at once, every one checked before any is delivered", () => {
+    /** The two ways code outside a request reaches a commit: the engine, and the bases' gateway. */
+    const OUTSIDE_SCOPE_PATHS: readonly (readonly [string, (database: FakeOrmDatabase, options: CommitOptions) => Promise<void>])[] = [
+        ["the engine", async (database, options) => await database.engine.commit(options)],
+        ["the bases' gateway", async (_database, options) => await UnitOfWorkGateway.commit(options)],
+    ];
 
-        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) =>
-        {
-            events.listen(ReportSentEvent, appRecorder.listenerFor("application listener"));
-        }));
+    test.each(OUTSIDE_SCOPE_PATHS)("through %s: an array and a function's list reach the unit of work's listeners, outside any scope, with nothing written", async (_, commitOutsideAnyScope) => {
+        const { database, recorder } = bindWorld();
 
-        await database.engine.commit({ events: [new ReportSentEvent("array")] });
-        await database.engine.commit({ events: () => [new ReportSentEvent("function")] });
+        await commitOutsideAnyScope(database, { events: [new ReportSentEvent("array")] });
+        await commitOutsideAnyScope(database, { events: () => [new ReportSentEvent("function")] });
 
-        expect(appRecorder.events().map((event) => (event as ReportSentEvent).reportName)).toEqual(["array", "function"]);
-        expect(appRecorder.deliveries().map((delivery) => delivery.insideLiveScope)).toEqual([false, false]);
+        expect(recorder.events().map((event) => (event as ReportSentEvent).reportName)).toEqual(["array", "function"]);
+        expect(recorder.deliveries().map((delivery) => delivery.insideLiveScope)).toEqual([false, false]);
         expect(database.statements()).toEqual([]);
     });
 
-    test("through the bases' gateway with no database bound, as in a handler's unit test: to nobody, with nothing booted", async () => {
-        const appRecorder = new EventRecorder();
+    test.each(OUTSIDE_SCOPE_PATHS)("through %s: a domain event in an array refuses the array before any event is delivered", async (_, commitOutsideAnyScope) => {
+        const { database, recorder } = bindWorld();
 
-        await UnitOfWorkGateway.commit({ events: [new ReportSentEvent("unheard")] });
-
-        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) =>
-        {
-            events.listen(ReportSentEvent, appRecorder.listenerFor("application listener"));
-        }));
-
-        await UnitOfWorkGateway.commit({ events: () => [new ReportSentEvent("heard")] });
-
-        expect(appRecorder.events().map((event) => (event as ReportSentEvent).reportName)).toEqual(["heard"]);
-    });
-
-    test("through the engine, a domain event in the array is refused before any event is dispatched", async () => {
-        const { database } = bindWorld();
-        const appRecorder = new EventRecorder();
-
-        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) =>
-        {
-            events.listen(ReportSentEvent, appRecorder.listenerFor("application listener"));
-        }));
-
-        await FailureCapture.rejection(
-            async () => await database.engine.commit({ events: [new ReportSentEvent("first"), new BasketRenamed("forged")] }),
+        const refusal = await FailureCapture.rejection(
+            async () => await commitOutsideAnyScope(database, { events: [new ReportSentEvent("first"), new BasketRenamed("forged")] }),
             DomainEventDispatchError
         );
 
-        expect(appRecorder.deliveries()).toEqual([]);
+        expect(refusal.message).toContain("BasketRenamed");
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test.each(OUTSIDE_SCOPE_PATHS)("through %s: a function's list is checked whole as well, so a domain event at its end refuses the list before any event is delivered", async (_, commitOutsideAnyScope) => {
+        const { database, recorder } = bindWorld();
+
+        await FailureCapture.rejection(
+            async () => await commitOutsideAnyScope(database, { events: () => [new ReportSentEvent("first"), new BasketRenamed("forged")] }),
+            DomainEventDispatchError
+        );
+
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test.each(OUTSIDE_SCOPE_PATHS)("through %s: something that is not an event in a function's list is refused, by its kind, before any event is delivered", async (_, commitOutsideAnyScope) => {
+        const { database, recorder } = bindWorld();
+
+        const refusal = await FailureCapture.rejection(
+            // @ts-expect-error — a number where an event goes, as untyped code could return one.
+            async () => await commitOutsideAnyScope(database, { events: () => [new ReportSentEvent("first"), 42] }),
+            InvalidEventError
+        );
+
+        expect(refusal.message).toContain("this was a number");
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test("a listener's failure is rethrown as it is, since no commit stood, and the events after it are not delivered", async () => {
+        const { database, recorder } = bindWorld((events) => events.listen(ReportSentEvent, (event) =>
+        {
+            if (event.reportName === "breaks")
+            {
+                throw new RangeError("the report store is full");
+            }
+        }));
+
+        const failure = await FailureCapture.rejection(
+            async () => await database.engine.commit({ events: [new ReportSentEvent("fine"), new ReportSentEvent("breaks"), new ReportSentEvent("never")] }),
+            RangeError
+        );
+
+        expect(failure.message).toBe("the report store is full");
+        expect(recorder.events().map((event) => (event as ReportSentEvent).reportName)).toEqual(["fine", "breaks"]);
+    });
+
+    test("a declared function that throws propagates as itself, and nothing is delivered", async () => {
+        const { database, recorder } = bindWorld();
+
+        const failure = await FailureCapture.rejection(async () => await database.engine.commit({
+            events: () =>
+            {
+                throw new RangeError("the report could not be built");
+            },
+        }), RangeError);
+
+        expect(failure.message).toBe("the report could not be built");
+        expect(recorder.deliveries()).toEqual([]);
     });
 });

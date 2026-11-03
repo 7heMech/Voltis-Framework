@@ -454,10 +454,10 @@ setTimeout(() =>
 ```
 
 ```
-stage() was called after the request scope it belongs to had ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
+stage() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
 ```
 
-A late upsert is refused before it writes anything, and one whose scope ends while its statement runs is refused once its row is back, by when its write stands. `make()` still hands back a row after the scope has ended — a plain one no request owns — while staging it is refused (`scope-ended`), and an object the ended request handed out refuses every read of its data with `RequestOwnedObjectError` (`request-ended`). Await the work before the handler or command returns.
+A late upsert is refused before it writes anything, and one whose scope ends while its statement runs is refused once its row is back, by when its write stands. So is a `commit()` nothing awaited whose scope ends while it runs: refused before any SQL when it has sent nothing, and once its statements are back otherwise, by when its writes stand — or, inside a transaction, stand or fall with it. Nothing is applied to the request's objects, its callbacks and events are dropped, and a warning counts what it sent and dropped; a commit whose connection was lost, or whose lone statement's answer did not match, keeps its own error. `make()` still hands back a row after the scope has ended — a plain one no request owns — while staging it is refused (`scope-ended`), and an object the ended request handed out refuses every read of its data with `RequestOwnedObjectError` (`request-ended`). Await the work before the handler or command returns.
 
 Used before the Database module has booted — in a script that never instantiated the application — a repository, `transactional()`, and inside a request scope the other commit methods, fail with `GlobalServiceNotBoundError` from `voltis/container`. Outside any scope, `commit()`, `discard()` and `clear()` never reach that far, which is what lets a handler's unit test run with nothing booted ([The application layer](../../core-concepts/application-layer.md)). Nor does `afterCommit()`, which is refused there with `UnitOfWorkUnavailableError` (`no-scope`), booted or not.
 

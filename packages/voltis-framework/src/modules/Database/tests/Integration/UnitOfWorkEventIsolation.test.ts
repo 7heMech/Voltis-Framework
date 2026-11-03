@@ -5,11 +5,11 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
+import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
-    AuditNoteRepository,
     Basket,
     BasketCreated,
     BasketRenamed,
@@ -67,8 +67,7 @@ function bindDatabase(registerListeners: (events: EventRegistrar) => void, after
         ...(afterCommitHookFailure === undefined ? {} : { transactions: { afterCommitHookFailure: afterCommitHookFailure } }),
     })
         .hold("baskets", [{ id: 1, label: "weekly", deleted_at: null }])
-        .hold("basket_items", [])
-        .hold("audit_notes", [{ id: 1, body: "as loaded" }]);
+        .hold("basket_items", []);
 
     boundDatabases.push(database);
 
@@ -171,20 +170,24 @@ describe("two requests committing at once", () => {
     });
 });
 
-describe("a commit that settles after its request has ended", () => {
-    test("delivers none of its declared events: each is refused, as its request's scope has ended, once the write stands", async () => {
+describe("events after a request has ended", () => {
+    test("a commit still running when its request ends delivers none of its events — its aggregate's nor those declared on it — and is refused once its write stands", async () => {
         const recorder = new EventRecorder();
-        const database = bindDatabase((events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")), "throw");
+        const database = bindDatabase((events) =>
+        {
+            events.listen(BasketRenamed, recorder.listenerFor("renamed"));
+            events.listen(BasketReportedEvent, recorder.listenerFor("reported"));
+        });
         const heldUpdate = database.holdNextStatementContaining("update");
         const lateCommits: Promise<unknown>[] = [];
 
         await runInEndingTestRequestScope(async () =>
         {
-            const notes = new AuditNoteRepository();
-            const note = await notes.findOrFail(1);
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
 
-            note.body = "edited";
-            notes.stage(note);
+            basket.rename("late");
+            repository.stage(basket);
             // Left unawaited: the request ends while its UPDATE is held.
             lateCommits.push(database.engine.commit({ events: [new BasketReportedEvent(1)] }).then(() => null, (failure: unknown) => failure));
             await heldUpdate.reached;
@@ -194,8 +197,45 @@ describe("a commit that settles after its request has ended", () => {
 
         const failure = await lateCommits[0];
 
+        expect(failure).toBeInstanceOf(UnitOfWorkUnavailableError);
+        expect((failure as UnitOfWorkUnavailableError).reason).toBe("scope-ended");
+        expect(recorder.deliveries()).toEqual([]);
+        expect(database.writeStatements()).toHaveLength(1);
+    });
+
+    test("a commit that stood in time, whose hooks outlive the request, has each later delivery refused as its request's scope has ended", async () => {
+        const recorder = new EventRecorder();
+        const database = bindDatabase((events) => events.listen(BasketRenamed, recorder.listenerFor("renamed")), "throw");
+        const { promise: firstHookRunning, resolve: noteFirstHookRunning } = Promise.withResolvers<void>();
+        const { promise: requestEnded, resolve: noteRequestEnded } = Promise.withResolvers<void>();
+        const lateCommits: Promise<unknown>[] = [];
+
+        await runInEndingTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("on time");
+            repository.stage(basket);
+            // The first hook waits for the request to end, so the release
+            // behind it runs once it has.
+            database.engine.afterCommit(async () =>
+            {
+                noteFirstHookRunning();
+                await requestEnded;
+            });
+            lateCommits.push(database.engine.commit().then(() => null, (failure: unknown) => failure));
+
+            // The request ends once the write stands and its hooks have begun.
+            await firstHookRunning;
+        });
+
+        noteRequestEnded();
+
+        const failure = await lateCommits[0];
+
         expect(failure).toBeInstanceOf(AfterCommitHookError);
-        expect((failure as AfterCommitHookError).hookPosition).toBe(1);
+        expect((failure as AfterCommitHookError).hookPosition).toBe(2);
         expect((failure as AfterCommitHookError).cause).toBeInstanceOf(RequestScopeEndedError);
         expect(recorder.deliveries()).toEqual([]);
         expect(database.writeStatements()).toHaveLength(1);
