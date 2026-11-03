@@ -124,9 +124,9 @@ Interface → Infrastructure             (the tier-1 path only: a table reposito
 | Layer | Holds | Typical Voltis imports | Never imports |
 |---|---|---|---|
 | `Domain/` | Entities, aggregates, value objects, domain events, domain exceptions, domain services | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, Application, Infrastructure |
-| `Application/` | Action and query handlers, application services, contracts, DTOs, app exceptions, jobs | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/datetime` | Infrastructure — it depends on its own contracts, which Infrastructure implements |
+| `Application/` | Action and query handlers, application services, contracts, DTOs, app exceptions, jobs | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/datetime`, `voltis/events` (`EventDispatcher`, when injected) | Infrastructure — it depends on its own contracts, which Infrastructure implements |
 | `Infrastructure/` | Schema, repositories, read models, adapters, providers | `voltis/database`, `voltis/system` (`ServiceProvider`), `voltis/container`, `voltis/datetime` | `voltis/http`, Interface |
-| `Interface/` | Controllers, routes, requests, resources, CLI commands, middleware, facades | `voltis/http`, `voltis/console`, `voltis/container` (facades), `voltis/database` on the tier-1 path (`db()`, `InferRow`) | Infrastructure, except the tier-1 path: a table repository, or a `Schema/` table declaration (for the query builder, or a resource's row type) |
+| `Interface/` | Controllers, routes, requests, resources, CLI commands, middleware, facades | `voltis/http`, `voltis/console`, `voltis/container` (facades), `voltis/events` (the `Events` facade, `events()`), `voltis/database` on the tier-1 path (`db()`, `InferRow`) | Infrastructure, except the tier-1 path: a table repository, or a `Schema/` table declaration (for the query builder, or a resource's row type) |
 
 - Domain never imports Application or Infrastructure
 - **Application never imports Infrastructure.** It depends on its own contracts, in `Application/Contracts/` — repository, read-model and service interfaces, imported type-only — and the module's service provider binds each one to the Infrastructure class that implements it
@@ -221,7 +221,7 @@ Concrete repos always extend the shared base of their tier (`@shared/Infrastruct
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/application`, `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
+| `voltis/application`, `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/events`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
 | `@shared/*` | `./shared/*` | The shared tree: base classes, app-wide contracts and app-wide wiring |
 | `@config/*` | `./config/*` | Config files |

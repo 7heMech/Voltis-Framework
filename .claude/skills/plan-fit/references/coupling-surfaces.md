@@ -32,7 +32,7 @@ The ambient resolve shape is `container.resolve(token, frame.requestScopedInstan
 
 `channelContext` has had no framework READER: only the two kernels write it (`HttpKernel`, `ConsoleKernel`), `RequestScopeFrame` types it as bare `object`, and `TEST` / `OUT_OF_BAND` frames carry `{}`. The first reader — the Database module's `StatementAnnotator` — sets the pattern every later reader must follow: narrow on `frame.channel`, read the context structurally through a type-only import (`Context` / `CommandContext`), never `instanceof` (class identity diverges across bundle copies), and treat `{}` as "no channel data" rather than a malformed frame.
 
-Two facts bound teardown. `onRequestSettled` is the response broker's `onRelease`, which the server's buffered branch, its last-resort catch and a replacement body after a framework discard also trigger, so a listener must not assume its own stream caused the release: it receives the `ScopeOutcome` the stream ended the request with, and `completed` for a release the stream did not make (see surface 42). And `TEST` frames (`runInTestRequestScope`) and `OUT_OF_BAND` frames never dispose their store, so disposal listeners never fire there — a feature that reports or tears down on disposal states its behaviour for those frames.
+Two facts bound teardown. `onRequestSettled` is the response broker's `onRelease`, which the server's buffered branch, its last-resort catch and a replacement body after a framework discard also trigger, so a listener must not assume its own stream caused the release: it receives the `ScopeOutcome` the stream ended the request with, and `completed` for a release the stream did not make (see surface 42). And a frame opened by hand with `RequestScope.run(...)` — `TEST` frames from `runInTestRequestScope` among them — never disposes its store, so disposal listeners never fire there; `container.runInScope()`'s `OUT_OF_BAND` frame does dispose (surface 63). A feature that reports or tears down on disposal states its behaviour for hand-opened frames.
 
 ## 7. DI registration rules and the accessor litmus test
 
@@ -100,7 +100,7 @@ A family subclass that pins `code` with `as const` cannot be subclassed with a n
 
 ## 22. Public entry points enumerated outside code
 
-`.claude/rules/voltis-userland-app-structure.md`'s framework-API table lists every `voltis/*` subpath in the framework `package.json` `exports` map. Only Server (`ServerPublicApi.test.ts`) and Pagination (`ExportSurface.test.ts`) pin their own `exports` entry with a drift guard. A new entry point touches the rules table (the PR template's rules-sync line) and should ship a guard of that shape; nothing enumerates the full set, so a missing row is invisible to tests.
+`.claude/rules/voltis-userland-app-structure.md`'s framework-API table lists every `voltis/*` subpath in the framework `package.json` `exports` map. Server (`ServerPublicApi.test.ts`), Pagination, Application and Domain (each `ExportSurface.test.ts`) pin their own `exports` entry with a drift guard; Database's `ExportSurface.test.ts` does not. A new entry point touches the rules table (the PR template's rules-sync line) and should ship a guard of that shape; nothing enumerates the full set, so a missing row is invisible to tests.
 
 ## 23. Test-support docblocks that name config blocks
 
@@ -310,6 +310,42 @@ A new docs page or cluster is reachable only through the indexes that enumerate 
 ## 74. A transaction owns its staged work and callbacks through the session's listeners
 
 A staging belongs to the transaction open on its object's own connection (`transactionOnConnectionOf()`, via `Orm/Internal/TableConnection`), a callback to the innermost transaction. `StagedEntry.transactionSession` and the queued callback's session tag them; `UnitOfWorkState.applyStagingChange()` — the one path for every staging verb, `unstage()` included — registers a rollback-journal undo before each change and one drop of uncommitted work per session (`registerUncommittedWorkDrop()`), `discard()` registers undos for what it drops, and `TransactionSettler` runs `session.runCommitListeners(outcome)` on both COMMIT paths (acknowledged and lost) while the session's `runAllRollbackListeners()` drops them. Each retried attempt is a session of its own. Check: a new settlement path in the settler runs or drops the commit listeners as it does the rollback listeners; a new staging verb, or a new way to queue, goes through `applyStagingChange()` / `queueAfterCommit()` so it is tagged, undone and dropped — every verb has its own case in `UnitOfWorkTransactionOwnership`, which a new one joins; a change to which transaction a staging belongs to is run against the cross-connection cases there and the journal model check (`UnitOfWorkRollbackJournal`), which drives only `stage()`. Why it bites: an untagged change survives the rollback or the COMMIT, and a later commit writes it outside the transaction it belonged to; only a case driving that verb inside a transaction, on that connection, catches it, so a verb without its own case is unguarded.
+
+## 75. A unit-of-work callback is not a transaction hook
+
+`UnitOfWorkState.queueAfterCommit()` queues a callback for the next `commit()` of the calling scope; inside a transaction it belongs to that transaction, and at its COMMIT a callback no `commit()` inside took is dropped and reported (`registerUncommittedWorkDrop`, `TransactionEndReporter`), never run. `TransactionSession.queueAfterCommitHook()` is the other primitive: scope-tagged, discarded with a savepoint or transaction rollback, run at the outermost COMMIT whether or not the unit of work committed inside. Check: work meant to run "once the transaction commits" — however the transaction's writes were made, builder writes included — goes on the session's hook queue (`TransactionScope.innermostActiveSession()`, which works with or without a request frame); work meant to run "after this unit of work's commit" goes on the callback queue. Why it bites: on the wrong queue, the work silently never runs inside a transaction whose writes skipped `commit()`, or runs after a rollback undid it.
+
+## 76. A framework `typeName` reserves a class name against userland
+
+A registration made with `registerFramework*(Ctor, …, "TypeName")` beats the userland dependency map in both the resolver and the structural validator, and nothing refuses the collision (`FrameworkInstanceRegistry`). That is why `GlobalUnitOfWorkEngineAccessor`'s docblock keeps the engine off the container. Check: register on the container only what userland injects; internal plumbing reaches its consumers through a returned handle, a constructor, or the module's own facade. Why it bites: an internal class registered as `ListenerRegistry` silently replaces a userland class of the same name wherever it is injected.
+
+## 77. Dev places classes by name, unexported ones included; a build places only exported ones
+
+In dev the dependency map indexes every top-level named class, exported or not (`DependencyMapCompiler`, `ClassMetadata.exportKind` records `"none"`), and the validator places a constructor by its `.name`; a compiled build's class registry holds only exported classes and places by identity. Check: a new boot-time validation seam that takes class references (extra validation roots, a discovery list) refuses `exportKind === "none"` in dev too, with the same message a build gives. Why it bites: the class passes every dev boot and fails only in production.
+
+## 78. A headless kernel has no framework modules
+
+`SystemKernel` defaults `frameworkModules` to `[]`, and `KernelBoot.test.ts` / `FrameworkModuleBootLifecycle.test.ts` boot kernels that way, some with compiled artefacts whose class registry is empty. Resolving an unregistered framework class there auto-wires it with no arguments (dev) or throws "Cannot resolve class … from the compiled class registry" (compiled). Check: kernel code that reaches a framework module's service guards with `container.has(Token)` and states its fallback, as the kernel's other framework-service reads do. Why it bites: an unguarded resolve crashes the headless boots, or quietly builds an empty instance that drops whatever the boot hands it.
+
+## 79. `DatabaseFrameworkModule.boot()` returns early unless the boot check ran
+
+`boot()` returns before its later steps when `register()` failed, and again when the boot-check report is not `checked` — which it is not under `bootCheck: 'off'`, the default of every test fixture (`DatabaseFixtureDefaults`). Check: wiring that must exist on every boot goes in `register()` (or at the very top of `boot()`, before any return). Why it bites: wiring placed after the check exists in production and never in the feature tier, so the suite passes over a path production takes.
+
+## 80. `DomainPurityBoundary`'s non-vacuity check names a file through `DomainEvent`
+
+`Domain/tests/Unit/DomainPurityBoundary.test.ts` lists the specifiers Domain may import AND asserts, to prove its scan sees outside imports, that the list includes `@voltis/modules/DateTime/Clock` — imported only by `DomainEvent.ts`. Check: a change to what `DomainEvent` imports retargets that assertion in the same change, and admitting a new specifier pins what that file itself imports. Why it bites: moving `DomainEvent`'s clock read elsewhere turns the non-vacuity check red although Domain stayed pure.
+
+## 81. The e2e build smoke runs without a database by design
+
+`apps/example-app/scripts/e2e-build-smoke-test.ts` boots the minified example-app with no database (the example-app README says so), so a demo that needs Postgres cannot be checked there. Check: extend the smoke with database-free paths only, and verify database-backed demos against `voltis_dev` by hand or on the live tier through a composed live-app boot. Why it bites: a plan whose verification puts a database-backed demo in the e2e smoke has a step that cannot pass.
+
+## 82. The lists of the bases that carry the commit methods
+
+The application bases with the unit-of-work methods are enumerated in several places that must move together: `UnitOfWorkGatewayBoundary.test.ts` (`BASE_PATHS`), `Application/tests/Integration/CommitMethods.test.ts` (`BASES`), `ApplicationBases.types.test.ts`'s title, `UnitOfWorkGateway`'s docblock, the Database `CLAUDE.md`'s gateway bullet, the architecture and userland-structure rules, and the docs (`application-layer.md`, `controllers.md`, `middleware.md`, `database/orm/index.md`). Check: a new base class, or a method added to every base, updates each list in the same change. Why it bites: the lists are green when stale, so a base outside them goes unguarded and the docs say "every base" of a set that grew.
+
+## 83. Framework modules see one instance across boots
+
+`System/FrameworkModules.ts` constructs each framework module once, at import, and every `Application` boot in the process reuses those instances. Check: per-boot services are built inside `register()`, never in a constructor or a field initialiser, and `shutdown()` reaches the services it tears down through the container it is given, not a field another boot may have overwritten. Why it bites: two apps in one process (tests, embedded hosts) share the field, so one app's shutdown closes the other's service.
 
 ---
 

@@ -5,7 +5,7 @@ Voltis is built as a modular TypeScript framework.
 ## Core structure
 - All framework source code lives under `src/modules`
 - Each framework concern belongs to its own module
-- Examples of modules: `Http`, `Database`, `Config`, `Domain`, `Application`, `Security`, `Server`, `System`, `Utilities`
+- Examples of modules: `Http`, `Database`, `Config`, `Domain`, `Application`, `Events`, `Security`, `Server`, `System`, `Utilities`
 - Do not place unrelated framework concerns into the wrong module
 - Prefer extending an existing module before creating a new one, unless the concern is clearly separate
 
@@ -23,6 +23,7 @@ Voltis is built as a modular TypeScript framework.
 - `Database` contains database abstractions, migrations, and persistence-related concerns
 - `Domain` contains the domain layer's pure bases (`Entity`, `AggregateRoot`, `ValueObject`, `DomainEvent`, `Identity`), exported via `voltis/domain`: no IO, and nothing from the persistence layer
 - `Application` contains the application layer's bases, `Service` (application services) and `Handler` (action and query handlers), exported via `voltis/application`: constructor-free classes whose protected `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` reach the calling scope's unit of work through `UnitOfWorkGateway`, as `Controller`, `Middleware` and `Command` do (a command called in-process has a scope, and so a unit of work, of its own, while belonging to its caller's request when called from inside one — its caller's objects stay readable in it, but one the caller's unit of work tracks is staged only there — unless it declares `runsInRequestScope = false`, which runs it outside any scope). It also exports the types application code is written against, `TransactionalOptions` and `AggregateRepositoryContract` (which a module's repository contract in `Application/Contracts/` extends): both are declared by the Database module and re-exported type-only, since Database cannot import Application. It is the application LAYER, not the System module's `Application` class, which boots the app
+- `Events` contains the in-process event system, exported via `voltis/events`: the `DispatchableEvent` root every event extends, the `EventDispatcher` (also behind the `Events` facade and the `events()` helper) that delivers an event to its listeners one at a time and awaits each, and the listener registry, filled at boot and fixed after. It never imports Database
 - `Security` contains hashing, encryption, and security-specific utilities
 - `Utilities` contains userland-facing, module-agnostic value primitives (`Result`, `ByteSize`), exported via `voltis/utilities` — see the section below
 
