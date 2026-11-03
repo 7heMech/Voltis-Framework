@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 import { Handler } from "@voltis/modules/Application/Handler";
 import { Listener } from "@voltis/modules/Application/Listener";
 import { Service } from "@voltis/modules/Application/Service";
@@ -13,6 +14,10 @@ import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/Table
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
+import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
+import { Events } from "@voltis/modules/Events/Events";
+import { hasGlobalEventDispatcher, resetGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -23,7 +28,11 @@ import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeO
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
@@ -90,13 +99,19 @@ class NoteListener extends Listener {}
 
 class NoteSubscriber extends Subscriber {}
 
+class NoteArchivedEvent extends ApplicationEvent {}
+
+class NoteRewritten extends DomainEvent {}
+
 /**
- * The five methods as these cases call them. `protected` is a
- * compile-time rule, pinned by the types test beside this one; these
- * cases pin what each method does when it runs.
+ * The methods as these cases call them: the five unit-of-work methods
+ * and `dispatch()`. `protected` is a compile-time rule, pinned by the
+ * types test beside this one; these cases pin what each method does
+ * when it runs.
  */
 type UnitOfWorkMethods = {
-    commit(): Promise<void>;
+    commit(options?: CommitOptions): Promise<void>;
+    dispatch(event: DispatchableEvent): Promise<void>;
     transactional<ResultType>(work: () => Promise<ResultType>, options?: TransactionalOptions<ResultType>): Promise<ResultType>;
     discard(): void;
     afterCommit(callback: () => void | Promise<void>): void;
@@ -115,9 +130,10 @@ const BASES: readonly (readonly [string, () => UnitOfWorkMethods])[] = [
 
 const boundDatabases: FakeOrmDatabase[] = [];
 
-function bindDatabase(): FakeOrmDatabase
+function bindDatabase(registerListeners?: (events: EventRegistrar) => void): FakeOrmDatabase
 {
-    const database = FakeOrmDatabase.bind().hold("notes", [{ id: 1, body: "stored" }]);
+    const database = FakeOrmDatabase.bind(registerListeners === undefined ? {} : { registerListeners: registerListeners })
+        .hold("notes", [{ id: 1, body: "stored" }]);
 
     boundDatabases.push(database);
 
@@ -286,6 +302,94 @@ describe.each(BASES)("%s's unit-of-work methods", (_baseName, makeBase) => {
 
         expect(refusal).toBeInstanceOf(UnitOfWorkUnavailableError);
         expect([(refusal as UnitOfWorkUnavailableError).reason, (refusal as UnitOfWorkUnavailableError).operation]).toEqual(["no-scope", "afterCommit()"]);
+    });
+});
+
+describe.each(BASES)("%s's event methods", (_baseName, makeBase) => {
+    afterEach(() =>
+    {
+        resetGlobalEventDispatcher();
+    });
+
+    test("dispatch() with no application booted delivers to nobody and checks nothing, so a class's unit test needs no events wiring", async () => {
+        const base = makeBase();
+
+        // Neither throws: not even the domain event is refused, as nothing is bound to refuse it.
+        await base.dispatch(new NoteArchivedEvent());
+        await base.dispatch(new NoteRewritten());
+
+        expect(hasGlobalEventDispatcher()).toBe(false);
+    });
+
+    test("dispatch() reaches the bound dispatcher's listeners, and a domain event is refused there", async () => {
+        const heard: string[] = [];
+
+        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) => events.listen(NoteArchivedEvent, () =>
+        {
+            heard.push("listener");
+        })));
+
+        const base = makeBase();
+
+        await base.dispatch(new NoteArchivedEvent());
+        await FailureCapture.rejection(() => base.dispatch(new NoteRewritten()), DomainEventDispatchError);
+
+        expect(heard).toEqual(["listener"]);
+    });
+
+    test("commit({ events }) delivers the declared events once the writes stand, and refuses a domain event in them before any SQL", async () => {
+        const heard: string[] = [];
+        const database = bindDatabase((events) => events.listen(NoteArchivedEvent, () =>
+        {
+            heard.push(`listener after ${database.writeStatements().length} write(s)`);
+        }));
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "new" }));
+            await makeBase().commit({ events: [new NoteArchivedEvent()] });
+
+            repository.stage(repository.make({ body: "refused" }));
+            await FailureCapture.rejection(() => makeBase().commit({ events: [new NoteRewritten() as never] }), DomainEventDispatchError);
+        });
+
+        expect(heard).toEqual(["listener after 1 write(s)"]);
+        expect(database.writeStatements()).toHaveLength(1);
+    });
+
+    test("commit({ events }) outside any request scope writes nothing and dispatches the declared events at once", async () => {
+        resetGlobalUnitOfWorkEngine();
+        resetGlobalDatabaseManager();
+
+        const heard: string[] = [];
+
+        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) => events.listen(NoteArchivedEvent, () =>
+        {
+            heard.push("listener");
+        })));
+
+        await makeBase().commit({ events: [new NoteArchivedEvent()] });
+        await makeBase().commit({ events: () => [new NoteArchivedEvent()] });
+
+        expect(heard).toEqual(["listener", "listener"]);
+    });
+
+    test("transactional(work, { events }) delivers its events after the COMMIT, with what work returned", async () => {
+        const heard: string[] = [];
+        const database = bindDatabase((events) => events.listen(NoteArchivedEvent, () =>
+        {
+            heard.push(`listener after ${transactionShapeOf(database).join(", ")}`);
+        }));
+
+        await runInTestRequestScope(async () =>
+        {
+            const result = await makeBase().transactional(async () => 7, { events: (count) => Array.from({ length: count === 7 ? 1 : 0 }, () => new NoteArchivedEvent()) });
+
+            expect(result).toBe(7);
+        });
+
+        expect(heard).toEqual(["listener after begin, commit"]);
     });
 });
 

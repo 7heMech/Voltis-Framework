@@ -9,6 +9,9 @@ import {
     userlandSharedModuleFileGlob,
 } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
+import { ClassRegistryEmitter } from "@voltis/modules/Container/MapCompilation/ClassRegistryEmitter";
+import { compareByCodeUnits } from "@voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
+import { createTestClassMetadata, createTestDependencyMap } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 async function writeFixtureFile(absolutePath: string, contents: string = ""): Promise<void>
 {
@@ -187,6 +190,65 @@ describe("ModuleDiscoverer", () => {
 
             expect(discovered).toHaveLength(1);
             expect(discovered[0]?.relativePath).toBe("modules/Billing/BillingModule.ts");
+        });
+    });
+
+    describe("discover — the order modules come back in", () => {
+        // Modules register, run their events() hooks and boot in this
+        // order, so it decides the order listeners from different modules
+        // run in: development and a build must agree on it.
+        const MIXED_CASE_MODULE_FILES = [
+            "modules/alpha/alphaModule.ts",
+            "modules/Zeta/ZetaModule.ts",
+            "shared/SharedModule.ts",
+            "modules/Beta/BetaModule.ts",
+        ];
+
+        test("the filesystem scan sorts the files it finds by code unit — upper case first — whatever order the filesystem yields them in", async () => {
+            for (const moduleFile of MIXED_CASE_MODULE_FILES)
+            {
+                await writeFixtureFile(joinPath(tempBasePath, moduleFile));
+            }
+
+            const discovered = await new ModuleDiscoverer().discover(tempBasePath);
+
+            expect(discovered.map((file) => file.relativePath)).toEqual([
+                "modules/Beta/BetaModule.ts",
+                "modules/Zeta/ZetaModule.ts",
+                "modules/alpha/alphaModule.ts",
+                "shared/SharedModule.ts",
+            ]);
+        });
+
+        test("the scan's order is the order a build writes its module entries in, so modules boot in one order in development and in a build", async () => {
+            for (const moduleFile of MIXED_CASE_MODULE_FILES)
+            {
+                await writeFixtureFile(joinPath(tempBasePath, moduleFile));
+            }
+
+            const moduleMetadata = MIXED_CASE_MODULE_FILES.map((moduleFile) => createTestClassMetadata({
+                className: moduleFile.split("/").at(-1)!.replace(".ts", ""),
+                filePath: moduleFile,
+            }));
+            const { dependencyMap } = createTestDependencyMap(moduleMetadata);
+            const registryText = new ClassRegistryEmitter().buildRegistryFileText(
+                { basePath: tempBasePath, dependencyMap: dependencyMap, exportedClassKeys: new Set(moduleMetadata.map((metadata) => metadata.classKey)) },
+                "storage/framework/cache/class-registry.generated.ts"
+            );
+            const emittedOrder = [...registryText.matchAll(/sourceFilePath: "([^"]+)"/g)].map((match) => match[1]);
+
+            const discovered = await new ModuleDiscoverer().discover(tempBasePath);
+
+            expect(emittedOrder).toEqual(MIXED_CASE_MODULE_FILES.toSorted(compareByCodeUnits));
+            expect(discovered.map((file) => file.relativePath)).toEqual(emittedOrder);
+        });
+
+        test("with a compiled registry, the registry's order is kept as the build wrote it", async () => {
+            const registryOrder = ["modules/Beta/BetaModule.ts", "modules/alpha/alphaModule.ts"];
+
+            const discovered = await new ModuleDiscoverer().discover(tempBasePath, makeRegistry(registryOrder));
+
+            expect(discovered.map((file) => file.relativePath)).toEqual(registryOrder);
         });
     });
 

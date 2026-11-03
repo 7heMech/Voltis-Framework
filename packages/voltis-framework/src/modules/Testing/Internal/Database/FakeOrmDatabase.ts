@@ -1,5 +1,6 @@
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
@@ -174,6 +175,12 @@ export class FakeOrmDatabase
     public readonly manager: DatabaseManager;
     public readonly engine: UnitOfWorkEngine;
 
+    /**
+     * The container the fake's manager and its listener classes resolve
+     * from, for a suite that binds a listener's dependencies.
+     */
+    public readonly container: ServiceContainer;
+
     private readonly database: FakeDatabase;
     private readonly heldRows: Map<string, DatabaseRow[]> = new Map();
     private readonly insertedRows: FakeOrmInsertedRow[] = [];
@@ -211,6 +218,7 @@ export class FakeOrmDatabase
         });
         this.manager = this.database.manager;
         this.engine = this.database.engine;
+        this.container = this.database.container;
     }
 
     /**

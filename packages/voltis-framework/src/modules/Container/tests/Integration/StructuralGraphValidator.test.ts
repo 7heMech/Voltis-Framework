@@ -1,10 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
+import { UnplaceableRootClassError } from "@voltis/modules/Container/Errors/UnplaceableRootClassError";
 import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -47,6 +49,7 @@ function buildValidator(options: {
     readonly frameworkInstanceRegistry?: FrameworkInstanceRegistry;
     readonly frameworkFactoryRegistrationBook?: FrameworkFactoryRegistrationBook;
     readonly compiledClassRegistry?: CompiledClassRegistry;
+    readonly additionalRootConstructors?: readonly ServiceConstructor[];
 }): StructuralGraphValidator
 {
     const artefacts = createTestDependencyMap(options.classMetadataEntries);
@@ -61,6 +64,9 @@ function buildValidator(options: {
             : {}),
         ...(options.compiledClassRegistry !== undefined
             ? { compiledClassRegistry: options.compiledClassRegistry }
+            : {}),
+        ...(options.additionalRootConstructors !== undefined
+            ? { additionalRootConstructors: options.additionalRootConstructors }
             : {}),
     });
 }
@@ -819,6 +825,164 @@ describe("StructuralGraphValidator", () => {
             });
 
             expect(() => validator.validate()).not.toThrow();
+        });
+    });
+
+    describe("roots no binding names — the event listeners and subscribers the modules registered", () => {
+        // The container resolves a listener class for each dispatch though
+        // no binding names it, so the kernel hands every registered listener
+        // and subscriber class to validation as a root of its own: a wiring
+        // error below one fails the boot, as one below a binding does.
+        class SendWelcomeEmail {}
+
+        const mailerTakingListener = (): ReturnType<typeof createTestClassMetadata> => createTestClassMetadata({
+            className: "SendWelcomeEmail",
+            constructorParameters: [createTestParameterMetadata({ name: "mailer", declaredTypeName: "MailerInterface" })],
+        });
+
+        test("a dependency nothing binds below a root fails the validation, naming the root and the parameter", () => {
+            const validator = buildValidator({
+                classMetadataEntries: [mailerTakingListener()],
+                bindingRegistry: new BindingRegistry(),
+                additionalRootConstructors: [SendWelcomeEmail],
+            });
+
+            expect(() => validator.validate()).toThrow(
+                "Class 'SendWelcomeEmail' (modules/test/SendWelcomeEmail.ts#SendWelcomeEmail) has an unresolvable constructor parameter 'mailer: MailerInterface'."
+            );
+        });
+
+        test("the same class, handed over as no root, is never walked: only what is reached from a root is checked", () => {
+            const validator = buildValidator({
+                classMetadataEntries: [mailerTakingListener()],
+                bindingRegistry: new BindingRegistry(),
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("a root whose dependencies are all bound passes, and one a binding also names is walked once", () => {
+            const bindingRegistry = new BindingRegistry();
+
+            registerClassBinding(bindingRegistry, "MailerInterface", RootServiceClass, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, SendWelcomeEmail, SendWelcomeEmail, Lifetime.TRANSIENT);
+
+            const validator = buildValidator({
+                classMetadataEntries: [mailerTakingListener(), createTestClassMetadata({ className: "RootServiceClass" })],
+                bindingRegistry: bindingRegistry,
+                additionalRootConstructors: [SendWelcomeEmail, SendWelcomeEmail],
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("a root the scan never saw — declared outside modules/ and shared/ — fails as not-found, named by its displayName", () => {
+            class UnscannedListener
+            {
+                public static readonly displayName: string = "AuditSignIns";
+            }
+
+            const validator = buildValidator({
+                classMetadataEntries: [],
+                bindingRegistry: new BindingRegistry(),
+                additionalRootConstructors: [UnscannedListener],
+            });
+
+            let refusal: unknown = null;
+
+            try
+            {
+                validator.validate();
+            }
+            catch (thrown)
+            {
+                refusal = thrown;
+            }
+
+            expect(refusal).toBeInstanceOf(UnplaceableRootClassError);
+            expect([(refusal as UnplaceableRootClassError).reason, (refusal as UnplaceableRootClassError).className]).toEqual(["not-found", "AuditSignIns"]);
+            expect((refusal as Error).message).toContain("the container knows no class it could be among those scanned from modules/ and shared/");
+        });
+
+        test("a root its file does not export fails as not-exported, since a production build would not register it", () => {
+            class HiddenListener {}
+
+            const validator = buildValidator({
+                classMetadataEntries: [createTestClassMetadata({ className: "HiddenListener", exportKind: ClassExportKind.NONE })],
+                bindingRegistry: new BindingRegistry(),
+                additionalRootConstructors: [HiddenListener],
+            });
+
+            let refusal: unknown = null;
+
+            try
+            {
+                validator.validate();
+            }
+            catch (thrown)
+            {
+                refusal = thrown;
+            }
+
+            expect(refusal).toBeInstanceOf(UnplaceableRootClassError);
+            expect((refusal as UnplaceableRootClassError).reason).toBe("not-exported");
+            expect((refusal as Error).message).toBe(
+                "'HiddenListener' is resolved by the container at runtime, as an event listener or subscriber is, so the " +
+                "boot checks its dependencies, but its file does not export it, so a production build would not register " +
+                "it. Declare it as `export class HiddenListener` in a file under modules/ or shared/."
+            );
+        });
+
+        test("in a compiled build, a root is placed by identity, so a minified name still finds it, and the error names the declared class", () => {
+            const minifiedListener = class {};
+
+            Object.defineProperty(minifiedListener, "name", { value: "a" });
+
+            const listenerMetadata = mailerTakingListener();
+            const validator = buildValidator({
+                classMetadataEntries: [listenerMetadata],
+                bindingRegistry: new BindingRegistry(),
+                additionalRootConstructors: [minifiedListener],
+                compiledClassRegistry: {
+                    byClassKey: new Map([[listenerMetadata.classKey, minifiedListener]]),
+                    byConstructor: new Map([[minifiedListener, listenerMetadata.classKey]]),
+                    moduleEntries: [],
+                },
+            });
+
+            expect(() => validator.validate()).toThrow("Class 'SendWelcomeEmail'");
+        });
+
+        test("in a compiled build, a root the build did not register fails as not-found, whatever its name", () => {
+            const unregisteredListener = class SendWelcomeEmail {};
+            const validator = buildValidator({
+                classMetadataEntries: [mailerTakingListener()],
+                bindingRegistry: new BindingRegistry(),
+                additionalRootConstructors: [unregisteredListener],
+                compiledClassRegistry: { byClassKey: new Map(), byConstructor: new Map(), moduleEntries: [] },
+            });
+
+            expect(() => validator.validate()).toThrow(UnplaceableRootClassError);
+        });
+
+        test("a root whose name several scanned classes share fails as ambiguous, naming bindings and listeners alike", () => {
+            const validator = buildValidator({
+                classMetadataEntries: [
+                    createTestClassMetadata({ className: "SendWelcomeEmail", classKey: "modules/Users/SendWelcomeEmail.ts#SendWelcomeEmail" }),
+                    createTestClassMetadata({ className: "SendWelcomeEmail", classKey: "modules/Teams/SendWelcomeEmail.ts#SendWelcomeEmail" }),
+                ],
+                bindingRegistry: new BindingRegistry(),
+                additionalRootConstructors: [SendWelcomeEmail],
+            });
+
+            expect(() => validator.validate()).toThrow("cannot tell which of them a binding or a registered listener means");
+        });
+
+        test("ServiceContainer.validateGraph() hands its additionalRootConstructors to the validation", () => {
+            const container = createTestServiceContainerWith({ classMetadataEntries: [mailerTakingListener()] });
+
+            expect(() => container.validateGraph()).not.toThrow();
+            expect(() => container.validateGraph({ additionalRootConstructors: [SendWelcomeEmail] })).toThrow("'mailer: MailerInterface'");
         });
     });
 

@@ -25,6 +25,9 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
+import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { Events } from "@voltis/modules/Events/Events";
+import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
@@ -393,6 +396,45 @@ describe("DatabaseFrameworkModule integration", () => {
             expect(container.has("UnitOfWorkEngine")).toBe(false);
             // The control: the module's registrations are visible this way.
             expect(container.has(DatabaseManager)).toBe(true);
+        });
+
+        test("register() connects the unit of work to the Events module's dispatcher, through its facade, once", () => {
+            registeredModule(NO_DATABASE_CONFIG);
+
+            // The one connection is taken: a second, from anywhere, is refused,
+            // so nothing but the unit of work can release a domain event.
+            let refusal: unknown = null;
+
+            try
+            {
+                Events.current().connectUnitOfWork();
+            }
+            catch (thrown)
+            {
+                refusal = thrown;
+            }
+
+            expect(refusal).toBeInstanceOf(EventDispatcherWiringError);
+            expect((refusal as EventDispatcherWiringError).reason).toBe("unit-of-work-already-connected");
+        });
+
+        test("register() without the Events module registered first fails loud, naming the Events facade, and binds no engine", () => {
+            installDatabaseConfig(NO_DATABASE_CONFIG);
+
+            let refusal: unknown = null;
+
+            try
+            {
+                new DatabaseFrameworkModule().register(createTestServiceContainer());
+            }
+            catch (thrown)
+            {
+                refusal = thrown;
+            }
+
+            expect(refusal).toBeInstanceOf(GlobalServiceNotBoundError);
+            expect((refusal as Error).message).toContain("Events.* / events() / EventDispatcher");
+            expect(hasGlobalUnitOfWorkEngine()).toBe(false);
         });
 
         test("an invalid orm block fails register() before either slot is bound", () => {

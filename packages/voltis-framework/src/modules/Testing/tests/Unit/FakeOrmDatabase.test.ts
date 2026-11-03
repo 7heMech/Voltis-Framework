@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
+import { Listener } from "@voltis/modules/Application/Listener";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
@@ -68,6 +69,37 @@ describe("FakeOrmDatabase", () => {
         await runInTestRequestScope(async () => await database.engine.commit({ events: [new OrderReportedEvent()] }));
 
         expect(heard).toEqual(["listener"]);
+    });
+
+    test("a listener class resolves from the container the fake exposes, so a suite binds the listener's dependencies there", async () => {
+        class OrderReportedEvent extends ApplicationEvent {}
+
+        class ReportTrail
+        {
+            public readonly entries: string[] = [];
+        }
+
+        class RecordReports extends Listener
+        {
+            public constructor(private readonly trail: ReportTrail)
+            {
+                super();
+            }
+
+            public handle(_event: OrderReportedEvent): void
+            {
+                this.trail.entries.push("recorded");
+            }
+        }
+
+        const trail = new ReportTrail();
+        const database = bindDatabase({ registerListeners: (events) => events.listen(OrderReportedEvent, RecordReports) });
+
+        database.container.bindFactory(RecordReports, () => new RecordReports(trail));
+
+        await runInTestRequestScope(async () => await database.engine.commit({ events: [new OrderReportedEvent()] }));
+
+        expect(trail.entries).toEqual(["recorded"]);
     });
 
     test("a select answers the rows its first key comparison finds — one key or a list — and every held row without one", async () => {

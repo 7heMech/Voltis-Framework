@@ -1,0 +1,590 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
+import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
+import { Events } from "@voltis/modules/Events/Events";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import {
+    Basket,
+    BasketCreated,
+    BasketRenamed,
+    BasketReportedEvent,
+    BasketRepository,
+} from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
+import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+/**
+ * Events declared on `commit({ events })` and on
+ * `transactional(work, { events })`, delivered once the commit or the
+ * transaction stands: behind the commit's callbacks and its domain
+ * events, or behind the hooks the transaction's work queued. A declared
+ * array is copied as the commit is planned, and a function is called
+ * once the writes stand, in the committing code's frame, where an id the
+ * database assigned is set. A rollback drops them; a commit whose
+ * outcome is unknown drops them uncalled; a domain event or a non-event
+ * in an array is refused before any SQL. Outside any request scope
+ * nothing is written, and the events are dispatched at once.
+ */
+
+class ReportSentEvent extends ApplicationEvent
+{
+    public constructor(public readonly reportName: string)
+    {
+        super();
+    }
+}
+
+const boundDatabases: FakeOrmDatabase[] = [];
+const loggerRestorers: (() => void)[] = [];
+
+type BoundWorld = {
+    readonly database: FakeOrmDatabase;
+    readonly recorder: EventRecorder;
+    readonly transport: CapturingTransport;
+};
+
+/**
+ * A fake holding basket 1 ("weekly"), whose dispatcher's listeners
+ * record basket events and reports, each delivery noting the statements
+ * the fake had run by then.
+ */
+function bindWorld(): BoundWorld
+{
+    const { transport, restore } = installCapturingLogger();
+
+    loggerRestorers.push(restore);
+
+    let database: FakeOrmDatabase | null = null;
+    const recorder = new EventRecorder({ observe: () => `after ${statementsSentBy(database!).join(", ") || "nothing"}` });
+
+    database = FakeOrmDatabase.bind({
+        registerListeners: (events) =>
+        {
+            events.listen(BasketCreated, recorder.listenerFor("created"));
+            events.listen(BasketRenamed, recorder.listenerFor("renamed"));
+            events.listen(BasketReportedEvent, recorder.listenerFor("reported"));
+            events.listen(ReportSentEvent, recorder.listenerFor("sent"));
+        },
+    })
+        .hold("baskets", [{ id: 1, label: "weekly", deleted_at: null }])
+        .hold("basket_items", []);
+
+    boundDatabases.push(database);
+
+    return { database: database, recorder: recorder, transport: transport };
+}
+
+/** Every statement the fake has run but its reads, by its leading words. */
+function statementsSentBy(database: FakeOrmDatabase): readonly string[]
+{
+    return database.statements()
+        .map((statement) => statement.text)
+        .filter((statementText) => statementText.startsWith("select ") === false)
+        .map((statementText) => statementText.split(" ").slice(0, 3).join(" ").replaceAll('"', ""));
+}
+
+/** The event counts the lost-commit warnings logged so far report as dropped. */
+async function droppedEventCountsLogged(transport: CapturingTransport): Promise<readonly number[]>
+{
+    await log().flush();
+
+    return transport.records()
+        .filter((record) => record.level === LogLevel.WARN)
+        .map((record) => record.context as { readonly droppedEventCount?: number })
+        .filter((context) => context.droppedEventCount !== undefined)
+        .map((context) => context.droppedEventCount!);
+}
+
+/** The basket ids the reports delivered carry, in order. */
+function reportedBasketIds(recorder: EventRecorder): readonly number[]
+{
+    return recorder.events()
+        .filter((event): event is BasketReportedEvent => event instanceof BasketReportedEvent)
+        .map((event) => event.basketId);
+}
+
+afterEach(async () =>
+{
+    for (const database of boundDatabases.splice(0))
+    {
+        await database.release();
+    }
+
+    for (const restore of loggerRestorers.splice(0))
+    {
+        restore();
+    }
+
+    resetFrameworkGlobals();
+});
+
+describe("commit({ events }) delivers its events once the commit stands, in each shape it takes", () => {
+    test("a lone INSERT: the declared events follow the domain events, and a function reads the id the database assigned", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const basket = Basket.create("fresh");
+
+            new BasketRepository().stage(basket);
+            await database.engine.commit({ events: () => [new BasketReportedEvent(basket.getId())] });
+        });
+
+        expect(recorder.deliveries().map((delivery) => [delivery.listenerLabel, delivery.observation])).toEqual([
+            ["created", "after insert into baskets"],
+            ["reported", "after insert into baskets"],
+        ]);
+        expect(reportedBasketIds(recorder)).toEqual([101]);
+    });
+
+    test("a commit in its own transaction: after its COMMIT", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("monthly");
+            basket.addItem(3);
+            repository.stage(basket);
+            await database.engine.commit({ events: [new BasketReportedEvent(1)] });
+        });
+
+        expect(recorder.deliveries().map((delivery) => [delivery.listenerLabel, delivery.observation, delivery.insideOpenTransaction])).toEqual([
+            ["renamed", "after begin, insert into basket_items, update baskets set, commit", false],
+            ["reported", "after begin, insert into basket_items, update baskets set, commit", false],
+        ]);
+    });
+
+    test("a flush inside transactional(): held until the outermost COMMIT", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+
+            await database.engine.transactional(async () =>
+            {
+                const basket = await repository.findOrFail(1);
+
+                basket.rename("monthly");
+                repository.stage(basket);
+                await database.engine.commit({ events: [new BasketReportedEvent(1)] });
+                recorder.note("the flush returned");
+            });
+        });
+
+        expect(recorder.timeline()).toEqual(["the flush returned", "renamed: BasketRenamed", "reported: BasketReportedEvent"]);
+        expect(recorder.deliveries().map((delivery) => delivery.insideOpenTransaction)).toEqual([false, false]);
+    });
+
+    test("nothing to write, outside a transaction: delivered at once, with no statement sent", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.commit({ events: [new ReportSentEvent("daily")] });
+        });
+
+        expect(recorder.deliveries().map((delivery) => [delivery.listenerLabel, delivery.observation])).toEqual([["sent", "after nothing"]]);
+    });
+
+    test("nothing to write inside a transaction: held until its COMMIT", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await database.engine.commit({ events: [new ReportSentEvent("daily")] });
+                recorder.note("the commit returned");
+            });
+        });
+
+        expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
+        expect(recorder.deliveries()[0]!.observation).toBe("after begin, commit");
+    });
+
+    test("a declared array is copied as the commit is planned: an event the caller adds while the statement runs is not delivered", async () => {
+        const { database, recorder } = bindWorld();
+        const declared: DispatchableEvent[] = [new ReportSentEvent("planned")];
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("monthly");
+            repository.stage(basket);
+            database.whileAnsweringNextStatementContaining("update", () =>
+            {
+                declared.push(new ReportSentEvent("added later"));
+                declared.shift();
+            });
+            await database.engine.commit({ events: declared });
+        });
+
+        expect(recorder.events().filter((event) => event instanceof ReportSentEvent).map((event) => (event as ReportSentEvent).reportName)).toEqual(["planned"]);
+    });
+
+    test("a declared function is called once, after the writes stand, in the committing code's frame", async () => {
+        const { database, recorder } = bindWorld();
+        const calls: { readonly frame: RequestScopeFrame | null; readonly statements: readonly string[] }[] = [];
+        let committingFrame: RequestScopeFrame | null = null;
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            committingFrame = RequestScope.currentFrame();
+            basket.rename("monthly");
+            repository.stage(basket);
+            await database.engine.commit({
+                events: () =>
+                {
+                    calls.push({ frame: RequestScope.currentFrame(), statements: statementsSentBy(database) });
+
+                    return [new ReportSentEvent("after the write")];
+                },
+            });
+        });
+
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.frame).toBe(committingFrame!);
+        expect(calls[0]!.statements).toEqual(["update baskets set"]);
+        expect(recorder.timeline()).toEqual(["renamed: BasketRenamed", "sent: ReportSentEvent"]);
+    });
+
+    test("a savepoint's rollback drops the events declared on a flush inside it, and the outer COMMIT delivers the rest", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+                {
+                    await database.engine.commit({ events: [new ReportSentEvent("rolled back")] });
+                    throw new Error("the savepoint rolls back");
+                }));
+
+                await database.engine.commit({ events: [new ReportSentEvent("kept")] });
+            });
+        });
+
+        expect(recorder.events().map((event) => (event as ReportSentEvent).reportName)).toEqual(["kept"]);
+    });
+
+    test("a COMMIT sent and lost: a declared array is dropped and counted, and a declared function is never called", async () => {
+        const { database, recorder, transport } = bindWorld();
+        let functionCalls = 0;
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.addItem(2);
+            basket.rename("monthly");
+            repository.stage(basket);
+            database.failNextStatementContaining("commit", new ConnectionLostError("the fake database", "the connection dropped"));
+            await FailureCapture.rejection(
+                async () => await database.engine.commit({ events: [new ReportSentEvent("one"), new ReportSentEvent("two")] }),
+                ConnectionLostError
+            );
+
+            basket.addItem(4);
+            repository.stage(basket);
+            database.failNextStatementContaining("commit", new ConnectionLostError("the fake database", "the connection dropped"));
+            await FailureCapture.rejection(async () => await database.engine.commit({
+                events: () =>
+                {
+                    functionCalls += 1;
+
+                    return [new ReportSentEvent("never")];
+                },
+            }), ConnectionLostError);
+        });
+
+        expect(recorder.deliveries()).toEqual([]);
+        expect(functionCalls).toBe(0);
+        // The first commit drops its domain event and both declared
+        // events; the second has no domain event left and a function,
+        // which counts as none.
+        expect(await droppedEventCountsLogged(transport)).toEqual([3, 0]);
+    });
+
+    test("a commit that fails never calls its declared function and delivers nothing", async () => {
+        const { database, recorder } = bindWorld();
+        let functionCalls = 0;
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("monthly");
+            repository.stage(basket);
+            database.answerNoRowsToNextStatementContaining("update");
+            await FailureCapture.rejection(async () => await database.engine.commit({
+                events: () =>
+                {
+                    functionCalls += 1;
+
+                    return [new ReportSentEvent("never")];
+                },
+            }), StaleEntityError);
+        });
+
+        expect(functionCalls).toBe(0);
+        expect(recorder.deliveries()).toEqual([]);
+    });
+});
+
+describe("what a commit or a transaction refuses to declare, before any SQL", () => {
+    test("commit() refuses a domain event in its array, writing nothing, and the staged write waits for the next commit", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("monthly");
+            repository.stage(basket);
+
+            const refusal = await FailureCapture.rejection(
+                async () => await database.engine.commit({ events: [new ReportSentEvent("fine"), new BasketRenamed("forged")] }),
+                DomainEventDispatchError
+            );
+
+            expect(refusal.message).toContain("BasketRenamed");
+            expect(database.writeStatements()).toEqual([]);
+
+            await database.engine.commit();
+        });
+
+        // The refused commit's array is gone with it; the domain event the
+        // basket recorded is released by the commit that wrote it.
+        expect(recorder.timeline()).toEqual(["renamed: BasketRenamed"]);
+        expect(database.writeStatements()).toHaveLength(1);
+    });
+
+    test("commit() refuses something that is not an event, naming what it was", async () => {
+        const { database } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const refusal = await FailureCapture.rejection(
+                // @ts-expect-error — a string where an event goes, as untyped code could pass one.
+                async () => await database.engine.commit({ events: ["UserRegistered"] }),
+                InvalidEventError
+            );
+
+            expect(refusal.message).toContain("this was a string");
+        });
+
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("transactional() refuses a domain event in its array before the transaction opens", async () => {
+        const { database } = bindWorld();
+        let workRan = false;
+
+        await runInTestRequestScope(async () =>
+        {
+            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                workRan = true;
+            }, { events: [new BasketRenamed("forged")] }), DomainEventDispatchError);
+        });
+
+        expect(workRan).toBe(false);
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("transactional() refuses a domain event its function returns before the COMMIT, rolling the work back", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+
+            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                const basket = await repository.findOrFail(1);
+
+                basket.rename("monthly");
+                repository.stage(basket);
+                await database.engine.commit();
+
+                return basket.getId();
+            }, { events: () => [new BasketRenamed("forged")] }), DomainEventDispatchError);
+        });
+
+        expect(statementsSentBy(database)).toEqual([
+            "begin",
+            "savepoint voltis_savepoint_1",
+            "update baskets set",
+            "release savepoint voltis_savepoint_1",
+            "rollback",
+        ]);
+        expect(recorder.deliveries()).toEqual([]);
+    });
+});
+
+describe("transactional(work, { events }) delivers its events after the outermost COMMIT", () => {
+    test("behind the hooks the work queued and the afterCommit option, and a function receives what the work returned", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                database.engine.afterCommit(() =>
+                {
+                    recorder.note("callback the work queued");
+                });
+                await database.engine.commit({ events: [new ReportSentEvent("flush")] });
+
+                return 7;
+            }, {
+                afterCommit: () =>
+                {
+                    recorder.note("afterCommit option");
+                },
+                events: (basketId) => [new BasketReportedEvent(basketId)],
+            });
+        });
+
+        expect(recorder.timeline()).toEqual([
+            "callback the work queued",
+            "sent: ReportSentEvent",
+            "afterCommit option",
+            "reported: BasketReportedEvent",
+        ]);
+        expect(reportedBasketIds(recorder)).toEqual([7]);
+    });
+
+    test("a nested call's events wait for the outermost COMMIT, and a nested call that rolls back drops its own", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await database.engine.transactional(async () => 1, { events: [new BasketReportedEvent(1)] });
+                await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+                {
+                    throw new Error("the nested call fails");
+                }, { events: [new BasketReportedEvent(2)] }));
+
+                expect(recorder.deliveries()).toEqual([]);
+
+                return 3;
+            }, { events: (result) => [new BasketReportedEvent(result)] });
+        });
+
+        expect(reportedBasketIds(recorder)).toEqual([1, 3]);
+    });
+
+    test("a retried call's function is called for each attempt that returns, and only the committing attempt's events are delivered", async () => {
+        const { database, recorder } = bindWorld();
+        let attemptCount = 0;
+
+        database.failNextStatementContaining("commit", new SerializationFailureError(
+            "could not serialize access",
+            { sqlState: "40001", sql: "commit", parameterCount: 0 }
+        ));
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                attemptCount += 1;
+
+                return attemptCount;
+            }, {
+                retries: 1,
+                events: (attempt) => [new BasketReportedEvent(attempt)],
+            });
+        });
+
+        // The first attempt's COMMIT fails with a serialization failure,
+        // after its function queued its event; that attempt's hooks go
+        // with its rollback.
+        expect(attemptCount).toBe(2);
+        expect(statementsSentBy(database)).toEqual(["begin", "commit", "begin", "commit"]);
+        expect(reportedBasketIds(recorder)).toEqual([2]);
+    });
+});
+
+describe("outside any request scope a commit writes nothing, and its declared events are dispatched at once", () => {
+    test("through the engine, to the dispatcher the application bound, an array and a function alike", async () => {
+        const { database } = bindWorld();
+        const appRecorder = new EventRecorder();
+
+        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) =>
+        {
+            events.listen(ReportSentEvent, appRecorder.listenerFor("application listener"));
+        }));
+
+        await database.engine.commit({ events: [new ReportSentEvent("array")] });
+        await database.engine.commit({ events: () => [new ReportSentEvent("function")] });
+
+        expect(appRecorder.events().map((event) => (event as ReportSentEvent).reportName)).toEqual(["array", "function"]);
+        expect(appRecorder.deliveries().map((delivery) => delivery.insideLiveScope)).toEqual([false, false]);
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("through the bases' gateway with no database bound, as in a handler's unit test: to nobody, with nothing booted", async () => {
+        const appRecorder = new EventRecorder();
+
+        await UnitOfWorkGateway.commit({ events: [new ReportSentEvent("unheard")] });
+
+        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) =>
+        {
+            events.listen(ReportSentEvent, appRecorder.listenerFor("application listener"));
+        }));
+
+        await UnitOfWorkGateway.commit({ events: () => [new ReportSentEvent("heard")] });
+
+        expect(appRecorder.events().map((event) => (event as ReportSentEvent).reportName)).toEqual(["heard"]);
+    });
+
+    test("through the engine, a domain event in the array is refused before any event is dispatched", async () => {
+        const { database } = bindWorld();
+        const appRecorder = new EventRecorder();
+
+        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (events) =>
+        {
+            events.listen(ReportSentEvent, appRecorder.listenerFor("application listener"));
+        }));
+
+        await FailureCapture.rejection(
+            async () => await database.engine.commit({ events: [new ReportSentEvent("first"), new BasketRenamed("forged")] }),
+            DomainEventDispatchError
+        );
+
+        expect(appRecorder.deliveries()).toEqual([]);
+    });
+});
