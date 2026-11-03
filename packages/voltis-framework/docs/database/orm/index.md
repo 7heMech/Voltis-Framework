@@ -57,7 +57,7 @@ Application code reaches the unit of work through the commit methods, protected 
 | `afterCommit(callback)` | Queues `callback` to run once the next `commit()` stands — after the real COMMIT when a transaction surrounds that commit |
 | `clear()` | Drops the identity map, so a long loop holds only what it is working on; refused while writes are staged |
 
-Outside any request scope — a module's `boot()`, a command declaring `runsInRequestScope = false` — `commit()`, `discard()` and `clear()` do nothing, since nothing can have been staged, while staging and `afterCommit()` are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror), and `transactional()` runs a plain transaction. That is what lets a handler's unit test run over an in-memory implementation of its contract, with no database and no scope. Once a request scope has ended, its commit methods, staging verbs and tracked reads are refused with `UnitOfWorkUnavailableError` (`scope-ended`); `make()` still hands back a row then, a plain one no request owns. [The unit of work](./unit-of-work.md) covers each method, the commit's shapes and refusals, and the report at a request's end.
+Outside any request scope — a module's `boot()`, a command declaring `runsInRequestScope = false` — `commit()`, `discard()` and `clear()` do nothing, since nothing can have been staged — a `commit()` only dispatches the events declared on it, at once — while staging and `afterCommit()` are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror), and `transactional()` runs a plain transaction. That is what lets a handler's unit test run over an in-memory implementation of its contract, with no database and no scope. Once a request scope has ended, its commit methods, staging verbs and tracked reads are refused with `UnitOfWorkUnavailableError` (`scope-ended`); `make()` still hands back a row then, a plain one no request owns. [The unit of work](./unit-of-work.md) covers each method, the commit's shapes and refusals, and the report at a request's end.
 
 ---
 
@@ -317,7 +317,6 @@ The customer's order list reads through a read model over the builder instead �
   - a builder join shortcut over a declared relation (*Not yet implemented*);
   - `findBySql()`, a repository read from hand-written SQL (*Not yet implemented*);
   - an ORM-level MERGE (*Not yet implemented*). The builder's `merge()` is on [Upserts and merge](../query-builder/upserts-and-merge.md#merge);
-  - dispatching an aggregate's domain events (*Not yet implemented*). A root records them, and the application pulls them with `pullDomainEvents()`;
   - upserts on aggregate repositories (*Not yet implemented*);
   - `stream()` on a repository query (*Not yet implemented*). Walk with `chunk()`, or read with the builder's `stream()` ([Working at scale](./working-at-scale.md));
   - an untracked repository read for large read-only lists (*Not yet implemented*);

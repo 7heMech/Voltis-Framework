@@ -183,7 +183,7 @@ Then `/` answers with a JSON body ([Key management](../console/key-management.md
 ```
 
 - **`Interface/`** holds the route and the controller: the only layer a module that answers one request needs.
-- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, but dispatching them once their changes commit is *Not yet implemented*; queued work goes in `Application/Jobs/`, once the Job runtime exists (*Not yet implemented*).
+- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/`, once the Job runtime exists (*Not yet implemented*).
 - **`Infrastructure/`** is empty, holding only a `.gitkeep`.
 
 The module is a starting point, not a feature: build your first module beside it, then delete it. A module of your own starts with its folder and its `<Name>Module.ts`, written by hand, since no generator writes a module (`create:module` is *Not yet implemented*). The generators then fill it in, such as `bun voltis create:controller PostController --module=Blog` or `bun voltis create:table Posts --module=Blog`: each refuses a `--module` that is not a folder under `modules/`, and with no `--module` it targets the only module there is, or, run interactively, asks which one. The [Generators](../console/generators.md) page lists every file they write.

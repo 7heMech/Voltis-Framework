@@ -15,4 +15,5 @@ export type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
 export { DomainModelError } from "@voltis/modules/Domain/Errors/DomainModelError";
 export { EntityIdentityNotAssignedError } from "@voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
 export { InvalidEntityKeyError } from "@voltis/modules/Domain/Errors/InvalidEntityKeyError";
+export { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
 export type { InvalidEntityKeyReason } from "@voltis/modules/Domain/Types/InvalidEntityKeyReason";

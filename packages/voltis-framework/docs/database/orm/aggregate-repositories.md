@@ -570,7 +570,7 @@ await this.commit();                      // the stock, in a commit of its own
 
 Either way, one commit writes through one connection: aggregates whose tables are on different connections cannot share a commit, and are refused with [`CommitSpansConnectionsError`](../errors.md#commitspansconnectionserror) before any SQL.
 
-The event-driven route — the order records an event, and the stock reacts to it in a transaction of its own — waits for domain event dispatch, which is *Not yet implemented*. `Order.place()` records `OrderPlaced` already, and the application can read it with `pullDomainEvents()` ([Domain model](../../core-concepts/domain-model.md)).
+The event-driven route — the order records an event, and the stock reacts to it in a commit of its own — needs no call of its own: `Order.place()` records `OrderPlaced`, and the commit that writes the order releases it to its listeners once that commit stands ([Domain model](../../core-concepts/domain-model.md)).
 
 ---
 

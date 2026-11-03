@@ -144,7 +144,11 @@ export class EventDispatcher
 
         return new CommittedEventDelivery(
             async (event) => await this.releaseDomainEvent(event),
-            async (event) => await this.deliverDeclaredEvent(event)
+            async (event) => await this.deliverDeclaredEvent(event),
+            (event) =>
+            {
+                this.requireApplicationEvent(event);
+            }
         );
     }
 

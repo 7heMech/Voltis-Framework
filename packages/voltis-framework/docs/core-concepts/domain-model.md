@@ -26,7 +26,7 @@ order.pullDomainEvents();    // → [OrderPlaced]
 | `DomainEvent` | The base for an event, stamped with `occurredAt`. |
 | `Identity` | An entity's id as the entity is created: `Identity.of()`, `Identity.pending()`, `Identity.uuid()`. |
 | `EntityKey` | The type of an entity's id: `string \| number`. |
-| `DomainModelError`, `EntityIdentityNotAssignedError`, `InvalidEntityKeyError` | The domain layer's own errors ([Errors](#errors)). |
+| `DomainModelError`, `EntityIdentityNotAssignedError`, `InvalidEntityKeyError`, `DomainEventNotReleasedError` | The domain layer's own errors ([Errors](#errors)). |
 | `InvalidEntityKeyReason` | The `reason` union of `InvalidEntityKeyError`. |
 
 **Your classes extend the app's own bases, never `voltis/domain`'s directly.** A new app has one base per class in `shared/Domain/` — `@shared/Domain/Entity`, `@shared/Domain/AggregateRoot`, `@shared/Domain/ValueObject` and `@shared/Domain/DomainEvent` — each an empty subclass of the framework's, so behaviour every class of that kind should share has one home. The shared `AggregateRoot` extends `voltis/domain`'s `AggregateRoot` directly, not the shared `Entity`, so something added to `shared/Domain/Entity.ts` does not reach aggregate roots: add it to both. `Identity` is imported from `voltis/domain` itself.
@@ -233,8 +233,8 @@ export class Order extends AggregateRoot<string>
 ```
 
 - **`addDomainEvent(event)`** is protected: it records an event on the aggregate. A static factory may call it on the instance it builds, as `place()` does.
-- **`pullDomainEvents()`** returns the recorded events, oldest first, and clears them, so a second call returns an empty array.
-- **The framework never pulls or dispatches events** — not at a commit, not when a request ends. They stay on the aggregate until application code pulls them. Dispatching pulled events after the aggregate's changes commit is *Not yet implemented*; it arrives with the Events module.
+- **The commit that writes the aggregate releases its events,** once its writes stand — after the COMMIT of the transaction around it, inside one — oldest first, each stamped with the aggregate's id, to the listeners the modules register. A commit takes the events the aggregate held when it was planned; a rollback that undoes it puts them back for the next commit.
+- **`pullDomainEvents()`** returns the recorded events, oldest first, and clears them, so a second call returns an empty array. A pulled event is taken out of release: no listener receives it. A domain unit test reads what an aggregate recorded with it.
 - **A root refers to another module's aggregate by its id,** never the aggregate itself: an order holds its customer's id, and the customer belongs to the Accounts module. Where an aggregate lives, and why it belongs to one module, is on [Module structure](../architecture/module-structure.md).
 
 How large an aggregate should be, and the guidance to change one aggregate per transaction, are on Aggregate repositories: [Keep aggregates small](../database/orm/aggregate-repositories.md#keep-aggregates-small) and [One aggregate per transaction](../database/orm/aggregate-repositories.md#one-aggregate-per-transaction).
@@ -357,7 +357,7 @@ placed.occurredAt.toIso({ precision: 'milliseconds' });   // → '2026-10-27T09:
 placed.occurredAt.toIso();                                 // throws ConfigNotBootstrappedError
 ```
 
-An event carries no event name, aggregate id or metadata of its own yet: those are *Not yet implemented*, and arrive with the Events module.
+A released event carries the id of the aggregate that recorded it, read with `getAggregateId()`; before its commit releases it, the call throws [`DomainEventNotReleasedError`](#domaineventnotreleasederror). A stable event name, which queued listeners need, is *Not yet implemented*.
 
 ---
 
@@ -528,6 +528,25 @@ deliberately with toWellFormed().
 ```
 
 **Resolution:** for `unsafe-integer`, key by a string when the id can exceed 2^53 − 1, and never by a fraction; for `lone-surrogate`, check the id with `isWellFormed()` where it enters the app, or replace the characters deliberately with `toWellFormed()`.
+
+### `DomainEventNotReleasedError`
+
+| | |
+|---|---|
+| `code` | `"domain-event-not-released"` |
+| Fields | `eventName: string` — the event's class |
+| Fires when | `getAggregateId()` is called on a domain event no commit has released: one the aggregate still holds, one pulled with `pullDomainEvents()`, or one built outside an aggregate, as in a test. |
+
+For an `OrderPlaced` event:
+
+```
+OrderPlaced has no aggregate id yet: a domain event is given the id of the
+aggregate that recorded it when the commit that writes that aggregate releases
+it. Read getAggregateId() in a listener of the event, not on an event the
+aggregate still holds or one pulled with pullDomainEvents().
+```
+
+**Resolution:** read the aggregate's id in a listener, where the event has been released, or carry the id on the event as a field of its own when the code that records it knows it.
 
 ---
 

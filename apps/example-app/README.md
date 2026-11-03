@@ -286,13 +286,13 @@ Both interfaces lead to the same Application layer.
 
 ### Domain events
 
-When something significant happens in the domain, the aggregate records it as a domain event. Dispatching recorded events once their changes commit is *Not yet implemented*: it arrives with the Events module.
+When something significant happens in the domain, the aggregate records it as a domain event. The commit that writes the aggregate releases its events to their listeners once its writes stand.
 
 ```
 CalendarEvent.create()         — records CalendarEventCreated on the event
 repository.stage(event)        — stages the event for the handler's commit
-this.commit()                  — writes it: one INSERT
-listener reacts                — once the Events module dispatches it: a confirmation email, a search index update
+this.commit()                  — writes it: one INSERT, then releases CalendarEventCreated
+listener reacts                — a confirmation email, a search index update
 ```
 
 Domain events decouple reactions from the action itself. The entity knows nothing about emails or search indexes.

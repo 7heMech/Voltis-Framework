@@ -7,6 +7,7 @@ import type { DatabaseConnectionConfig, DatabaseOrmConfig, DatabaseTransactionsC
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 export type FakeOrmDatabaseOptions = {
@@ -28,6 +29,13 @@ export type FakeOrmDatabaseOptions = {
 
     /** Whether the unit of work runs as in production; `false` when absent. */
     readonly isProductionEnvironment?: boolean;
+
+    /**
+     * Registers the listeners the unit of work's commits deliver to, on
+     * a dispatcher of the suite's own that nothing binds to the `Events`
+     * facade; without it, every event a commit releases reaches nobody.
+     */
+    readonly registerListeners?: (events: EventRegistrar) => void;
 
     /**
      * The encryption manager an encrypted column's cells are encrypted
@@ -191,6 +199,7 @@ export class FakeOrmDatabase
             ...(options.extraConnections === undefined ? {} : { extraConnections: options.extraConnections }),
             ...(options.encryptionManager === undefined ? {} : { encryptionManager: options.encryptionManager }),
             ...(options.isProductionEnvironment === undefined ? {} : { isProductionEnvironment: options.isProductionEnvironment }),
+            ...(options.registerListeners === undefined ? {} : { registerListeners: options.registerListeners }),
             ...(options.executeLatencyMs === undefined ? {} : { connectionOptions: { executeLatencyMs: options.executeLatencyMs } }),
             fallbackApplicationName: "voltis-orm-tests",
             withUnitOfWork: true,

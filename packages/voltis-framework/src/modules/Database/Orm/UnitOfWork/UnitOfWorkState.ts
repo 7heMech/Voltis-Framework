@@ -1318,15 +1318,15 @@ export class UnitOfWorkState
      * the staging verbs, `discard()` and `afterCommit()` refuse such
      * work: a commit that writes, when the transaction the calling code
      * runs in on the connection its writes go through is that one; and
-     * a commit with nothing to write, when it would hand on callbacks and
-     * that transaction is the innermost one the calling code runs in.
-     * Let through, the commit would run outside the transaction — on a
-     * pooled connection, after its rollback too — writing what the
-     * transaction's work staged and running what it queued. A commit
-     * that takes no callback and writes nothing changes nothing outside
-     * the scope, and passes.
+     * a commit with nothing to write, when it would hand on callbacks or
+     * events (`handsOnEvents`) and that transaction is the innermost one
+     * the calling code runs in. Let through, the commit would run outside
+     * the transaction — on a pooled connection, after its rollback too —
+     * writing what the transaction's work staged and running what it
+     * queued. A commit that hands on nothing and writes nothing changes
+     * nothing outside the scope, and passes.
      */
-    public requireCommitOutsideSettledTransaction(plan: CommitPlan): void
+    public requireCommitOutsideSettledTransaction(plan: CommitPlan, handsOnEvents: boolean): void
     {
         if (plan.outcome === "writes")
         {
@@ -1335,7 +1335,7 @@ export class UnitOfWorkState
             return;
         }
 
-        if (this.pendingAfterCommitCallbacks.length > 0)
+        if (this.pendingAfterCommitCallbacks.length > 0 || handsOnEvents)
         {
             UnitOfWorkState.requireUnsettledTransaction(TransactionScope.innermostSession());
         }

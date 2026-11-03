@@ -3,6 +3,7 @@ import { resetGlobalUnitOfWorkEngine, setGlobalUnitOfWorkEngine } from "@voltis/
 import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
@@ -50,7 +51,8 @@ export class LiveUnitOfWork
         const wired = wireLiveManager(harness, options);
         const engine = new UnitOfWorkEngine(
             UnitOfWorkSettings.fromConfig(wired.databaseConfig.orm, wired.databaseConfig.transactions, false),
-            wired.container
+            wired.container,
+            TestEventDispatcher.releaserFor(wired.container)
         );
 
         setGlobalDatabaseManager(wired.manager);

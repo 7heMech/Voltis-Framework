@@ -49,4 +49,7 @@ export abstract class DispatchableEvent
         this.eventId = Bun.randomUUIDv7();
         this.occurredAt = Clock.now();
     }
+
+    // TODO: a stable `eventName` key, which queued delivery needs to name
+    // an event's class outside the process — with the Jobs module.
 }

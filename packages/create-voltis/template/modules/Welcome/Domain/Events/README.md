@@ -1,1 +1,1 @@
-Placeholder: the domain events this module's aggregates raise go here, as classes extending `@shared/Domain/DomainEvent`; dispatching them once their changes commit waits for the Events module.
+Placeholder: the domain events this module's aggregates raise go here, as classes extending `@shared/Domain/DomainEvent`. The commit that writes an aggregate releases its events to the listeners the modules wire in their `events()` hooks.

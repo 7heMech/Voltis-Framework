@@ -1,8 +1,10 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
 
 /**
  * The seam for the commit methods of the application's base classes:
@@ -16,26 +18,31 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  *
  * Http, Console and Application are its importers, and the Database
  * module already reaches Http and Console at runtime, so its own
- * runtime imports stop at the slot accessor, the request scope and one
- * error class: anything heavier would close an import cycle.
+ * runtime imports stop at the slot accessor, the request scope, one
+ * error class and the Events module's dispatch seam: anything heavier
+ * would close an import cycle.
  *
  * Code outside any request scope never touches the slot: there,
- * `commit()`, `discard()` and `clear()` do nothing and `afterCommit()`
- * is refused, even in a unit test that booted nothing. `transactional()`
- * reaches the engine wherever it runs, since it opens a transaction.
+ * `discard()` and `clear()` do nothing, `commit()` writes nothing and
+ * dispatches the events declared on it at once, through the Events
+ * module's seam, and `afterCommit()` is refused, even in a unit test
+ * that booted nothing. `transactional()` reaches the engine wherever
+ * it runs, since it opens a transaction.
  */
 export class UnitOfWorkGateway
 {
     public static readonly displayName: string = "UnitOfWorkGateway";
 
-    public static async commit(): Promise<void>
+    public static async commit(options?: CommitOptions): Promise<void>
     {
         if (UnitOfWorkGateway.isOutsideAnyScope())
         {
+            await UnitOfWorkGateway.dispatchDeclaredEvents(options?.events);
+
             return;
         }
 
-        await getGlobalUnitOfWorkEngine().commit();
+        await getGlobalUnitOfWorkEngine().commit(options);
     }
 
     public static async transactional<ResultType>(
@@ -74,6 +81,27 @@ export class UnitOfWorkGateway
         }
 
         getGlobalUnitOfWorkEngine().clear();
+    }
+
+    /**
+     * A commit outside any request scope writes nothing, since nothing
+     * can have been staged, so the events declared on it are dispatched
+     * at once, as `dispatch()` would: to nobody when no application has
+     * booted, as in a handler's unit test.
+     */
+    private static async dispatchDeclaredEvents(declaredEvents: CommitOptions["events"]): Promise<void>
+    {
+        if (declaredEvents === undefined)
+        {
+            return;
+        }
+
+        const events = typeof declaredEvents === "function" ? declaredEvents() : declaredEvents;
+
+        for (const event of events)
+        {
+            await EventDispatchGateway.dispatch(event);
+        }
     }
 
     /**

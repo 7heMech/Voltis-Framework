@@ -6,6 +6,7 @@ import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOf
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import {
     getGlobalUnitOfWorkEngine,
@@ -24,7 +25,9 @@ import {
 /** An engine over the default settings; the accessor only stores and returns the reference. */
 function createEngine(): UnitOfWorkEngine
 {
-    return new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), createTestServiceContainer());
+    const container = createTestServiceContainer();
+
+    return new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), container, TestEventDispatcher.releaserFor(container));
 }
 
 describe("GlobalUnitOfWorkEngineAccessor", () => {

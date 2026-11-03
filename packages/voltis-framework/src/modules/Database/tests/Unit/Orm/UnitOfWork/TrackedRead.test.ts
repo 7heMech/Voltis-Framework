@@ -7,6 +7,7 @@ import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/Unit
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
@@ -19,7 +20,9 @@ import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestS
 /** An engine over the default settings; beginning a read needs nothing else. */
 function createEngine(): UnitOfWorkEngine
 {
-    return new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), createTestServiceContainer());
+    const container = createTestServiceContainer();
+
+    return new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), container, TestEventDispatcher.releaserFor(container));
 }
 
 describe("UnitOfWorkEngine.beginRead() and the TrackedRead it hands back", () => {

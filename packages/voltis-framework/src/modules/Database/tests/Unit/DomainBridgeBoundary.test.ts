@@ -5,8 +5,9 @@ import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/
 
 /**
  * The Database module reaches the Domain module's internals — value
- * equality, which decides whether a column changed, and the identity
- * protocol, which assigns a generated id — through ONE file,
+ * equality, which decides whether a column changed, the identity
+ * protocol, which assigns a generated id, and the domain event
+ * protocol, which releases an aggregate's events — through ONE file,
  * `Orm/Internal/DomainBridge`. No other file outside the Domain module
  * imports them, not even for a type, so the coupling stays one file
  * wide. And the bridge's imports lead nowhere back into the Database
@@ -21,6 +22,7 @@ const DOMAIN_INTERNAL_PREFIX = "@voltis/modules/Domain/Internal/";
 
 /** Each was checked to have no runtime path back into the Database module; the path test below keeps it so. */
 const BRIDGE_RUNTIME_DOMAIN_IMPORTS = [
+    "@voltis/modules/Domain/Internal/DomainEventProtocol",
     "@voltis/modules/Domain/Internal/EntityIdentityProtocol",
     "@voltis/modules/Domain/Internal/EntityOwnership",
     "@voltis/modules/Domain/Internal/StructuralEquality",
@@ -80,7 +82,8 @@ describe("the Database → Domain bridge", () => {
     });
 
     test("the walk follows the Domain module's edges out of it, so a clean result above is a real one", () => {
-        // The barrel reaches the DateTime module through DomainEvent.
+        // The barrel reaches the DateTime module through DomainEvent and
+        // the event root it extends.
         const pathToDateTime = graph.shortestRuntimePath(
             join(graph.modulesRoot, "Domain", "main.ts"),
             (modulesRelativePath) => modulesRelativePath.startsWith("DateTime/")

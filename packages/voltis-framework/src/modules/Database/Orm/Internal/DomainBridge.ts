@@ -1,7 +1,10 @@
+import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
+import { DomainEventProtocol } from "@voltis/modules/Domain/Internal/DomainEventProtocol";
 import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
 import { EntityOwnership } from "@voltis/modules/Domain/Internal/EntityOwnership";
 import { StructuralEquality } from "@voltis/modules/Domain/Internal/StructuralEquality";
 import type { EntityClaim } from "@voltis/modules/Domain/Internal/EntityOwnership";
+import type { DomainEventHolder } from "@voltis/modules/Domain/Types/DomainEventHolder";
 import type { EntityIdentityCarrier } from "@voltis/modules/Domain/Types/EntityIdentityCarrier";
 import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
 import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
@@ -11,8 +14,10 @@ import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAs
  * internals: value equality, which decides whether a column changed;
  * the identity protocol, which assigns a database-generated id to an
  * inserted entity and returns it to pending when the insert is undone;
- * and the ownership seam, through which an entity constructed inside a
- * request becomes that request's own. Every ORM class goes through
+ * the domain event protocol, through which a commit takes the events an
+ * aggregate holds and stamps them with its id, and a rollback puts them
+ * back; and the ownership seam, through which an entity constructed
+ * inside a request becomes that request's own. Every ORM class goes through
  * here, so the coupling stays one file wide.
  */
 export class DomainBridge
@@ -76,5 +81,47 @@ export class DomainBridge
     public static identityOf(entity: EntityIdentityCarrier): IdentityAssignment<EntityKey>
     {
         return EntityIdentityProtocol.read(entity);
+    }
+
+    /**
+     * Whether `value` holds domain events: an `AggregateRoot` from any
+     * bundle copy.
+     */
+    public static holdsDomainEvents(value: unknown): value is DomainEventHolder & EntityIdentityCarrier
+    {
+        return DomainEventProtocol.isHeldBy(value) && EntityIdentityProtocol.isCarriedBy(value);
+    }
+
+    /** How many domain events an aggregate holds. */
+    public static countDomainEvents(holder: DomainEventHolder): number
+    {
+        return DomainEventProtocol.count(holder);
+    }
+
+    /**
+     * Takes an aggregate's oldest `count` domain events, oldest first, or
+     * every one when it holds fewer.
+     */
+    public static takeDomainEvents(holder: DomainEventHolder, count: number): readonly DomainEvent[]
+    {
+        return DomainEventProtocol.take(holder, count);
+    }
+
+    /** Puts taken domain events back in front of the events an aggregate holds. */
+    public static restoreDomainEvents(holder: DomainEventHolder, events: readonly DomainEvent[]): void
+    {
+        DomainEventProtocol.restore(holder, events);
+    }
+
+    /** Stamps a domain event with the id of the aggregate that recorded it. */
+    public static stampDomainEvent(event: DomainEvent, aggregateId: EntityKey): void
+    {
+        DomainEventProtocol.stamp(event, aggregateId);
+    }
+
+    /** Clears a domain event's stamp, when the release that stamped it is undone. */
+    public static unstampDomainEvent(event: DomainEvent): void
+    {
+        DomainEventProtocol.unstamp(event);
     }
 }

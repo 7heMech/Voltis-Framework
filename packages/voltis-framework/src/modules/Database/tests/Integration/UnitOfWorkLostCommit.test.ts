@@ -144,8 +144,8 @@ describe("a commit whose outcome is unknown", () => {
         expect(ranCallbacks).toEqual([]);
         expect(writesAndTransactionsOf(database)).toEqual(["begin", NOTE_INSERT, NOTE_INSERT, NOTE_UPDATE, "commit", NOTE_UPDATE]);
         expect((await loggedWarnings(transport)).filter((warning) => warning.message.startsWith("commit() lost its connection"))).toEqual([{
-            message: "commit() lost its connection on 'primary' after its writes were sent, so whether they stand is unknown. Its 3 staged write(s) are cleared, so a retried commit() writes nothing twice; 2 inserted object(s) are tracked as stored, so one that never landed fails with StaleEntityError on its next update; 1 afterCommit callback(s) were dropped.",
-            context: { connection: "primary", stagedWriteCount: 3, trackedInsertCount: 2, droppedCallbackCount: 1 },
+            message: "commit() lost its connection on 'primary' after its writes were sent, so whether they stand is unknown. Its 3 staged write(s) are cleared, so a retried commit() writes nothing twice; 2 inserted object(s) are tracked as stored, so one that never landed fails with StaleEntityError on its next update; 1 afterCommit callback(s) and 0 event(s) were dropped.",
+            context: { connection: "primary", stagedWriteCount: 3, trackedInsertCount: 2, droppedCallbackCount: 1, droppedEventCount: 0 },
         }]);
     });
 
@@ -175,7 +175,7 @@ describe("a commit whose outcome is unknown", () => {
         expect(ranCallbacks).toEqual([]);
         expect(writesAndTransactionsOf(database)).toEqual([NOTE_INSERT]);
         expect((await loggedWarnings(transport)).map((warning) => warning.context)).toEqual([
-            { connection: "primary", stagedWriteCount: 1, trackedInsertCount: 0, droppedCallbackCount: 1 },
+            { connection: "primary", stagedWriteCount: 1, trackedInsertCount: 0, droppedCallbackCount: 1, droppedEventCount: 0 },
         ]);
     });
 });

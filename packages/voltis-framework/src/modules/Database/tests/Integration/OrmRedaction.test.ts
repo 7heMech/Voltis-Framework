@@ -1315,9 +1315,12 @@ const ORM_ERROR_CLASSES: readonly ErrorClass[] = [
  * The error classes the Database and Domain modules declare that this
  * sweep leaves out: the module's foundation — connections, pools,
  * configuration, the builder's own refusals, streams, cursors and
- * transactions — whose own suites own them; the abstract bases; and
+ * transactions — whose own suites own them; the abstract bases;
  * `QueryExecutionError`, whose one exception, the server's primary
- * message, is pinned against the server itself.
+ * message, is pinned against the server itself; and
+ * `DomainEventNotReleasedError`, which a domain event throws when read
+ * before its commit released it, never the ORM, naming only the event's
+ * class.
  */
 const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
     "AmbiguousColumnError",
@@ -1333,6 +1336,7 @@ const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
     "DatabaseError",
     "DatabaseNotConfiguredError",
     "DeadlockDetectedError",
+    "DomainEventNotReleasedError",
     "DomainModelError",
     "EmptyResultError",
     "InvalidCursorError",

@@ -24,6 +24,7 @@ import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
@@ -199,11 +200,25 @@ function twoNotesDriver(): FakeDriver
     });
 }
 
+/**
+ * A container with the Events module registered, as every boot
+ * registers it before this one: the Database module's register()
+ * connects the unit of work to its dispatcher.
+ */
+function containerWithEvents(): ServiceContainer
+{
+    const container = createTestServiceContainer();
+
+    new EventsFrameworkModule().register(container);
+
+    return container;
+}
+
 /** Registers the module over the two-notes server, with `app.environment` set as given. */
 function registeredOverTwoNotes(databaseConfig: DatabaseConfigShape, environment: string): void
 {
     installConfigTrees(databaseConfig).set("app", { environment: environment });
-    new ScriptedDriverDatabaseFrameworkModule(twoNotesDriver()).register(createTestServiceContainer());
+    new ScriptedDriverDatabaseFrameworkModule(twoNotesDriver()).register(containerWithEvents());
 }
 
 /** The contexts of the warnings written on the Database channel, after the logger has drained. */
@@ -224,7 +239,7 @@ function registeredModule(databaseConfig: DatabaseConfigShape): {
     installDatabaseConfig(databaseConfig);
 
     const module = new DatabaseFrameworkModule();
-    const container = createTestServiceContainer();
+    const container = containerWithEvents();
     module.register(container);
 
     return { module, container };
@@ -242,7 +257,7 @@ function registeredScriptedModule(
     installDatabaseConfig(databaseConfig, paginationTreeValue);
 
     const module = new ScriptedDriverDatabaseFrameworkModule(driver);
-    const container = createTestServiceContainer();
+    const container = containerWithEvents();
 
     module.register(container);
 
@@ -269,7 +284,7 @@ function captureRegisterError(databaseTreeValue?: unknown): unknown
 
     try
     {
-        new DatabaseFrameworkModule().register(createTestServiceContainer());
+        new DatabaseFrameworkModule().register(containerWithEvents());
     }
     catch (thrown)
     {
@@ -595,7 +610,7 @@ describe("DatabaseFrameworkModule integration", () => {
             }
 
             const module = new DatabaseFrameworkModule();
-            const container = createTestServiceContainer();
+            const container = containerWithEvents();
             module.register(container);
 
             return { module, container };
@@ -686,7 +701,7 @@ describe("DatabaseFrameworkModule integration", () => {
             repository.set("app", { shutdown: { timeoutMs: undefined } });
 
             const module = new DatabaseFrameworkModule();
-            const container = createTestServiceContainer();
+            const container = containerWithEvents();
             module.register(container);
 
             await expect(module.boot(container)).rejects.toBeInstanceOf(DatabaseConfigInvalidError);
@@ -702,7 +717,7 @@ describe("DatabaseFrameworkModule integration", () => {
 
             try
             {
-                new DatabaseFrameworkModule().register(createTestServiceContainer());
+                new DatabaseFrameworkModule().register(containerWithEvents());
             }
             catch (thrown)
             {
@@ -716,7 +731,7 @@ describe("DatabaseFrameworkModule integration", () => {
         test("the database tree is judged before the pagination tree is read — a missing database key is still DatabaseConfigMissingError with no pagination tree present", () => {
             installTestConfigRepository();
 
-            expect(() => new DatabaseFrameworkModule().register(createTestServiceContainer())).toThrow(DatabaseConfigMissingError);
+            expect(() => new DatabaseFrameworkModule().register(containerWithEvents())).toThrow(DatabaseConfigMissingError);
         });
 
         test("pagination.cursor reaches every connection's cursor codec — plain in the tree mints a cursor that is base64url of its own JSON", async () => {
@@ -761,7 +776,7 @@ describe("DatabaseFrameworkModule integration", () => {
             installTestConfigRepository();
 
             const module = new DatabaseFrameworkModule();
-            const container = createTestServiceContainer();
+            const container = containerWithEvents();
 
             expect(() => module.register(container)).toThrow(DatabaseConfigMissingError);
 

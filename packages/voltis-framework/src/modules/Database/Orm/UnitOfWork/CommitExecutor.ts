@@ -15,6 +15,7 @@ import { DatabaseRequestState } from "@voltis/modules/Database/Internal/Database
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { CommitCallbacks } from "@voltis/modules/Database/Orm/Types/CommitCallbacks";
+import type { CommitEventCapture } from "@voltis/modules/Database/Orm/Types/CommitEventCapture";
 import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
 import type { ExecutedWrite } from "@voltis/modules/Database/Orm/Types/ExecutedWrite";
 import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRowSelection";
@@ -24,6 +25,8 @@ import type { QueuedAfterCommitCallback } from "@voltis/modules/Database/Orm/Typ
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/CommitApplier";
+import type { DomainEventReleaser } from "@voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
+import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
@@ -113,6 +116,11 @@ type CommitStatement =
  * returns them to run once the commit's serial write turn has ended.
  * Each outcome takes only the callback entries captured with the plan
  * that are still queued; callbacks added during SQL wait for another commit.
+ * Behind the callbacks come the hooks that release the domain events of
+ * the aggregates the commit wrote, then those that deliver the events
+ * declared on it (`DomainEventReleaser`). A commit whose outcome is
+ * unknown drops its events with its callbacks; one that fails takes
+ * neither, and its aggregates keep their events.
  *
  * The shapes:
  *
@@ -154,23 +162,38 @@ export class CommitExecutor
     private readonly applier: CommitApplier;
     private readonly afterCommitHookFailureMode: AfterCommitHookFailureMode;
     private readonly container: ServiceContainer;
+    private readonly releaser: DomainEventReleaser;
+    private readonly registry: PersistenceRegistry;
 
-    public constructor(applier: CommitApplier, afterCommitHookFailureMode: AfterCommitHookFailureMode, container: ServiceContainer)
+    /**
+     * `registry` says which aggregate roots a commit tracks once it has
+     * applied, so their events are released with it.
+     */
+    public constructor(
+        applier: CommitApplier,
+        afterCommitHookFailureMode: AfterCommitHookFailureMode,
+        container: ServiceContainer,
+        releaser: DomainEventReleaser,
+        registry: PersistenceRegistry
+    )
     {
         this.applier = applier;
         this.afterCommitHookFailureMode = afterCommitHookFailureMode;
         this.container = container;
+        this.releaser = releaser;
+        this.registry = registry;
     }
 
     public async run(
         plan: CommitPlan,
         state: UnitOfWorkState,
-        callbacks: readonly QueuedAfterCommitCallback[]
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
     ): Promise<CommitCallbacks>
     {
         if (plan.outcome === "nothing-to-write")
         {
-            return this.finishWithNothingToWrite(plan, state, callbacks);
+            return this.finishWithNothingToWrite(plan, state, callbacks, events);
         }
 
         const ambientSession = TransactionScope.activeSessionFor(plan.connectionName);
@@ -191,7 +214,7 @@ export class CommitExecutor
 
         if (ambientSession !== null)
         {
-            await this.flushInTransaction(plan, statements, state, ambientSession, callbacks);
+            await this.flushInTransaction(plan, statements, state, ambientSession, callbacks, events);
 
             return { callbacks: [], connectionName: plan.connectionName };
         }
@@ -200,10 +223,10 @@ export class CommitExecutor
 
         if (onlyStatement !== undefined && laterStatements.length === 0)
         {
-            return await this.runAlone(plan, onlyStatement, state, callbacks);
+            return await this.runAlone(plan, onlyStatement, state, callbacks, events);
         }
 
-        return await this.runInOwnTransaction(plan, statements, state, callbacks);
+        return await this.runInOwnTransaction(plan, statements, state, callbacks, events);
     }
 
     /** Awaited by commit() after its write turn ends, so callbacks may commit again. */
@@ -214,31 +237,37 @@ export class CommitExecutor
 
     /**
      * A commit with nothing to write takes its entries out of the staged
-     * set and hands back its callbacks — or, inside a transaction,
-     * queues them for its COMMIT.
+     * set and hands back its callbacks and the hooks that deliver its
+     * events — or, inside a transaction, queues them for its COMMIT, the
+     * events' undo recorded with that transaction.
      */
     private finishWithNothingToWrite(
         plan: NothingToWritePlan,
         state: UnitOfWorkState,
-        capturedCallbacks: readonly QueuedAfterCommitCallback[]
+        capturedCallbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
     ): CommitCallbacks
     {
         state.stagedSet.clearCommitted(plan.committedEntries);
 
         const callbacks = state.takeAfterCommitCallbacks(capturedCallbacks);
         const surroundingSession = TransactionScope.innermostActiveSession();
+        const journal = surroundingSession === null
+            ? RollbackJournal.forStandingCommit(state)
+            : RollbackJournal.forTransaction(surroundingSession, state);
+        const hooks = [...callbacks, ...this.releaser.release(events, (root) => this.wasWrittenOrTracked(root, []), journal)];
 
         if (surroundingSession !== null)
         {
-            for (const callback of callbacks)
+            for (const hook of hooks)
             {
-                surroundingSession.queueAfterCommitHook(callback);
+                surroundingSession.queueAfterCommitHook(hook);
             }
 
             return { callbacks: [], connectionName: surroundingSession.connectionName };
         }
 
-        return { callbacks: callbacks, connectionName: null };
+        return { callbacks: hooks, connectionName: null };
     }
 
     private async flushInTransaction(
@@ -246,7 +275,8 @@ export class CommitExecutor
         statements: readonly CommitStatement[],
         state: UnitOfWorkState,
         session: TransactionSession,
-        callbacks: readonly QueuedAfterCommitCallback[]
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
     ): Promise<void>
     {
         const executedWrites = await session.runner.runFlushScope(
@@ -256,12 +286,20 @@ export class CommitExecutor
 
         // The flush released: its writes stand inside the transaction,
         // and this code runs again in the scope of whoever called
-        // commit(), which owns the journal's undo and the callbacks.
-        this.applier.apply(plan, executedWrites, state, RollbackJournal.forTransaction(session, state));
+        // commit(), which owns the journal's undo, the callbacks and the
+        // events.
+        const journal = RollbackJournal.forTransaction(session, state);
 
-        for (const callback of state.takeAfterCommitCallbacks(callbacks))
+        this.applier.apply(plan, executedWrites, state, journal);
+
+        const hooks = [
+            ...state.takeAfterCommitCallbacks(callbacks),
+            ...this.releaser.release(events, (root) => this.wasWrittenOrTracked(root, executedWrites), journal),
+        ];
+
+        for (const hook of hooks)
         {
-            session.queueAfterCommitHook(callback);
+            session.queueAfterCommitHook(hook);
         }
     }
 
@@ -269,7 +307,8 @@ export class CommitExecutor
         plan: WritesCommitPlan,
         statement: CommitStatement,
         state: UnitOfWorkState,
-        callbacks: readonly QueuedAfterCommitCallback[]
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
     ): Promise<CommitCallbacks>
     {
         let executedWrites: readonly ExecutedWrite[];
@@ -284,7 +323,7 @@ export class CommitExecutor
             // may or may not have run, and returned nothing to track.
             if (statementFailure instanceof ConnectionLostError)
             {
-                this.abandonLostCommit(plan, [], state, callbacks);
+                this.abandonLostCommit(plan, [], state, callbacks, events);
             }
 
             // A lone statement whose answer did not match the plan — an
@@ -293,41 +332,77 @@ export class CommitExecutor
             // written again.
             if (statementFailure instanceof CommitIntegrityError && statementFailure.rolledBack === false)
             {
-                CommitExecutor.abandonMismatchedCommit(plan, state, callbacks);
+                this.abandonMismatchedCommit(plan, state, callbacks, events);
             }
 
             throw statementFailure;
         }
 
-        this.applier.apply(plan, executedWrites, state, RollbackJournal.forStandingCommit(state));
+        return this.finishStandingCommit(plan, executedWrites, state, callbacks, events);
+    }
 
-        return { callbacks: state.takeAfterCommitCallbacks(callbacks), connectionName: plan.connectionName };
+    /**
+     * A commit outside any transaction whose writes stand: applied, its
+     * callbacks taken, and the hooks that deliver its events behind them,
+     * all handed back to run once the commit's turn ends.
+     */
+    private finishStandingCommit(
+        plan: WritesCommitPlan,
+        executedWrites: readonly ExecutedWrite[],
+        state: UnitOfWorkState,
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
+    ): CommitCallbacks
+    {
+        const journal = RollbackJournal.forStandingCommit(state);
+
+        this.applier.apply(plan, executedWrites, state, journal);
+
+        const hooks = [
+            ...state.takeAfterCommitCallbacks(callbacks),
+            ...this.releaser.release(events, (root) => this.wasWrittenOrTracked(root, executedWrites), journal),
+        ];
+
+        return { callbacks: hooks, connectionName: plan.connectionName };
+    }
+
+    /**
+     * Whether a commit wrote `root`, or tracks it once applied: a root it
+     * did neither for — a new one it wrote nothing for — keeps its events.
+     */
+    private wasWrittenOrTracked(root: object, executedWrites: readonly ExecutedWrite[]): boolean
+    {
+        return this.registry.recordFor(root) !== null
+            || executedWrites.some((executedWrite) => executedWrite.write.stagedObject === root);
     }
 
     /**
      * A commit whose lone statement ran but answered other than the plan
      * expected, or with rows that could not be decoded: its writes stand,
      * or may, so the commit's staged writes leave the staged set and its
-     * callbacks are dropped, as a lost commit's are, and a retried
-     * `commit()` writes nothing twice. Nothing is applied to the objects,
-     * since the answer cannot be trusted to describe their rows.
+     * callbacks and events are dropped, as a lost commit's are, and a
+     * retried `commit()` writes nothing twice. Nothing is applied to the
+     * objects, since the answer cannot be trusted to describe their rows.
      * `CommitIntegrityError`, which says so, propagates.
      */
-    private static abandonMismatchedCommit(
+    private abandonMismatchedCommit(
         plan: WritesCommitPlan,
         state: UnitOfWorkState,
-        callbacks: readonly QueuedAfterCommitCallback[]
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
     ): void
     {
         state.stagedSet.clearCommitted(plan.committedEntries);
         state.takeAfterCommitCallbacks(callbacks);
+        this.releaser.drop(events);
     }
 
     private async runInOwnTransaction(
         plan: WritesCommitPlan,
         statements: readonly CommitStatement[],
         state: UnitOfWorkState,
-        callbacks: readonly QueuedAfterCommitCallback[]
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
     ): Promise<CommitCallbacks>
     {
         const connection = getGlobalDatabaseManager().connection(plan.connectionName);
@@ -368,15 +443,13 @@ export class CommitExecutor
                 && latestAttempt.session?.wasTerminalStatementSent !== false
             )
             {
-                this.abandonLostCommit(plan, attemptWrites, state, callbacks);
+                this.abandonLostCommit(plan, attemptWrites, state, callbacks, events);
             }
 
             throw transactionFailure;
         }
 
-        this.applier.apply(plan, executedWrites, state, RollbackJournal.forStandingCommit(state));
-
-        return { callbacks: state.takeAfterCommitCallbacks(callbacks), connectionName: plan.connectionName };
+        return this.finishStandingCommit(plan, executedWrites, state, callbacks, events);
     }
 
     /**
@@ -384,30 +457,34 @@ export class CommitExecutor
      * writes stand is unknown: rather than risk writing anything twice,
      * the unit of work treats the inserts whose rows came back as
      * stored, clears the commit's staged writes, and drops its
-     * callbacks, which belong to a commit that may not have happened.
-     * The error propagates.
+     * callbacks and its events — the domain events of every aggregate it
+     * took and the events declared on it — which belong to a commit that
+     * may not have happened. The error propagates.
      */
     private abandonLostCommit(
         plan: WritesCommitPlan,
         executedWrites: readonly ExecutedWrite[],
         state: UnitOfWorkState,
-        callbacks: readonly QueuedAfterCommitCallback[]
+        callbacks: readonly QueuedAfterCommitCallback[],
+        events: CommitEventCapture
     ): void
     {
         const trackedInsertCount = this.applier.applyLostCommit(plan, executedWrites, state);
         const droppedCallbackCount = state.takeAfterCommitCallbacks(callbacks).length;
+        const droppedEventCount = this.releaser.drop(events);
 
         log().channel("Database").warn(
             `commit() lost its connection on '${plan.connectionName}' after its writes were sent, so whether they ` +
             `stand is unknown. Its ${plan.committedEntries.length} staged write(s) are cleared, so a retried ` +
             `commit() writes nothing twice; ${trackedInsertCount} inserted object(s) are tracked as stored, so one ` +
             `that never landed fails with StaleEntityError on its next update; ${droppedCallbackCount} afterCommit ` +
-            `callback(s) were dropped.`,
+            `callback(s) and ${droppedEventCount} event(s) were dropped.`,
             {
                 connection: plan.connectionName,
                 stagedWriteCount: plan.committedEntries.length,
                 trackedInsertCount: trackedInsertCount,
                 droppedCallbackCount: droppedCallbackCount,
+                droppedEventCount: droppedEventCount,
             }
         );
     }

@@ -25,13 +25,28 @@ export class CommittedEventDelivery
 
     private readonly deliverDeclaredThroughDispatcher: (event: DispatchableEvent) => Promise<void>;
 
+    private readonly requireDeclarableByDispatcher: (event: unknown) => void;
+
     public constructor(
         releaseThroughDispatcher: (event: DispatchableEvent) => Promise<void>,
-        deliverDeclaredThroughDispatcher: (event: DispatchableEvent) => Promise<void>
+        deliverDeclaredThroughDispatcher: (event: DispatchableEvent) => Promise<void>,
+        requireDeclarableByDispatcher: (event: unknown) => void
     )
     {
         this.releaseThroughDispatcher = releaseThroughDispatcher;
         this.deliverDeclaredThroughDispatcher = deliverDeclaredThroughDispatcher;
+        this.requireDeclarableByDispatcher = requireDeclarableByDispatcher;
+    }
+
+    /**
+     * Refuses what a commit or a transaction cannot declare, before it
+     * sends any SQL: something that is not an event
+     * (`InvalidEventError`), and a domain event
+     * (`DomainEventDispatchError`), which only its own commit releases.
+     */
+    public requireDeclarable(event: unknown): void
+    {
+        this.requireDeclarableByDispatcher(event);
     }
 
     /**

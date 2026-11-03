@@ -6,6 +6,7 @@ import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { TrappableSignal } from "@voltis/modules/Console/Types/TrappableSignal";
 import type { CommandValidationClass } from "@voltis/modules/Console/Validation/CommandValidation";
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
@@ -143,20 +144,25 @@ export abstract class Command
      * staged. A lone statement runs on its own, more in one
      * transaction, and inside a read-write transaction open on the
      * writes' connection, as a savepoint scope of it. It refuses, before
-     * any SQL, what its plan shows it cannot write, and writes inside a
-     * read-only transaction open on their connection. The callbacks
-     * queued with `afterCommit()` run once the writes stand, or after
-     * the COMMIT of the transaction around it. Outside any request scope
-     * it does nothing; once its request scope has ended, it is refused,
-     * and so it is, before any SQL, from work a transaction started and
-     * did not await, once that transaction has begun to settle, when the
-     * commit would write through that transaction's connection, or,
-     * writing nothing, hand on callbacks while that transaction is the
-     * innermost one the calling code runs in.
+     * any SQL, what its plan shows it cannot write, writes inside a
+     * read-only transaction open on their connection, and an
+     * `options.events` array holding anything but an application event.
+     * Once the writes stand — after the COMMIT of the transaction around
+     * it, inside one — the callbacks queued with `afterCommit()` run,
+     * then the domain events of the aggregates it wrote are released to
+     * their listeners, then the events `options.events` declares are
+     * delivered: an array, or a function called once the writes stand.
+     * Outside any request scope it writes nothing and dispatches the
+     * declared events at once; once its request scope has ended, it is
+     * refused, and so it is, before any SQL, from work a transaction
+     * started and did not await, once that transaction has begun to
+     * settle, when the commit would write through that transaction's
+     * connection, or, writing nothing, hand on callbacks or events while
+     * that transaction is the innermost one the calling code runs in.
      */
-    protected async commit(): Promise<void>
+    protected async commit(options?: CommitOptions): Promise<void>
     {
-        await UnitOfWorkGateway.commit();
+        await UnitOfWorkGateway.commit(options);
     }
 
     /**
@@ -170,9 +176,10 @@ export abstract class Command
      * read-only transaction — `readOnly: true` — the server refuses
      * writes to the application's tables, so a commit whose writes
      * would go into one is refused before any SQL. `options` takes the
-     * transaction options, `retries` among them, and an `afterCommit`
+     * transaction options, `retries` among them, an `afterCommit`
      * callback that receives what `work` returned and runs once, after
-     * the outermost COMMIT. The outermost transaction's rollback — an
+     * the outermost COMMIT, and `events`, the application events
+     * delivered behind that callback. The outermost transaction's rollback — an
      * attempt's before a retry included, never a nested call's, which
      * rolls back only its savepoint — lets go of the objects first
      * loaded through it, so the next attempt reads them afresh; an
