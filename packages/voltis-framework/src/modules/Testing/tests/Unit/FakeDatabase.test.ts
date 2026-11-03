@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
+import { hasGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
@@ -369,6 +371,28 @@ describe("FakeDatabase", () => {
     });
 
     describe("the container and the unit of work", () => {
+        test("the engine releases through a dispatcher of its own: registerListeners' listeners hear a commit's events, and without it they reach nobody", async () => {
+            class NoteArchivedEvent extends ApplicationEvent {}
+
+            const heard: string[] = [];
+            const listening = bindFake({
+                withUnitOfWork: true,
+                registerListeners: (events) => events.listen(NoteArchivedEvent, () =>
+                {
+                    heard.push("listener");
+                }),
+            });
+
+            await runInTestRequestScope(async () => await listening.engine.commit({ events: [new NoteArchivedEvent()] }));
+
+            const unheard = createFake();
+
+            await runInTestRequestScope(async () => await unheard.engine.commit({ events: [new NoteArchivedEvent()] }));
+
+            expect(heard).toEqual(["listener"]);
+            expect(hasGlobalEventDispatcher()).toBe(false);
+        });
+
         test("hands the encryption manager and the request-state factory it is given to the wiring", async () => {
             const encryptionManager = makeEncryptionManager();
             const builtStates: DatabaseRequestState[] = [];

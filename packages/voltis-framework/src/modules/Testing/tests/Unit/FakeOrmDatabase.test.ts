@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
@@ -51,6 +54,22 @@ afterEach(async () =>
 });
 
 describe("FakeOrmDatabase", () => {
+    test("registerListeners reaches the engine, so a suite hears what its commits hand on", async () => {
+        class OrderReportedEvent extends ApplicationEvent {}
+
+        const heard: string[] = [];
+        const database = bindDatabase({
+            registerListeners: (events) => events.listen(OrderReportedEvent, () =>
+            {
+                heard.push("listener");
+            }),
+        });
+
+        await runInTestRequestScope(async () => await database.engine.commit({ events: [new OrderReportedEvent()] }));
+
+        expect(heard).toEqual(["listener"]);
+    });
+
     test("a select answers the rows its first key comparison finds — one key or a list — and every held row without one", async () => {
         bindDatabase();
 
