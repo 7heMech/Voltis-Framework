@@ -12,7 +12,7 @@ import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/Fail
 /**
  * How a commit reaches an aggregate's domain events without the
  * aggregate or the event exposing a method application code could call
- * by name: count, take and restore on the aggregate, stamp and unstamp
+ * by name: held, take and restore on the aggregate, stamp and unstamp
  * on the event, each keyed by a `Symbol.for` symbol. Outside any
  * request, so these aggregates are plain objects.
  */
@@ -48,16 +48,23 @@ class Order extends AggregateRoot<string>
     {
         this.addDomainEvent(new OrderPlaced(reference));
     }
+
+    public recordEvent(event: OrderPlaced): void
+    {
+        this.addDomainEvent(event);
+    }
 }
 
 /** The references of the events an order holds, oldest first, read without taking them. */
 function referencesHeldBy(order: Order): readonly string[]
 {
-    const held = DomainEventProtocol.take(order, Number.MAX_SAFE_INTEGER);
+    return DomainEventProtocol.held(order).map((event) => (event as OrderPlaced).reference);
+}
 
-    DomainEventProtocol.restore(order, held);
-
-    return held.map((event) => (event as OrderPlaced).reference);
+/** The references of `events`, in their order. */
+function referencesOf(events: readonly DomainEvent[]): readonly string[]
+{
+    return events.map((event) => (event as OrderPlaced).reference);
 }
 
 describe("DomainEvent", () => {
@@ -116,35 +123,67 @@ describe("DomainEvent", () => {
 describe("AggregateRoot's domain event protocol", () => {
     test("an aggregate root holds domain events under the protocol, and a plain object does not", () => {
         expect(DomainEventProtocol.isHeldBy(Order.place("order-1"))).toBe(true);
-        expect(DomainEventProtocol.isHeldBy({ count: (): number => 0 })).toBe(false);
+        expect(DomainEventProtocol.isHeldBy({ held: (): readonly DomainEvent[] => [] })).toBe(false);
         expect(DomainEventProtocol.isHeldBy(null)).toBe(false);
     });
 
-    test("count() is how many events the aggregate holds", () => {
-        expect(DomainEventProtocol.count(Order.place("order-1"))).toBe(0);
-        expect(DomainEventProtocol.count(Order.place("order-1", "A", "B"))).toBe(2);
+    test("held() is a copy of the events the aggregate holds, oldest first: changing it changes nothing the aggregate holds", () => {
+        const order = Order.place("order-1", "A", "B");
+        const held = DomainEventProtocol.held(order) as DomainEvent[];
+
+        expect(DomainEventProtocol.held(Order.place("order-1"))).toEqual([]);
+        expect(referencesOf(held)).toEqual(["A", "B"]);
+
+        held.pop();
+
+        expect(referencesHeldBy(order)).toEqual(["A", "B"]);
     });
 
-    test("take() takes the oldest events first, at most the count asked for, and leaves the rest", () => {
+    test("take() takes the events it is given, by identity, in the order the aggregate holds them, and leaves the rest", () => {
         const order = Order.place("order-1", "A", "B", "C");
+        const [eventA, , eventC] = DomainEventProtocol.held(order);
 
-        const taken = DomainEventProtocol.take(order, 2);
+        const taken = DomainEventProtocol.take(order, [eventC!, eventA!]);
 
-        expect(taken.map((event) => (event as OrderPlaced).reference)).toEqual(["A", "B"]);
+        expect(referencesOf(taken)).toEqual(["A", "C"]);
+        expect(referencesHeldBy(order)).toEqual(["B"]);
+    });
+
+    test("take() matches by identity, never by value: an equal event the aggregate does not hold is not taken", () => {
+        const order = Order.place("order-1", "A");
+
+        expect(DomainEventProtocol.take(order, [new OrderPlaced("A")])).toEqual([]);
+        expect(referencesHeldBy(order)).toEqual(["A"]);
+    });
+
+    test("take() skips an event the aggregate no longer holds, and takes none of those recorded since it was given", () => {
+        const order = Order.place("order-1", "A", "B");
+        const captured = DomainEventProtocol.held(order);
+
+        order.pullDomainEvents();
+        order.record("C");
+
+        expect(DomainEventProtocol.take(order, captured)).toEqual([]);
         expect(referencesHeldBy(order)).toEqual(["C"]);
     });
 
-    test("take() of more than the aggregate holds takes every event, and of zero takes none", () => {
-        const order = Order.place("order-1", "A");
+    test("take() of an event recorded twice takes it as often as it is given, and of nothing takes nothing", () => {
+        const order = Order.place("order-1");
+        const repeated = new OrderPlaced("A");
 
-        expect(DomainEventProtocol.take(order, 0)).toEqual([]);
-        expect(DomainEventProtocol.take(order, 5).map((event) => (event as OrderPlaced).reference)).toEqual(["A"]);
-        expect(DomainEventProtocol.count(order)).toBe(0);
+        order.recordEvent(repeated);
+        order.recordEvent(repeated);
+
+        expect(DomainEventProtocol.take(order, [])).toEqual([]);
+        expect(DomainEventProtocol.take(order, [repeated])).toEqual([repeated]);
+        expect(DomainEventProtocol.held(order)).toEqual([repeated]);
+        expect(DomainEventProtocol.take(order, [repeated, repeated])).toEqual([repeated]);
+        expect(DomainEventProtocol.held(order)).toEqual([]);
     });
 
     test("restore() puts taken events back in front of any recorded since, in their order", () => {
         const order = Order.place("order-1", "A", "B");
-        const taken = DomainEventProtocol.take(order, 2);
+        const taken = DomainEventProtocol.take(order, DomainEventProtocol.held(order));
 
         order.record("C");
         DomainEventProtocol.restore(order, taken);
@@ -155,15 +194,15 @@ describe("AggregateRoot's domain event protocol", () => {
     test("pullDomainEvents() takes every event out, so none is left for a commit to take", () => {
         const order = Order.place("order-1", "A", "B");
 
-        expect(order.pullDomainEvents().map((event) => (event as OrderPlaced).reference)).toEqual(["A", "B"]);
-        expect(DomainEventProtocol.count(order)).toBe(0);
+        expect(referencesOf(order.pullDomainEvents())).toEqual(["A", "B"]);
+        expect(DomainEventProtocol.held(order)).toEqual([]);
         expect(order.pullDomainEvents()).toEqual([]);
     });
 
     test("the protocol's methods are keyed by Symbol.for symbols, so another copy of the framework reaches the same methods", () => {
         const order = Order.place("order-1", "A");
-        const countThroughTheKey = Reflect.get(order, Symbol.for("voltis.framework.DomainEventProtocol.count")) as () => number;
+        const heldThroughTheKey = Reflect.get(order, Symbol.for("voltis.framework.DomainEventProtocol.held")) as () => readonly DomainEvent[];
 
-        expect(countThroughTheKey.call(order)).toBe(1);
+        expect(referencesOf(heldThroughTheKey.call(order))).toEqual(["A"]);
     });
 });

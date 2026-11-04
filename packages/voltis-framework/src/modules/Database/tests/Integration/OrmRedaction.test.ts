@@ -1281,6 +1281,59 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return null;
         },
     },
+    "the warning for a transactional() still running when its request scope ended": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "transactional() on 'primary' was still running when its request scope ended" },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const workResumes = Promise.withResolvers<void>();
+            const committedInside = Promise.withResolvers<void>();
+            const lateTransactions: Promise<unknown>[] = [];
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                lateTransactions.push(world.database.engine.transactional(async () =>
+                {
+                    world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+                    await world.database.engine.commit();
+                    committedInside.resolve();
+                    await workResumes.promise;
+                }).then(() => null, (failure: unknown) => failure));
+                await committedInside.promise;
+            });
+
+            workResumes.resolve();
+
+            expect(await lateTransactions[0]).toBeInstanceOf(UnitOfWorkUnavailableError);
+
+            return null;
+        },
+    },
+    "the warning for a transaction committed after the request scope settling it ended": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "committed after the request scope settling it had ended" },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const heldCommit = world.database.holdNextStatementContaining("commit");
+            const lateTransactions: Promise<unknown>[] = [];
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                lateTransactions.push(db().transaction(async () =>
+                {
+                    world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+                    world.database.engine.afterCommit(() => undefined);
+                    await world.database.engine.commit();
+                }));
+                await heldCommit.reached;
+            });
+
+            heldCommit.release();
+            await lateTransactions[0];
+
+            return null;
+        },
+    },
     "the log of an afterCommit callback failing under the log policy": {
         fires: { kind: "log", level: LogLevel.ERROR, phrase: "An afterCommit hook (position 1) on 'primary' failed" },
         sendsPlantedValues: true,
@@ -1399,10 +1452,12 @@ const ORM_LOG_SITES: Readonly<Record<string, readonly string[]>> = {
         "the request-end report of after-commit callbacks no commit took",
         "the request-end report of loaded rows changed and never staged",
     ],
+    "UnitOfWork/TransactionHookQueue.ts": ["the warning for a transaction committed after the request scope settling it ended"],
     "UnitOfWork/TransactionEndReporter.ts": [
         "the transaction-end report of writes staged inside the transaction that no commit took",
         "the transaction-end report of callbacks queued inside the transaction that no commit took",
     ],
+    "UnitOfWork/UnitOfWorkEngine.ts": ["the warning for a transactional() still running when its request scope ended"],
     "UnitOfWork/UnitOfWorkState.ts": ["the tracking warning past its threshold"],
 };
 

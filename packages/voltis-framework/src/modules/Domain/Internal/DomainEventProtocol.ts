@@ -3,11 +3,12 @@ import type { DomainEventHolder } from "@voltis/modules/Domain/Types/DomainEvent
 import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
 
 /**
- * How the framework takes an aggregate's domain events when the commit
- * that writes the aggregate releases them, puts them back when a
- * rollback undoes that commit, and stamps each event with the id of the
- * aggregate that recorded it, without either class exposing a method
- * application code could call by name.
+ * How the framework reads the domain events an aggregate holds when a
+ * commit is planned, takes those events when the commit that writes the
+ * aggregate releases them, puts them back when a rollback undoes that
+ * commit, and stamps each event with the id of the aggregate that
+ * recorded it, without either class exposing a method application code
+ * could call by name.
  *
  * `AggregateRoot` implements the first three methods, and `DomainEvent`
  * the last two, keyed by these symbols. They are `Symbol.for` keys
@@ -20,10 +21,10 @@ import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
  */
 export class DomainEventProtocol
 {
-    /** Counts the events an aggregate holds. */
-    public static readonly COUNT: unique symbol = Symbol.for("voltis.framework.DomainEventProtocol.count");
+    /** Reads the events an aggregate holds. */
+    public static readonly HELD: unique symbol = Symbol.for("voltis.framework.DomainEventProtocol.held");
 
-    /** Takes an aggregate's oldest events. */
+    /** Takes given events from those an aggregate holds. */
     public static readonly TAKE: unique symbol = Symbol.for("voltis.framework.DomainEventProtocol.take");
 
     /** Puts taken events back in front of the events an aggregate holds. */
@@ -46,24 +47,25 @@ export class DomainEventProtocol
             return false;
         }
 
-        return typeof Reflect.get(value, DomainEventProtocol.COUNT) === "function"
+        return typeof Reflect.get(value, DomainEventProtocol.HELD) === "function"
             && typeof Reflect.get(value, DomainEventProtocol.TAKE) === "function"
             && typeof Reflect.get(value, DomainEventProtocol.RESTORE) === "function";
     }
 
-    /** How many events `holder` holds. */
-    public static count(holder: DomainEventHolder): number
+    /** The events `holder` holds now, oldest first, as a copy. */
+    public static held(holder: DomainEventHolder): readonly DomainEvent[]
     {
-        return holder[DomainEventProtocol.COUNT]();
+        return holder[DomainEventProtocol.HELD]();
     }
 
     /**
-     * Takes `holder`'s oldest `count` events, oldest first, or every one
-     * when it holds fewer.
+     * Takes, from the events `holder` holds, those among `events` it
+     * still holds, matched by identity, in the order it holds them; the
+     * rest stay where they are.
      */
-    public static take(holder: DomainEventHolder, count: number): readonly DomainEvent[]
+    public static take(holder: DomainEventHolder, events: readonly DomainEvent[]): readonly DomainEvent[]
     {
-        return holder[DomainEventProtocol.TAKE](count);
+        return holder[DomainEventProtocol.TAKE](events);
     }
 
     /** Puts `events` back in front of the events `holder` holds, in order. */

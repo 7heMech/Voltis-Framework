@@ -233,7 +233,7 @@ export class Order extends AggregateRoot<string>
 ```
 
 - **`addDomainEvent(event)`** is protected: it records an event on the aggregate. A static factory may call it on the instance it builds, as `place()` does.
-- **The commit that writes the aggregate releases its events,** once its writes stand — after the COMMIT of the transaction around it, inside one — oldest first, each stamped with the aggregate's id, to the listeners the modules register. A commit takes the events the aggregate held when it was planned; a rollback that undoes it puts them back for the next commit.
+- **The commit that writes the aggregate releases its events,** once its writes stand — after the COMMIT of the transaction around it, inside one — oldest first, each stamped with the aggregate's id, to the listeners the modules register. A commit takes the events the aggregate held when it was planned, those it still holds: one recorded while it runs waits for the next commit, and one pulled meanwhile is never released. A rollback that undoes it puts them back for the next commit.
 - **`pullDomainEvents()`** returns the recorded events, oldest first, and clears them, so a second call returns an empty array. A pulled event is taken out of release: no listener receives it. A domain unit test reads what an aggregate recorded with it.
 - **A root refers to another module's aggregate by its id,** never the aggregate itself: an order holds its customer's id, and the customer belongs to the Accounts module. Where an aggregate lives, and why it belongs to one module, is on [Module structure](../architecture/module-structure.md).
 

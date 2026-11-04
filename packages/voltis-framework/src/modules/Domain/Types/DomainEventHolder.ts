@@ -7,7 +7,7 @@ import type { DomainEventProtocol } from "@voltis/modules/Domain/Internal/Domain
  * protocol methods rather than by class.
  */
 export type DomainEventHolder = {
-    [DomainEventProtocol.COUNT](): number;
-    [DomainEventProtocol.TAKE](count: number): readonly DomainEvent[];
+    [DomainEventProtocol.HELD](): readonly DomainEvent[];
+    [DomainEventProtocol.TAKE](events: readonly DomainEvent[]): readonly DomainEvent[];
     [DomainEventProtocol.RESTORE](events: readonly DomainEvent[]): void;
 };

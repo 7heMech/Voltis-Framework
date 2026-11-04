@@ -620,6 +620,34 @@ describe("a commit takes the events it counted when it was planned, and no other
         expect(FailureCapture.thrown(() => pulled[0]!.getAggregateId(), DomainEventNotReleasedError).message).toContain("BasketRenamed");
     });
 
+    test("regression: events pulled while the commit's statement runs, and one recorded after the pull — the new one is not released in the pulled one's place, and waits for the next commit", async () => {
+        const { database, recorder } = bindWorld();
+        let recordedAfterThePull: BasketRenamed | null = null;
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("planned");
+            repository.stage(basket);
+            database.whileAnsweringNextStatementContaining("update", () =>
+            {
+                basket.pullDomainEvents();
+                recordedAfterThePull = basket.announceLabel();
+            });
+            await database.engine.commit();
+
+            expect(recorder.deliveries()).toEqual([]);
+
+            repository.stage(basket);
+            await database.engine.commit();
+        });
+
+        expect(recorder.events()).toHaveLength(1);
+        expect(recorder.events()[0]).toBe(recordedAfterThePull!);
+    });
+
     test("events pulled before the commit are out of release; one recorded after the pull is the only one delivered", async () => {
         const { database, recorder } = bindWorld();
 

@@ -29,6 +29,7 @@ import type { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/Comm
 import type { DomainEventReleaser } from "@voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
+import { TransactionHookQueue } from "@voltis/modules/Database/Orm/UnitOfWork/TransactionHookQueue";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import type { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
@@ -132,7 +133,9 @@ type CommitStatement =
  * and once they are back otherwise, when its writes stand or, in a
  * flush, stand or fall with the transaction. One whose connection was
  * lost, or whose lone statement's answer did not match, keeps its own
- * error.
+ * error. Inside a transaction, the hooks a commit hands on are queued
+ * through `TransactionHookQueue`, which drops them when the transaction
+ * commits after the request scope settling it has ended.
  *
  * The shapes:
  *
@@ -277,10 +280,7 @@ export class CommitExecutor
 
         if (surroundingSession !== null)
         {
-            for (const hook of hooks)
-            {
-                surroundingSession.queueAfterCommitHook(hook);
-            }
+            TransactionHookQueue.of(surroundingSession).queue(hooks);
 
             return { callbacks: [], connectionName: surroundingSession.connectionName };
         }
@@ -315,15 +315,10 @@ export class CommitExecutor
 
         this.applier.apply(plan, executedWrites, state, journal);
 
-        const hooks = [
+        TransactionHookQueue.of(session).queue([
             ...state.takeAfterCommitCallbacks(callbacks),
             ...this.releaser.release(events, (root) => this.wasWrittenOrTracked(root, executedWrites), journal),
-        ];
-
-        for (const hook of hooks)
-        {
-            session.queueAfterCommitHook(hook);
-        }
+        ]);
     }
 
     private async runAlone(

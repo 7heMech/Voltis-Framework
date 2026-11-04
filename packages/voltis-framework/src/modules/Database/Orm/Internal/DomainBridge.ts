@@ -92,19 +92,19 @@ export class DomainBridge
         return DomainEventProtocol.isHeldBy(value) && EntityIdentityProtocol.isCarriedBy(value);
     }
 
-    /** How many domain events an aggregate holds. */
-    public static countDomainEvents(holder: DomainEventHolder): number
+    /** The domain events an aggregate holds now, oldest first, as a copy. */
+    public static heldDomainEvents(holder: DomainEventHolder): readonly DomainEvent[]
     {
-        return DomainEventProtocol.count(holder);
+        return DomainEventProtocol.held(holder);
     }
 
     /**
-     * Takes an aggregate's oldest `count` domain events, oldest first, or
-     * every one when it holds fewer.
+     * Takes those of `events` an aggregate still holds, matched by
+     * identity, in the order it holds them; the rest stay.
      */
-    public static takeDomainEvents(holder: DomainEventHolder, count: number): readonly DomainEvent[]
+    public static takeDomainEvents(holder: DomainEventHolder, events: readonly DomainEvent[]): readonly DomainEvent[]
     {
-        return DomainEventProtocol.take(holder, count);
+        return DomainEventProtocol.take(holder, events);
     }
 
     /** Puts taken domain events back in front of the events an aggregate holds. */

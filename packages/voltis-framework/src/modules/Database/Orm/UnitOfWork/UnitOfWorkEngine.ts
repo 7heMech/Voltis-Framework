@@ -17,14 +17,18 @@ import { EntityMethodGuard } from "@voltis/modules/Database/Orm/UnitOfWork/Entit
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
+import { TransactionHookQueue } from "@voltis/modules/Database/Orm/UnitOfWork/TransactionHookQueue";
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
  * Where a unit-of-work call runs: inside a live request scope, with its
@@ -437,6 +441,16 @@ export class UnitOfWorkEngine
      * map, so the next attempt reads them afresh, while one not first
      * loaded through it — held before, or loaded meanwhile by other work
      * of the request outside it — keeps the edits `work` made to it.
+     *
+     * A call whose request scope ends while it runs — one nothing
+     * awaited — is refused with `UnitOfWorkUnavailableError`
+     * (`scope-ended`) and a warning: when `work` returns into the ended
+     * scope, its transaction, or a nested call's savepoint, rolls back,
+     * the option's callback and events never queued; when the scope ends
+     * while its COMMIT is in flight, its writes stand, and the unit of
+     * work's hooks queued in it are dropped (`TransactionHookQueue`); a
+     * nested call whose savepoint is released into the ended scope
+     * leaves its writes to the transaction around it.
      */
     public async transactional<ResultType>(
         work: () => Promise<ResultType>,
@@ -460,32 +474,64 @@ export class UnitOfWorkEngine
             this.releaser.requireDeclarable(declaredEvents);
         }
 
-        return await getGlobalDatabaseManager().connection(connectionName).transaction(async (transaction) =>
+        const enclosingSessions = new Set(TransactionScope.currentMap().values());
+        const openedQueues: TransactionHookQueue[] = [];
+
+        const result = await getGlobalDatabaseManager().connection(connectionName).transaction(async (transaction) =>
         {
-            const result = await work();
+            const session = UnitOfWorkEngine.sessionOf(transaction);
+            const opensTransaction = enclosingSessions.has(session) === false;
+
+            if (opensTransaction)
+            {
+                const openedQueue = TransactionHookQueue.of(session);
+
+                openedQueue.leaveReportToCaller();
+                openedQueues.push(openedQueue);
+            }
+
+            const workResult = await work();
+
+            if (this.resolveScope().status === "ended")
+            {
+                UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
+                    transaction.connectionName,
+                    opensTransaction ? "rolled back" : "savepoint rolled back",
+                    opensTransaction
+                        ? "Its transaction was rolled back, and nothing queued in it runs."
+                        : "Its savepoint was rolled back, and nothing queued in it runs."
+                );
+            }
+
+            const ownHooks: TransactionHook[] = [];
 
             if (afterCommitCallback !== undefined)
             {
-                transaction.afterCommit(async () =>
+                ownHooks.push(async () =>
                 {
-                    await afterCommitCallback(result);
+                    await afterCommitCallback(workResult);
                 });
             }
 
             if (declaredEvents !== undefined)
             {
-                const events = typeof declaredEvents === "function" ? [...declaredEvents(result)] : declaredEvents;
+                const events = typeof declaredEvents === "function" ? [...declaredEvents(workResult)] : declaredEvents;
 
                 this.releaser.requireDeclarable(events);
-
-                for (const hook of this.releaser.declaredEventHooks(events))
-                {
-                    transaction.afterCommit(hook);
-                }
+                ownHooks.push(...this.releaser.declaredEventHooks(events));
             }
 
-            return result;
+            TransactionHookQueue.of(session).queue(ownHooks);
+
+            return workResult;
         }, transactionOptions);
+
+        if (this.resolveScope().status === "ended")
+        {
+            UnitOfWorkEngine.refuseSettlingIntoEndedScope(openedQueues[0] ?? null, connectionName);
+        }
+
+        return result;
     }
 
     /** Drops the staged writes and the waiting callbacks. */
@@ -547,6 +593,76 @@ export class UnitOfWorkEngine
      * to a request that has ended — work that outlived it — which is a
      * different thing from running outside any request.
      */
+    /**
+     * Refuses a `transactional()` call whose transaction settled after
+     * its request scope ended. One that opened the transaction is refused
+     * only when its COMMIT found the scope ended, which dropped its hooks;
+     * one whose scope ended while its hooks ran leaves them to fail as a
+     * commit's do once its writes have stood. A nested call's savepoint
+     * was released, so its writes stand or fall with the transaction
+     * around it.
+     */
+    private static refuseSettlingIntoEndedScope(openedQueue: TransactionHookQueue | null, connectionName: string | undefined): void
+    {
+        const connectionLabel = connectionName ?? getGlobalDatabaseManager().defaultConnectionName();
+
+        if (openedQueue === null)
+        {
+            UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
+                connectionLabel,
+                "savepoint released",
+                "Its savepoint was released, so its writes stand or fall with the transaction around it."
+            );
+        }
+
+        if (openedQueue.wasDroppedAtCommit === false)
+        {
+            return;
+        }
+
+        UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
+            connectionLabel,
+            "committed",
+            `Its transaction committed and its writes stand, but the unit of work's ${openedQueue.droppedHookCount} ` +
+            `after-commit hook(s) queued in it, its afterCommit callbacks and events, were dropped.`,
+            openedQueue.droppedHookCount
+        );
+    }
+
+    /**
+     * Warns of a `transactional()` call that was still running when its
+     * request scope ended — `outcome` says what became of its work — and
+     * refuses it, as any unit-of-work call after its scope has ended is.
+     */
+    private static refuseTransactionalOutlivingItsScope(
+        connectionName: string,
+        transactionOutcome: "rolled back" | "savepoint rolled back" | "savepoint released" | "committed",
+        outcome: string,
+        droppedHookCount: number = 0
+    ): never
+    {
+        log().channel("Database").warn(
+            `transactional() on '${connectionName}' was still running when its request scope ended. ${outcome} ` +
+            `Await transactional() before the handler or command returns.`,
+            { connection: connectionName, transactionOutcome: transactionOutcome, droppedHookCount: droppedHookCount }
+        );
+
+        throw new UnitOfWorkUnavailableError("scope-ended", "transactional()");
+    }
+
+    /** The session `transaction` runs on, which its own callback always runs inside. */
+    private static sessionOf(transaction: DatabaseTransaction): TransactionSession
+    {
+        const session = TransactionScope.activeSessionFor(transaction.connectionName);
+
+        if (session === null)
+        {
+            throw new Error(`transactional() found no transaction open on '${transaction.connectionName}' inside its own callback.`);
+        }
+
+        return session;
+    }
+
     private resolveScope(): UnitOfWorkScope
     {
         const frame = RequestScope.currentFrame();

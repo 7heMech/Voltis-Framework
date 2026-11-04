@@ -17,11 +17,14 @@ import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent
  * event through the path the Events module gives the unit of work, the
  * only path that releases a domain event.
  *
- * A commit counts each aggregate root's events when it is planned. Once
- * its writes stand it takes at most that many from each root it wrote
- * or tracks, oldest first, stamps them with the root's id, and hands
- * back one hook per event, ahead of the declared events'; a root it did
- * neither for, a new one it wrote nothing for, keeps its events. Inside
+ * A commit captures each aggregate root's events when it is planned.
+ * Once its writes stand it takes, from each root it wrote or tracks,
+ * those of the captured events the root still holds, matched by
+ * identity — so one recorded since waits for the next commit, and one
+ * pulled meanwhile is never released — stamps them with the root's id,
+ * and hands back one hook per event, ahead of the declared events'; a
+ * root it did neither for, a new one it wrote nothing for, keeps its
+ * events. Inside
  * a transaction, the undo that puts a root's events back, unstamped,
  * is recorded before they are taken, so a rollback of the commit leaves
  * them for the next one. Taking the events delivers nothing: a failure
@@ -62,13 +65,13 @@ export class DomainEventReleaser
 
     /**
      * What `plan` hands on as events, captured in the synchronous step
-     * that planned it: each aggregate root it takes with the number of
-     * events it holds now, and a copy of a declared array, so a later
-     * change to the caller's array changes nothing.
+     * that planned it: each aggregate root it takes with the events it
+     * holds now, and a copy of a declared array, so a later change to the
+     * caller's array changes nothing.
      */
     public capture(plan: CommitPlan, declaredEvents: CommitOptions["events"]): CommitEventCapture
     {
-        const countedRoots: CommitEventCapture["countedRoots"][number][] = [];
+        const capturedRoots: CommitEventCapture["capturedRoots"][number][] = [];
 
         for (const committedEntry of plan.committedEntries)
         {
@@ -79,15 +82,15 @@ export class DomainEventReleaser
                 continue;
             }
 
-            const eventCount = DomainBridge.countDomainEvents(stagedObject);
+            const heldEvents = DomainBridge.heldDomainEvents(stagedObject);
 
-            if (eventCount > 0)
+            if (heldEvents.length > 0)
             {
-                countedRoots.push({ root: stagedObject, eventCount: eventCount });
+                capturedRoots.push({ root: stagedObject, events: heldEvents });
             }
         }
 
-        return { countedRoots: countedRoots, declaredEvents: DomainEventReleaser.captureDeclaration(declaredEvents) };
+        return { capturedRoots: capturedRoots, declaredEvents: DomainEventReleaser.captureDeclaration(declaredEvents) };
     }
 
     /**
@@ -109,10 +112,10 @@ export class DomainEventReleaser
         await this.delivery.dispatchDeclaredAtOnce([...events]);
     }
 
-    /** Whether a commit hands on any event: a counted root, or a declaration. */
+    /** Whether a commit hands on any event: a captured root, or a declaration. */
     public static handsOnEvents(capture: CommitEventCapture): boolean
     {
-        return capture.countedRoots.length > 0 || capture.declaredEvents !== null;
+        return capture.capturedRoots.length > 0 || capture.declaredEvents !== null;
     }
 
     /**
@@ -130,16 +133,16 @@ export class DomainEventReleaser
     {
         const hooks: TransactionHook[] = [];
 
-        for (const countedRoot of capture.countedRoots)
+        for (const capturedRoot of capture.capturedRoots)
         {
-            const identity = DomainBridge.identityOf(countedRoot.root);
+            const identity = DomainBridge.identityOf(capturedRoot.root);
 
-            if (identity.state !== "assigned" || wasWrittenOrTracked(countedRoot.root) === false)
+            if (identity.state !== "assigned" || wasWrittenOrTracked(capturedRoot.root) === false)
             {
                 continue;
             }
 
-            hooks.push(...this.releaseFrom(countedRoot.root, identity.id, countedRoot.eventCount, journal));
+            hooks.push(...this.releaseFrom(capturedRoot.root, identity.id, capturedRoot.events, journal));
         }
 
         hooks.push(...this.declaredEventHooksFor(capture.declaredEvents));
@@ -157,18 +160,18 @@ export class DomainEventReleaser
     }
 
     /**
-     * For a commit whose outcome is unknown: takes the counted events off
-     * every root, written or not, and delivers none. Returns how many
-     * events were dropped: the domain events, and the events declared in
-     * an array; a declared function is never called.
+     * For a commit whose outcome is unknown: takes the captured events
+     * every root still holds, written or not, and delivers none. Returns
+     * how many events were dropped: the domain events, and the events
+     * declared in an array; a declared function is never called.
      */
     public drop(capture: CommitEventCapture): number
     {
         let droppedEventCount = 0;
 
-        for (const countedRoot of capture.countedRoots)
+        for (const capturedRoot of capture.capturedRoots)
         {
-            droppedEventCount += DomainBridge.takeDomainEvents(countedRoot.root, countedRoot.eventCount).length;
+            droppedEventCount += DomainBridge.takeDomainEvents(capturedRoot.root, capturedRoot.events).length;
         }
 
         if (capture.declaredEvents !== null && typeof capture.declaredEvents !== "function")
@@ -188,7 +191,7 @@ export class DomainEventReleaser
      */
     public countHandedOn(capture: CommitEventCapture): number
     {
-        const domainEventCount = capture.countedRoots.reduce((count, countedRoot) => count + countedRoot.eventCount, 0);
+        const domainEventCount = capture.capturedRoots.reduce((count, capturedRoot) => count + capturedRoot.events.length, 0);
         const declaredEventCount = capture.declaredEvents === null || typeof capture.declaredEvents === "function"
             ? 0
             : capture.declaredEvents.length;
@@ -216,7 +219,7 @@ export class DomainEventReleaser
         return [...declaredEvents];
     }
 
-    private releaseFrom(root: DomainEventHolder, aggregateId: EntityKey, eventCount: number, journal: RollbackJournal): readonly TransactionHook[]
+    private releaseFrom(root: DomainEventHolder, aggregateId: EntityKey, capturedEvents: readonly DomainEvent[], journal: RollbackJournal): readonly TransactionHook[]
     {
         let takenEvents: readonly DomainEvent[] = [];
 
@@ -235,7 +238,7 @@ export class DomainEventReleaser
             return undefined;
         });
 
-        takenEvents = DomainBridge.takeDomainEvents(root, eventCount);
+        takenEvents = DomainBridge.takeDomainEvents(root, capturedEvents);
 
         for (const takenEvent of takenEvents)
         {

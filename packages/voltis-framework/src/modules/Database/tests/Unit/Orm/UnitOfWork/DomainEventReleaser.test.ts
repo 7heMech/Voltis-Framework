@@ -30,10 +30,10 @@ import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent
 
 /**
  * The releaser on its own, with the commit's verdicts handed to it: what
- * a commit counts when it is planned, what it takes once its writes
- * stand — from each root it wrote or tracks and whose id is assigned, at
- * most the events it counted, oldest first, each stamped with the
- * root's id — and the hooks it hands back, the releases ahead of the
+ * a commit captures when it is planned, what it takes once its writes
+ * stand — from each root it wrote or tracks and whose id is assigned,
+ * the captured events the root still holds, matched by identity, each
+ * stamped with the root's id — and the hooks it hands back, the releases ahead of the
  * declared events. It reaches cases the public API refuses today, such
  * as a root with its own id that a commit took without writing, so each
  * of its rules is pinned here even where no commit can reach it.
@@ -103,32 +103,55 @@ function renamedLabels(recorder: EventRecorder): readonly string[]
     return recorder.events().filter((event) => event instanceof BasketRenamed).map((event) => (event as BasketRenamed).label);
 }
 
+/** The labels of `events`, each a rename, in order. */
+function renamedLabelsOf(events: readonly DomainEvent[]): readonly string[]
+{
+    return events.map((event) => (event as BasketRenamed).label);
+}
+
 /** Every commit took and wrote what it was given. */
 const WRITTEN_OR_TRACKED = (): boolean => true;
 
 describe("DomainEventReleaser", () => {
-    describe("capture() — what a commit counts as it is planned", () => {
-        test("each aggregate root it takes, with the events it holds now; a root holding none is left out", () => {
+    describe("capture() — what a commit captures as it is planned", () => {
+        test("each aggregate root it takes, with the very events it holds now, oldest first; a root holding none is left out", () => {
             const { releaser } = recordingReleaser();
             const renamedTwice = Basket.reconstitute(1, "weekly", []);
             const untouched = Basket.reconstitute(2, "spare", []);
 
-            renamedTwice.rename("first");
-            renamedTwice.rename("second");
+            const firstRename = renamedTwice.rename("first");
+            const secondRename = renamedTwice.rename("second");
 
             const capture = releaser.capture(planTaking([renamedTwice, untouched]), undefined);
 
-            expect(capture.countedRoots).toEqual([{ root: renamedTwice, eventCount: 2 }]);
+            expect(capture.capturedRoots).toHaveLength(1);
+            expect(capture.capturedRoots[0]!.root).toBe(renamedTwice);
+            expect(capture.capturedRoots[0]!.events).toHaveLength(2);
+            expect(capture.capturedRoots[0]!.events[0]).toBe(firstRename);
+            expect(capture.capturedRoots[0]!.events[1]).toBe(secondRename);
             expect(capture.declaredEvents).toBeNull();
         });
 
-        test("a row the commit takes is never counted, even one holding domain events, since a table repository's mapping has none", () => {
+        test("the captured events are a copy: one the root records after the capture is not among them", () => {
+            const { releaser } = recordingReleaser();
+            const basket = Basket.reconstitute(1, "weekly", []);
+
+            basket.rename("captured");
+
+            const capture = releaser.capture(planTaking([basket]), undefined);
+
+            basket.rename("recorded later");
+
+            expect(renamedLabelsOf(capture.capturedRoots[0]!.events)).toEqual(["captured"]);
+        });
+
+        test("a row the commit takes is never captured, even one holding domain events, since a table repository's mapping has none", () => {
             const { releaser } = recordingReleaser();
             const basketUnderARowBinding = Basket.reconstitute(1, "weekly", []);
 
             basketUnderARowBinding.rename("as a row");
 
-            expect(releaser.capture(planTaking([basketUnderARowBinding], AUDIT_NOTE_BINDING), undefined).countedRoots).toEqual([]);
+            expect(releaser.capture(planTaking([basketUnderARowBinding], AUDIT_NOTE_BINDING), undefined).capturedRoots).toEqual([]);
         });
 
         test("a declared array is copied, so the caller's later change to it changes nothing, while a function is kept to be called later", () => {
@@ -146,7 +169,7 @@ describe("DomainEventReleaser", () => {
     });
 
     describe("release() — what a commit takes once its writes stand", () => {
-        test("each counted root's events, oldest first, stamped with its id, delivered by the hooks in commit order, ahead of the declared events", async () => {
+        test("each captured root's events, oldest first, stamped with its id, delivered by the hooks in commit order, ahead of the declared events", async () => {
             const { releaser, recorder } = recordingReleaser();
             const first = Basket.reconstitute(1, "weekly", []);
             const second = Basket.reconstitute(2, "spare", []);
@@ -201,19 +224,61 @@ describe("DomainEventReleaser", () => {
             expect(pending.pullDomainEvents().map((event) => event.constructor)).toEqual([BasketCreated]);
         });
 
-        test("at most the counted events: one recorded after the commit was planned stays for the next commit", async () => {
+        test("only the captured events: one recorded after the commit was planned stays for the next commit", async () => {
             const { releaser, recorder } = recordingReleaser();
             const basket = Basket.reconstitute(1, "weekly", []);
 
-            basket.rename("counted");
+            basket.rename("captured");
 
             const capture = releaser.capture(planTaking([basket]), undefined);
             const recordedLater = basket.rename("recorded later");
 
             await runHooks(releaser.release(capture, WRITTEN_OR_TRACKED, STANDING_JOURNAL));
 
-            expect(renamedLabels(recorder)).toEqual(["counted"]);
+            expect(renamedLabels(recorder)).toEqual(["captured"]);
             expect(basket.pullDomainEvents()).toEqual([recordedLater]);
+        });
+
+        test("regression: events pulled after the plan and new ones recorded since are told apart by identity, so the new ones wait for the next commit rather than taking the pulled ones' place", async () => {
+            const { releaser, recorder } = recordingReleaser();
+            const basket = Basket.reconstitute(1, "weekly", []);
+
+            basket.rename("captured one");
+            basket.rename("captured two");
+
+            const capture = releaser.capture(planTaking([basket]), undefined);
+            const pulled = basket.pullDomainEvents();
+            const recordedSince = [basket.rename("recorded since one"), basket.rename("recorded since two")];
+
+            const hooks = releaser.release(capture, WRITTEN_OR_TRACKED, STANDING_JOURNAL);
+
+            await runHooks(hooks);
+
+            expect(hooks).toEqual([]);
+            expect(recorder.deliveries()).toEqual([]);
+            expect(renamedLabelsOf(pulled)).toEqual(["captured one", "captured two"]);
+            expect(basket.pullDomainEvents()).toEqual(recordedSince);
+            expect(FailureCapture.thrown(() => recordedSince[0]!.getAggregateId(), DomainEventNotReleasedError).message).toContain("BasketRenamed");
+        });
+
+        test("one captured event pulled and the other kept: only the kept one is released, and an event recorded since stays", async () => {
+            const { releaser, recorder } = recordingReleaser();
+            const basket = Basket.reconstitute(1, "weekly", []);
+
+            basket.rename("pulled");
+            basket.rename("kept");
+
+            const capture = releaser.capture(planTaking([basket]), undefined);
+            const [, keptEvent] = basket.pullDomainEvents();
+
+            basket.recordAgain(keptEvent as BasketRenamed);
+
+            const recordedSince = basket.rename("recorded since");
+
+            await runHooks(releaser.release(capture, WRITTEN_OR_TRACKED, STANDING_JOURNAL));
+
+            expect(renamedLabels(recorder)).toEqual(["kept"]);
+            expect(basket.pullDomainEvents()).toEqual([recordedSince]);
         });
 
         test("a declared function is called once, when the release runs, and its events delivered after the releases, in its order", async () => {
@@ -263,7 +328,7 @@ describe("DomainEventReleaser", () => {
     });
 
     describe("drop() and countHandedOn() — a commit that hands nothing on", () => {
-        test("drop() takes the counted events off every counted root, written or not, and counts them with a declared array's events", () => {
+        test("drop() takes the captured events off every captured root, written or not, and counts them with a declared array's events", () => {
             const { releaser, recorder } = recordingReleaser();
             const first = Basket.reconstitute(1, "weekly", []);
             const second = Basket.reconstitute(2, "spare", []);
@@ -277,6 +342,24 @@ describe("DomainEventReleaser", () => {
             expect(droppedCount).toBe(4);
             expect([first.pullDomainEvents(), second.pullDomainEvents()]).toEqual([[], []]);
             expect(recorder.deliveries()).toEqual([]);
+        });
+
+        test("drop() takes and counts only the captured events a root still holds: one pulled is not counted, and one recorded since stays", () => {
+            const { releaser } = recordingReleaser();
+            const basket = Basket.reconstitute(1, "weekly", []);
+
+            basket.rename("one");
+            basket.rename("two");
+
+            const capture = releaser.capture(planTaking([basket]), undefined);
+            const [, keptEvent] = basket.pullDomainEvents();
+
+            basket.recordAgain(keptEvent as BasketRenamed);
+
+            const recordedSince = basket.rename("recorded since");
+
+            expect(releaser.drop(capture)).toBe(1);
+            expect(basket.pullDomainEvents()).toEqual([recordedSince]);
         });
 
         test("drop() never calls a declared function, which counts as no event", () => {

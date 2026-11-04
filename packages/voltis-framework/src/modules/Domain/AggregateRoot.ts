@@ -10,10 +10,11 @@ import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
  *
  * The aggregate records the domain events its changes raise, and holds
  * them until the commit that writes it releases them, once its writes
- * stand: a commit takes, oldest first, as many as the aggregate held
- * when the commit was planned, so one recorded while it runs waits for
- * the next commit. A rollback that undoes the commit puts them back, in
- * front of any recorded since. `pullDomainEvents()` takes them out of
+ * stand: a commit takes the events the aggregate held when the commit
+ * was planned, those it still holds, so one recorded while it runs
+ * waits for the next commit, and one pulled meanwhile is never
+ * released. A rollback that undoes the commit puts them back, in front
+ * of any recorded since. `pullDomainEvents()` takes them out of
  * release.
  */
 export abstract class AggregateRoot<IdType extends EntityKey> extends Entity<IdType>
@@ -39,23 +40,43 @@ export abstract class AggregateRoot<IdType extends EntityKey> extends Entity<IdT
     }
 
     /**
-     * Domain event protocol: how many events this aggregate holds.
-     * Called by the framework only.
+     * Domain event protocol: a copy of the events this aggregate holds,
+     * oldest first, as a commit captures them when it is planned. Called
+     * by the framework only.
      */
-    public [DomainEventProtocol.COUNT](): number
+    public [DomainEventProtocol.HELD](): readonly DomainEvent[]
     {
-        return this.domainEvents.length;
+        return [...this.domainEvents];
     }
 
     /**
-     * Domain event protocol: takes the oldest `count` events, oldest
-     * first, or every one when it holds fewer, as a commit releases
-     * them. Called by the framework only.
+     * Domain event protocol: takes those of `events` this aggregate
+     * still holds, matched by identity, in the order it holds them, as
+     * a commit releases them; every other event stays. An event recorded
+     * twice is taken as often as `events` names it. Called by the
+     * framework only.
      */
-    public [DomainEventProtocol.TAKE](count: number): readonly DomainEvent[]
+    public [DomainEventProtocol.TAKE](events: readonly DomainEvent[]): readonly DomainEvent[]
     {
-        const takenEvents = this.domainEvents.slice(0, count);
-        this.domainEvents = this.domainEvents.slice(count);
+        const eventsLeftToTake = [...events];
+        const takenEvents: DomainEvent[] = [];
+        const keptEvents: DomainEvent[] = [];
+
+        for (const heldEvent of this.domainEvents)
+        {
+            const takePosition = eventsLeftToTake.indexOf(heldEvent);
+
+            if (takePosition === -1)
+            {
+                keptEvents.push(heldEvent);
+                continue;
+            }
+
+            eventsLeftToTake.splice(takePosition, 1);
+            takenEvents.push(heldEvent);
+        }
+
+        this.domainEvents = keptEvents;
         return takenEvents;
     }
 

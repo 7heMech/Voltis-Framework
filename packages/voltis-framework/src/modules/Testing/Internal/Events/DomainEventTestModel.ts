@@ -155,6 +155,15 @@ export class Basket extends AggregateRoot<number>
         return renamed;
     }
 
+    /**
+     * Records an event it was handed, one pulled from it earlier
+     * included, without changing anything a commit writes.
+     */
+    public recordAgain(event: BasketRenamed): void
+    {
+        this.addDomainEvent(event);
+    }
+
     /** Adds an item, so a commit writes its part's INSERT beside the basket's. */
     public addItem(quantity: number): void
     {
