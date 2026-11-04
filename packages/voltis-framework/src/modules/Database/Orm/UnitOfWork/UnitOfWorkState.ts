@@ -1627,12 +1627,6 @@ export class UnitOfWorkState
         this.pendingAfterCommitCallbacks.push(queuedCallback);
     }
 
-    /** How many callbacks queued with `afterCommit()` wait for the next commit. */
-    public get waitingAfterCommitCallbackCount(): number
-    {
-        return this.pendingAfterCommitCallbacks.length;
-    }
-
     /** Captures eligible entries at planning time without taking them from the queue. */
     public captureAfterCommitCallbacks(): readonly QueuedAfterCommitCallback[]
     {

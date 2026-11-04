@@ -444,13 +444,16 @@ export class UnitOfWorkEngine
      *
      * A call whose request scope ends while it runs — one nothing
      * awaited — is refused with `UnitOfWorkUnavailableError`
-     * (`scope-ended`) and a warning: when `work` returns into the ended
-     * scope, its transaction, or a nested call's savepoint, rolls back,
-     * the option's callback and events never queued; when the scope ends
+     * (`scope-ended`) and a warning: when `work` would start in the ended
+     * scope, a BEGIN or a retry having outlasted it, or returns into it,
+     * its transaction, or a nested call's savepoint, rolls back, the
+     * option's callback and events never queued; when the scope ends
      * while its COMMIT is in flight, its writes stand, and the unit of
-     * work's hooks queued in it are dropped (`TransactionHookQueue`); a
-     * nested call whose savepoint is released into the ended scope
-     * leaves its writes to the transaction around it.
+     * work's hooks queued in it are dropped, with the warning
+     * `TransactionHookQueue` gives; a nested call whose savepoint is
+     * released into the ended scope leaves its writes to the transaction
+     * around it. A failure of the transaction's own, a lost COMMIT or a
+     * failing hook under the `throw` mode, is not replaced.
      */
     public async transactional<ResultType>(
         work: () => Promise<ResultType>,
@@ -484,24 +487,14 @@ export class UnitOfWorkEngine
 
             if (opensTransaction)
             {
-                const openedQueue = TransactionHookQueue.of(session);
-
-                openedQueue.leaveReportToCaller();
-                openedQueues.push(openedQueue);
+                openedQueues.push(TransactionHookQueue.of(session));
             }
+
+            this.refuseWorkInEndedScope(transaction.connectionName, opensTransaction);
 
             const workResult = await work();
 
-            if (this.resolveScope().status === "ended")
-            {
-                UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
-                    transaction.connectionName,
-                    opensTransaction ? "rolled back" : "savepoint rolled back",
-                    opensTransaction
-                        ? "Its transaction was rolled back, and nothing queued in it runs."
-                        : "Its savepoint was rolled back, and nothing queued in it runs."
-                );
-            }
+            this.refuseWorkInEndedScope(transaction.connectionName, opensTransaction);
 
             const ownHooks: TransactionHook[] = [];
 
@@ -528,7 +521,9 @@ export class UnitOfWorkEngine
 
         if (this.resolveScope().status === "ended")
         {
-            UnitOfWorkEngine.refuseSettlingIntoEndedScope(openedQueues[0] ?? null, connectionName);
+            // The last attempt's queue: each retried attempt opens a
+            // transaction of its own, and only the last can have committed.
+            UnitOfWorkEngine.refuseSettlingIntoEndedScope(openedQueues.at(-1) ?? null, connectionName);
         }
 
         return result;
@@ -594,39 +589,50 @@ export class UnitOfWorkEngine
      * different thing from running outside any request.
      */
     /**
-     * Refuses a `transactional()` call whose transaction settled after
-     * its request scope ended. One that opened the transaction is refused
-     * only when its COMMIT found the scope ended, which dropped its hooks;
-     * one whose scope ended while its hooks ran leaves them to fail as a
-     * commit's do once its writes have stood. A nested call's savepoint
-     * was released, so its writes stand or fall with the transaction
-     * around it.
+     * Refuses, from inside the transaction, work that would start in or
+     * return into an ended request scope, which rolls the transaction, or
+     * a nested call's savepoint, back.
      */
-    private static refuseSettlingIntoEndedScope(openedQueue: TransactionHookQueue | null, connectionName: string | undefined): void
+    private refuseWorkInEndedScope(connectionName: string, opensTransaction: boolean): void
     {
-        const connectionLabel = connectionName ?? getGlobalDatabaseManager().defaultConnectionName();
-
-        if (openedQueue === null)
-        {
-            UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
-                connectionLabel,
-                "savepoint released",
-                "Its savepoint was released, so its writes stand or fall with the transaction around it."
-            );
-        }
-
-        if (openedQueue.wasDroppedAtCommit === false)
+        if (this.resolveScope().status !== "ended")
         {
             return;
         }
 
         UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
-            connectionLabel,
-            "committed",
-            `Its transaction committed and its writes stand, but the unit of work's ${openedQueue.droppedHookCount} ` +
-            `after-commit hook(s) queued in it, its afterCommit callbacks and events, were dropped.`,
-            openedQueue.droppedHookCount
+            connectionName,
+            opensTransaction ? "rolled back" : "savepoint rolled back",
+            opensTransaction
+                ? "Its transaction was rolled back, and nothing queued in it runs."
+                : "Its savepoint was rolled back, and nothing queued in it runs."
         );
+    }
+
+    /**
+     * Refuses a `transactional()` call whose transaction settled after
+     * its request scope ended. One that opened the transaction is refused
+     * only when its COMMIT found the scope ended, which dropped its hooks
+     * with a warning of their own; one whose scope ended while its hooks
+     * ran leaves them to fail as a commit's do once its writes have
+     * stood. A nested call's savepoint was released, so its writes stand
+     * or fall with the transaction around it.
+     */
+    private static refuseSettlingIntoEndedScope(openedQueue: TransactionHookQueue | null, connectionName: string | undefined): void
+    {
+        if (openedQueue === null)
+        {
+            UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
+                connectionName ?? getGlobalDatabaseManager().defaultConnectionName(),
+                "savepoint released",
+                "Its savepoint was released, so its writes stand or fall with the transaction around it."
+            );
+        }
+
+        if (openedQueue.wasDroppedAtCommit)
+        {
+            throw new UnitOfWorkUnavailableError("scope-ended", "transactional()");
+        }
     }
 
     /**
@@ -636,15 +642,14 @@ export class UnitOfWorkEngine
      */
     private static refuseTransactionalOutlivingItsScope(
         connectionName: string,
-        transactionOutcome: "rolled back" | "savepoint rolled back" | "savepoint released" | "committed",
-        outcome: string,
-        droppedHookCount: number = 0
+        transactionOutcome: "rolled back" | "savepoint rolled back" | "savepoint released",
+        outcome: string
     ): never
     {
         log().channel("Database").warn(
             `transactional() on '${connectionName}' was still running when its request scope ended. ${outcome} ` +
             `Await transactional() before the handler or command returns.`,
-            { connection: connectionName, transactionOutcome: transactionOutcome, droppedHookCount: droppedHookCount }
+            { connection: connectionName, transactionOutcome: transactionOutcome }
         );
 
         throw new UnitOfWorkUnavailableError("scope-ended", "transactional()");

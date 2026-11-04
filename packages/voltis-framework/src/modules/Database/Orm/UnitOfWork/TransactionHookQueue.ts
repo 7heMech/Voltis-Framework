@@ -24,8 +24,8 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  * acknowledged: a scope that ends while the hooks run leaves the rest to
  * run, each failing under the after-commit failure mode when it needs
  * the request, as a commit's do once its writes have stood. The drop is
- * warned of, counted, unless the `transactional()` call that opened the
- * transaction reports it with its own refusal.
+ * warned of, counting the hooks still queued: a savepoint's rollback
+ * discards those queued inside it, which leave the count with them.
  */
 export class TransactionHookQueue
 {
@@ -39,7 +39,6 @@ export class TransactionHookQueue
     private readonly session: TransactionSession;
     private queuedHookCount: number = 0;
     private isDroppedAtCommit: boolean = false;
-    private isReportedByCaller: boolean = false;
 
     private constructor(session: TransactionSession)
     {
@@ -78,12 +77,6 @@ export class TransactionHookQueue
         return this.isDroppedAtCommit;
     }
 
-    /** How many of the queued hooks the COMMIT dropped: all of them, or none. */
-    public get droppedHookCount(): number
-    {
-        return this.isDroppedAtCommit ? this.queuedHookCount : 0;
-    }
-
     /** Queues `hooks` to run after the transaction's COMMIT, unless it drops them. */
     public queue(hooks: readonly TransactionHook[]): void
     {
@@ -99,16 +92,13 @@ export class TransactionHookQueue
                 await hook();
             });
             this.queuedHookCount += 1;
-        }
-    }
+            this.session.registerRollbackListener(() =>
+            {
+                this.queuedHookCount -= 1;
 
-    /**
-     * Leaves the warning for a drop to the `transactional()` call that
-     * opened the transaction, which refuses with its own.
-     */
-    public leaveReportToCaller(): void
-    {
-        this.isReportedByCaller = true;
+                return undefined;
+            });
+        }
     }
 
     private settleAtCommit(outcome: TransactionCommitOutcome): void
@@ -119,11 +109,6 @@ export class TransactionHookQueue
         }
 
         this.isDroppedAtCommit = true;
-
-        if (this.isReportedByCaller || this.queuedHookCount === 0)
-        {
-            return;
-        }
 
         log().channel("Database").warn(
             `A transaction on '${this.session.connectionName}' committed after the request scope settling it had ` +

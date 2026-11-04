@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
+import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
@@ -13,13 +15,14 @@ import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { FakeOrmDatabaseOptions, FakeOrmStatementHold } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { BasketRenamed, BasketReportedEvent, BasketRepository } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
 import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -39,14 +42,16 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  *
  * A `transactional()` call is refused the same way, with a warning: its
  * transaction, or a nested call's savepoint, rolls back when its work
- * returns into the ended scope; its writes stand when the scope ends
- * while its COMMIT is in flight, and the unit of work's hooks queued in
- * the transaction are dropped, as they are for any transaction whose
- * COMMIT finds the scope settling it ended. A scope ending inside the
- * transaction, or while its hooks run, drops nothing.
+ * would start in the ended scope or returns into it; its writes stand
+ * when the scope ends while its COMMIT is in flight, and the unit of
+ * work's hooks queued in the transaction are dropped, as they are for
+ * any transaction whose COMMIT finds the scope settling it ended. A
+ * scope ending inside the transaction, or while its hooks run, drops
+ * nothing, and a failure of the transaction's own is not replaced.
  */
 
 const notes = table("notes", { id: idPrimaryKey(), body: text() });
+const archivedNotes = table("archived_notes", { id: idPrimaryKey(), body: text() }, { connection: "archive" });
 
 const entries = table("entries", {
     id: idPrimaryKey(),
@@ -60,6 +65,11 @@ class NoteRepository extends TableRepository<typeof notes>
     protected readonly table = notes;
 }
 
+class ArchivedNoteRepository extends TableRepository<typeof archivedNotes>
+{
+    protected readonly table = archivedNotes;
+}
+
 class EntryRepository extends TableRepository<typeof entries>
 {
     protected readonly table = entries;
@@ -70,16 +80,14 @@ const STORED_TIME = Instant.fromIso("2026-01-01T00:00:00Z");
 const boundDatabases: FakeOrmDatabase[] = [];
 const loggerRestorers: (() => void)[] = [];
 
-/** A fake holding entry 1 and basket 1, logging to a capture, with the listeners `registerListeners` wires. */
-function bindDatabase(
-    registerListeners?: (events: EventRegistrar) => void
-): { readonly database: FakeOrmDatabase; readonly transport: CapturingTransport }
+/** A fake holding entry 1 and basket 1, logging to a capture, bound with `options`. */
+function bindDatabase(options: FakeOrmDatabaseOptions = {}): { readonly database: FakeOrmDatabase; readonly transport: CapturingTransport }
 {
     const { transport, restore } = installCapturingLogger();
 
     loggerRestorers.push(restore);
 
-    const database = FakeOrmDatabase.bind(registerListeners === undefined ? {} : { registerListeners: registerListeners })
+    const database = FakeOrmDatabase.bind(options)
         .hold("notes", [])
         .hold("entries", [{ id: 1, title: "first", version: 3, created_at: STORED_TIME, updated_at: STORED_TIME }])
         .hold("baskets", [{ id: 1, label: "weekly", deleted_at: null }])
@@ -177,6 +185,14 @@ async function transactionalReturningIntoAnEndedScope(
     workResumes.resolve();
 
     return await settlements[0];
+}
+
+/** The warning a transaction's COMMIT gives for the hooks it dropped, on `primary`. */
+function droppedHooksWarning(droppedHookCount: number, connectionName: string = "primary"): string
+{
+    return `A transaction on '${connectionName}' committed after the request scope settling it had ended. Its writes stand, but ` +
+        `the unit of work's ${droppedHookCount} after-commit hook(s) queued in it, its afterCommit callbacks and events, were ` +
+        "dropped. Await the transaction before the handler or command returns.";
 }
 
 /** The errors logged so far, by message. */
@@ -432,6 +448,62 @@ describe("a commit whose request ended keeps its own error when its writes may s
     });
 });
 
+describe("a transactional() call whose request ended keeps a failure of the transaction's own", () => {
+    test("a COMMIT sent and lost: ConnectionLostError, with only the lost COMMIT's warning, and nothing queued in it runs", async () => {
+        const { database, transport } = bindDatabase();
+        let callbackRan = false;
+
+        database.failNextStatementContaining("commit", new ConnectionLostError("the fake database", "the connection dropped"));
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            database.engine.afterCommit(() =>
+            {
+                callbackRan = true;
+            });
+            await database.engine.commit();
+        }));
+
+        expect(failure).toBeInstanceOf(ConnectionLostError);
+        expect(callbackRan).toBe(false);
+
+        const warnings = await loggedWarnings(transport);
+
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]!.message).toContain("COMMIT on 'primary' was interrupted by connection loss");
+    });
+
+    test("a Database-layer hook failing under the throw mode: AfterCommitHookError, numbered past the dropped hook before it, and the drop still warned of", async () => {
+        const { database, transport } = bindDatabase({ transactions: { afterCommitHookFailure: "throw" } });
+        let callbackRan = false;
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            database.engine.afterCommit(() =>
+            {
+                callbackRan = true;
+            });
+            await database.engine.commit();
+            await db().transaction(async (transaction) =>
+            {
+                transaction.afterCommit(() =>
+                {
+                    throw new RangeError("the transaction's own hook fails");
+                });
+            });
+        }));
+
+        expect(failure).toBeInstanceOf(AfterCommitHookError);
+        expect((failure as AfterCommitHookError).hookPosition).toBe(2);
+        expect(((failure as Error).cause as Error).message).toBe("the transaction's own hook fails");
+        expect(callbackRan).toBe(false);
+        expect(await loggedWarnings(transport)).toEqual([{
+            message: droppedHooksWarning(1),
+            context: { connection: "primary", droppedHookCount: 1 },
+        }]);
+    });
+});
+
 describe("the request-end report beside a running commit", () => {
     test("leaves the running commit's writes and callbacks to it, and still reports a write staged and a callback queued after it planned", async () => {
         const { database, transport } = bindDatabase();
@@ -466,7 +538,7 @@ describe("the request-end report beside a running commit", () => {
 describe("a transactional() call whose work returns into its ended request scope", () => {
     test("refused with scope-ended: its transaction rolls back, and neither its afterCommit option, nor its declared events, nor a callback queued inside it runs", async () => {
         const recorder = new EventRecorder();
-        const { database, transport } = bindDatabase((events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")));
+        const { database, transport } = bindDatabase({ registerListeners: (events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")) });
         const calls: string[] = [];
 
         const failure = await transactionalReturningIntoAnEndedScope(database, async () =>
@@ -505,8 +577,30 @@ describe("a transactional() call whose work returns into its ended request scope
         expect(await loggedWarnings(transport)).toEqual([{
             message: "transactional() on 'primary' was still running when its request scope ended. Its transaction was rolled " +
                 "back, and nothing queued in it runs. Await transactional() before the handler or command returns.",
-            context: { connection: "primary", transactionOutcome: "rolled back", droppedHookCount: 0 },
+            context: { connection: "primary", transactionOutcome: "rolled back" },
         }]);
+    });
+
+    test("an aggregate's flush rolled back after the request ended: its events reach nobody, and undoing the flush fails nothing though its objects are no longer usable", async () => {
+        const recorder = new EventRecorder();
+        const { database, transport } = bindDatabase({ registerListeners: (events) => events.listen(BasketRenamed, recorder.listenerFor("renamed")) });
+
+        const failure = await transactionalReturningIntoAnEndedScope(database, async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("monthly");
+            basket.addItem(2);
+            repository.stage(basket);
+            await database.engine.commit();
+        });
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(statementsSentBy(database).at(-1)).toBe("rollback");
+        expect(recorder.deliveries()).toEqual([]);
+        expect(await loggedErrors(transport)).toEqual([]);
+        expect(await loggedWarnings(transport)).toHaveLength(1);
     });
 
     test("a nested call: refused with its savepoint rolled back, which fails the work around it, so the whole transaction rolls back, with one warning", async () => {
@@ -540,18 +634,61 @@ describe("a transactional() call whose work returns into its ended request scope
         expect(await loggedWarnings(transport)).toEqual([{
             message: "transactional() on 'primary' was still running when its request scope ended. Its savepoint was rolled " +
                 "back, and nothing queued in it runs. Await transactional() before the handler or command returns.",
-            context: { connection: "primary", transactionOutcome: "savepoint rolled back", droppedHookCount: 0 },
+            context: { connection: "primary", transactionOutcome: "savepoint rolled back" },
         }]);
+    });
+});
+
+describe("a transactional() call whose work would start in its ended request scope", () => {
+    test("a BEGIN in flight as the scope ends: the work never starts, and the transaction rolls back", async () => {
+        const { database, transport } = bindDatabase();
+        let workStarted = false;
+
+        const failure = await commitOutlivingItsRequest(database, "begin", async () => await database.engine.transactional(async () =>
+        {
+            workStarted = true;
+        }));
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(workStarted).toBe(false);
+        expect(statementsSentBy(database)).toEqual(["begin", "rollback"]);
+        expect((await loggedWarnings(transport))[0]!.context).toEqual({ connection: "primary", transactionOutcome: "rolled back" });
+    });
+
+    test("a retry after the scope ended: the first attempt ran and failed in time, and the retried work never starts", async () => {
+        const { database, transport } = bindDatabase();
+        let attempts = 0;
+
+        database.failNextStatementContaining("commit", new SerializationFailureError("could not serialize access", {
+            sqlState: "40001",
+            sql: "commit",
+            parameterCount: 0,
+        }));
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            attempts += 1;
+        }, { retries: 1 }));
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(attempts).toBe(1);
+        expect(statementsSentBy(database)).toEqual(["begin", "commit", "begin", "rollback"]);
+        expect((await loggedWarnings(transport)).map((warning) => warning.message)).toEqual([
+            expect.stringContaining("transactional() on 'primary' was still running when its request scope ended. Its transaction was rolled back"),
+            expect.stringContaining("Retrying the transaction on 'primary' was abandoned"),
+        ]);
     });
 });
 
 describe("a transaction whose COMMIT is in flight when the request scope settling it ends", () => {
     test("transactional(): the writes stand, every hook the unit of work queued in it is dropped and counted, and the call is refused with scope-ended", async () => {
         const recorder = new EventRecorder();
-        const { database, transport } = bindDatabase((events) =>
-        {
-            events.listen(BasketRenamed, recorder.listenerFor("renamed"));
-            events.listen(BasketReportedEvent, recorder.listenerFor("reported"));
+        const { database, transport } = bindDatabase({
+            registerListeners: (events) =>
+            {
+                events.listen(BasketRenamed, recorder.listenerFor("renamed"));
+                events.listen(BasketReportedEvent, recorder.listenerFor("reported"));
+            },
         });
         const calls: string[] = [];
 
@@ -586,13 +723,178 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         expect(calls).toEqual([]);
         expect(recorder.deliveries()).toEqual([]);
         // The flush's callback, release and declared event, and the call's
-        // own afterCommit option and declared event: one warning, the
-        // call's own.
+        // own afterCommit option and declared event.
         expect(await loggedWarnings(transport)).toEqual([{
-            message: "transactional() on 'primary' was still running when its request scope ended. Its transaction committed " +
-                "and its writes stand, but the unit of work's 5 after-commit hook(s) queued in it, its afterCommit callbacks and " +
-                "events, were dropped. Await transactional() before the handler or command returns.",
-            context: { connection: "primary", transactionOutcome: "committed", droppedHookCount: 5 },
+            message: droppedHooksWarning(5),
+            context: { connection: "primary", droppedHookCount: 5 },
+        }]);
+    });
+
+    test("regression: a retried call is judged by the attempt that committed: refused, its hooks dropped and counted, the discarded attempt's not among them", async () => {
+        const { database, transport } = bindDatabase();
+        const calls: string[] = [];
+        const lastCommitReached = Promise.withResolvers<void>();
+        const holds: FakeOrmStatementHold[] = [];
+        const settlements: Promise<unknown>[] = [];
+        let attempts = 0;
+
+        database.failNextStatementContaining("commit", new SerializationFailureError("could not serialize access", {
+            sqlState: "40001",
+            sql: "commit",
+            parameterCount: 0,
+        }));
+
+        await runInEndingTestRequestScope(async () =>
+        {
+            settlements.push(database.engine.transactional(async () =>
+            {
+                const repository = new NoteRepository();
+
+                attempts += 1;
+
+                if (attempts === 2)
+                {
+                    const lastCommit = database.holdNextStatementContaining("commit");
+
+                    holds.push(lastCommit);
+                    void lastCommit.reached.then(() =>
+                    {
+                        lastCommitReached.resolve();
+                    });
+                }
+
+                repository.stage(repository.make({ body: "late" }));
+                database.engine.afterCommit(() =>
+                {
+                    calls.push("queued callback");
+                });
+                await database.engine.commit();
+            }, {
+                retries: 1,
+                afterCommit: () =>
+                {
+                    calls.push("afterCommit option");
+                },
+            }).then(() => null, (failure: unknown) => failure));
+            await lastCommitReached.promise;
+        });
+
+        holds[0]!.release();
+
+        expectScopeEndedRefusal(await settlements[0], "transactional()");
+        expect(attempts).toBe(2);
+        expect(calls).toEqual([]);
+        expect(await loggedWarnings(transport)).toEqual([{
+            message: droppedHooksWarning(2),
+            context: { connection: "primary", droppedHookCount: 2 },
+        }]);
+    });
+
+    test("regression: a hook a savepoint's rollback discarded is not counted among those dropped", async () => {
+        const { database, transport } = bindDatabase();
+        const calls: string[] = [];
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            const nestedFailure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                database.engine.afterCommit(() =>
+                {
+                    calls.push("discarded with the savepoint");
+                });
+                await database.engine.commit();
+
+                throw new RangeError("the nested work fails");
+            }), RangeError);
+
+            expect(nestedFailure.message).toBe("the nested work fails");
+
+            database.engine.afterCommit(() =>
+            {
+                calls.push("kept");
+            });
+            await database.engine.commit();
+        }));
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(calls).toEqual([]);
+        expect(await loggedWarnings(transport)).toEqual([{
+            message: droppedHooksWarning(1),
+            context: { connection: "primary", droppedHookCount: 1 },
+        }]);
+    });
+
+    test("under the throw failure mode a drop is no hook failure: the call is refused with scope-ended, not AfterCommitHookError", async () => {
+        const { database, transport } = bindDatabase({ transactions: { afterCommitHookFailure: "throw" } });
+        let callbackRan = false;
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            database.engine.afterCommit(() =>
+            {
+                callbackRan = true;
+            });
+            await database.engine.commit();
+        }));
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(callbackRan).toBe(false);
+        expect((await loggedWarnings(transport))[0]!.context).toEqual({ connection: "primary", droppedHookCount: 1 });
+    });
+
+    test("no hook queued: the call is still refused and warned of, its writes standing", async () => {
+        const { database, transport } = bindDatabase();
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            const repository = new NoteRepository();
+
+            repository.stage(repository.make({ body: "late" }));
+            await database.engine.commit();
+        }));
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(statementsSentBy(database).at(-1)).toBe("commit");
+        expect(await loggedWarnings(transport)).toEqual([{
+            message: droppedHooksWarning(0),
+            context: { connection: "primary", droppedHookCount: 0 },
+        }]);
+    });
+
+    test("a nested call on another connection opens a transaction of its own: its writes stand, its hooks are dropped, and the refusal rolls back the transaction around it", async () => {
+        const { database, transport } = bindDatabase({
+            extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },
+        });
+        let callbackRan = false;
+
+        database.hold("archived_notes", []);
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            const notesRepository = new NoteRepository();
+
+            notesRepository.stage(notesRepository.make({ body: "on primary" }));
+            await database.engine.commit();
+            await database.engine.transactional(async () =>
+            {
+                const archiveRepository = new ArchivedNoteRepository();
+
+                archiveRepository.stage(archiveRepository.make({ body: "on archive" }));
+                database.engine.afterCommit(() =>
+                {
+                    callbackRan = true;
+                });
+                await database.engine.commit();
+            }, { connection: "archive" });
+        }));
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(database.statementsOn("archive").at(-1)!.text).toStartWith("commit");
+        expect(database.statementsOn("primary").at(-1)!.text).toStartWith("rollback");
+        expect(callbackRan).toBe(false);
+        expect(await loggedWarnings(transport)).toEqual([{
+            message: droppedHooksWarning(1, "archive"),
+            context: { connection: "archive", droppedHookCount: 1 },
         }]);
     });
 
@@ -618,7 +920,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         expect(await loggedWarnings(transport)).toEqual([{
             message: "transactional() on 'primary' was still running when its request scope ended. Its savepoint was released, " +
                 "so its writes stand or fall with the transaction around it. Await transactional() before the handler or command returns.",
-            context: { connection: "primary", transactionOutcome: "savepoint released", droppedHookCount: 0 },
+            context: { connection: "primary", transactionOutcome: "savepoint released" },
         }]);
     });
 
@@ -651,9 +953,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         expect(statementsSentBy(database)).toEqual(["begin", "savepoint voltis_savepoint_1", "insert into notes", "release savepoint voltis_savepoint_1", "commit"]);
         expect(calls).toEqual(["the transaction's own hook"]);
         expect(await loggedWarnings(transport)).toEqual([{
-            message: "A transaction on 'primary' committed after the request scope settling it had ended. Its writes stand, but " +
-                "the unit of work's 2 after-commit hook(s) queued in it, its afterCommit callbacks and events, were dropped. Await " +
-                "the transaction before the handler or command returns.",
+            message: droppedHooksWarning(2),
             context: { connection: "primary", droppedHookCount: 2 },
         }]);
     });
@@ -662,7 +962,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
 describe("a transaction whose hooks are not the ended request's to drop", () => {
     test("a scope ending while the hooks run, after the COMMIT stood: the hooks still run, one needing the request failing under the failure mode, and transactional() resolves", async () => {
         const recorder = new EventRecorder();
-        const { database, transport } = bindDatabase((events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")));
+        const { database, transport } = bindDatabase({ registerListeners: (events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")) });
         const firstHookRunning = Promise.withResolvers<void>();
         const firstHookResumes = Promise.withResolvers<void>();
         const settlements: Promise<unknown>[] = [];
@@ -698,7 +998,7 @@ describe("a transaction whose hooks are not the ended request's to drop", () => 
 
     test("outside any request scope nothing has ended: the transaction's hooks run, frameless", async () => {
         const recorder = new EventRecorder();
-        const { database, transport } = bindDatabase((events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")));
+        const { database, transport } = bindDatabase({ registerListeners: (events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")) });
         const calls: string[] = [];
 
         const result = await database.engine.transactional(async () =>
@@ -715,6 +1015,30 @@ describe("a transaction whose hooks are not the ended request's to drop", () => 
         expect(result).toBe("the work's result");
         expect(calls).toEqual(["afterCommit option: the work's result"]);
         expect(recorder.timeline()).toEqual(["reported: BasketReportedEvent"]);
+        expect(recorder.deliveries()[0]!.frame).toBeNull();
+        expect(await loggedWarnings(transport)).toEqual([]);
+    });
+
+    test("outside any request scope, with runInScope() work inside: the hooks that scope queued run after the COMMIT, frameless, though that scope has ended", async () => {
+        const recorder = new EventRecorder();
+        const { database, transport } = bindDatabase({ registerListeners: (events) => events.listen(BasketRenamed, recorder.listenerFor("renamed")) });
+
+        await database.engine.transactional(async () =>
+        {
+            await database.container.runInScope(async () =>
+            {
+                const repository = new BasketRepository();
+                const basket = await repository.findOrFail(1);
+
+                basket.rename("monthly");
+                repository.stage(basket);
+                await database.engine.commit();
+            });
+
+            recorder.note("runInScope() returned");
+        });
+
+        expect(recorder.timeline()).toEqual(["runInScope() returned", "renamed: BasketRenamed"]);
         expect(recorder.deliveries()[0]!.frame).toBeNull();
         expect(await loggedWarnings(transport)).toEqual([]);
     });
