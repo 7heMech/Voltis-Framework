@@ -83,6 +83,10 @@ carries the per-request [state map](../core-concepts/http/context.md). One
     stream's settlement instead, so its producer keeps a live scope until the
     stream closes, errors, or the client disconnects.
 
+### Where events run
+
+The request pipeline has no step of its own for events. An event a handler dispatches, and what a commit releases or declares, is delivered while the handler runs, at the centre of the onion, in the request's own scope, so a response waits for its listeners ([Events — Where deliveries run](../events/where-deliveries-run.md)).
+
 ## The middleware onion
 
 Middleware wraps the handler like layers of an onion. Each middleware receives
@@ -252,3 +256,4 @@ leaves the request `completed`. Recording it is *Not yet implemented*.
 - [Facades & Helpers — request-scoped facades](../core-concepts/facades-and-helpers.md#request-scoped-facades) — the userland surface built on the request-scope frame this page describes.
 - [ORM — The unit of work](../database/orm/unit-of-work.md) — the request-end report, which reads the scope's outcome.
 - [ORM — Where state lives](../database/orm/where-state-lives.md) — what the ORM keeps per scope, and `container.runInScope()` for work outside a request.
+- [Events](../events/index.md) — what a request's listeners do, and when they run.

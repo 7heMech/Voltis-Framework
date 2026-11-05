@@ -35,6 +35,10 @@ modules/Orders/
       OrderRepositoryInterface.ts       ← what the use cases need, as interfaces
       OrderSummaryReadModelInterface.ts
     DTOs/OrderSummaryDTO.ts             ← readonly data shapes, no behaviour
+    Events/
+      OrderPlacedEvent.ts               ← application events: what other modules may hear
+      OrdersPublisher.ts                ← declares the domain events the module makes public
+    Listeners/ReserveStock.ts           ← listeners and subscribers, reacting to events
     Services/                           ← application services
     Exceptions/                         ← application-layer failures
     Jobs/                               ← queued work, once the Job runtime exists
@@ -94,6 +98,8 @@ What the module does, one use case at a time:
 - **An application service**, in `Services/`, coordinates work that is not one action or query: orchestration several handlers share, or the state one request holds.
 - **Contracts**, in `Contracts/`, are the interfaces the layer depends on ([below](#contracts-belong-to-the-application-layer)).
 - **DTOs**, in `DTOs/`, are `readonly` interfaces or types that carry data out of the layer, with no base class and no behaviour.
+- **Application events**, in `Events/`, say that something happened in the application, and are what other modules listen to. A **publisher** beside them declares the domain events the module makes public ([Events between modules](#events-between-modules)).
+- **Listeners and subscribers**, in `Listeners/`, react to events, each wired in the module's `events()` hook ([Events](../events/index.md)).
 - **Application exceptions**, in `Exceptions/`, extend `AppException` from `voltis/exceptions`: a use case that cannot proceed, such as a slug already taken.
 
 Handlers and services extend the app's shared bases and carry the commit methods ([The application layer](../core-concepts/application-layer.md)).
@@ -126,9 +132,9 @@ Interface  ──→  Infrastructure   (tier 1 only: a table repository, or a Sc
 | Layer | Builds on | Never imports |
 |---|---|---|
 | `Domain/` | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, the Application and Infrastructure layers |
-| `Application/` | `voltis/application`, `voltis/exceptions` (`AppException`) | the Infrastructure layer: it depends on its own contracts, which Infrastructure implements |
+| `Application/` | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/events` (`EventDispatcher`, when injected, and the registrars' types) | the Infrastructure layer: it depends on its own contracts, which Infrastructure implements |
 | `Infrastructure/` | `voltis/database` | `voltis/http`, the Interface layer |
-| `Interface/` | `voltis/http`, `voltis/console`, `voltis/validation` | the Infrastructure layer, apart from the tier-1 path |
+| `Interface/` | `voltis/http`, `voltis/console`, `voltis/validation`, `voltis/events` (the `Events` facade, `events()`) | the Infrastructure layer, apart from the tier-1 path |
 
 **The tier-1 path.** On tier 1 a controller works on a table directly, so the Interface layer may reach into Infrastructure only for a table repository, which a controller or command injects, and for a table's `Schema/` declaration, which a route, controller or command imports to use the query builder, and a resource imports to type its input by the table's row. Everything else in Infrastructure stays out of reach.
 
@@ -170,6 +176,19 @@ A module starts on tier 1 and moves to tier 2 when its data carries rules worth 
 - **A contract is added and bound.** The handler depends on the repository's contract in `Application/Contracts/`, and the module's service provider binds it to the repository.
 
 What does not change: the table and its declaration, the routes, and how the unit of work writes — still staged objects, written by `this.commit()`. The compiler points at most of what has to move: a `with()` or a `make()` left on the promoted repository no longer compiles. The guided walk from one tier to the other is [Building a module](../database/orm/building-a-module.md).
+
+---
+
+## Events between modules
+
+A module's domain events stay inside it. What other modules may import and listen to is its application events, which are its public contract: `events.publish(OrderPlaced, OrderPlacedEvent)` turns one into the other once the commit that wrote the aggregate has stood.
+
+- **The names keep them apart.** A domain event is a plain past-tense fact, `OrderPlaced`, in `Domain/Events/`. An application event has an `Event` suffix, `OrderPlacedEvent`, in `Application/Events/`.
+- **The dependency points at the announcing module.** Notifications imports `OrderPlacedEvent`, and Orders imports nothing of Notifications.
+- **A module wires its own reactions,** in its `events()` hook, never in `config/*.ts`.
+- **It is a convention.** As with the layer rules, nothing refuses a listener of another module's domain event.
+
+See [Events — Publishing](../events/publishing.md).
 
 ---
 
@@ -390,7 +409,7 @@ The `create:*` commands write a file into its layer:
 
 `create:repository --aggregate` prints the steps that follow: creating the root and declaring the contract in `Application/Contracts/` while their files are missing, the mapping, binding the contract in the service provider, and injecting it. The options, output and refusals of every generator are on [Generators](../console/generators.md).
 
-Generators for the other files — actions and queries with their handlers, contracts, read models, DTOs, domain files and application services — and a `create:module` that writes a module's folders are *Not yet implemented*.
+Generators for the other files — actions and queries with their handlers, contracts, read models, DTOs, domain files, events, listeners, subscribers, publishers and application services — and a `create:module` that writes a module's folders are *Not yet implemented*.
 
 ---
 
@@ -410,6 +429,7 @@ Generators for the other files — actions and queries with their handlers, cont
 - [Modules](../core-concepts/modules.md) — the `Module` class, its `register()` / `boot()` hooks, discovery and service providers.
 - [The domain model](../core-concepts/domain-model.md) — the classes the Domain layer is written with.
 - [The application layer](../core-concepts/application-layer.md) — handlers, application services and the commit methods.
+- [Events](../events/index.md) — application and domain events, listeners, and how modules react to each other.
 - [ORM](../database/orm/index.md) — the two tiers, table repositories and aggregate repositories, and the unit of work behind them.
 - [Service providers](../core-concepts/service-providers.md) — the class a module's contracts are bound in.
 - [Generators](../console/generators.md) — every `create:*` command, with its options, output and refusals.

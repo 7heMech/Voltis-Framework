@@ -25,7 +25,7 @@ this.cache.put(copyOf(post));   // a plain copy no request owns, never the row i
 | A request-scoped service | The scope's own instance store ([The service container](../../core-concepts/service-container.md)). |
 | A row or an entity the ORM hands out | Its request's own: usable in that request alone ([below](#every-object-belongs-to-its-request)). |
 
-The unit of work is not a container service. Nothing injects it and no class names it: the framework binds its engine at boot, and code reaches the request's unit of work through repositories and the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — on `Service`, `Handler`, `Controller`, `Middleware` and `Command` ([The application layer](../../core-concepts/application-layer.md)).
+The unit of work is not a container service. Nothing injects it and no class names it: the framework binds its engine at boot, and code reaches the request's unit of work through repositories and the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — on `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener` and `Subscriber` ([The application layer](../../core-concepts/application-layer.md)).
 
 ---
 
@@ -318,9 +318,10 @@ Stage an object through the unit of work that loaded it, or find it again throug
 Because the command belongs to its caller's request:
 
 - **Its after-commit callbacks read its objects** at its caller's COMMIT, when its commit ran inside its caller's transaction, though its own scope has ended by then.
+- **Its commit's events wait for that COMMIT too,** and are delivered in its caller's frame ([Events — Where deliveries run](../../events/where-deliveries-run.md#the-scope-a-listener-runs-in)).
 - **A rollback of its caller's transaction undoes what its commit applied** — a new row's key, say — even when the command has returned, so the caller never holds a key the database does not.
 
-A command that declares `runsInRequestScope = false` runs with no scope at all, even when called in-process. It has no unit of work: its staging verbs are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`no-scope`), and its `commit()` does nothing. It is work its caller's request runs outside its scope, so it still reads its caller's objects. A throw from it meets the console's default rendering alone ([Console exception handling](../../console/exception-handling.md)).
+A command that declares `runsInRequestScope = false` runs with no scope at all, even when called in-process. It has no unit of work: its staging verbs are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`no-scope`), and its `commit()` writes nothing, handing on only the events declared on it. It is work its caller's request runs outside its scope, so it still reads its caller's objects. A throw from it meets the console's default rendering alone ([Console exception handling](../../console/exception-handling.md)).
 
 **Await an in-process command.** A command that outlives its caller's request — a call nothing awaited — belongs to a request that has ended: its own objects refuse it, and its repositories' finders are refused with `RequestOwnedObjectError` (`request-ended`) as they read their first row, though its own scope is live. Detached work that outlives a request, run with a scope and a lifetime of its own, belongs to the Job runtime, which is *Not yet implemented*; await the command, or run the work through `runInScope()`.
 
@@ -375,3 +376,4 @@ A command that declares `runsInRequestScope = false` runs with no scope at all, 
 - [Facades and helpers](../../core-concepts/facades-and-helpers.md) — *Shared is not leaked*, the rule this page applies to the database, and the request-scope API.
 - [Table repositories](./table-repositories.md) — rows as a repository hands them out, cell by cell, with `copyOf()` for a cache.
 - [Console commands](../../console/commands.md) — calling a command from application code, and `runsInRequestScope`.
+- [Events — Where deliveries run](../../events/where-deliveries-run.md) — the scope a listener gets, and why an event carries plain values.

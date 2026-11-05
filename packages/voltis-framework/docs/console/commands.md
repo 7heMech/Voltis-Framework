@@ -175,6 +175,10 @@ How the scope ends decides what the unit of work reports:
 
 Each commit method, inside a scope and outside one, is taught on [The application layer](../core-concepts/application-layer.md); how a commit plans and writes is on [The unit of work](../database/orm/unit-of-work.md).
 
+## Dispatching events
+
+A command carries `dispatch()` too: `await this.dispatch(new ImportFinishedEvent(importId))` delivers the event to its listeners and resolves once every one has run, in the invocation's request scope when it has one. `await this.commit({ events: [...] })` announces it once the commit's writes stand instead. A listener's failure on a dispatch reaches the [console's exception chain](./exception-handling.md), as if the command had thrown it. See [Events](../events/index.md).
+
 ## Optional statics
 
 Beyond `signature` and `description`, a command may declare:
@@ -192,7 +196,7 @@ Beyond `signature` and `description`, a command may declare:
 A command declaring `runsInRequestScope = false` runs with no request scope at all — from the command line, and also when an HTTP handler or another command calls it in-process, where it leaves its caller's scope for the length of the call:
 
 - **Request-scoped reads fail loud.** A request-scoped facade read throws `NoActiveRequestScopeError`, and a request-scoped dependency it resolves is built afresh each time.
-- **It has no unit of work.** Staging and `afterCommit()` are refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`no-scope`), while `commit()`, `discard()` and `clear()` do nothing, so nothing it stages can land in its caller's unit of work. `transactional()` still runs its work in a transaction, though staging inside it is refused. A transaction it is called inside still holds for its queries.
+- **It has no unit of work.** Staging and `afterCommit()` are refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`no-scope`), while `commit()`, `discard()` and `clear()` do nothing — a `commit()` only hands on the events declared on it, at once or, inside a transaction, after its COMMIT — so nothing it stages can land in its caller's unit of work. `transactional()` still runs its work in a transaction, though staging inside it is refused. A transaction it is called inside still holds for its queries.
 - **`handle()` gets no injected parameters.** It is called with `(input, context)`, in that order, whatever its parameters declare, so declare those two or none, reach `this.io` and `this.context` as fields, and take services through the constructor, which still resolves through the container.
 - **Its throw meets only the default handler.** Its own exception handler and the app-wide console mappings are skipped — see [Exception handling](./exception-handling.md#the-chain).
 
@@ -323,3 +327,4 @@ A command that declares `runsInRequestScope = false` is the exception: it leaves
 - [The application layer](../core-concepts/application-layer.md) — the commit methods a command shares with services, handlers, controllers and middleware.
 - [The unit of work](../database/orm/unit-of-work.md) — what a command's `commit()` writes, and the request-end report.
 - [Where state lives](../database/orm/where-state-lives.md) — a command called in-process, its caller's objects, and `container.runInScope()`.
+- [Events — Dispatching](../events/dispatching.md) — what `this.dispatch()` guarantees, and what it refuses.

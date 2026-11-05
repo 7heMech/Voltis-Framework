@@ -36,7 +36,7 @@ The server starts on `http://localhost:80` by default. Test routes:
 - `GET /database/repository/teams/:team`
 - `POST /database/repository`
 
-The `/database/repository` routes are DatabaseDemo's tier-1 repository routes. `Calendar` registers further demo routes beside these (`/calendar-request-scope`, `/negotiated` and `/cookie-demo` among them), and the `DatabaseDemo`, `Links`, `Security` and `Streaming` showcase modules register further routes of their own, each in its module's `Interface/Routes/` file.
+The `/database/repository` routes are DatabaseDemo's tier-1 repository routes. `Calendar` registers further demo routes beside these (`/calendar-request-scope`, `/negotiated` and `/cookie-demo` among them), and the `Activity`, `DatabaseDemo`, `Links`, `Security` and `Streaming` showcase modules register further routes of their own, each in its module's `Interface/Routes/` file.
 
 ---
 
@@ -95,10 +95,16 @@ apps/example-app/
 ├── shared/                   Cross-module primitives. Only things used by multiple modules live here.
 │   ├── SharedModule.ts       Entry point for the shared module — auto-discovered alongside feature modules
 │   ├── Application/
+│   │   ├── Events/
+│   │   │   ├── ApplicationEvent.ts   Base for application events — what other modules may listen to
+│   │   │   └── Publisher.ts          Base for publishers — declares what a module makes public
 │   │   ├── Handlers/
 │   │   │   └── Handler.ts    Base for handlers — carries out one action or answers one query
 │   │   ├── Jobs/
 │   │   │   └── Job.ts        Base class for queued/background jobs
+│   │   ├── Listeners/
+│   │   │   ├── Listener.ts   Base for listeners — reacts to one kind of event
+│   │   │   └── Subscriber.ts Base for subscribers — handles several events
 │   │   └── Services/
 │   │       └── Service.ts    Base for application services — coordination that is neither a domain rule nor an adapter
 │   ├── Domain/
@@ -127,6 +133,7 @@ apps/example-app/
 │   └── logs/                 Log files written by the framework's logging module
 │
 └── modules/                  Where your application lives. Each module is self-contained.
+    ├── Activity/             Events: listener classes, a subscriber and a closure, serving what they recorded at /activity
     ├── Calendar/             Example module — see detailed breakdown below
     ├── DatabaseDemo/         The database surface: SQL, transactions, the query builder, and a tier-1 repository
     ├── Links/                URL generation, signed URLs and redirects
@@ -150,6 +157,7 @@ modules/Calendar/
 ├── CalendarModule.ts         Module entry point. Voltis auto-discovers this file at boot.
 │                             register() — registers CalendarServiceProvider, which binds the contracts,
 │                                          and gives two concretes a lifetime: a singleton and a request-scoped service
+│                             events()   — wires the module's listener, and publishes its domain event to other modules
 │                             boot()     — runs after all modules register, safe to resolve services
 │
 ├── config/
@@ -181,8 +189,13 @@ modules/Calendar/
 │   │   ├── CalendarEventReadModelInterface.ts   The read side the query depends on
 │   │   ├── CalendarEventRepositoryInterface.ts  The repository contract the action depends on
 │   │   └── CalendarSyncServiceInterface.ts      The sync service the job will depend on
+│   ├── Events/
+│   │   ├── CalendarEventCreatedEvent.ts   The application event other modules listen to, built from the domain event by from()
+│   │   └── CalendarPublisher.ts           Declares every domain event the module makes public, and as what
 │   ├── Jobs/
 │   │   └── SyncCalendarJob.ts         Queued background job for async calendar work
+│   ├── Listeners/
+│   │   └── LogCalendarEventCreated.ts   Reacts to the module's own domain event once its commit stands
 │   ├── Services/
 │   │   └── CalendarVisit.ts           An application service: one visit token per request, behind the Visit facade
 │   └── DTOs/
@@ -286,16 +299,17 @@ Both interfaces lead to the same Application layer.
 
 ### Domain events
 
-When something significant happens in the domain, the aggregate records it as a domain event. Dispatching recorded events once their changes commit is *Not yet implemented*: it arrives with the Events module.
+When something significant happens in the domain, the aggregate records it as a domain event. The commit that writes the aggregate releases its events to their listeners once its writes stand.
 
 ```
 CalendarEvent.create()         — records CalendarEventCreated on the event
 repository.stage(event)        — stages the event for the handler's commit
-this.commit()                  — writes it: one INSERT
-listener reacts                — once the Events module dispatches it: a confirmation email, a search index update
+this.commit()                  — writes it: one INSERT, then releases CalendarEventCreated
+LogCalendarEventCreated        — the module's own listener reacts
+CalendarPublisher              — publishes it as CalendarEventCreatedEvent, which the Activity module's ActivityAuditor records
 ```
 
-Domain events decouple reactions from the action itself. The entity knows nothing about emails or search indexes.
+Domain events decouple reactions from the action itself. The entity knows nothing about logs or other modules. A domain event stays inside its module: other modules listen to the application event it is published as. A table repository's row records no domain events, so `DemoUserController.store()` declares one on its commit instead — `this.commit({ events: () => [new DemoUserCreatedEvent(...)] })` — and `POST /activity/ping` shows `this.dispatch()` reaching two listener classes, a subscriber and a closure. `GET /activity` lists what they recorded.
 
 ### Repository pattern
 

@@ -11,7 +11,8 @@ A module is a class that extends `Module` from `voltis/system`. Its lifecycle ho
 - `config()` — *(optional)* declare config defaults that are merged into the global config tree before `register()` runs.
 - `register(container)` — bind your services and interfaces to the container, directly or through the module's service providers. Every module declares it.
 - `middleware(context)` — *(optional)* register the module's middleware groups and aliases ([Middleware Groups and Aliases](./middleware-groups.md)).
-- `boot(container)` — *(optional)* use already-registered services (e.g. register routes, set up listeners).
+- `events(events)` — *(optional)* wire the module's reactions to events ([below](#the-events-hook)).
+- `boot(container)` — *(optional)* use already-registered services (e.g. register routes).
 - `shutdown(container)` — *(optional)* release what the module owns during graceful shutdown ([below](#the-shutdown-hook)).
 
 Voltis auto-discovers module files at boot. You do not need to manually import or register your modules anywhere.
@@ -63,7 +64,7 @@ export class CalendarModule extends Module
 
     public override async boot(container: ServiceContainer): Promise<void>
     {
-        // Register routes, start listeners, etc.
+        // Register routes, etc.
     }
 }
 ```
@@ -103,13 +104,29 @@ Do **not** resolve services in `register()`. Services from other modules may not
 
 ---
 
+## The `events()` Hook
+
+`events(events)` is where a module wires its reactions to events: which listeners hear what, which subscribers it runs, and which of its domain events it publishes to other modules. It runs once, after every module's `register()` and before any `boot()`, and must not be `async`.
+
+```typescript
+// Illustrative — in a NotificationsModule
+public override events(events: EventRegistrar): void
+{
+    events.listen(OrderPlacedEvent, SendOrderConfirmation);
+    events.subscribe(AccountNotifications);
+}
+```
+
+`EventRegistrar` is a type from `voltis/events`. Registration closes once every module's hook has returned, so the listeners never change while the application runs, and a listener's dependencies must be bound in `register()`: the boot checks them before any `boot()` hook runs. See [Events — Registering](../events/registering.md).
+
+---
+
 ## The `boot()` Hook
 
 `boot()` runs after all modules have finished `register()`. It receives the same container and can resolve any bound service.
 
 Use `boot()` to:
 - Resolve the `Router` and register routes.
-- Subscribe to events.
 - Perform post-registration setup.
 
 ```typescript
@@ -166,16 +183,20 @@ At startup, Voltis runs the following steps in order:
 4. Load and instantiate each module class.
 5. Call `config()` on **all** modules and merge their contributions into the global config tree.
 6. Call `register(container)` on **all** modules (in discovery order).
-7. Validate the dependency graph below every class binding ([Boot-time validation](./service-container.md#boot-time-dependency-graph-validation)).
-8. Call `middleware(context)` on **all** modules, registering their middleware groups and aliases.
-9. Call `boot(container)` on **all** modules (in discovery order).
-10. Compile the route table.
-11. Start the server.
+7. Call `events(events)` on **all** modules (in discovery order), registering their listeners, subscribers and publications; registration then closes.
+8. Validate the dependency graph below every class binding and every registered listener and subscriber ([Boot-time validation](./service-container.md#boot-time-dependency-graph-validation)).
+9. Call `middleware(context)` on **all** modules, registering their middleware groups and aliases.
+10. Call `boot(container)` on **all** modules (in discovery order).
+11. Compile the route table.
+12. Start the server.
+
+Discovery order is the order of the modules' file paths, compared character code by character code, so every `modules/` module comes before `shared/SharedModule.ts`. It is the same in development and in a production build.
 
 This ordering guarantees:
 
 - Every module's `register()` sees a fully-built config tree — including other modules' contributions.
 - All bindings are available before any module boots.
+- Every listener is registered before any module boots, so an event dispatched from `boot()` reaches the listeners of every module.
 - All routes are registered before the server accepts requests.
 
 At shutdown the order unwinds: the HTTP listener drains first, `app.onShutdown(...)` callbacks run, then `shutdown(container)` runs on all modules in **reverse** discovery order (the `userland-module-hooks` step of the [shutdown sequence](../system/shutdown.md#the-shutdown-sequence)), followed by the framework's own teardown.
@@ -184,13 +205,16 @@ At shutdown the order unwinds: the HTTP listener drains first, `app.onShutdown(.
 
 ## Full Module Example
 
-The Orders module registers its service provider, which binds the module's contracts, and its routes:
+The Orders module registers its service provider, which binds the module's contracts, publishes its domain event, and registers its routes:
 
 ```typescript
 // modules/Orders/OrdersModule.ts
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
+import type { EventRegistrar } from 'voltis/events';
 import { Router } from 'voltis/http';
+import { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
+import { OrderPlaced } from '@modules/Orders/Domain/Events/OrderPlaced';
 import { OrdersServiceProvider } from '@modules/Orders/Infrastructure/Providers/OrdersServiceProvider';
 import { registerOrderRoutes } from '@modules/Orders/Interface/Routes/orders.routes';
 
@@ -199,6 +223,11 @@ export class OrdersModule extends Module
     public register(container: ServiceContainer): void
     {
         this.registerServiceProviders(container, [OrdersServiceProvider]);
+    }
+
+    public override events(events: EventRegistrar): void
+    {
+        events.publish(OrderPlaced, OrderPlacedEvent);
     }
 
     public override async boot(container: ServiceContainer): Promise<void>
@@ -322,3 +351,4 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Module structure](../architecture/module-structure.md) — the layers inside a module, which may import which, and where contracts live and are bound.
 - [Project structure](../getting-started/project-structure.md) — the app around its modules: `bootstrap/`, `config/`, `shared/` and the `Welcome` module a new app starts with.
 - [The domain model](./domain-model.md) — the entities, aggregate roots and value objects under a module's `Domain/`.
+- [Events](../events/index.md) — what a module wires in its `events()` hook, and how events reach its listeners.

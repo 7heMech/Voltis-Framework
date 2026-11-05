@@ -60,7 +60,9 @@ export const databaseConfig: DatabaseConfigShape = {
         idleInTransactionTimeoutMs: null,   // e.g. 60_000
 
         // 'log' — a failing afterCommit hook is logged at error level and
-        // the remaining hooks still run (the commit already stood).
+        // the remaining hooks still run (the commit already stood). The
+        // hooks include a commit's domain event releases and the events
+        // declared on a commit or a transaction.
         // 'throw' — stop at the first failure, surface AfterCommitHookError.
         afterCommitHookFailure: 'log',
     },

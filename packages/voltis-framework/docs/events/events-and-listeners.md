@@ -1,0 +1,192 @@
+# Events and listeners
+
+An event is a small class saying that something happened. A listener is application code that reacts to it. This page covers the application event, which is the kind code announces directly; [Domain events](./domain-events.md) covers the kind an aggregate records.
+
+---
+
+## Defining an event
+
+An application event extends the app's shared base, lives in the module's `Application/Events/`, and is named with an `Event` suffix:
+
+```typescript
+// modules/Accounts/Application/Events/PasswordChangedEvent.ts
+import { ApplicationEvent } from '@shared/Application/Events/ApplicationEvent';
+
+export class PasswordChangedEvent extends ApplicationEvent
+{
+    public constructor(public readonly userId: number)
+    {
+        super();
+    }
+}
+```
+
+Every event carries these, stamped as it is created:
+
+- **`eventId`** — a unique UUIDv7 string.
+- **`occurredAt`** — an [`Instant`](../datetime/type-model.md), read from the framework clock, so `Clock.freeze()` fixes it in a test. It is when the event was created, which is when the thing happened: not when it was dispatched, nor when a listener ran.
+
+### What belongs in an event
+
+Plain values: ids, strings, numbers, datetime primitives and value objects. Every listener receives the same object, so treat it as read-only.
+
+Keep rows and entities out of an event. A row or an entity belongs to the request that loaded it, and an event can outlive that request's use of it: [Where deliveries run](./where-deliveries-run.md#what-an-event-should-carry) explains when that bites. A listener that needs the row reads it from the id the event carries.
+
+---
+
+## Listener classes
+
+A listener extends the app's shared `Listener`, lives in the module's `Application/Listeners/`, is named for what it does, and declares `handle()`, typed to the event it hears:
+
+```typescript
+// modules/Accounts/Application/Listeners/SendSecurityNotice.ts
+import { Listener } from '@shared/Application/Listeners/Listener';
+import type { MailerInterface } from '@shared/Application/Contracts/MailerInterface';
+import type { PasswordChangedEvent } from '@modules/Accounts/Application/Events/PasswordChangedEvent';
+
+export class SendSecurityNotice extends Listener
+{
+    public constructor(private readonly mailer: MailerInterface)
+    {
+        super();
+    }
+
+    public async handle(event: PasswordChangedEvent): Promise<void>
+    {
+        await this.mailer.sendSecurityNotice(event.userId);
+    }
+}
+```
+
+- **`handle()` may be synchronous or asynchronous.** A promise it returns is awaited before the next listener runs.
+- **The container resolves the class for each delivery,** with its constructor's dependencies, so a listener is transient unless your module binds it otherwise. It may inject anything the container can resolve, a request-scoped service included ([Where deliveries run](./where-deliveries-run.md#the-scope-a-listener-runs-in)).
+- **Its dependencies are checked at boot.** One the container cannot resolve fails the boot, naming the listener ([Registering](./registering.md#what-the-boot-checks)).
+- **Its file must export it,** as `export class`, so a production build can register it.
+- **It carries the commit methods and `dispatch()`,** as every base that runs application work does, as `protected` members. A listener can stage and commit work of its own, and dispatch further events. See [The application layer — The commit methods](../core-concepts/application-layer.md#the-commit-methods).
+
+---
+
+## Closures
+
+A listener can be a closure, for a reaction too small to deserve a class:
+
+```typescript
+// Illustrative — in a module's events() hook
+events.listen(PasswordChangedEvent, async (event) =>
+{
+    log().channel('Accounts').info('Password changed', { userId: event.userId });
+});
+```
+
+`event` is typed from the event class. A closure takes no dependencies, since nothing resolves it, and the boot has nothing to check for it. In a failure's message it is named by where it was registered: `The closure modules/Accounts/AccountsModule.ts registered (registration 2)`.
+
+---
+
+## `listen()`
+
+`listen()` takes one listener or an array of them, and a closure may sit beside a class:
+
+```typescript
+// Illustrative — in a module's events() hook
+events.listen(PasswordChangedEvent, SendSecurityNotice);
+events.listen(UserRegisteredEvent, [SendWelcomeEmail, CreateDefaultTeam]);
+events.listen(UserRegisteredEvent, async (event) =>
+{
+    await metrics.count('users.registered');
+});
+```
+
+- The same listener class may hear several events, but registering it twice for one event is refused (`duplicate-listener`).
+- Closures are never duplicates: two closures are two listeners.
+- An empty array is refused (`no-listeners`).
+- A plain class that does not extend `Listener`, and a class extending it with no `handle()`, are refused (`not-a-listener`) rather than failing at the first dispatch.
+
+Each refusal fails the boot. [Errors](./errors.md#listenerregistrationerror) lists them all.
+
+---
+
+## The order listeners run in
+
+An event reaches these, one at a time, each awaited before the next starts:
+
+- **First, what was registered for the event's own class,**
+- **then what was registered for each class it extends,** nearest first, up to the root.
+
+Within one class, registrations run in the order they were made: the order of the calls inside a module's hook, and across modules, the order the modules' hooks ran in. That is the order of their file paths, compared character code by character code, so it is the same in development and in a production build, and every `modules/` module comes before `shared/SharedModule.ts`.
+
+Listener classes, closures, subscriber handlers and publications all take their place in one list, in the order they were registered.
+
+Prefer listeners that do not depend on each other's order. When one must follow another, register them together in one array, which says so where a reader will see it.
+
+---
+
+## Listening to a base class
+
+Listening to a class hears every event that extends it. Give related events an abstract base of your own:
+
+```typescript
+// modules/Accounts/Application/Events/AccountEvent.ts
+import { ApplicationEvent } from '@shared/Application/Events/ApplicationEvent';
+
+export abstract class AccountEvent extends ApplicationEvent
+{
+    public abstract readonly userId: number;
+}
+```
+
+```typescript
+// modules/Accounts/Application/Events/PasswordChangedEvent.ts
+import { AccountEvent } from '@modules/Accounts/Application/Events/AccountEvent';
+
+export class PasswordChangedEvent extends AccountEvent
+{
+    public constructor(public readonly userId: number)
+    {
+        super();
+    }
+}
+```
+
+```typescript
+// Illustrative — in a module's events() hook
+events.listen(AccountEvent, RecordAccountAudit);          // hears every AccountEvent
+events.listen(PasswordChangedEvent, SendSecurityNotice);  // runs first: the event's own class comes first
+```
+
+The same walk reaches the shared `ApplicationEvent`, so a listener registered for it hears every application event of the app.
+
+---
+
+## What the compiler checks
+
+`listen()` ties a listener to its event:
+
+```typescript
+// Illustrative — in a module's events() hook
+events.listen(OrderPlacedEvent, (event) => event.orderId);   // event is an OrderPlacedEvent
+events.listen(OrderPlacedEvent, SendSecurityNotice);         // does not compile: its handle() takes a PasswordChangedEvent
+```
+
+A `handle()` that takes a base of the event compiles, as it should: it accepts everything the event is.
+
+**One caveat.** TypeScript compares classes by shape, so two events with identical fields are interchangeable to the compiler, though never at runtime, where an event reaches only the listeners of its own class and its ancestors. A listener registered for the wrong one of two such events compiles, and is simply never called with the event you meant. Events with fields of their own avoid it.
+
+---
+
+## What a listener's failure does
+
+It depends on how the event was delivered:
+
+- **Dispatched with `dispatch()`:** the failure stops the listeners after it, and is rethrown as it is to the code that dispatched ([Dispatching](./dispatching.md#when-a-listener-fails)).
+- **Delivered after a commit:** the commit has stood, so the failure cannot undo it. The listeners after it for that event do not run, and the failure follows `database.transactions.afterCommitHookFailure` ([Events after a commit](./events-after-a-commit.md#when-a-delivery-fails)).
+
+---
+
+## Related
+
+- [Registering](./registering.md) — where `listen()` is called, and what the boot checks.
+- [Dispatching](./dispatching.md) — the ways to deliver an event to these listeners.
+- [Subscribers](./subscribers.md) — one class handling several events, when listeners would share dependencies.
+- [Domain events](./domain-events.md) — listening to what an aggregate records.
+- [Where deliveries run](./where-deliveries-run.md) — the scope a listener runs in, and what an event should carry.
+- [Service container](../core-concepts/service-container.md) — how a listener's dependencies are resolved.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { Handler, Service } from "@voltis/modules/Application/main";
+import { ApplicationEvent, Handler, Listener, Service, Subscriber } from "@voltis/modules/Application/main";
 import { Command } from "@voltis/modules/Console/Command";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
@@ -12,13 +12,15 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
- * How the unit-of-work methods are typed on the five bases: protected,
- * so a class commits its own use case and nothing outside it can call
- * `commit()` on it; and `transactional()` carries what its work returns
- * into its result and into its `afterCommit` option. The barrel exports
- * the two bases, the options type, and the contract a module's
- * aggregate repository contract extends — the Database module's own
- * declaration, so every aggregate repository satisfies it.
+ * How the unit-of-work methods and `dispatch()` are typed on the seven
+ * bases: protected, so a class commits its own use case and announces
+ * its own events, and nothing outside it can call `commit()` or
+ * `dispatch()` on it; and `transactional()` carries what its work
+ * returns into its result and into its `afterCommit` option. The
+ * barrel exports the application layer's bases, the options type, and
+ * the contract a module's aggregate repository contract extends — the
+ * Database module's own declaration, so every aggregate repository
+ * satisfies it.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -83,6 +85,18 @@ class ReportCommand extends Command
     }
 }
 
+class ReportFiledEvent extends ApplicationEvent {}
+
+class ReportListener extends Listener
+{
+    public async handle(event: ReportFiledEvent): Promise<void>
+    {
+        void event;
+    }
+}
+
+class ReportSubscriber extends Subscriber {}
+
 function protectedOutside(): void
 {
     // @ts-expect-error — commit() is protected: a class commits its own use case
@@ -93,8 +107,12 @@ function protectedOutside(): void
     void new ReportControllerDefinition().commit();
     // @ts-expect-error — on a middleware
     void new ReportMiddleware().commit();
-    // @ts-expect-error — and on a command
+    // @ts-expect-error — on a command
     void new ReportCommand().commit();
+    // @ts-expect-error — on a listener
+    void new ReportListener().commit();
+    // @ts-expect-error — and on a subscriber
+    void new ReportSubscriber().commit();
     // @ts-expect-error — transactional() is protected too
     void new ReportService().transactional(async () => 1);
     // @ts-expect-error — and discard()
@@ -103,6 +121,20 @@ function protectedOutside(): void
     new ReportService().afterCommit(() => undefined);
     // @ts-expect-error — and clear()
     new ReportService().clear();
+    // @ts-expect-error — dispatch() is protected: a class announces its own events
+    void new ReportService().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — on a handler too
+    void new ReportHandler().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — on a controller
+    void new ReportControllerDefinition().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — on a middleware
+    void new ReportMiddleware().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — on a command
+    void new ReportCommand().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — on a listener
+    void new ReportListener().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — and on a subscriber
+    void new ReportSubscriber().dispatch(new ReportFiledEvent());
 }
 
 function optionsShape(): void

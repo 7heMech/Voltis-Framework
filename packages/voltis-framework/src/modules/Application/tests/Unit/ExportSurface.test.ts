@@ -4,8 +4,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
 
 import * as applicationBarrel from "@voltis/modules/Application/main";
+import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 import { Handler } from "@voltis/modules/Application/Handler";
+import { Listener } from "@voltis/modules/Application/Listener";
+import { Publisher } from "@voltis/modules/Application/Publisher";
 import { Service } from "@voltis/modules/Application/Service";
+import { Subscriber } from "@voltis/modules/Application/Subscriber";
 import type { AggregateRepositoryContract, TransactionalOptions } from "@voltis/modules/Application/main";
 import type { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 
@@ -14,12 +18,23 @@ describe("voltis/application export surface", () => {
         // Type-only exports carry no runtime key; this pins every VALUE
         // the barrel ships. A new export is a public-API decision and
         // must be made here deliberately.
-        expect(Object.keys(applicationBarrel).sort()).toEqual(["Handler", "Service"]);
+        expect(Object.keys(applicationBarrel).sort()).toEqual([
+            "ApplicationEvent",
+            "Handler",
+            "Listener",
+            "Publisher",
+            "Service",
+            "Subscriber",
+        ]);
     });
 
     test("the barrel re-exports the same bases the framework declares — one identity, one prototype chain", () => {
         expect(applicationBarrel.Handler).toBe(Handler);
         expect(applicationBarrel.Service).toBe(Service);
+        expect(applicationBarrel.ApplicationEvent).toBe(ApplicationEvent);
+        expect(applicationBarrel.Listener).toBe(Listener);
+        expect(applicationBarrel.Subscriber).toBe(Subscriber);
+        expect(applicationBarrel.Publisher).toBe(Publisher);
     });
 
     test("the transaction options and the aggregate repository contract are nameable from the barrel, and stay type-only", () => {

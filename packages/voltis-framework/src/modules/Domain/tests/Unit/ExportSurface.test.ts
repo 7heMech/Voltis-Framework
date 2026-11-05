@@ -22,6 +22,7 @@ describe("voltis/domain export surface", () => {
         expect(Object.keys(domainBarrel).sort()).toEqual([
             "AggregateRoot",
             "DomainEvent",
+            "DomainEventNotReleasedError",
             "DomainModelError",
             "Entity",
             "EntityIdentityNotAssignedError",

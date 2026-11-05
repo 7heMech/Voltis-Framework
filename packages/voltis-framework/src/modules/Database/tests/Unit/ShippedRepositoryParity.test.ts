@@ -41,8 +41,12 @@ const EXAMPLE_APP_SHARED_PATH = "apps/example-app/shared/";
 
 /** Every shared base, by its path under `shared/`. */
 const SHARED_BASE_PATHS = [
+    "Application/Events/ApplicationEvent.ts",
+    "Application/Events/Publisher.ts",
     "Application/Handlers/Handler.ts",
     "Application/Jobs/Job.ts",
+    "Application/Listeners/Listener.ts",
+    "Application/Listeners/Subscriber.ts",
     "Application/Services/Service.ts",
     "Domain/AggregateRoot.ts",
     "Domain/DomainEvent.ts",

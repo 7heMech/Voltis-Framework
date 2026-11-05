@@ -26,7 +26,9 @@ const GATEWAY_PATH = join(graph.modulesRoot, "Database", "Orm", "UnitOfWork", "U
 /** The bases, each importing the gateway, as paths under the modules root. */
 const BASE_PATHS = [
     "Application/Handler.ts",
+    "Application/Listener.ts",
     "Application/Service.ts",
+    "Application/Subscriber.ts",
     "Console/Command.ts",
     "Http/Controllers/Controller.ts",
     "Http/Middleware/Middleware.ts",
@@ -37,7 +39,9 @@ const BASE_PATHS = [
  * included: each was checked to lead nowhere else. The engine's slot
  * binds the Domain module's entity-ownership seam with the engine, so
  * the bridge and the Domain internals it reaches load with it; Domain
- * imports nothing from the modules the bases live in.
+ * imports nothing from the modules the bases live in. A commit outside
+ * any request scope hands the events declared on it to the engine, so
+ * the gateway loads nothing of the Events module.
  */
 const GATEWAY_DATABASE_CLOSURE = [
     "Database/Errors/DatabaseError.ts",
@@ -45,6 +49,7 @@ const GATEWAY_DATABASE_CLOSURE = [
     "Database/Internal/GlobalUnitOfWorkEngineAccessor.ts",
     "Database/Orm/Internal/DomainBridge.ts",
     "Database/Orm/UnitOfWork/UnitOfWorkGateway.ts",
+    "Domain/Internal/DomainEventProtocol.ts",
     "Domain/Internal/EntityIdentityProtocol.ts",
     "Domain/Internal/EntityOwnership.ts",
     "Domain/Internal/StructuralEquality.ts",

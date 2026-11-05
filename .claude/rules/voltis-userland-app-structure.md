@@ -27,10 +27,16 @@ env.schema.ts         ← typed env declarations, validated at boot
 shared/
   Application/
     Contracts/        ← thin app-wide contracts several modules depend on, such as a mailer wrapping an SMTP client (optional; a capability with rules of its own gets a module instead)
+    Events/
+      ApplicationEvent.ts ← shared base class for application events (voltis/application's ApplicationEvent)
+      Publisher.ts        ← shared base class for publishers (voltis/application's Publisher)
     Handlers/
       Handler.ts      ← shared base class for handlers (voltis/application's Handler)
     Jobs/
       Job.ts          ← shared base class for queued/background jobs
+    Listeners/
+      Listener.ts     ← shared base class for listeners (voltis/application's Listener)
+      Subscriber.ts   ← shared base class for subscribers (voltis/application's Subscriber)
     Services/
       Service.ts      ← shared base class for application services (voltis/application's Service)
   Domain/             ← the bases only: Entity, ValueObject, AggregateRoot, DomainEvent (no concrete roots — aggregates belong to a module)
@@ -78,9 +84,11 @@ modules/Calendar/
       <Name>Query.ts           ← application read/query object
       <Name>Handler.ts         ← answers it, as DTOs, typically from a read-model contract
     Contracts/                   ← the interfaces the layer depends on — repository, read-model and service contracts — implemented in Infrastructure
+    Events/                      ← application events (<Name>Event), what other modules listen to, and the module's publisher (<Module>Publisher)
     Exceptions/                  ← application exceptions extending AppException from voltis/exceptions — no voltis/http import
     Jobs/
       <Name>Job.ts             ← queued/background application work
+    Listeners/                   ← listeners and subscribers, wired in the module's events() hook
     Services/
       <Name>.ts                ← application services: per-request/invocation state holders and cross-handler coordination — not domain rules, not infrastructure adapters
     DTOs/                        ← readonly interfaces or types, with no framework base class
@@ -124,9 +132,9 @@ Interface → Infrastructure             (the tier-1 path only: a table reposito
 | Layer | Holds | Typical Voltis imports | Never imports |
 |---|---|---|---|
 | `Domain/` | Entities, aggregates, value objects, domain events, domain exceptions, domain services | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, Application, Infrastructure |
-| `Application/` | Action and query handlers, application services, contracts, DTOs, app exceptions, jobs | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/datetime` | Infrastructure — it depends on its own contracts, which Infrastructure implements |
+| `Application/` | Action and query handlers, application services, contracts, DTOs, app exceptions, jobs, application events, listeners, subscribers, publishers | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/datetime`, `voltis/events` (`EventDispatcher`, when injected) | Infrastructure — it depends on its own contracts, which Infrastructure implements |
 | `Infrastructure/` | Schema, repositories, read models, adapters, providers | `voltis/database`, `voltis/system` (`ServiceProvider`), `voltis/container`, `voltis/datetime` | `voltis/http`, Interface |
-| `Interface/` | Controllers, routes, requests, resources, CLI commands, middleware, facades | `voltis/http`, `voltis/console`, `voltis/container` (facades), `voltis/database` on the tier-1 path (`db()`, `InferRow`) | Infrastructure, except the tier-1 path: a table repository, or a `Schema/` table declaration (for the query builder, or a resource's row type) |
+| `Interface/` | Controllers, routes, requests, resources, CLI commands, middleware, facades | `voltis/http`, `voltis/console`, `voltis/container` (facades), `voltis/events` (the `Events` facade, `events()`), `voltis/database` on the tier-1 path (`db()`, `InferRow`) | Infrastructure, except the tier-1 path: a table repository, or a `Schema/` table declaration (for the query builder, or a resource's row type) |
 
 - Domain never imports Application or Infrastructure
 - **Application never imports Infrastructure.** It depends on its own contracts, in `Application/Contracts/` — repository, read-model and service interfaces, imported type-only — and the module's service provider binds each one to the Infrastructure class that implements it
@@ -137,6 +145,8 @@ Interface → Infrastructure             (the tier-1 path only: a table reposito
 - Domain services live in `Domain/Services/` and may depend only on other domain types and framework utilities — never on Infrastructure
 - CLI commands live in `Interface/Commands/` because the CLI is another interface to the application, like HTTP
 - Jobs live in `Application/Jobs/` because they orchestrate application work asynchronously and are not an external interface
+- **Domain events never leave their module.** Another module may import a module's application events (`Application/Events/`) and listen to them, never its domain events (`Domain/Events/`); a module that wants another to react to a domain event publishes it as an application event, with `events.publish(OrderPlaced, OrderPlacedEvent)` or a publisher, the application event building itself with a static `from()`. A convention, kept by these rules and the docs: nothing checks it at runtime
+- A module wires its reactions to events in its own `events()` hook, never in `config/*.ts`
 
 ## Module entry point
 
@@ -148,7 +158,7 @@ Two locations are scanned:
 
 **A feature module's `register()` holds its explicit container registrations, and binds no contract itself.** Voltis builds a type dependency map from the TypeScript AST at boot time, and a concrete class auto-resolves from it, transient, with no registration. A module's `register()` hands its service providers to `this.registerServiceProviders(container, [...])` — each provider's `register()` binds the module's Application contracts to their Infrastructure classes, by the interface's name, since Voltis cannot pick an implementation for an interface — and registers a concrete only to give it another lifetime: a facade's backing service as `container.singleton(...)` or `container.requestScoped(...)` (`CalendarModule`). `boot()` calls `this.bootServiceProviders(container)`. The shared module, which has no provider, binds an app-wide contract in its own `register()`.
 
-Boot sequence: `register()` on ALL modules → `boot()` on ALL modules → server accepts requests.
+Boot sequence: `register()` on ALL modules → `events()` on ALL modules → `boot()` on ALL modules → server accepts requests. Modules run each hook in the order of their file paths, by code unit, in development and in a build alike.
 
 ## Controller pattern
 
@@ -209,7 +219,7 @@ shared/Infrastructure/Persistence/TableRepository / AggregateRepository   ← th
 CalendarEventRepository   ← an AggregateRepository over calendarEvents, implementing toDomain / toRow
 ```
 
-A repository finds and stages; the commit methods on the bases that run application work (`Service`, `Handler`, `Controller`, `Middleware`, `Command`) write what was staged.
+A repository finds and stages; the commit methods on the bases that run application work (`Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener`, `Subscriber`) write what was staged.
 
 - **Tier 1, `TableRepository<typeof table>`** hands back the table's rows as tracked objects in the declared shape. `bun voltis create:repository <Name> --table=<table>` scaffolds one.
 - **Tier 2, `AggregateRepository<typeof table, Root, Parts>`** maps each row to an aggregate root and back through `toDomain` / `toRow`, with the parts the root owns. `create:repository --aggregate` scaffolds one, mapping the root named after it from the module's `Domain/Entities/`.
@@ -221,7 +231,7 @@ Concrete repos always extend the shared base of their tier (`@shared/Infrastruct
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/application`, `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
+| `voltis/application`, `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/events`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
 | `@shared/*` | `./shared/*` | The shared tree: base classes, app-wide contracts and app-wide wiring |
 | `@config/*` | `./config/*` | Config files |
@@ -260,6 +270,8 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - Application actions/queries: paired folder with `<Name>Action.ts` + `<Name>Handler.ts` and `<Name>Query.ts` + `<Name>Handler.ts`
 - CLI commands: `SyncCalendarCommand` (`Command` suffix, lives in `Interface/Commands/`)
 - Jobs: `SyncCalendarJob` (`Job` suffix, lives in `Application/Jobs/`)
+- Domain events: plain past-tense facts, `CalendarEventCreated` (no suffix, lives in `Domain/Events/`); application events: `CalendarEventCreatedEvent` (`Event` suffix, lives in `Application/Events/`). The two kinds never share a name, so a module that publishes one as the other needs no import alias
+- Listeners: named for what they do, `SendWelcomeEmail`; subscribers for their concern, `AccountNotifications` (both live in `Application/Listeners/`); publishers: `CalendarPublisher` (`Publisher` suffix, lives in `Application/Events/`)
 - Service providers: `CalendarServiceProvider` (`ServiceProvider` suffix, lives in `Infrastructure/Providers/`)
 - Facades: `Calendar` (**plain name, no `Facade` suffix** — matching the framework's `Hash` / `Lockbox` / `Clock`; lives in `Interface/Facades/`, generated by `create:facade`; the optional helper twin is camelCase — `calendar()`)
 - Controller exception handlers: `CalendarControllerExceptionHandler` (`ControllerExceptionHandler` suffix, lives in `Interface/Controllers/Exceptions/`)
@@ -283,7 +295,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **Schema** — the `table()` declarations under `Infrastructure/Persistence/Schema/`: THE place tables are declared (`bun voltis create:table` scaffolds one). An inline `table()` elsewhere is legal and typed but invisible to `bun voltis schema:validate`, which checks every exported declaration in that directory against the others — keep inline declarations for ad hoc use. Schema files are imported bootless, so nothing in them calls `config()`, `env()`, `db()` or a facade at module scope. A table is declared once, by the module that owns it; another module imports that declaration, since a second `table()` for the same table is a `duplicate-table` finding. A foreign-key column carries its key's exact type — `foreignId()` beside the default `idPrimaryKey()` — and `schema:validate` does not compare the two. Not a migration: nothing is emitted, and the database is kept in step by hand until DDL and migrations ship.
 - **Application Action** — represents an intent to change state. Paired with a Handler, extending the shared `Handler`, that carries it out: it stages through repository contracts and calls `this.commit()`. Lives in `Application/Actions/`. A handler returns at most what the caller needs to refer to the change, such as an id — never domain objects.
 - **Application Query** — represents a request to read state. Paired with a Handler that returns DTOs, typically from a read-model contract rather than the repository, which loads aggregates to change them. Lives in `Application/Queries/`. Queries never mutate state.
-- **Commit methods** — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` are protected on every base that runs application work: `Service`, `Handler`, `Controller`, `Middleware` and `Command`. A `commit()` writes everything its scope's unit of work staged, whoever staged it — a command called in-process has a scope, and a unit of work, of its own, while belonging to its caller's request when called from inside one (its caller's objects stay readable in it, but one the caller's unit of work tracks is staged only there), unless it declares `runsInRequestScope = false`, which runs it outside any scope. Outside any request scope `commit()`, `discard()` and `clear()` do nothing and `afterCommit()` throws `UnitOfWorkUnavailableError` (`no-scope`), so a handler that uses only those three unit-tests over in-memory contracts without a database, its entities' ids assigned by the app (`Identity.uuid()`, `Identity.of()`), since a fake fills no pending id; `transactional()` opens a real transaction wherever it runs. After a scope ends, every one of them is refused (`scope-ended`).
+- **Commit methods** — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` are protected on every base that runs application work: `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener` and `Subscriber`, beside `dispatch()`, which delivers an application event to its listeners now. A `commit()` writes everything its scope's unit of work staged, whoever staged it, and once its writes stand releases the domain events of the aggregates it wrote, then delivers the events `commit({ events })` declares — a command called in-process has a scope, and a unit of work, of its own, while belonging to its caller's request when called from inside one (its caller's objects stay readable in it, but one the caller's unit of work tracks is staged only there), unless it declares `runsInRequestScope = false`, which runs it outside any scope. Outside any request scope `discard()` and `clear()` do nothing, `commit()` writes nothing and hands on the events declared on it, which wait for the COMMIT of the transaction around the call, or go out at once outside any transaction, and `afterCommit()` throws `UnitOfWorkUnavailableError` (`no-scope`), so a handler that uses only those three unit-tests over in-memory contracts without a database, its entities' ids assigned by the app (`Identity.uuid()`, `Identity.of()`), since a fake fills no pending id; `transactional()` opens a real transaction wherever it runs. After a scope ends, every one of them is refused (`scope-ended`), as is a `commit()` still running when its scope ends: its writes were never sent, or stand, or stand or fall with the transaction around it, but nothing is applied to the request's objects, and its callbacks and events are dropped. A `transactional()` still running when its scope ends is refused too: its transaction rolls back when its work would start in the ended scope or returns into it, and when the scope ends while its COMMIT is in flight its writes stand but the callbacks and events queued in it are dropped.
 - **CLI Command** — command-line entrypoint that lives in `Interface/Commands/` and delegates to application handlers or jobs. Not the same as an Application Action.
 - **Job** — queued/background application task that lives in `Application/Jobs/`. Jobs orchestrate application work asynchronously and are not HTTP or CLI interface classes.
 - **Module config** — each module has its own config file (e.g. `modules/Calendar/config/calendar.ts`) that provides module defaults and can be merged with app-level overrides.

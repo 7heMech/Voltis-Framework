@@ -603,20 +603,21 @@ This is registration introspection, not resolution — nothing is constructed. T
 
 ## Boot-Time Dependency Graph Validation
 
-Voltis validates the dependency graph below every class binding at boot, before accepting any requests. A wiring problem there surfaces at startup, not on the first affected HTTP request; one below a class only a request or a command resolves, and no binding reaches, surfaces at that class's first resolution, as the end of this section describes.
+Voltis validates the dependency graph below every class binding, and below every event listener and subscriber a module registers, at boot, before accepting any requests. A wiring problem there surfaces at startup, not on the first affected HTTP request; one below a class only a request or a command resolves, and no binding reaches, surfaces at that class's first resolution, as the end of this section describes.
 
-The validator walks every class reachable from a class binding (`container.bind`, `container.transient`, `container.singleton`, `container.requestScoped`) and catches:
+The validator walks every class reachable from a class binding (`container.bind`, `container.transient`, `container.singleton`, `container.requestScoped`), or from a listener or subscriber class a module's `events()` hook registered, and catches:
 
 - **Missing bindings** — an interface-typed parameter with no concrete binding, or a class-typed parameter whose class cannot be found in the dependency map.
 - **Circular dependencies** — `A -> B -> A`, reported with the full chain path in the error message, each class named by its key: its file and its name (`modules/Billing/Application/Services/InvoiceService.ts#InvoiceService`).
 - **Required primitive constructor parameters with no factory binding** — `string`, `number`, `boolean`, etc. cannot be auto-injected; see [Factory Bindings](#factory-bindings) for the remedy.
 - **Required constructor parameters with no declared type annotation** — typically destructured parameters like `constructor({ alpha }: { alpha: string })`. The container cannot auto-inject values whose type cannot be identified; make the parameter optional, give it a typed form, or refactor into individually-typed constructor parameters.
 - **Ambiguous class names** (outside a compiled build, which finds classes by identity) — a class binding's implementation, or the class a factory binding is registered on (`container.bindFactory(Foo, …)` and its variants), sharing its `.name` with another class in your scanned userland (`modules/` + `shared/`). The validator finds these classes by name, so it cannot tell which one the binding names; rename one. Other same-named classes pass the boot, a class binding's token among them, since a token is matched by identity; resolving an unbound one by its constructor (`container.resolve(Foo)`, a routed controller) throws an `Ambiguous class name` error at that resolution instead.
+- **Listener and subscriber classes it cannot place** — one its file does not export, or one outside the classes scanned from `modules/` and `shared/`, fails the boot with `UnplaceableRootClassError`, since the container resolves it at runtime and a production build registers only exported classes.
 - **Singletons that would capture a request-scoped service** — a singleton class binding whose constructor dependencies reach a request-scoped registration, directly or through transients. See [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services).
 
 Validation is structural — no classes are instantiated. It is fast and has no side effects.
 
-Classes that are **only** resolved via factory bindings are opaque leaves in the graph and are not walked — the factory is responsible for producing a valid instance. Classes that are **only** resolved via direct constructor reference (e.g. controllers wired via `bindController`) are not seeded as graph roots either; their constructor-parameter reachability is checked lazily at first resolution by the resolver, using the same rules as the boot-time validator.
+Classes that are **only** resolved via factory bindings are opaque leaves in the graph and are not walked — the factory is responsible for producing a valid instance. Classes that are **only** resolved via direct constructor reference (e.g. controllers wired via `bindController`) are not seeded as graph roots either, listener and subscriber classes apart; their constructor-parameter reachability is checked lazily at first resolution by the resolver, using the same rules as the boot-time validator.
 
 ### Common Boot and Resolve Errors
 

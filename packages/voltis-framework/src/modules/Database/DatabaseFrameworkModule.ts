@@ -10,11 +10,13 @@ import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { setGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { DomainEventReleaser } from "@voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
 import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
+import { Events } from "@voltis/modules/Events/Events";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
@@ -123,17 +125,26 @@ export class DatabaseFrameworkModule extends FrameworkModule
         // container round-trip. DB.bind(...) is this same accessor.
         setGlobalDatabaseManager(manager);
 
+        const unitOfWorkSettings = UnitOfWorkSettings.fromConfig(
+            databaseConfig.orm,
+            databaseConfig.transactions,
+            config.get<string>("app.environment") === "production"
+        );
+
+        // The Events module registered before this one, so its facade is
+        // bound here. Its connection is the one path that releases domain
+        // events, and the path for the events declared on a commit or a
+        // transaction; connecting a second time is refused.
+        const committedEventDelivery = Events.current().connectUnitOfWork();
+
         // The unit-of-work engine is slot-only: its consumers —
         // repositories and the base classes' commit methods — have no
         // wiring path, and no userland code names the engine, so it is
         // never registered on the container.
         setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(
-            UnitOfWorkSettings.fromConfig(
-                databaseConfig.orm,
-                databaseConfig.transactions,
-                config.get<string>("app.environment") === "production"
-            ),
-            container
+            unitOfWorkSettings,
+            container,
+            new DomainEventReleaser(committedEventDelivery)
         ));
 
         // The container only uses these classes as lookup tokens and

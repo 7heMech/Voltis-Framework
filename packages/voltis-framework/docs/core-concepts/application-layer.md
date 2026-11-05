@@ -2,7 +2,7 @@
 
 The application layer is the code between a module's interface — its controllers, commands and routes — and its domain. It carries out the module's use cases: a handler places an order, an application service imports a file of orders, a query handler answers a screen's read. It loads what it needs through its contracts, asks the domain objects to change, stages what changed — `this.orders.stage(order)` — and writes it with one call, `await this.commit()`.
 
-`voltis/application` gives this layer its bases, `Service` and `Handler`, and the types its code is written against. Both bases carry the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — which reach the request's unit of work, so application code writes through the [ORM](../database/orm/index.md) without touching a connection. The domain objects it works with are taught on [The domain model](./domain-model.md), and the repositories it stages through on [Aggregate repositories](../database/orm/aggregate-repositories.md) and [Table repositories](../database/orm/table-repositories.md).
+`voltis/application` gives this layer its bases — `Service` and `Handler`, and for events `ApplicationEvent`, `Listener`, `Subscriber` and `Publisher` — and the types its code is written against. `Service`, `Handler`, `Listener` and `Subscriber` carry the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — which reach the request's unit of work, so application code writes through the [ORM](../database/orm/index.md) without touching a connection, and `dispatch()`, which announces an [event](../events/index.md). The domain objects it works with are taught on [The domain model](./domain-model.md), and the repositories it stages through on [Aggregate repositories](../database/orm/aggregate-repositories.md) and [Table repositories](../database/orm/table-repositories.md).
 
 ```typescript
 // modules/Orders/Application/Actions/PlaceOrder/PlaceOrderHandler.ts
@@ -45,12 +45,17 @@ The application layer here is a layer of a module, not the System module's `Appl
 |---|---|
 | `Handler` | The base of an action or query handler. |
 | `Service` | The base of an application service. |
-| `TransactionalOptions` | The type of `transactional()`'s options: every transaction option, plus `connection` and `afterCommit`. |
+| `ApplicationEvent` | The base of an application event: something that happened in the application, which other modules may hear. |
+| `Listener` | The base of a listener: a class reacting to one kind of event. |
+| `Subscriber` | The base of a subscriber: one class handling several events. |
+| `Publisher` | The base of a publisher: one class declaring the domain events its module makes public. |
+| `CommitOptions` | The type of `commit()`'s options: the `events` to deliver once its writes stand. |
+| `TransactionalOptions` | The type of `transactional()`'s options: every transaction option, plus `connection`, `afterCommit` and `events`. |
 | `AggregateRepositoryContract` | The interface a module's aggregate repository contract extends, taught on [Aggregate repositories](../database/orm/aggregate-repositories.md). |
 
-`TransactionalOptions` and `AggregateRepositoryContract` are exported from `voltis/application` alone; `voltis/database` exports neither.
+`CommitOptions`, `TransactionalOptions` and `AggregateRepositoryContract` are exported from `voltis/application` alone; `voltis/database` exports none of them.
 
-An app never extends the framework's classes directly. A new app ships its own bases, `shared/Application/Handlers/Handler.ts` and `shared/Application/Services/Service.ts`, each an empty class over the framework's, so app-wide conventions have one home. Concrete classes extend those, through `@shared/Application/Handlers/Handler` and `@shared/Application/Services/Service`.
+An app never extends the framework's classes directly. A new app ships its own bases, `shared/Application/Handlers/Handler.ts` and `shared/Application/Services/Service.ts`, each an empty class over the framework's, so app-wide conventions have one home, and the same for events, under `shared/Application/Events/` and `shared/Application/Listeners/`. Concrete classes extend those, through `@shared/Application/Handlers/Handler` and `@shared/Application/Services/Service`.
 
 ---
 
@@ -174,11 +179,11 @@ A dependency typed by a contract, such as `OrderRepositoryInterface`, resolves t
 
 ## The commit methods
 
-Every base that runs application work — `Service`, `Handler`, `Controller`, `Middleware` and `Command` — carries the same commit methods, as `protected` members, so a class and its subclasses call them and nothing else can:
+Every base that runs application work — `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener` and `Subscriber` — carries the same commit methods, as `protected` members, so a class and its subclasses call them and nothing else can:
 
 | Method | What it does inside a request scope |
 |---|---|
-| `commit(): Promise<void>` | Writes everything the scope's unit of work has staged; the callbacks waiting for it run once its writes stand. |
+| `commit(options?: CommitOptions): Promise<void>` | Writes everything the scope's unit of work has staged; the callbacks waiting for it run once its writes stand, then the domain events of the aggregates it wrote are released, then the events `options.events` declares are delivered. |
 | `transactional<ResultType>(work: () => Promise<ResultType>, options?: TransactionalOptions<ResultType>): Promise<ResultType>` | Runs `work` in a database transaction, which the commits inside it write into, and resolves to what `work` returned. |
 | `discard(): void` | Drops the staged writes and the waiting callbacks, writing nothing. |
 | `afterCommit(callback: () => void \| Promise<void>): void` | Queues `callback`, which may return a promise, for the next `commit()` that stands. |
@@ -303,8 +308,9 @@ Every batch's writes stand or fall with the transaction at its COMMIT. Memory do
 |---|---|
 | `connection` | The connection to run on, by its name in `config/database.ts`. Omitted, the default connection. |
 | `afterCommit` | A callback that receives what `work` returned and runs once, after the outermost COMMIT, after the callbacks the commits inside `work` handed to the transaction. A rolled-back or retried attempt discards it, and a failure follows the transaction's `afterCommitHookFailure`. |
+| `events` | Application events to deliver once, after the outermost COMMIT, behind the `afterCommit` callback: an array, or a function called with what `work` returned once it returns. A rolled-back or retried attempt discards them ([Events after a commit](../events/events-after-a-commit.md)). |
 
-The `afterCommit` option is for the code that owns the transaction; the `afterCommit()` method is for code that only stages and commits inside it. `transactional()` takes `connection` and `afterCommit` out before it opens the transaction, so the nesting rule below never compares them.
+The `afterCommit` option is for the code that owns the transaction; the `afterCommit()` method is for code that only stages and commits inside it. `transactional()` takes `connection`, `afterCommit` and `events` out before it opens the transaction, so the nesting rule below never compares them.
 
 ```typescript
 // Illustrative — PlaceOrderHandler.handle, logging once the transaction commits
@@ -344,17 +350,38 @@ So load inside `work` the objects it changes, never before it, and carry no obje
 
 ---
 
+## Events
+
+The bases that carry the commit methods carry `dispatch()` too, as a `protected` member. It delivers an event to its listeners now, and resolves once every one has run:
+
+```typescript
+// Illustrative — inside a handler
+await this.dispatch(new PasswordChangedEvent(action.userId));
+```
+
+An announcement that should be made only if its writes stand goes on the commit instead, and a domain event needs no call at all, since the commit that writes its aggregate releases it:
+
+```typescript
+// Illustrative — inside a handler
+this.orders.stage(order);                                            // Order.place() recorded OrderPlaced
+await this.commit({ events: () => [new ReceiptIssuedEvent(order.getId())] });   // OrderPlaced, then ReceiptIssuedEvent
+```
+
+Reactions live in this layer as well, in a module's `Application/Listeners/`: a `Listener` reacts to one kind of event, and a `Subscriber` handles several. Both are built by the container, and carry the commit methods and `dispatch()`. A module wires them in its `events()` hook ([Registering](../events/registering.md)). The whole subject is on [Events](../events/index.md).
+
+---
+
 ## Outside a scope, and after one
 
 The commit methods work on the calling code's request scope. Code can also run outside any scope — a module's `boot()`, the `serve` process, a command declaring `runsInRequestScope = false`, a unit test that opened none — or after its scope has ended, in a promise or a timer that outlived the request:
 
 | Method | Outside any request scope | After its scope has ended |
 |---|---|---|
-| `commit()` | Does nothing. | Refused. |
+| `commit()` | Writes nothing. The events declared on it wait for the COMMIT of the transaction around the call or, outside any transaction, are dispatched at once. | Refused. |
 | `discard()` | Does nothing. | Refused. |
 | `clear()` | Does nothing. | Refused. |
 | `afterCommit()` | Refused (`no-scope`), since no commit would ever run the callback. | Refused. |
-| `transactional()` | Runs its transaction: the commits inside it do nothing, staging inside it is refused (`no-scope`), and its `afterCommit` option still runs after the COMMIT. | Refused. |
+| `transactional()` | Runs its transaction: the commits inside it write nothing and hold the events declared on them for the COMMIT, staging inside it is refused (`no-scope`), and its `afterCommit` option still runs after the COMMIT. | Refused. |
 
 Each refusal is a [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror), with the call as its `operation`. Outside a scope its `reason` is `'no-scope'`, and its message points to the way to run such work in a scope of its own:
 
@@ -365,10 +392,10 @@ afterCommit() needs the unit of work, which lives in a request scope, and no sco
 After the scope has ended, its `reason` is `'scope-ended'`:
 
 ```
-commit() was called after the request scope it belongs to had ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
+commit() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
 ```
 
-`commit()`, `discard()` and `clear()` do nothing outside a scope even with nothing booted, which is what lets a handler be tested on its own (below). `transactional()` opens a transaction in a scope and outside one, so it needs the Database module booted: with nothing booted it throws `GlobalServiceNotBoundError` from `voltis/container`, naming the unit of work.
+`commit()`, `discard()` and `clear()` do nothing outside a scope even with nothing booted — a `commit()` only hands on the events declared on it, and with nothing booted does nothing at all — which is what lets a handler be tested on its own (below). `transactional()` opens a transaction in a scope and outside one, so it needs the Database module booted: with nothing booted it throws `GlobalServiceNotBoundError` from `voltis/container`, naming the unit of work.
 
 ---
 
@@ -393,7 +420,7 @@ export interface OrderSummaryDTO
 
 ## Testing a handler
 
-A handler or a service that uses only `commit()`, `discard()` and `clear()` needs no database and no request scope in a unit test. Give it an in-memory implementation of its contract: outside a scope its commit methods do nothing, and the entities it builds are plain objects.
+A handler or a service that uses only `commit()`, `discard()`, `clear()` and `dispatch()` needs no database and no request scope in a unit test. Give it an in-memory implementation of its contract: outside a scope its commit methods do nothing, and the entities it builds are plain objects.
 
 The in-memory repository implements the module's contract over a `Map`, and records what was staged and removed so a test can assert on it:
 
@@ -504,6 +531,7 @@ test('an order with no lines is refused, and nothing is staged', async () =>
 ```
 
 - **The test's entities take their ids from the app.** Nothing public gives an entity an id after it is built, so an in-memory repository cannot fill a pending id the way a commit does: entities a test builds use `Identity.uuid()`, as `Order.place()` does, or `Identity.of(id)`. A pending id's `getId()` throws ([The domain model](./domain-model.md)).
+- **Nothing is delivered.** With no application booted no listener can exist, so `dispatch()` delivers to nobody, and `commit({ events })` does nothing, a declared function going uncalled. Assert what the handler staged, and what its aggregates recorded with `pullDomainEvents()` ([Events — Testing](../events/testing.md)).
 - **`afterCommit()` and `transactional()` need more.** `afterCommit()` is refused outside a scope, and `transactional()` needs the Database module booted, so a handler that uses either is tested through the booted app, by a request or a console command, each of which runs in a scope of its own.
 - **Inside a request scope, compare an entity's `Map` or `Set` through a copy.** There, a `Map` or a `Set` an entity holds is its request's own, and Bun's `toEqual()` does not see its entries. Compare a plain copy, made with `copyOf()` from `voltis/database`, or compare its entries. A copy keeps a `Set`'s members and a `Map`'s keys as they are, so a copy of a `Set` of entities, or of a `Map` keyed by them, still holds the request's own entities; a `Map` holding entities as values is refused with `UncopyableEntityError`:
 
@@ -521,7 +549,7 @@ Userland testing helpers, such as a way to run a test in a request scope over a 
 
 ## What to watch
 
-- **The commit methods' names are taken.** A method of your own called `commit`, `transactional`, `discard`, `afterCommit` or `clear` replaces the base's for that class. A new app's `tsconfig.json` sets `noImplicitOverride`, so a cart service's own `clear()` fails to compile until it is marked `override` (TS4114), and one that takes an argument, `clear(key: string)`, does not type-check against the base at all. Name the method for what it does instead — `empty()`, `removeItem(key)` — and keep the base's.
+- **The commit methods' names are taken.** A method of your own called `commit`, `transactional`, `discard`, `afterCommit`, `clear` or `dispatch` replaces the base's for that class. A new app's `tsconfig.json` sets `noImplicitOverride`, so a cart service's own `clear()` fails to compile until it is marked `override` (TS4114), and one that takes an argument, `clear(key: string)`, does not type-check against the base at all. Name the method for what it does instead — `empty()`, `removeItem(key)` — and keep the base's.
 
   ```typescript
   // Illustrative — a service whose own clear() hides the base's
@@ -560,6 +588,7 @@ Userland testing helpers, such as a way to run a test in a request scope over a 
 
 - [The unit of work](../database/orm/unit-of-work.md) — what a commit plans, its transaction shapes, its refusals and failures, and the request-end report.
 - [The domain model](./domain-model.md) — the entities, value objects and events a handler builds and changes, and the domain's own errors.
+- [Events](../events/index.md) — `dispatch()`, listeners, subscribers and publishers, and the events a commit declares and releases.
 - [Aggregate repositories](../database/orm/aggregate-repositories.md) — the contracts handlers stage through, `AggregateRepositoryContract`, and read models.
 - [Where state lives](../database/orm/where-state-lives.md) — request-owned objects, in-process commands and `container.runInScope()`.
 - [Transactions](../database/transactions.md) — the transaction under `transactional()`: its options, retries, savepoints and hooks.

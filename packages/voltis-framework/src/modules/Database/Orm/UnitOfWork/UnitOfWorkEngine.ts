@@ -4,6 +4,7 @@ import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/Unit
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
+import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
@@ -11,18 +12,23 @@ import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/Tr
 import { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/CommitApplier";
 import { CommitExecutor } from "@voltis/modules/Database/Orm/UnitOfWork/CommitExecutor";
 import { CommitPlanner } from "@voltis/modules/Database/Orm/UnitOfWork/CommitPlanner";
+import { DomainEventReleaser } from "@voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
 import { EntityMethodGuard } from "@voltis/modules/Database/Orm/UnitOfWork/EntityMethodGuard";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
+import { TransactionHookQueue } from "@voltis/modules/Database/Orm/UnitOfWork/TransactionHookQueue";
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
  * Where a unit-of-work call runs: inside a live request scope, with its
@@ -75,11 +81,20 @@ type UnitOfWorkScope =
  * innermost, are refused with `TransactionSettledError`. `clear()`,
  * which writes nothing and drops no staged write, is not.
  *
+ * A commit hands events on once its writes stand, behind its
+ * callbacks: the domain events of the aggregate roots it wrote, then the
+ * events declared on the `commit()` call; a `transactional()` call's
+ * declared events follow the hooks its work queued. `DomainEventReleaser`
+ * turns them into hooks, and a rollback that undoes a commit puts its
+ * roots' events back.
+ *
  * Outside any request scope (a module's `boot()`, the `serve` process,
  * a command declaring `runsInRequestScope = false`), there is no state
  * to track reads with, staging and `afterCommit()` are refused, and
  * `commit()`, `discard()` and `clear()` do nothing, since nothing can
- * have been staged. After the scope a call belongs to has ended, the
+ * have been staged, apart from `commit()` handing on the events declared
+ * on it: to the transaction around the call, or at once outside any
+ * transaction. After the scope a call belongs to has ended, the
  * commit methods, the staging verbs, tracked reads (upserts included),
  * `versionOf()` and `expectVersion()` are refused (`scope-ended`),
  * while `claim()` and `claimNewRow()` hand an object back unchanged, so
@@ -94,20 +109,26 @@ export class UnitOfWorkEngine
     private readonly scopeEndReporter: ScopeEndReporter;
     private readonly commitPlanner: CommitPlanner;
     private readonly commitExecutor: CommitExecutor;
+    private readonly releaser: DomainEventReleaser;
 
     /**
      * `container` resolves the calling request's database state, which
-     * says whether a `beginTransaction()` handle is open beside a commit or upsert.
+     * says whether a `beginTransaction()` handle is open beside a commit
+     * or upsert. `releaser` turns what a commit hands on as events into
+     * after-commit hooks.
      */
-    public constructor(settings: UnitOfWorkSettings, container: ServiceContainer)
+    public constructor(settings: UnitOfWorkSettings, container: ServiceContainer, releaser: DomainEventReleaser)
     {
         this.settings = settings;
+        this.releaser = releaser;
         this.scopeEndReporter = new ScopeEndReporter(settings);
         this.commitPlanner = new CommitPlanner(new WriteOrder());
         this.commitExecutor = new CommitExecutor(
             new CommitApplier(this.registry),
             settings.afterCommitHookFailureMode,
-            container
+            container,
+            releaser,
+            this.registry
         );
     }
 
@@ -331,7 +352,14 @@ export class UnitOfWorkEngine
      * Writes what is staged: planned, every refusal made before any SQL,
      * then executed in its transaction shape and applied to memory once
      * the writes stand. The callbacks waiting for a commit run after it
-     * stands, or join the COMMIT of the transaction around it.
+     * stands, or join the COMMIT of the transaction around it, and so,
+     * behind them, do the domain events of the aggregate roots it wrote
+     * and the events `options.events` declares. A declared array holding
+     * anything but an application event is refused before any SQL.
+     * Outside any request scope nothing is written, and the declared
+     * events wait for the COMMIT of the transaction around the call, or,
+     * outside any transaction, are dispatched at once, every one checked
+     * before any is delivered.
      *
      * Planning, writes and memory application take turns with the other
      * commits of the transaction the calling code runs in, or, outside
@@ -342,17 +370,22 @@ export class UnitOfWorkEngine
      * Refused, once planned, from work a transaction started and did not
      * await, once that transaction has begun to settle, when the commit would
      * write through its connection or, writing nothing, hand on
-     * callbacks while it is the innermost transaction the calling code
-     * runs in (`TransactionSettledError`).
+     * callbacks or events while it is the innermost transaction the
+     * calling code runs in (`TransactionSettledError`).
      */
-    public async commit(): Promise<void>
+    public async commit(options?: CommitOptions): Promise<void>
     {
         const scope = this.resolveScope();
+        const declaredEvents = options?.events;
 
         if (scope.status === "frameless")
         {
+            await this.handOnOutsideAnyScope(declaredEvents);
+
             return;
         }
+
+        this.releaser.requireDeclarable(declaredEvents);
 
         if (scope.status === "ended")
         {
@@ -363,17 +396,25 @@ export class UnitOfWorkEngine
 
         const completion = await state.commitInTurn(TransactionScope.innermostSession(), async () =>
         {
+            // The scope may have ended while this commit waited for its
+            // turn, emptying its unit of work: refused before any SQL.
+            if (state.isEnded)
+            {
+                throw new UnitOfWorkUnavailableError("scope-ended", "commit()");
+            }
+
             // Writes and eligible callbacks are captured in this synchronous
             // turn, and the writes held for this commit; anything queued
             // later waits for another commit. Every time it stamps is this
             // one reading of the framework clock.
             const plan = this.commitPlanner.plan(state.entriesAvailableToCommit(), state, TableConnection.nameOf, Clock.now());
+            const events = this.releaser.capture(plan, declaredEvents);
 
-            state.requireCommitOutsideSettledTransaction(plan);
+            state.requireCommitOutsideSettledTransaction(plan, DomainEventReleaser.handsOnEvents(events));
 
             const callbacks = state.captureAfterCommitCallbacks();
 
-            return await state.whileCommitting(plan.committedEntries, async () => await this.commitExecutor.run(plan, state, callbacks));
+            return await state.whileCommitting(plan.committedEntries, callbacks, async () => await this.commitExecutor.run(plan, state, callbacks, events));
         });
 
         await this.commitExecutor.runAfterCommit(completion);
@@ -386,17 +427,35 @@ export class UnitOfWorkEngine
      * returns. In one opened with `readOnly: true` the server refuses
      * writes to the application's tables, so a commit inside it with
      * writes for its connection is refused before any SQL. The
-     * `connection` and `afterCommit` options are taken out before the
-     * transaction opens, so a nested `transactional()` compares only real
-     * transaction options with the one it joins. The `afterCommit` option
-     * is queued when `work` returns, with its result, after every callback
-     * queued inside it, and runs once, after the outermost COMMIT. If the
+     * `connection`, `afterCommit` and `events` options are taken out before
+     * the transaction opens, so a nested `transactional()` compares only
+     * real transaction options with the one it joins. The `afterCommit`
+     * option is queued when `work` returns, with its result, after every
+     * callback queued inside it, and runs once, after the outermost
+     * COMMIT; the `events` option's events — an array, or a function
+     * called with the result when `work` returns — are queued behind it,
+     * one hook each. A declared array holding anything but an application
+     * event is refused before the transaction opens, and one a function
+     * returns before the transaction commits, rolling it back. If the
      * outermost transaction rolls back — an attempt before a retry
      * included, never a nested call, whose failure rolls back only its
      * savepoint — the objects first loaded through it leave the identity
      * map, so the next attempt reads them afresh, while one not first
      * loaded through it — held before, or loaded meanwhile by other work
      * of the request outside it — keeps the edits `work` made to it.
+     *
+     * A call whose request scope ends while it runs — one nothing
+     * awaited — is refused with `UnitOfWorkUnavailableError`
+     * (`scope-ended`) and a warning: when `work` would start in the ended
+     * scope, a BEGIN or a retry having outlasted it, or returns into it,
+     * its transaction, or a nested call's savepoint, rolls back, the
+     * option's callback and events never queued; when the scope ends
+     * while its COMMIT is in flight, its writes stand, and the unit of
+     * work's hooks queued in it are dropped, with the warning
+     * `TransactionHookQueue` gives; a nested call whose savepoint is
+     * released into the ended scope leaves its writes to the transaction
+     * around it. A failure of the transaction's own, a lost COMMIT or a
+     * failing hook under the `throw` mode, is not replaced.
      */
     public async transactional<ResultType>(
         work: () => Promise<ResultType>,
@@ -408,22 +467,68 @@ export class UnitOfWorkEngine
             throw new UnitOfWorkUnavailableError("scope-ended", "transactional()");
         }
 
-        const { connection: connectionName, afterCommit: afterCommitCallback, ...transactionOptions } = options ?? {};
+        const {
+            connection: connectionName,
+            afterCommit: afterCommitCallback,
+            events: declaredEvents,
+            ...transactionOptions
+        } = options ?? {};
 
-        return await getGlobalDatabaseManager().connection(connectionName).transaction(async (transaction) =>
+        if (declaredEvents !== undefined && typeof declaredEvents !== "function")
         {
-            const result = await work();
+            this.releaser.requireDeclarable(declaredEvents);
+        }
+
+        const enclosingSessions = new Set(TransactionScope.currentMap().values());
+        const openedQueues: TransactionHookQueue[] = [];
+
+        const result = await getGlobalDatabaseManager().connection(connectionName).transaction(async (transaction) =>
+        {
+            const session = UnitOfWorkEngine.sessionOf(transaction);
+            const opensTransaction = enclosingSessions.has(session) === false;
+
+            if (opensTransaction)
+            {
+                openedQueues.push(TransactionHookQueue.of(session));
+            }
+
+            this.refuseWorkInEndedScope(transaction.connectionName, opensTransaction);
+
+            const workResult = await work();
+
+            this.refuseWorkInEndedScope(transaction.connectionName, opensTransaction);
+
+            const ownHooks: TransactionHook[] = [];
 
             if (afterCommitCallback !== undefined)
             {
-                transaction.afterCommit(async () =>
+                ownHooks.push(async () =>
                 {
-                    await afterCommitCallback(result);
+                    await afterCommitCallback(workResult);
                 });
             }
 
-            return result;
+            if (declaredEvents !== undefined)
+            {
+                const events = typeof declaredEvents === "function" ? [...declaredEvents(workResult)] : declaredEvents;
+
+                this.releaser.requireDeclarable(events);
+                ownHooks.push(...this.releaser.declaredEventHooks(events));
+            }
+
+            TransactionHookQueue.of(session).queue(ownHooks);
+
+            return workResult;
         }, transactionOptions);
+
+        if (this.resolveScope().status === "ended")
+        {
+            // The last attempt's queue: each retried attempt opens a
+            // transaction of its own, and only the last can have committed.
+            UnitOfWorkEngine.refuseSettlingIntoEndedScope(openedQueues.at(-1) ?? null, connectionName);
+        }
+
+        return result;
     }
 
     /** Drops the staged writes and the waiting callbacks. */
@@ -478,6 +583,111 @@ export class UnitOfWorkEngine
             case "frameless":
                 throw new UnitOfWorkUnavailableError("no-scope", operation);
         }
+    }
+
+    /**
+     * What a commit outside any request scope hands on: only the events
+     * declared on it, since it writes nothing. Inside a transaction they
+     * wait for its COMMIT, as those of a commit with nothing to write do
+     * inside a request, so a rollback drops them with the work, and they
+     * are refused from work the transaction left running once it began to
+     * settle. Outside any transaction there is nothing to wait for, and
+     * they are dispatched at once.
+     */
+    private async handOnOutsideAnyScope(declaredEvents: CommitOptions["events"]): Promise<void>
+    {
+        const surroundingSession = TransactionScope.innermostSession();
+
+        if (declaredEvents === undefined || surroundingSession === null)
+        {
+            await this.releaser.dispatchOutsideAnyScope(declaredEvents);
+
+            return;
+        }
+
+        this.releaser.requireDeclarable(declaredEvents);
+        UnitOfWorkState.requireUnsettledTransaction(surroundingSession);
+        TransactionHookQueue.of(surroundingSession).queue(this.releaser.declaredEventHooksFor(declaredEvents));
+    }
+
+    /**
+     * Refuses, from inside the transaction, work that would start in or
+     * return into an ended request scope, which rolls the transaction, or
+     * a nested call's savepoint, back.
+     */
+    private refuseWorkInEndedScope(connectionName: string, opensTransaction: boolean): void
+    {
+        if (this.resolveScope().status !== "ended")
+        {
+            return;
+        }
+
+        UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
+            connectionName,
+            opensTransaction ? "rolled back" : "savepoint rolled back",
+            opensTransaction
+                ? "Its transaction was rolled back, and nothing queued in it runs."
+                : "Its savepoint was rolled back, and nothing queued in it runs."
+        );
+    }
+
+    /**
+     * Refuses a `transactional()` call whose transaction settled after
+     * its request scope ended. One that opened the transaction is refused
+     * only when its COMMIT found the scope ended, which dropped its hooks
+     * with a warning of their own; one whose scope ended while its hooks
+     * ran leaves them to fail as a commit's do once its writes have
+     * stood. A nested call's savepoint was released, so its writes stand
+     * or fall with the transaction around it.
+     */
+    private static refuseSettlingIntoEndedScope(openedQueue: TransactionHookQueue | null, connectionName: string | undefined): void
+    {
+        if (openedQueue === null)
+        {
+            UnitOfWorkEngine.refuseTransactionalOutlivingItsScope(
+                connectionName ?? getGlobalDatabaseManager().defaultConnectionName(),
+                "savepoint released",
+                "Its savepoint was released, so its writes stand or fall with the transaction around it."
+            );
+        }
+
+        if (openedQueue.wasDroppedAtCommit)
+        {
+            throw new UnitOfWorkUnavailableError("scope-ended", "transactional()");
+        }
+    }
+
+    /**
+     * Warns of a `transactional()` call that was still running when its
+     * request scope ended — `outcome` says what became of its work — and
+     * refuses it, as any unit-of-work call after its scope has ended is.
+     */
+    private static refuseTransactionalOutlivingItsScope(
+        connectionName: string,
+        transactionOutcome: "rolled back" | "savepoint rolled back" | "savepoint released",
+        outcome: string
+    ): never
+    {
+        log().channel("Database").warn(
+            `transactional() on '${connectionName}' was still running when its request scope ended. ${outcome} ` +
+            `Await transactional() before the handler or command returns.`,
+            { connection: connectionName, transactionOutcome: transactionOutcome }
+        );
+
+        throw new UnitOfWorkUnavailableError("scope-ended", "transactional()");
+    }
+
+    /** The session `transaction` runs on, which its own callback always runs inside. */
+    private static sessionOf(transaction: DatabaseTransaction): TransactionSession
+    {
+        const session = TransactionScope.activeSessionFor(transaction.connectionName);
+
+        if (session === null)
+        {
+            throw new Error(`transactional() found no transaction open on '${transaction.connectionName}' inside its own callback.`);
+        }
+
+        return session;
     }
 
     /**

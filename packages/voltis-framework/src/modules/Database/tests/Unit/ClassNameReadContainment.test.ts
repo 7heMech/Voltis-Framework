@@ -17,8 +17,10 @@ import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScrip
  *
  * This scan proves the ORM's own source reads no class's or function's
  * name: the repositories and the unit of work, the domain and
- * application layers, resources, and the controller, middleware and
- * command bases whose commit methods reach the unit of work. The
+ * application layers, resources, the controller, middleware and
+ * command bases whose commit methods reach the unit of work, and the
+ * Events module, which keys listeners by event class and names a
+ * listener or an event in its messages. The
  * compiler's types tell such a read apart from the `name` a column or a
  * relation carries as data, and from the `name` an error sets on
  * itself. A scan builds one compiler program over much of the
@@ -31,7 +33,7 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRAMEWORK_TSCONFIG = fileURLToPath(new URL("../../../../../tsconfig.json", import.meta.url));
 
-const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources"];
+const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events"];
 const SCANNED_FILES: readonly string[] = ["Http/Controllers/Controller.ts", "Http/Middleware/Middleware.ts", "Console/Command.ts"];
 
 function collectSourceFiles(directory: string): readonly string[]
@@ -64,7 +66,7 @@ function readablePath(filePath: string): string
 }
 
 describe("the ORM reads no class's or function's name", () => {
-    test("the scan reaches the unit of work, the repositories, the domain and application layers, resources and the three bases", () => {
+    test("the scan reaches the unit of work, the repositories, the domain and application layers, resources, the three bases and the Events module", () => {
         const scanned = scannedSourceFiles().map(readablePath);
 
         expect(scanned).toEqual(expect.arrayContaining([
@@ -79,6 +81,9 @@ describe("the ORM reads no class's or function's name", () => {
             "Http/Controllers/Controller.ts",
             "Http/Middleware/Middleware.ts",
             "Console/Command.ts",
+            "Events/EventDispatcher.ts",
+            "Events/ListenerRegistry.ts",
+            "Database/Orm/UnitOfWork/DomainEventReleaser.ts",
         ]));
         expect(scanned.some((filePath) => filePath.includes("/tests/"))).toBe(false);
     });

@@ -53,6 +53,7 @@ Each binding names a contract the Application layer depends on — `CalendarEven
 
 - Call `container.bind(...)`, `container.singleton(...)`, `container.bindFactory(...)`, etc.
 - Do **not** call `container.resolve()` — other modules may not have finished registering their bindings yet, and resolution is not safe during the registration phase.
+- Bind here what an event listener or subscriber injects: the boot checks their dependencies after every `register()` and before any `boot()` ([Events — Registering](../events/registering.md#what-the-boot-checks)).
 
 ---
 

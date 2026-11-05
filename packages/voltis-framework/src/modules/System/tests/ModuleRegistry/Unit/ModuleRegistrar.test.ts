@@ -11,6 +11,12 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestModuleSubclass } from "@voltis/modules/Testing/Internal/System/ModuleTestHelpers";
+import type { TestModuleEventsHook } from "@voltis/modules/Testing/Internal/System/ModuleTestHelpers";
+import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
+import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
+import { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
+import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 class WebMiddleware extends Middleware
 {
@@ -340,5 +346,101 @@ describe("ModuleRegistrar", () => {
             expect(caught!.message).toContain("SharedName");
             expect(caught!.message).toContain("modules/Beta/BetaModule.ts");
         });
+    });
+});
+
+describe("ModuleRegistrar.registerEventListeners()", () => {
+    class UserRegisteredEvent extends ApplicationEvent {}
+
+    /** A loaded module whose events() hook is `events`, at `sourceFilePath`. */
+    function loadedWithEventsHook(sourceFilePath: string, events: TestModuleEventsHook): LoadedModule
+    {
+        const TestModule = createTestModuleSubclass({ events: events });
+
+        return { sourceFilePath: sourceFilePath, moduleInstance: new TestModule() };
+    }
+
+    test("runs each module's events() hook once, in order, with a registrar of its own named by the module's source path", () => {
+        const registry = new ListenerRegistry();
+        const hookCalls: string[] = [];
+        const registrar = new ModuleRegistrar([
+            loadedWithEventsHook("modules/Billing/BillingModule.ts", (events) =>
+            {
+                hookCalls.push("billing");
+                events.listen(UserRegisteredEvent, () => undefined);
+            }),
+            loadedWithEventsHook("modules/Users/UsersModule.ts", (events) =>
+            {
+                hookCalls.push("users");
+                events.listen(UserRegisteredEvent, []);
+            }),
+        ]);
+
+        const refusal = FailureCapture.thrown(() => registrar.registerEventListeners(new ListenerRegistrationWindow(registry)), ListenerRegistrationError);
+
+        expect(hookCalls).toEqual(["billing", "users"]);
+        expect(refusal.moduleLabel).toBe("modules/Users/UsersModule.ts");
+        expect(registry.listenersFor(UserRegisteredEvent)).toHaveLength(1);
+    });
+
+    test("a module that does not override events() registers nothing", () => {
+        const registry = new ListenerRegistry();
+        const PlainModule = createTestModuleSubclass();
+
+        new ModuleRegistrar([{ sourceFilePath: "modules/Plain/PlainModule.ts", moduleInstance: new PlainModule() }])
+            .registerEventListeners(new ListenerRegistrationWindow(registry));
+
+        expect(registry.listenerClasses()).toEqual([]);
+        expect(registry.hasListeners(UserRegisteredEvent)).toBe(false);
+    });
+
+    test("an events() hook that returns a promise is refused as async-events-hook, naming the module, and no later hook runs", async () => {
+        const hookCalls: string[] = [];
+        const registrar = new ModuleRegistrar([
+            loadedWithEventsHook("modules/Users/UsersModule.ts", async () =>
+            {
+                hookCalls.push("users");
+            }),
+            loadedWithEventsHook("modules/Teams/TeamsModule.ts", () =>
+            {
+                hookCalls.push("teams");
+            }),
+        ]);
+
+        const refusal = FailureCapture.thrown(
+            () => registrar.registerEventListeners(new ListenerRegistrationWindow(new ListenerRegistry())),
+            ListenerRegistrationError
+        );
+
+        expect(refusal.reason).toBe("async-events-hook");
+        expect(refusal.moduleLabel).toBe("modules/Users/UsersModule.ts");
+        expect(refusal.message).toContain("its events() hook returned a promise");
+        expect(hookCalls).toEqual(["users"]);
+    });
+
+    test("any thenable a hook returns counts as a promise, and a plain value returned does not", () => {
+        const thenableRefusal = FailureCapture.thrown(
+            () => new ModuleRegistrar([loadedWithEventsHook("modules/Users/UsersModule.ts", () => ({ then: (): undefined => undefined }))])
+                .registerEventListeners(new ListenerRegistrationWindow(new ListenerRegistry())),
+            ListenerRegistrationError
+        );
+
+        expect(thenableRefusal.reason).toBe("async-events-hook");
+        expect(() => new ModuleRegistrar([loadedWithEventsHook("modules/Users/UsersModule.ts", () => ({ registered: 1 }))])
+            .registerEventListeners(new ListenerRegistrationWindow(new ListenerRegistry()))).not.toThrow();
+    });
+
+    test("through the window a headless kernel opens, a module that registers fails with no-event-dispatcher, and one that registers nothing passes", () => {
+        const registeringModule = loadedWithEventsHook("modules/Users/UsersModule.ts", (events) => events.listen(UserRegisteredEvent, () => undefined));
+        const silentModule = loadedWithEventsHook("modules/Teams/TeamsModule.ts", () => undefined);
+
+        expect(() => new ModuleRegistrar([silentModule]).registerEventListeners(ListenerRegistrationWindow.withoutDispatcher())).not.toThrow();
+
+        const refusal = FailureCapture.thrown(
+            () => new ModuleRegistrar([registeringModule]).registerEventListeners(ListenerRegistrationWindow.withoutDispatcher()),
+            ListenerRegistrationError
+        );
+
+        expect([refusal.reason, refusal.moduleLabel]).toEqual(["no-event-dispatcher", "modules/Users/UsersModule.ts"]);
     });
 });

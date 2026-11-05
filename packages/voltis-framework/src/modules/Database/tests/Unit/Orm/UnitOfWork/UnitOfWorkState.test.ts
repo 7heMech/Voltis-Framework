@@ -244,9 +244,9 @@ describe("UnitOfWorkState callback captures", () => {
         state.queueAfterCommit(notify, null);
 
         expect(capturedCallbacks).toHaveLength(1);
-        expect(state.waitingAfterCommitCallbackCount).toBe(2);
+        expect(state.waitingCallbackCountNoCommitHolds).toBe(2);
         expect(state.takeAfterCommitCallbacks(capturedCallbacks)).toEqual([notify]);
-        expect(state.waitingAfterCommitCallbackCount).toBe(1);
+        expect(state.waitingCallbackCountNoCommitHolds).toBe(1);
         expect(state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks())).toEqual([notify]);
         expect(state.takeAfterCommitCallbacks(capturedCallbacks)).toEqual([]);
     }));
@@ -263,7 +263,7 @@ describe("UnitOfWorkState callback captures", () => {
         state.queueAfterCommit(notify, null);
 
         expect(state.takeAfterCommitCallbacks(capturedCallbacks)).toEqual([]);
-        expect(state.waitingAfterCommitCallbackCount).toBe(1);
+        expect(state.waitingCallbackCountNoCommitHolds).toBe(1);
         expect(state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks())).toEqual([notify]);
     }));
 });

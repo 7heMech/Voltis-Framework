@@ -118,6 +118,26 @@ export class LiveApp
     }
 
     /**
+     * A JSON request to a served application, answered as its status and
+     * the JSON it sent back.
+     */
+    public static async sendJson<BodyType>(
+        application: Application,
+        method: string,
+        path: string,
+        payload: Readonly<Record<string, unknown>> | null = null
+    ): Promise<{ readonly status: number; readonly body: BodyType }>
+    {
+        const response = await fetch(new URL(path, application.serverUrl), {
+            method: method,
+            headers: { "Accept": "application/json", "Content-Type": "application/json" },
+            ...(payload === null ? {} : { body: JSON.stringify(payload) }),
+        });
+
+        return { status: response.status, body: await response.json() as BodyType };
+    }
+
+    /**
      * Puts the booted logger on a capturing transport, at debug level,
      * so a case can read what the application logged.
      */

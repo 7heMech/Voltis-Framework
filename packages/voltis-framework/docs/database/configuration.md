@@ -74,7 +74,9 @@ export const databaseConfig: DatabaseConfigShape = {
         idleInTransactionTimeoutMs: null,   // e.g. 60_000
 
         // 'log' — a failing afterCommit hook is logged at error level and
-        // the remaining hooks still run (the commit already stood).
+        // the remaining hooks still run (the commit already stood). The
+        // hooks include a commit's domain event releases and the events
+        // declared on a commit or a transaction.
         // 'throw' — stop at the first failure, surface AfterCommitHookError.
         afterCommitHookFailure: 'log',
     },
@@ -216,7 +218,7 @@ Every key group above has an owning page for the behaviour behind it:
 | `default`, `connections.*` names, `applicationName` / `searchPath` / `statementTimeoutMs` | [Connections](./connections.md) |
 | `bootCheck`, `bootCheckTimeoutMs`, `logging.slowQueryMs`, `logging.slowTransactionMs` | [Monitoring](./monitoring.md) |
 | `annotations.enabled` | [Monitoring — statement annotations](./monitoring.md#statement-annotations) |
-| `transactions.defaultRetries` / `idleInTransactionTimeoutMs` / `afterCommitHookFailure` | [Transactions](./transactions.md) — `defaultRetries` also governs the transaction a multi-statement `commit()` runs in, and `afterCommitHookFailure` the unit of work's after-commit callbacks and `transactional()`'s `afterCommit` option ([The unit of work](./orm/unit-of-work.md)) |
+| `transactions.defaultRetries` / `idleInTransactionTimeoutMs` / `afterCommitHookFailure` | [Transactions](./transactions.md) — `defaultRetries` also governs the transaction a multi-statement `commit()` runs in, and `afterCommitHookFailure` the unit of work's after-commit callbacks, `transactional()`'s `afterCommit` option ([The unit of work](./orm/unit-of-work.md)), and the delivery of events after a commit ([Events after a commit](../events/events-after-a-commit.md)) |
 | `streaming.idleTimeoutMs` | [Streaming](./query-builder/streaming.md) |
 | `orm.trackedObjectWarningThreshold` | [Working at scale](./orm/working-at-scale.md); the warning itself on [Monitoring — unit-of-work signals](./monitoring.md#unit-of-work-signals) |
 | `orm.warnUnstagedChangesInProduction` | [The unit of work](./orm/unit-of-work.md), which owns the request-end report; its lines on [Monitoring — unit-of-work signals](./monitoring.md#unit-of-work-signals) |

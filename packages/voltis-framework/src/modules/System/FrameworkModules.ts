@@ -2,6 +2,7 @@ import { ConsoleFrameworkModule } from "@voltis/modules/Console/ConsoleFramework
 import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
 import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
 import { EncryptionFrameworkModule } from "@voltis/modules/Encryption/EncryptionFrameworkModule";
+import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
 import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
 import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
@@ -58,6 +59,9 @@ export const frameworkModules: readonly FrameworkModule[] = [
     // the array's first genuine register-order dependency (see the
     // lifecycle note above): Pagination must register first.
     new PaginationFrameworkModule(),
+    // Before Database, so that at shutdown, which runs this array in
+    // reverse, the event dispatcher closes after Database's hooks.
+    new EventsFrameworkModule(),
     new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),
     // TODO: new QueueFrameworkModule(),

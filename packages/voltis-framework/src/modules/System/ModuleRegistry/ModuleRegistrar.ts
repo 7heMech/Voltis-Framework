@@ -1,5 +1,7 @@
 import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
+import type { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
@@ -41,6 +43,32 @@ export class ModuleRegistrar
         for (const loadedModule of this.loadedModules)
         {
             loadedModule.moduleInstance.register(container);
+        }
+    }
+
+    /**
+     * Runs every module's `events()` hook, each with a registrar of its
+     * own from `registrationWindow`, named by the module's source file
+     * path in its refusals. A hook that returns a promise fails the
+     * boot: registration is synchronous, and the window closes once
+     * every hook has returned.
+     */
+    public registerEventListeners(registrationWindow: ListenerRegistrationWindow): void
+    {
+        for (const loadedModule of this.loadedModules)
+        {
+            const registrar = registrationWindow.registrarFor(loadedModule.sourceFilePath);
+            const hookResult: unknown = loadedModule.moduleInstance.events(registrar);
+
+            if (ModuleRegistrar.isThenable(hookResult))
+            {
+                throw new ListenerRegistrationError(
+                    "async-events-hook",
+                    loadedModule.sourceFilePath,
+                    "its events() hook returned a promise. Registration closes once every module's hook has " +
+                    "returned, so declare the hook without async and register synchronously."
+                );
+            }
         }
     }
 
@@ -117,5 +145,10 @@ export class ModuleRegistrar
     public moduleCount(): number
     {
         return this.loadedModules.length;
+    }
+
+    private static isThenable(value: unknown): boolean
+    {
+        return typeof value === "object" && value !== null && typeof Reflect.get(value, "then") === "function";
     }
 }

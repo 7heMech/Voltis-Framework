@@ -197,6 +197,22 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Events
+
+- [Overview](./events/index.md) — what the module is, the kinds of event, the ways one reaches its listeners, and a quick tour across two modules.
+- [Events and listeners](./events/events-and-listeners.md) — defining an application event, listener classes and closures, `listen()`, the order listeners run in, and listening to a base class.
+- [Registering](./events/registering.md) — a module's `events()` hook, when it runs, why the listeners are then fixed, and what the boot checks.
+- [Dispatching](./events/dispatching.md) — `this.dispatch()`, `EventDispatcher` and the `Events` facade: what they guarantee, failures, `hasListeners()`, refusals and the depth limit.
+- [Subscribers](./events/subscribers.md) — one class handling several events with shared dependencies.
+- [Domain events](./events/domain-events.md) — recording one, its release at commit, `getAggregateId()`, and what withholds a release.
+- [Publishing](./events/publishing.md) — how modules react to each other: `publish()`, `from()`, publishers and the naming rule.
+- [Events after a commit](./events/events-after-a-commit.md) — `commit({ events })` and `transactional(work, { events })`: arrays and functions, the hook order, rollbacks and failures.
+- [Where deliveries run](./events/where-deliveries-run.md) — the scope a listener gets, what an event should carry, work that outlives its request, listeners that commit, boot and shutdown.
+- [Testing](./events/testing.md) — what an aggregate recorded, handlers with nothing booted, listeners, and a whole flow through a booted app.
+- [Errors](./events/errors.md) — the `EventsError` family, every refusal, and names in production builds.
+
+---
+
 ## Pagination
 
 - [Overview](./pagination/index.md) — one envelope and one request contract for every paginated source: the request forms of the query builder's terminals, the page classes, the links, and where the walk itself lives

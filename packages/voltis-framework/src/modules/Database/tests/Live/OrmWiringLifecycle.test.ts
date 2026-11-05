@@ -104,23 +104,6 @@ async function serveWikiApp(databaseConfig: DatabaseConfigShape, overrides: Fixt
     }));
 }
 
-/** A JSON request to the served app, answered as its status and the JSON it sent back. */
-async function sendJson<BodyType>(
-    application: Application,
-    method: string,
-    path: string,
-    payload: Readonly<Record<string, unknown>> | null = null
-): Promise<{ readonly status: number; readonly body: BodyType }>
-{
-    const response = await fetch(new URL(path, application.serverUrl), {
-        method: method,
-        headers: { "Accept": "application/json", "Content-Type": "application/json" },
-        ...(payload === null ? {} : { body: JSON.stringify(payload) }),
-    });
-
-    return { status: response.status, body: await response.json() as BodyType };
-}
-
 /** The pages and revisions the server holds, read on the harness's own connection. */
 async function storedWiki(): Promise<{ readonly pages: readonly unknown[]; readonly revisions: readonly unknown[] }>
 {
@@ -187,7 +170,7 @@ describe("the ORM through a booted application against voltis_test", () => {
         liveTest("a request whose handler commits writes its page, and answers with the id the INSERT returned", async () => {
             const application = await serveWikiApp(singleEntryConfig("voltis-live-orm-commit"));
 
-            const written = await sendJson<{ readonly id: number }>(application, "POST", "/wiki/pages", { slug: "home", body: "Welcome" });
+            const written = await LiveApp.sendJson<{ readonly id: number }>(application, "POST", "/wiki/pages", { slug: "home", body: "Welcome" });
 
             expect(written.status).toBe(201);
             expect((await storedWiki()).pages).toEqual([{ id: String(written.body.id), slug: "home", body: "Welcome", version: 1 }]);
@@ -195,13 +178,13 @@ describe("the ORM through a booted application against voltis_test", () => {
 
         liveTest("an edit form carries the version it showed: the save from it moves the version on, and a submit from the version it replaced is refused before any SQL", async () => {
             const application = await serveWikiApp(singleEntryConfig("voltis-live-orm-edit-form"));
-            const written = await sendJson<{ readonly id: number }>(application, "POST", "/wiki/pages", { slug: "guide", body: "First draft" });
+            const written = await LiveApp.sendJson<{ readonly id: number }>(application, "POST", "/wiki/pages", { slug: "guide", body: "First draft" });
             const pagePath = `/wiki/pages/${written.body.id}`;
 
             // Two editors open the form, each seeing version 1.
-            const shown = await sendJson<{ readonly version: string }>(application, "GET", pagePath);
-            const saved = await sendJson(application, "PUT", pagePath, { body: "Second draft", version: shown.body.version });
-            const staleSubmit = await sendJson(application, "PUT", pagePath, { body: "A rival draft", version: shown.body.version });
+            const shown = await LiveApp.sendJson<{ readonly version: string }>(application, "GET", pagePath);
+            const saved = await LiveApp.sendJson(application, "PUT", pagePath, { body: "Second draft", version: shown.body.version });
+            const staleSubmit = await LiveApp.sendJson(application, "PUT", pagePath, { body: "A rival draft", version: shown.body.version });
 
             expect(shown.body.version).toBe("1");
             expect(saved).toEqual({ status: 200, body: { version: "2" } });
@@ -216,13 +199,13 @@ describe("the ORM through a booted application against voltis_test", () => {
 
         liveTest("a page a singleton kept from the request that loaded it answers nothing to the next request: its first touch is refused with RequestOwnedObjectError, before the ORM is reached", async () => {
             const application = await serveWikiApp(singleEntryConfig("voltis-live-orm-cross-request"));
-            const written = await sendJson<{ readonly id: number }>(application, "POST", "/wiki/pages", { slug: "news", body: "Kept" });
+            const written = await LiveApp.sendJson<{ readonly id: number }>(application, "POST", "/wiki/pages", { slug: "news", body: "Kept" });
 
             // Showing the page has the RecentPages singleton keep it.
-            await sendJson(application, "GET", `/wiki/pages/${written.body.id}`);
+            await LiveApp.sendJson(application, "GET", `/wiki/pages/${written.body.id}`);
 
             const capturedLogs = LiveApp.captureLogger();
-            const rewrite = await sendJson(application, "POST", "/wiki/recent/rewrite", { body: "Rewritten across requests" });
+            const rewrite = await LiveApp.sendJson(application, "POST", "/wiki/recent/rewrite", { body: "Rewritten across requests" });
 
             // The page belongs to the request that loaded it, which has
             // ended: rewriting it reads and writes its fields, and the first
@@ -237,7 +220,7 @@ describe("the ORM through a booted application against voltis_test", () => {
 
             // Every field a client might smuggle: an admin flag the table
             // lacks, and the key, the version and the times it holds.
-            const written = await sendJson(application, "POST", "/wiki/revisions", {
+            const written = await LiveApp.sendJson(application, "POST", "/wiki/revisions", {
                 slug: "smuggled",
                 note: "From the form",
                 id: 999,
@@ -263,7 +246,7 @@ describe("the ORM through a booted application against voltis_test", () => {
                 "config/app.ts": { copyFrom: LiveApp.overridePath("app-production.ts") },
             });
 
-            await sendJson(application, "POST", "/wiki/pages", { slug: duplicatedSlug, body: "The first" });
+            await LiveApp.sendJson(application, "POST", "/wiki/pages", { slug: duplicatedSlug, body: "The first" });
 
             const capturedLogs = LiveApp.captureLogger();
             const response = await fetch(new URL("/wiki/pages", application.serverUrl), {
@@ -293,7 +276,7 @@ describe("the ORM through a booted application against voltis_test", () => {
                 splitEntryConfig("voltis-live-orm-own-read", "voltis-live-orm-own-write")
             );
 
-            const imported = await sendJson(application, "POST", "/wiki/imports", { slug: "imported", body: "From the command" });
+            const imported = await LiveApp.sendJson(application, "POST", "/wiki/imports", { slug: "imported", body: "From the command" });
 
             expect(imported).toEqual({ status: 200, body: { exitCode: 0, revisionsWhileCommandRan: 0 } });
             expect(await storedWiki()).toEqual({
@@ -310,7 +293,7 @@ describe("the ORM through a booted application against voltis_test", () => {
                 splitEntryConfig("voltis-live-orm-sticky-read", "voltis-live-orm-sticky-write")
             );
 
-            const imported = await sendJson(application, "POST", "/wiki/imports/after-revision", { slug: "sticky", body: "Read on the write side" });
+            const imported = await LiveApp.sendJson(application, "POST", "/wiki/imports/after-revision", { slug: "sticky", body: "Read on the write side" });
 
             expect(imported).toEqual({ status: 200, body: { exitCode: 0 } });
             expect((await storedWiki()).pages).toHaveLength(1);
@@ -321,7 +304,7 @@ describe("the ORM through a booted application against voltis_test", () => {
             const application = await serveWikiApp(singleEntryConfig("voltis-live-orm-manual-handle"));
             const capturedLogs = LiveApp.captureLogger();
 
-            const captured = await ProcessStreamCapture.during(() => sendJson(
+            const captured = await ProcessStreamCapture.during(() => LiveApp.sendJson(
                 application,
                 "POST",
                 "/wiki/imports/in-transaction",
@@ -340,7 +323,7 @@ describe("the ORM through a booted application against voltis_test", () => {
             const application = await serveWikiApp(singleEntryConfig("voltis-live-orm-unscoped"));
             const capturedLogs = LiveApp.captureLogger();
 
-            const captured = await ProcessStreamCapture.during(() => sendJson(
+            const captured = await ProcessStreamCapture.during(() => LiveApp.sendJson(
                 application,
                 "POST",
                 "/wiki/imports/unscoped",

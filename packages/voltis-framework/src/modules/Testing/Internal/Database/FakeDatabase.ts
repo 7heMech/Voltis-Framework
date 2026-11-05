@@ -3,6 +3,7 @@ import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOf
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { DatabaseManagerTestWiring } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     resetGlobalDatabaseManager,
@@ -17,6 +18,7 @@ import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modu
 import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { FakeDriverConnection, FakeDriverConnectionOptions, ScriptableQueryResult } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -80,6 +82,13 @@ export type FakeDatabaseOptions = {
 
     /** Whether the unit of work runs as in production; `false` when absent. */
     readonly isProductionEnvironment?: boolean;
+
+    /**
+     * Registers the listeners the unit of work's commits deliver to, on
+     * a dispatcher of the suite's own that nothing binds to the `Events`
+     * facade; without it, every event a commit releases reaches nobody.
+     */
+    readonly registerListeners?: (events: EventRegistrar) => void;
 
     /**
      * The settings the cursor codec and the request reader read;
@@ -215,7 +224,8 @@ export class FakeDatabase
         this.container = wired.container;
         this.engine = new UnitOfWorkEngine(
             UnitOfWorkSettings.fromConfig(databaseConfig.orm, databaseConfig.transactions, options.isProductionEnvironment ?? false),
-            wired.container
+            wired.container,
+            TestEventDispatcher.releaserFor(wired.container, options.registerListeners)
         );
     }
 

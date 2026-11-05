@@ -33,9 +33,9 @@ export class UnitOfWorkUnavailableError extends DatabaseError
     {
         if (reason === "scope-ended")
         {
-            return `${operation} was called after the request scope it belongs to had ended: a promise or timer ` +
-                `outlived the HTTP request or console command that started it, and that scope's unit of work is ` +
-                `gone. Await the work before the handler or command returns.`;
+            return `${operation} ran after the request scope it belongs to had ended, or was still running when it ` +
+                `ended: a promise or timer outlived the HTTP request or console command that started it, and that ` +
+                `scope's unit of work is gone. Await the work before the handler or command returns.`;
         }
 
         return `${operation} needs the unit of work, which lives in a request scope, and no scope is active: this ` +

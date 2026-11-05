@@ -1,6 +1,7 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
-import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 
@@ -8,7 +9,7 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  * The seam for the commit methods of the application's base classes:
  * `commit()`, `transactional()`, `discard()`, `afterCommit()` and
  * `clear()`, one line each on `Service`, `Handler`, `Controller`,
- * `Middleware` and `Command`. Not a facade — no binding, no helper, no
+ * `Middleware`, `Command`, `Listener` and `Subscriber`. Not a facade — no binding, no helper, no
  * container registration — and it reaches the engine through the
  * Database module's slot because two of those bases have no wiring
  * path: the container reads only a class's own constructor, so a
@@ -19,23 +20,29 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  * runtime imports stop at the slot accessor, the request scope and one
  * error class: anything heavier would close an import cycle.
  *
- * Code outside any request scope never touches the slot: there,
- * `commit()`, `discard()` and `clear()` do nothing and `afterCommit()`
- * is refused, even in a unit test that booted nothing. `transactional()`
- * reaches the engine wherever it runs, since it opens a transaction.
+ * Outside any request scope, `discard()` and `clear()` do nothing and
+ * `afterCommit()` is refused, without touching the slot. `commit()`
+ * writes nothing there, and hands the events declared on it to the
+ * engine, which holds them for the COMMIT of the transaction around the
+ * call or, outside any transaction, dispatches them at once — every one
+ * checked before any is delivered — or, with no engine bound, as in a
+ * unit test that booted nothing and so has no listener, does nothing at
+ * all.
+ * `transactional()` reaches the engine wherever it runs, since it opens
+ * a transaction.
  */
 export class UnitOfWorkGateway
 {
     public static readonly displayName: string = "UnitOfWorkGateway";
 
-    public static async commit(): Promise<void>
+    public static async commit(options?: CommitOptions): Promise<void>
     {
-        if (UnitOfWorkGateway.isOutsideAnyScope())
+        if (UnitOfWorkGateway.isOutsideAnyScope() && hasGlobalUnitOfWorkEngine() === false)
         {
             return;
         }
 
-        await getGlobalUnitOfWorkEngine().commit();
+        await getGlobalUnitOfWorkEngine().commit(options);
     }
 
     public static async transactional<ResultType>(

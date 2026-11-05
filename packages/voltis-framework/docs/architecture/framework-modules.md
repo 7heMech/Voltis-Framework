@@ -104,6 +104,11 @@ Add an instance to the `frameworkModules` array in
 `src/modules/System/FrameworkModules.ts`. `Application` imports that array and
 passes it to the kernel automatically — no other call site changes.
 
+Position in the array matters where one module uses another. The Events module
+sits before the Database module: Database's `register()` reads the dispatcher
+through the `Events` facade to connect the unit of work, and at shutdown, which
+runs the array in reverse, the dispatcher closes after Database's hook.
+
 ```ts
 import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";

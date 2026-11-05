@@ -15,6 +15,7 @@ import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import type { GraphValidationOptions } from "@voltis/modules/Container/Types/GraphValidationOptions";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
@@ -400,7 +401,13 @@ export class ServiceContainer
         });
     }
 
-    public validateGraph(): void
+    /**
+     * Walks the dependencies below every class binding, and below each
+     * of `options.additionalRootConstructors`, failing on a missing
+     * binding, a circular dependency or a required primitive, and on a
+     * singleton class binding that reaches a request-scoped service.
+     */
+    public validateGraph(options?: GraphValidationOptions): void
     {
         const structuralGraphValidator = new StructuralGraphValidator({
             dependencyMap: this.dependencyMap,
@@ -408,6 +415,7 @@ export class ServiceContainer
             bindingRegistry: this.bindingRegistry,
             frameworkInstanceRegistry: this.frameworkInstanceRegistry,
             frameworkFactoryRegistrationBook: this.frameworkFactoryRegistrationBook,
+            additionalRootConstructors: options?.additionalRootConstructors ?? [],
             ...(this.compiledClassRegistry === null ? {} : { compiledClassRegistry: this.compiledClassRegistry }),
         });
 

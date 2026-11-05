@@ -1,5 +1,7 @@
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
@@ -7,6 +9,7 @@ import type { DatabaseConnectionConfig, DatabaseOrmConfig, DatabaseTransactionsC
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 export type FakeOrmDatabaseOptions = {
@@ -28,6 +31,13 @@ export type FakeOrmDatabaseOptions = {
 
     /** Whether the unit of work runs as in production; `false` when absent. */
     readonly isProductionEnvironment?: boolean;
+
+    /**
+     * Registers the listeners the unit of work's commits deliver to, on
+     * a dispatcher of the suite's own that nothing binds to the `Events`
+     * facade; without it, every event a commit releases reaches nobody.
+     */
+    readonly registerListeners?: (events: EventRegistrar) => void;
 
     /**
      * The encryption manager an encrypted column's cells are encrypted
@@ -166,6 +176,12 @@ export class FakeOrmDatabase
     public readonly manager: DatabaseManager;
     public readonly engine: UnitOfWorkEngine;
 
+    /**
+     * The container the fake's manager and its listener classes resolve
+     * from, for a suite that binds a listener's dependencies.
+     */
+    public readonly container: ServiceContainer;
+
     private readonly database: FakeDatabase;
     private readonly heldRows: Map<string, DatabaseRow[]> = new Map();
     private readonly insertedRows: FakeOrmInsertedRow[] = [];
@@ -191,6 +207,7 @@ export class FakeOrmDatabase
             ...(options.extraConnections === undefined ? {} : { extraConnections: options.extraConnections }),
             ...(options.encryptionManager === undefined ? {} : { encryptionManager: options.encryptionManager }),
             ...(options.isProductionEnvironment === undefined ? {} : { isProductionEnvironment: options.isProductionEnvironment }),
+            ...(options.registerListeners === undefined ? {} : { registerListeners: options.registerListeners }),
             ...(options.executeLatencyMs === undefined ? {} : { connectionOptions: { executeLatencyMs: options.executeLatencyMs } }),
             fallbackApplicationName: "voltis-orm-tests",
             withUnitOfWork: true,
@@ -202,6 +219,7 @@ export class FakeOrmDatabase
         });
         this.manager = this.database.manager;
         this.engine = this.database.engine;
+        this.container = this.database.container;
     }
 
     /**
@@ -213,6 +231,12 @@ export class FakeOrmDatabase
     public static bind(options: FakeOrmDatabaseOptions = {}, firstKey: number = 101): FakeOrmDatabase
     {
         return new FakeOrmDatabase(options, firstKey);
+    }
+
+    /** The failure a test scripts onto a statement to lose its connection. */
+    public static lostConnectionFailure(): ConnectionLostError
+    {
+        return new ConnectionLostError("the fake database", "the connection dropped");
     }
 
     /** Shuts the manager down, idempotently, and clears both global slots. */
@@ -363,6 +387,20 @@ export class FakeOrmDatabase
             text: statement.text,
             parameters: statement.parameters,
         }));
+    }
+
+    /**
+     * Every statement but the reads, in order, by its leading three words
+     * with the identifiers unquoted: `begin`, `insert into baskets`,
+     * `update baskets set`, for a suite that asserts on the shape of a
+     * commit rather than its text.
+     */
+    public nonReadStatementsByLeadingWords(): readonly string[]
+    {
+        return this.statements()
+            .map((statement) => statement.text)
+            .filter((statementText) => statementText.startsWith("select ") === false)
+            .map((statementText) => statementText.split(" ").slice(0, 3).join(" ").replaceAll('"', ""));
     }
 
     /** The INSERT, UPDATE and DELETE statements alone, by their text. */

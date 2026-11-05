@@ -121,6 +121,16 @@
  *      `DatabaseRequestState` — needs a live server, so it stays with
  *      the module's own live tier (a CI Postgres service is tracked as
  *      VOLT-447) rather than making this script depend on one.
+ *  18. Event dispatch survives minification. `POST /activity/ping`
+ *      dispatches an event from a controller and reports which listeners
+ *      heard it: two listener classes registered in one call, a
+ *      subscriber, and a closure registered for the event's base class,
+ *      which only the prototype walk reaches. Registration keys on class
+ *      identity and listener classes resolve through the compiled class
+ *      registry, so a `.name`-derived lookup, a listener class the build
+ *      did not register, or a broken walk fails here. Releasing domain
+ *      events at commit needs a live server, and stays with the
+ *      Database module's live tier.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -1148,6 +1158,57 @@ async function runQueryBuilderCompileCheck(port: number): Promise<boolean>
 }
 
 /**
+ * Two pings to `POST /activity/ping`, socket-free. Each must be heard by
+ * every listener, in the order the Activity module registered them, and
+ * each gets an id of its own.
+ *
+ * What a failure here means: the listener registry, the container's
+ * resolution of a listener or subscriber class, or the walk from an
+ * event's class to its base did not survive identifier mangling.
+ */
+async function runEventDispatchCheck(port: number): Promise<boolean>
+{
+    log("Step 3h — event dispatch (listener classes, subscriber and a base-class closure, post-mangle)");
+
+    const expectedHeardBy = ["RecordPing", "AcknowledgePing", "ActivityAuditor", "ActivityEvent listener"];
+    const pingIds: string[] = [];
+
+    for (const pingLabel of ["first ping", "second ping"])
+    {
+        const { status, body } = await httpRequest(port, "POST", "/activity/ping");
+
+        if (status !== 201)
+        {
+            console.error(`  FAIL [${pingLabel}]: expected status 201, got ${status}. Body: ${JSON.stringify(body)}`);
+            return false;
+        }
+
+        const ping = body as { pingId?: unknown; heardBy?: unknown };
+
+        if (typeof ping.pingId !== "string" || JSON.stringify(ping.heardBy) !== JSON.stringify(expectedHeardBy))
+        {
+            console.error(
+                `  FAIL [${pingLabel}]: expected the ping heard by ${JSON.stringify(expectedHeardBy)}, in that order. ` +
+                `Body: ${JSON.stringify(body)}`
+            );
+            return false;
+        }
+
+        pingIds.push(ping.pingId);
+    }
+
+    if (pingIds[0] === pingIds[1])
+    {
+        console.error(`  FAIL [event dispatch]: two pings reported the same id, ${pingIds[0]}.`);
+        return false;
+    }
+
+    log("  PASS — each ping reached both listener classes, the subscriber and the base-class closure, in order");
+
+    return true;
+}
+
+/**
  * Run a dedicated check function with escape containment: a thrown error
  * (a fetch rejection, an unexpected body shape) is reported as that
  * check's failure instead of escaping to top level — where it would end
@@ -2064,8 +2125,10 @@ const queryBuilderCompilePassed = await runCheckSafely(
     () => runQueryBuilderCompileCheck(directPort)
 );
 
+const eventDispatchPassed = await runCheckSafely("event dispatch", () => runEventDispatchCheck(directPort));
+
 const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed
-    && requestScopePassed && databaseWiringPassed && queryBuilderCompilePassed;
+    && requestScopePassed && databaseWiringPassed && queryBuilderCompilePassed && eventDispatchPassed;
 
 const directShutdownPassed = await stopBundleGracefully(
     "Stopping direct server — SIGTERM must complete a graceful, exit-0 shutdown",

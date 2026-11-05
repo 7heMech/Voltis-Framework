@@ -262,7 +262,7 @@ What a failing `afterCommit` hook does is the `afterCommitHookFailure` policy �
 
 An `afterRollback` hook that throws is always logged and never masks the transaction's own error — a throw mode there would bury the failure that actually rolled the transaction back, so none exists.
 
-The same policy governs the [unit of work's](./orm/unit-of-work.md) after-commit callbacks. A callback queued with `afterCommit()` waits for the next `commit()`. Outside any transaction, that commit runs its callbacks once its writes stand, under `database.transactions.afterCommitHookFailure`; inside a transaction, it hands them to the transaction as `afterCommit` hooks, so they run after its COMMIT and follow its mode, the per-call option included. `transactional()`'s `afterCommit` option is queued the same way, as an `afterCommit` hook of the transaction its work runs in, so it runs once, after the outermost COMMIT.
+The same policy governs the [unit of work's](./orm/unit-of-work.md) after-commit callbacks. A callback queued with `afterCommit()` waits for the next `commit()`. Outside any transaction, that commit runs its callbacks once its writes stand, under `database.transactions.afterCommitHookFailure`; inside a transaction, it hands them to the transaction as `afterCommit` hooks, so they run after its COMMIT and follow its mode, the per-call option included. `transactional()`'s `afterCommit` option is queued the same way, as an `afterCommit` hook of the transaction its work runs in, so it runs once, after the outermost COMMIT. So are a commit's domain events and the events declared on a commit or on `transactional()`: each delivery is a hook, and a listener's failure is a failing hook ([Events after a commit](../events/events-after-a-commit.md#when-a-delivery-fails)). `db().transaction()` takes no `events` option, since this layer knows nothing of events; dispatch from its `afterCommit()` hook instead.
 
 ---
 
@@ -391,3 +391,4 @@ The app-wide defaults live in [`config/database.ts`](./configuration.md): `datab
 - [Streaming](./query-builder/streaming.md) — one cursor per transaction, what settlement does to an open stream, and what a suspended cursor holds.
 - [The unit of work](./orm/unit-of-work.md) — how a `commit()` writes into a transaction as a flush, what a transaction does with work staged inside it, and the commit's own transaction shapes.
 - [The application layer](../core-concepts/application-layer.md) — `transactional()` and the other commit methods on the bases that run application work.
+- [Events after a commit](../events/events-after-a-commit.md) — events delivered as hooks of a transaction's COMMIT.

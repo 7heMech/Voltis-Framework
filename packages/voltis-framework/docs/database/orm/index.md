@@ -47,7 +47,7 @@ Both tiers share the rest: the finders `find()`, `findOrFail()`, `findMany()` an
 
 ## Where the ORM runs
 
-Application code reaches the unit of work through the commit methods, protected on `Service` and `Handler` (from `voltis/application`), and on `Controller`, `Middleware` and `Command`:
+Application code reaches the unit of work through the commit methods, protected on `Service`, `Handler`, `Listener` and `Subscriber` (from `voltis/application`), and on `Controller`, `Middleware` and `Command`:
 
 | Method | What it does |
 |---|---|
@@ -57,7 +57,7 @@ Application code reaches the unit of work through the commit methods, protected 
 | `afterCommit(callback)` | Queues `callback` to run once the next `commit()` stands — after the real COMMIT when a transaction surrounds that commit |
 | `clear()` | Drops the identity map, so a long loop holds only what it is working on; refused while writes are staged |
 
-Outside any request scope — a module's `boot()`, a command declaring `runsInRequestScope = false` — `commit()`, `discard()` and `clear()` do nothing, since nothing can have been staged, while staging and `afterCommit()` are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror), and `transactional()` runs a plain transaction. That is what lets a handler's unit test run over an in-memory implementation of its contract, with no database and no scope. Once a request scope has ended, its commit methods, staging verbs and tracked reads are refused with `UnitOfWorkUnavailableError` (`scope-ended`); `make()` still hands back a row then, a plain one no request owns. [The unit of work](./unit-of-work.md) covers each method, the commit's shapes and refusals, and the report at a request's end.
+Outside any request scope — a module's `boot()`, a command declaring `runsInRequestScope = false` — `commit()`, `discard()` and `clear()` do nothing, since nothing can have been staged — a `commit()` only hands on the events declared on it, at once or, inside a transaction, after its COMMIT — while staging and `afterCommit()` are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror), and `transactional()` runs a plain transaction. That is what lets a handler's unit test run over an in-memory implementation of its contract, with no database and no scope. Once a request scope has ended, its commit methods, staging verbs and tracked reads are refused with `UnitOfWorkUnavailableError` (`scope-ended`); `make()` still hands back a row then, a plain one no request owns. [The unit of work](./unit-of-work.md) covers each method, the commit's shapes and refusals, and the report at a request's end.
 
 ---
 
@@ -317,7 +317,6 @@ The customer's order list reads through a read model over the builder instead �
   - a builder join shortcut over a declared relation (*Not yet implemented*);
   - `findBySql()`, a repository read from hand-written SQL (*Not yet implemented*);
   - an ORM-level MERGE (*Not yet implemented*). The builder's `merge()` is on [Upserts and merge](../query-builder/upserts-and-merge.md#merge);
-  - dispatching an aggregate's domain events (*Not yet implemented*). A root records them, and the application pulls them with `pullDomainEvents()`;
   - upserts on aggregate repositories (*Not yet implemented*);
   - `stream()` on a repository query (*Not yet implemented*). Walk with `chunk()`, or read with the builder's `stream()` ([Working at scale](./working-at-scale.md));
   - an untracked repository read for large read-only lists (*Not yet implemented*);
@@ -359,6 +358,10 @@ The example app runs both tiers. Its `Calendar` module (`apps/example-app/module
 - [Soft deletes](./soft-deletes.md) — `remove()`, `restore()` and `hardDelete()`, the trashed views, a retired object staying tracked, a bin end to end, soft deletes on aggregates and their parts, retired rows in relations, and upserts.
 - [Timestamps](./timestamps.md) — what a commit stamps and when, a time the object sets itself, aggregates and their parts, how commits, upserts and builder writes compare, and frozen clocks in tests.
 - [Optimistic locking](./optimistic-locking.md) — `versionColumn`, what a commit checks, `StaleEntityError` and its default 409, the `versionOf()` / `expectVersion()` round trip with an edit form, aggregates, versions over HTTP with `ETag` and `If-Match`, a version the application sets, builder writes, `int8` versions, and row locks as the alternative.
+
+**Events**
+
+- [Events](../../events/index.md) — what a commit releases and delivers once its writes stand: domain events, and the events declared on it.
 
 **Working at scale**
 

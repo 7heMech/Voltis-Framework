@@ -1163,6 +1163,70 @@ export const PostController = bindController(PostControllerDefinition);
 
 There is no bus: the controller injects each handler and calls its `handle()`, an ordinary method call the compiler checks. The route file is unchanged.
 
+### Telling other modules — events
+
+A root can record what happened, and the commit that writes it announces that once its writes stand, with no line in the handler. This step is optional, and the tree below leaves it out.
+
+The fact goes beside the root, and `Post.create()` records it:
+
+```typescript
+// modules/Blog/Domain/Events/PostCreated.ts
+import { DomainEvent } from '@shared/Domain/DomainEvent';
+
+export class PostCreated extends DomainEvent
+{
+    public constructor(public readonly authorId: number)
+    {
+        super();
+    }
+}
+```
+
+```typescript
+// Illustrative — Post.create(), recording the event
+const post = new Post(Identity.pending(), authorId, title, slug, body);
+
+post.addDomainEvent(new PostCreated(authorId));
+
+return post;
+```
+
+A domain event stays inside its module. What other modules may hear is an application event, which builds itself from the domain event. A new post has no id when it records the event, and `getAggregateId()` reads the one the database gave it, since the commit has stamped it by the time `from()` runs:
+
+```typescript
+// modules/Blog/Application/Events/PostCreatedEvent.ts
+import { ApplicationEvent } from '@shared/Application/Events/ApplicationEvent';
+import type { PostCreated } from '@modules/Blog/Domain/Events/PostCreated';
+
+export class PostCreatedEvent extends ApplicationEvent
+{
+    public constructor(
+        public readonly postId: number,
+        public readonly authorId: number,
+    )
+    {
+        super();
+    }
+
+    public static from(event: PostCreated): PostCreatedEvent
+    {
+        return new PostCreatedEvent(event.getAggregateId() as number, event.authorId);
+    }
+}
+```
+
+The Blog module publishes one as the other in its `events()` hook, and any module that cares listens to `PostCreatedEvent` in its own:
+
+```typescript
+// Illustrative — in BlogModule
+public override events(events: EventRegistrar): void
+{
+    events.publish(PostCreated, PostCreatedEvent);
+}
+```
+
+[Events](../../events/index.md) teaches the rest: listeners, what a rollback does, and events a handler declares on its commit.
+
 ---
 
 ## Tier 2, whole
@@ -1255,5 +1319,6 @@ The table, its declaration and its options, the route paths and the requests did
 - [The unit of work](./unit-of-work.md) — what a commit writes, in which transaction shape, and the request-end report.
 - [The domain model](../../core-concepts/domain-model.md) — `AggregateRoot`, `Identity` and the entity factories `Post` follows.
 - [The application layer](../../core-concepts/application-layer.md) — handlers, the commit methods, and testing a handler without a database.
+- [Events — Publishing](../../events/publishing.md) — how a module tells others about what its domain records.
 - [Resources](../../core-concepts/http/resources.md) — shaping a row, a load or a DTO into a response.
 - [Module structure](../../architecture/module-structure.md) — where each file of both tiers lives, and the rules between the layers.

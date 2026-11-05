@@ -20,10 +20,9 @@ export class CreateEventHandler extends Handler
         const event = CalendarEvent.create(EventTitle.create(action.title), EventDate.create(action.date));
 
         this.calendarEvents.stage(event);   // no SQL yet
-        await this.commit();                // one INSERT, stamped with created_at and updated_at
+        await this.commit();                // one INSERT, stamped with created_at and updated_at,
+                                            // then CalendarEventCreated released to its listeners
 
-        // TODO: dispatch the CalendarEventCreated the event recorded, once
-        // the Events module pulls domain events after the commit.
         return event.getId();
     }
 }

@@ -1187,6 +1187,29 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return null;
         }),
     },
+    "the rollback warning for a write staged outside the transaction that a commit inside it took": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "staged outside the transaction" },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+
+            await world.database.engine.transactional(async () =>
+            {
+                await world.database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }).catch((failure: unknown) =>
+            {
+                if ((failure as Error).message !== "the work fails after its commit")
+                {
+                    throw failure;
+                }
+            });
+
+            return null;
+        }),
+    },
     "the transaction-end report of callbacks queued inside the transaction that no commit took": {
         fires: { kind: "log", level: LogLevel.WARN, phrase: "after-commit callback queued inside it that no commit() inside it took" },
         sendsPlantedValues: false,
@@ -1259,6 +1282,81 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return null;
         },
     },
+    "the warning for a commit still running when its request scope ended": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "was still running when its request scope ended" },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const heldInsert = world.database.holdNextStatementContaining("insert");
+            const lateCommits: Promise<unknown>[] = [];
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+                lateCommits.push(world.database.engine.commit().then(() => null, (failure: unknown) => failure));
+                await heldInsert.reached;
+            });
+
+            heldInsert.release();
+
+            expect(await lateCommits[0]).toBeInstanceOf(UnitOfWorkUnavailableError);
+
+            return null;
+        },
+    },
+    "the warning for a transactional() still running when its request scope ended": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "transactional() on 'primary' was still running when its request scope ended" },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const workResumes = Promise.withResolvers<void>();
+            const committedInside = Promise.withResolvers<void>();
+            const lateTransactions: Promise<unknown>[] = [];
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                lateTransactions.push(world.database.engine.transactional(async () =>
+                {
+                    world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+                    await world.database.engine.commit();
+                    committedInside.resolve();
+                    await workResumes.promise;
+                }).then(() => null, (failure: unknown) => failure));
+                await committedInside.promise;
+            });
+
+            workResumes.resolve();
+
+            expect(await lateTransactions[0]).toBeInstanceOf(UnitOfWorkUnavailableError);
+
+            return null;
+        },
+    },
+    "the warning for a transaction committed after the request scope settling it ended": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "committed after the request scope settling it had ended" },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const heldCommit = world.database.holdNextStatementContaining("commit");
+            const lateTransactions: Promise<unknown>[] = [];
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                lateTransactions.push(db().transaction(async () =>
+                {
+                    world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+                    world.database.engine.afterCommit(() => undefined);
+                    await world.database.engine.commit();
+                }));
+                await heldCommit.reached;
+            });
+
+            heldCommit.release();
+            await lateTransactions[0];
+
+            return null;
+        },
+    },
     "the log of an afterCommit callback failing under the log policy": {
         fires: { kind: "log", level: LogLevel.ERROR, phrase: "An afterCommit hook (position 1) on 'primary' failed" },
         sendsPlantedValues: true,
@@ -1315,9 +1413,12 @@ const ORM_ERROR_CLASSES: readonly ErrorClass[] = [
  * The error classes the Database and Domain modules declare that this
  * sweep leaves out: the module's foundation — connections, pools,
  * configuration, the builder's own refusals, streams, cursors and
- * transactions — whose own suites own them; the abstract bases; and
+ * transactions — whose own suites own them; the abstract bases;
  * `QueryExecutionError`, whose one exception, the server's primary
- * message, is pinned against the server itself.
+ * message, is pinned against the server itself; and
+ * `DomainEventNotReleasedError`, which a domain event throws when read
+ * before its commit released it, never the ORM, naming only the event's
+ * class.
  */
 const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
     "AmbiguousColumnError",
@@ -1333,6 +1434,7 @@ const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
     "DatabaseError",
     "DatabaseNotConfiguredError",
     "DeadlockDetectedError",
+    "DomainEventNotReleasedError",
     "DomainModelError",
     "EmptyResultError",
     "InvalidCursorError",
@@ -1364,16 +1466,22 @@ const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
  */
 const ORM_LOG_SITES: Readonly<Record<string, readonly string[]>> = {
     "UnitOfWork/CommitApplier.ts": ["the warning for an object a commit's INSERT displaced"],
-    "UnitOfWork/CommitExecutor.ts": ["the warning for a commit whose COMMIT was sent and lost"],
+    "UnitOfWork/CommitExecutor.ts": [
+        "the warning for a commit whose COMMIT was sent and lost",
+        "the warning for a commit still running when its request scope ended",
+    ],
     "UnitOfWork/ScopeEndReporter.ts": [
         "the request-end report of writes staged and never committed",
         "the request-end report of after-commit callbacks no commit took",
         "the request-end report of loaded rows changed and never staged",
     ],
+    "UnitOfWork/TransactionHookQueue.ts": ["the warning for a transaction committed after the request scope settling it ended"],
     "UnitOfWork/TransactionEndReporter.ts": [
         "the transaction-end report of writes staged inside the transaction that no commit took",
         "the transaction-end report of callbacks queued inside the transaction that no commit took",
+        "the rollback warning for a write staged outside the transaction that a commit inside it took",
     ],
+    "UnitOfWork/UnitOfWorkEngine.ts": ["the warning for a transactional() still running when its request scope ended"],
     "UnitOfWork/UnitOfWorkState.ts": ["the tracking warning past its threshold"],
 };
 

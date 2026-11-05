@@ -87,7 +87,9 @@ shared/
   Domain/
     Entity.ts  AggregateRoot.ts  ValueObject.ts  DomainEvent.ts
   Application/
+    Events/ApplicationEvent.ts  Events/Publisher.ts
     Handlers/Handler.ts
+    Listeners/Listener.ts  Listeners/Subscriber.ts
     Services/Service.ts
     Jobs/Job.ts
   Infrastructure/
@@ -111,6 +113,10 @@ A class of each kind below extends the app's own base, never the framework's dir
 | `shared/Domain/DomainEvent.ts` | `DomainEvent` from `voltis/domain` | a domain event, such as `OrderPlaced` |
 | `shared/Application/Handlers/Handler.ts` | `Handler` from `voltis/application` | an action or query handler |
 | `shared/Application/Services/Service.ts` | `Service` from `voltis/application` | an application service |
+| `shared/Application/Events/ApplicationEvent.ts` | `ApplicationEvent` from `voltis/application` | an application event, such as `UserRegisteredEvent` |
+| `shared/Application/Events/Publisher.ts` | `Publisher` from `voltis/application` | a publisher, declaring the domain events its module makes public |
+| `shared/Application/Listeners/Listener.ts` | `Listener` from `voltis/application` | a listener, reacting to one kind of event |
+| `shared/Application/Listeners/Subscriber.ts` | `Subscriber` from `voltis/application` | a subscriber, handling several events |
 | `shared/Infrastructure/Persistence/TableRepository.ts` | `TableRepository` from `voltis/database` | a repository that hands out a table's rows ([Table repositories](../database/orm/table-repositories.md)) |
 | `shared/Infrastructure/Persistence/AggregateRepository.ts` | `AggregateRepository` from `voltis/database` | a repository that maps rows to aggregate roots ([Aggregate repositories](../database/orm/aggregate-repositories.md)) |
 | `shared/Interface/Commands/ConsoleCommand.ts` | `Command` from `voltis/console` | a console command |
@@ -177,7 +183,7 @@ Then `/` answers with a JSON body ([Key management](../console/key-management.md
 ```
 
 - **`Interface/`** holds the route and the controller: the only layer a module that answers one request needs.
-- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, but dispatching them once their changes commit is *Not yet implemented*; queued work goes in `Application/Jobs/`, once the Job runtime exists (*Not yet implemented*).
+- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/`, once the Job runtime exists (*Not yet implemented*).
 - **`Infrastructure/`** is empty, holding only a `.gitkeep`.
 
 The module is a starting point, not a feature: build your first module beside it, then delete it. A module of your own starts with its folder and its `<Name>Module.ts`, written by hand, since no generator writes a module (`create:module` is *Not yet implemented*). The generators then fill it in, such as `bun voltis create:controller PostController --module=Blog` or `bun voltis create:table Posts --module=Blog`: each refuses a `--module` that is not a folder under `modules/`, and with no `--module` it targets the only module there is, or, run interactively, asks which one. The [Generators](../console/generators.md) page lists every file they write.

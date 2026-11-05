@@ -1,5 +1,6 @@
 import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
 import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 
@@ -9,10 +10,17 @@ export type TestModuleConfigHook = () => ConfigModuleContribution | null;
 
 export type TestModuleMiddlewareHook = (context: MiddlewareRegistrationContext) => void;
 
+/**
+ * A module's `events()` hook. It may return anything, so a suite can
+ * hand back a promise and see an async hook refused.
+ */
+export type TestModuleEventsHook = (events: EventRegistrar) => unknown;
+
 export type TestModuleOptions = {
     readonly config?: TestModuleConfigHook;
     readonly register?: TestModuleHook;
     readonly middleware?: TestModuleMiddlewareHook;
+    readonly events?: TestModuleEventsHook;
     readonly boot?: TestModuleHook;
 };
 
@@ -25,6 +33,7 @@ export function createTestModuleSubclass(options: TestModuleOptions = {}): new (
     const configHook = options.config;
     const registerHook: TestModuleHook = options.register ?? (() => {});
     const middlewareHook: TestModuleMiddlewareHook = options.middleware ?? (() => {});
+    const eventsHook: TestModuleEventsHook = options.events ?? (() => undefined);
     const bootHook: TestModuleHook = options.boot ?? (() => {});
 
     class TestModule extends Module
@@ -47,6 +56,13 @@ export function createTestModuleSubclass(options: TestModuleOptions = {}): new (
         public override middleware(context: MiddlewareRegistrationContext): void
         {
             middlewareHook(context);
+        }
+
+        public override events(events: EventRegistrar): void
+        {
+            // What the hook returns is handed back as it is, a promise
+            // included, as an async events() override would hand one back.
+            return eventsHook(events) as undefined;
         }
 
         public override async boot(container: ServiceContainer): Promise<void>
