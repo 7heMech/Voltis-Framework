@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
@@ -137,8 +137,13 @@ describe("EventsFrameworkModule", () => {
     });
 
     test("shutdown() of a container the module never registered on does nothing", async () => {
-        await new EventsFrameworkModule().shutdown(createTestServiceContainer());
+        const container = createTestServiceContainer();
+        const resolve = spyOn(container, "resolve");
 
+        await new EventsFrameworkModule().shutdown(container);
+
+        // Resolving the class would build a dispatcher just to close it.
+        expect(resolve).not.toHaveBeenCalled();
         expect(hasGlobalEventDispatcher()).toBe(false);
     });
 });

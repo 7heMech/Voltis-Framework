@@ -21,7 +21,7 @@ import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeO
 import type { FakeOrmDatabaseOptions, FakeOrmStatementHold } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { BasketRenamed, BasketReportedEvent, BasketRepository } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
 import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -126,25 +126,6 @@ async function commitOutlivingItsRequest(
     return await settlements[0];
 }
 
-/** The warnings logged so far, by message and context. */
-async function loggedWarnings(transport: CapturingTransport): Promise<readonly { readonly message: string; readonly context: unknown }[]>
-{
-    await log().flush();
-
-    return transport.records()
-        .filter((record) => record.level === LogLevel.WARN)
-        .map((record) => ({ message: record.message, context: record.context }));
-}
-
-/** The statements the fake was sent, but its reads, by their leading words. */
-function statementsSentBy(database: FakeOrmDatabase): readonly string[]
-{
-    return database.statements()
-        .map((statement) => statement.text)
-        .filter((statementText) => statementText.startsWith("select ") === false)
-        .map((statementText) => statementText.split(" ").slice(0, 3).join(" ").replaceAll('"', ""));
-}
-
 /** The refusal a commit, or a `transactional()` call, that outlived its request settles with. */
 function expectScopeEndedRefusal(failure: unknown, operation: "commit()" | "transactional()" = "commit()"): void
 {
@@ -235,9 +216,9 @@ describe("a commit whose request scope ends while its statements run", () => {
         });
 
         expectScopeEndedRefusal(failure);
-        expect(statementsSentBy(database)).toEqual(["insert into notes"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["insert into notes"]);
         expect(callbackRan).toBe(false);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: "commit() on 'primary' was still running when its request scope ended. Its 1 staged write(s) were sent and " +
                 "stand, but nothing was applied to the request's objects, and its 1 afterCommit callback(s) and 0 event(s) were " +
                 "dropped. Await commit() before the handler or command returns.",
@@ -260,7 +241,7 @@ describe("a commit whose request scope ends while its statements run", () => {
         });
 
         expectScopeEndedRefusal(failure);
-        expect(statementsSentBy(database)).toEqual(["update entries set"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["update entries set"]);
     });
 
     test("an aggregate holding events: its domain events and the events declared on the commit are dropped, counted and never delivered", async () => {
@@ -278,7 +259,7 @@ describe("a commit whose request scope ends while its statements run", () => {
         });
 
         expectScopeEndedRefusal(failure);
-        expect((await loggedWarnings(transport)).map((warning) => warning.context)).toEqual([
+        expect((await warningsCapturedBy(transport)).map((warning) => warning.context)).toEqual([
             { connection: "primary", stagedWriteCount: 1, droppedCallbackCount: 0, droppedEventCount: 3 },
         ]);
     });
@@ -298,8 +279,8 @@ describe("a commit whose request scope ends while its statements run", () => {
         });
 
         expectScopeEndedRefusal(failure);
-        expect(statementsSentBy(database)).toEqual(["begin", "insert into basket_items", "update baskets set", "commit"]);
-        expect((await loggedWarnings(transport))[0]!.message).toContain("Its 1 staged write(s) were sent and stand");
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "insert into basket_items", "update baskets set", "commit"]);
+        expect((await warningsCapturedBy(transport))[0]!.message).toContain("Its 1 staged write(s) were sent and stand");
     });
 
     test("a flush inside a transaction: refused, which fails the transaction's work, so the transaction rolls back", async () => {
@@ -317,14 +298,14 @@ describe("a commit whose request scope ends while its statements run", () => {
         });
 
         expectScopeEndedRefusal(failure);
-        expect(statementsSentBy(database)).toEqual([
+        expect(database.nonReadStatementsByLeadingWords()).toEqual([
             "begin",
             "savepoint voltis_savepoint_1",
             "insert into notes",
             "release savepoint voltis_savepoint_1",
             "rollback",
         ]);
-        expect((await loggedWarnings(transport))[0]!.message).toContain(
+        expect((await warningsCapturedBy(transport))[0]!.message).toContain(
             "were sent inside the transaction around it, and stand or fall with it"
         );
     });
@@ -345,7 +326,7 @@ describe("a commit whose request scope ends before it sends anything", () => {
 
         expectScopeEndedRefusal(await settlements[0]);
         expect(database.statements()).toEqual([]);
-        expect((await loggedWarnings(transport)).map((warning) => [warning.message.includes("1 staged write(s) were never sent"), warning.context])).toEqual([
+        expect((await warningsCapturedBy(transport)).map((warning) => [warning.message.includes("1 staged write(s) were never sent"), warning.context])).toEqual([
             [true, { connection: "primary", stagedWriteCount: 1, droppedCallbackCount: 0, droppedEventCount: 0 }],
         ]);
     });
@@ -372,7 +353,7 @@ describe("a commit whose request scope ends before it sends anything", () => {
 
         expectScopeEndedRefusal(first);
         expectScopeEndedRefusal(second);
-        expect(statementsSentBy(database)).toEqual(["insert into notes"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["insert into notes"]);
     });
 });
 
@@ -380,7 +361,7 @@ describe("a commit whose request ended keeps its own error when its writes may s
     test("a COMMIT sent and lost: ConnectionLostError, its warning saying nothing was applied to the ended request's objects", async () => {
         const { database, transport } = bindDatabase();
 
-        database.failNextStatementContaining("commit", new ConnectionLostError("the fake database", "the connection dropped"));
+        database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
 
         const failure = await commitOutlivingItsRequest(database, "commit", async () =>
         {
@@ -395,7 +376,7 @@ describe("a commit whose request ended keeps its own error when its writes may s
 
         expect(failure).toBeInstanceOf(ConnectionLostError);
 
-        const lostWarning = (await loggedWarnings(transport)).find((warning) => warning.message.startsWith("commit() lost its connection"));
+        const lostWarning = (await warningsCapturedBy(transport)).find((warning) => warning.message.startsWith("commit() lost its connection"));
 
         expect(lostWarning!.message).toContain("its request scope had ended, so nothing was applied to its objects");
         expect(lostWarning!.context).toEqual({
@@ -410,7 +391,7 @@ describe("a commit whose request ended keeps its own error when its writes may s
     test("a lone statement lost: ConnectionLostError, its aggregate's events counted as dropped without touching it", async () => {
         const { database, transport } = bindDatabase();
 
-        database.failNextStatementContaining("update", new ConnectionLostError("the fake database", "the connection dropped"));
+        database.failNextStatementContaining("update", FakeOrmDatabase.lostConnectionFailure());
 
         const failure = await commitOutlivingItsRequest(database, "update", async () =>
         {
@@ -424,7 +405,7 @@ describe("a commit whose request ended keeps its own error when its writes may s
 
         expect(failure).toBeInstanceOf(ConnectionLostError);
 
-        const lostWarning = (await loggedWarnings(transport)).find((warning) => warning.message.startsWith("commit() lost its connection"));
+        const lostWarning = (await warningsCapturedBy(transport)).find((warning) => warning.message.startsWith("commit() lost its connection"));
 
         expect(lostWarning!.context).toMatchObject({ trackedInsertCount: 0, droppedEventCount: 1 });
     });
@@ -454,7 +435,7 @@ describe("a transactional() call whose request ended keeps a failure of the tran
         const { database, transport } = bindDatabase();
         let callbackRan = false;
 
-        database.failNextStatementContaining("commit", new ConnectionLostError("the fake database", "the connection dropped"));
+        database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
 
         const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
         {
@@ -468,7 +449,7 @@ describe("a transactional() call whose request ended keeps a failure of the tran
         expect(failure).toBeInstanceOf(ConnectionLostError);
         expect(callbackRan).toBe(false);
 
-        const warnings = await loggedWarnings(transport);
+        const warnings = await warningsCapturedBy(transport);
 
         expect(warnings).toHaveLength(1);
         expect(warnings[0]!.message).toContain("COMMIT on 'primary' was interrupted by connection loss");
@@ -498,7 +479,7 @@ describe("a transactional() call whose request ended keeps a failure of the tran
         expect((failure as AfterCommitHookError).hookPosition).toBe(2);
         expect(((failure as Error).cause as Error).message).toBe("the transaction's own hook fails");
         expect(callbackRan).toBe(false);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(1),
             context: { connection: "primary", droppedHookCount: 1 },
         }]);
@@ -526,7 +507,7 @@ describe("the request-end report beside a running commit", () => {
         heldInsert.release();
         expectScopeEndedRefusal(await settlements[0]);
 
-        const warnings = await loggedWarnings(transport);
+        const warnings = await warningsCapturedBy(transport);
 
         expect(warnings.map((warning) => warning.context)).toEqual([
             { stagedWriteCount: 1, stagedWritesByTable: { notes: 1 } },
@@ -566,7 +547,7 @@ describe("a transactional() call whose work returns into its ended request scope
         });
 
         expectScopeEndedRefusal(failure, "transactional()");
-        expect(statementsSentBy(database)).toEqual([
+        expect(database.nonReadStatementsByLeadingWords()).toEqual([
             "begin",
             "savepoint voltis_savepoint_1",
             "insert into notes",
@@ -575,7 +556,7 @@ describe("a transactional() call whose work returns into its ended request scope
         ]);
         expect(calls).toEqual([]);
         expect(recorder.deliveries()).toEqual([]);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: "transactional() on 'primary' was still running when its request scope ended. Its transaction was rolled " +
                 "back, and nothing queued in it runs. Await transactional() before the handler or command returns.",
             context: { connection: "primary", transactionOutcome: "rolled back" },
@@ -598,10 +579,10 @@ describe("a transactional() call whose work returns into its ended request scope
         });
 
         expectScopeEndedRefusal(failure, "transactional()");
-        expect(statementsSentBy(database).at(-1)).toBe("rollback");
+        expect(database.nonReadStatementsByLeadingWords().at(-1)).toBe("rollback");
         expect(recorder.deliveries()).toEqual([]);
         expect(await loggedErrors(transport)).toEqual([]);
-        expect(await loggedWarnings(transport)).toHaveLength(1);
+        expect(await warningsCapturedBy(transport)).toHaveLength(1);
     });
 
     test("a nested call: refused with its savepoint rolled back, which fails the work around it, so the whole transaction rolls back, with one warning", async () => {
@@ -630,9 +611,9 @@ describe("a transactional() call whose work returns into its ended request scope
         innerWorkResumes.resolve();
 
         expectScopeEndedRefusal(await settlements[0], "transactional()");
-        expect(statementsSentBy(database).at(-1)).toBe("rollback");
-        expect(statementsSentBy(database)).toContain("rollback to savepoint");
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(database.nonReadStatementsByLeadingWords().at(-1)).toBe("rollback");
+        expect(database.nonReadStatementsByLeadingWords()).toContain("rollback to savepoint");
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: "transactional() on 'primary' was still running when its request scope ended. Its savepoint was rolled " +
                 "back, and nothing queued in it runs. Await transactional() before the handler or command returns.",
             context: { connection: "primary", transactionOutcome: "savepoint rolled back" },
@@ -652,8 +633,8 @@ describe("a transactional() call whose work would start in its ended request sco
 
         expectScopeEndedRefusal(failure, "transactional()");
         expect(workStarted).toBe(false);
-        expect(statementsSentBy(database)).toEqual(["begin", "rollback"]);
-        expect((await loggedWarnings(transport))[0]!.context).toEqual({ connection: "primary", transactionOutcome: "rolled back" });
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "rollback"]);
+        expect((await warningsCapturedBy(transport))[0]!.context).toEqual({ connection: "primary", transactionOutcome: "rolled back" });
     });
 
     test("a retry after the scope ended: the first attempt ran and failed in time, and the retried work never starts", async () => {
@@ -673,8 +654,8 @@ describe("a transactional() call whose work would start in its ended request sco
 
         expectScopeEndedRefusal(failure, "transactional()");
         expect(attempts).toBe(1);
-        expect(statementsSentBy(database)).toEqual(["begin", "commit", "begin", "rollback"]);
-        expect((await loggedWarnings(transport)).map((warning) => warning.message)).toEqual([
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "commit", "begin", "rollback"]);
+        expect((await warningsCapturedBy(transport)).map((warning) => warning.message)).toEqual([
             expect.stringContaining("transactional() on 'primary' was still running when its request scope ended. Its transaction was rolled back"),
             expect.stringContaining("Retrying the transaction on 'primary' was abandoned"),
         ]);
@@ -714,7 +695,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         }));
 
         expectScopeEndedRefusal(failure, "transactional()");
-        expect(statementsSentBy(database)).toEqual([
+        expect(database.nonReadStatementsByLeadingWords()).toEqual([
             "begin",
             "savepoint voltis_savepoint_1",
             "update baskets set",
@@ -725,7 +706,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         expect(recorder.deliveries()).toEqual([]);
         // The flush's callback, release and declared event, and the call's
         // own afterCommit option and declared event.
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(5),
             context: { connection: "primary", droppedHookCount: 5 },
         }]);
@@ -785,7 +766,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         expectScopeEndedRefusal(await settlements[0], "transactional()");
         expect(attempts).toBe(2);
         expect(calls).toEqual([]);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(2),
             context: { connection: "primary", droppedHookCount: 2 },
         }]);
@@ -819,7 +800,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
 
         expectScopeEndedRefusal(failure, "transactional()");
         expect(calls).toEqual([]);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(1),
             context: { connection: "primary", droppedHookCount: 1 },
         }]);
@@ -840,7 +821,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
 
         expectScopeEndedRefusal(failure, "transactional()");
         expect(callbackRan).toBe(false);
-        expect((await loggedWarnings(transport))[0]!.context).toEqual({ connection: "primary", droppedHookCount: 1 });
+        expect((await warningsCapturedBy(transport))[0]!.context).toEqual({ connection: "primary", droppedHookCount: 1 });
     });
 
     test("a commit from work the request ran outside its frame: the events declared on it are dropped and counted with the rest, never delivered", async () => {
@@ -859,7 +840,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
 
         expectScopeEndedRefusal(failure, "transactional()");
         expect(recorder.deliveries()).toEqual([]);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(1),
             context: { connection: "primary", droppedHookCount: 1 },
         }]);
@@ -877,8 +858,8 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         }));
 
         expectScopeEndedRefusal(failure, "transactional()");
-        expect(statementsSentBy(database).at(-1)).toBe("commit");
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(database.nonReadStatementsByLeadingWords().at(-1)).toBe("commit");
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(0),
             context: { connection: "primary", droppedHookCount: 0 },
         }]);
@@ -915,7 +896,7 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         expect(database.statementsOn("archive").at(-1)!.text).toStartWith("commit");
         expect(database.statementsOn("primary").at(-1)!.text).toStartWith("rollback");
         expect(callbackRan).toBe(false);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(1, "archive"),
             context: { connection: "archive", droppedHookCount: 1 },
         }]);
@@ -938,9 +919,9 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         }));
 
         expectScopeEndedRefusal(failure, "transactional()");
-        expect(statementsSentBy(database)).toEqual(["begin", "savepoint voltis_savepoint_1", "release savepoint voltis_savepoint_1", "rollback"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "savepoint voltis_savepoint_1", "release savepoint voltis_savepoint_1", "rollback"]);
         expect(callbackRan).toBe(false);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: "transactional() on 'primary' was still running when its request scope ended. Its savepoint was released, " +
                 "so its writes stand or fall with the transaction around it. Await transactional() before the handler or command returns.",
             context: { connection: "primary", transactionOutcome: "savepoint released" },
@@ -973,9 +954,9 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         }));
 
         expect(failure).toBeNull();
-        expect(statementsSentBy(database)).toEqual(["begin", "savepoint voltis_savepoint_1", "insert into notes", "release savepoint voltis_savepoint_1", "commit"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "savepoint voltis_savepoint_1", "insert into notes", "release savepoint voltis_savepoint_1", "commit"]);
         expect(calls).toEqual(["the transaction's own hook"]);
-        expect(await loggedWarnings(transport)).toEqual([{
+        expect(await warningsCapturedBy(transport)).toEqual([{
             message: droppedHooksWarning(2),
             context: { connection: "primary", droppedHookCount: 2 },
         }]);
@@ -1013,7 +994,7 @@ describe("a transaction whose hooks are not the ended request's to drop", () => 
 
         expect(await settlements[0]).toBeNull();
         expect(recorder.deliveries()).toEqual([]);
-        expect(await loggedWarnings(transport)).toEqual([]);
+        expect(await warningsCapturedBy(transport)).toEqual([]);
         expect(await loggedErrors(transport)).toEqual([
             expect.stringContaining("An afterCommit hook (position 2) on 'primary' failed — the commit stood"),
         ]);
@@ -1039,7 +1020,7 @@ describe("a transaction whose hooks are not the ended request's to drop", () => 
         expect(calls).toEqual(["afterCommit option: the work's result"]);
         expect(recorder.timeline()).toEqual(["reported: BasketReportedEvent"]);
         expect(recorder.deliveries()[0]!.frame).toBeNull();
-        expect(await loggedWarnings(transport)).toEqual([]);
+        expect(await warningsCapturedBy(transport)).toEqual([]);
     });
 
     test("outside any request scope, with runInScope() work inside: the hooks that scope queued run after the COMMIT, frameless, though that scope has ended", async () => {
@@ -1063,6 +1044,6 @@ describe("a transaction whose hooks are not the ended request's to drop", () => 
 
         expect(recorder.timeline()).toEqual(["runInScope() returned", "renamed: BasketRenamed"]);
         expect(recorder.deliveries()[0]!.frame).toBeNull();
-        expect(await loggedWarnings(transport)).toEqual([]);
+        expect(await warningsCapturedBy(transport)).toEqual([]);
     });
 });

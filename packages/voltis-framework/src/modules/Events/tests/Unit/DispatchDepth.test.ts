@@ -38,6 +38,8 @@ class PongEvent extends ApplicationEvent {}
 
 class UnheardEvent extends ApplicationEvent {}
 
+class OpeningEvent extends ApplicationEvent {}
+
 class StockReserved extends DomainEvent {}
 
 class StockReservedEvent extends ApplicationEvent
@@ -45,6 +47,27 @@ class StockReservedEvent extends ApplicationEvent
     public static from(_event: StockReserved): StockReservedEvent
     {
         return new StockReservedEvent();
+    }
+}
+
+/**
+ * Stops a cycle the guard misses, by failing once it has passed any
+ * depth the guard allows. Listeners that never yield starve the runner's
+ * timeout, so without this a regression hangs the whole run rather than
+ * failing its case.
+ */
+class CycleFuse
+{
+    private deliveryCount: number = 0;
+
+    public countDelivery(): void
+    {
+        this.deliveryCount += 1;
+
+        if (this.deliveryCount > MAXIMUM_DEPTH * 2)
+        {
+            throw new Error("the cycle ran past the depth limit: nothing stopped it");
+        }
     }
 }
 
@@ -116,12 +139,21 @@ describe("the dispatch depth guard", () => {
     });
 
     test("a cycle stops at the limit, and the refusal names the chain's most recent events, so the cycle reads off it", async () => {
+        const fuse = new CycleFuse();
         let dispatcher: EventDispatcher | null = null;
 
         dispatcher = TestEventDispatcher.build(createTestServiceContainer(), (events) =>
         {
-            events.listen(PingEvent, async () => await dispatcher!.dispatch(new PongEvent()));
-            events.listen(PongEvent, async () => await dispatcher!.dispatch(new PingEvent()));
+            events.listen(PingEvent, async () =>
+            {
+                fuse.countDelivery();
+                await dispatcher!.dispatch(new PongEvent());
+            });
+            events.listen(PongEvent, async () =>
+            {
+                fuse.countDelivery();
+                await dispatcher!.dispatch(new PingEvent());
+            });
         });
 
         const refusal = await FailureCapture.rejection(() => dispatcher!.dispatch(new PingEvent()), EventDispatchDepthExceededError);
@@ -133,6 +165,25 @@ describe("the dispatch depth guard", () => {
         ]);
         expect(refusal.message).toContain("PingEvent → PongEvent → PingEvent");
         expect(refusal.message).toContain("passed 100 levels");
+    });
+
+    test("the refusal names the end of the chain, never its start: the event that opened a long chain has dropped out of it", async () => {
+        const fuse = new CycleFuse();
+        let dispatcher: EventDispatcher | null = null;
+
+        dispatcher = TestEventDispatcher.build(createTestServiceContainer(), (events) =>
+        {
+            events.listen(OpeningEvent, async () => await dispatcher!.dispatch(new PingEvent()));
+            events.listen(PingEvent, async () =>
+            {
+                fuse.countDelivery();
+                await dispatcher!.dispatch(new PingEvent());
+            });
+        });
+
+        const refusal = await FailureCapture.rejection(() => dispatcher!.dispatch(new OpeningEvent()), EventDispatchDepthExceededError);
+
+        expect(refusal.recentEventNames).toEqual(Array.from({ length: 9 }, () => "PingEvent"));
     });
 
     test("the chain lives in one storage on globalThis under its Symbol.for key, so a dispatch through another copy of the framework sees it", async () => {
@@ -168,6 +219,7 @@ describe("the dispatch depth guard", () => {
 
     describe("what nests, and what does not", () => {
         test("releases, declared deliveries and publications made inside a listener all nest, so a cycle through them stops too", async () => {
+            const fuse = new CycleFuse();
             let delivery: CommittedEventDelivery | null = null;
             let dispatcher: EventDispatcher | null = null;
 
@@ -175,7 +227,11 @@ describe("the dispatch depth guard", () => {
             // → (declared) PongEvent → (dispatched) PingEvent → …
             dispatcher = TestEventDispatcher.build(createTestServiceContainer(), (events) =>
             {
-                events.listen(PingEvent, async () => await delivery!.releaseDomainEvent(new StockReserved()));
+                events.listen(PingEvent, async () =>
+                {
+                    fuse.countDelivery();
+                    await delivery!.releaseDomainEvent(new StockReserved());
+                });
                 events.publish(StockReserved, StockReservedEvent);
                 events.listen(StockReservedEvent, async () => await delivery!.deliverDeclared(new PongEvent()));
                 events.listen(PongEvent, async () => await dispatcher!.dispatch(new PingEvent()));

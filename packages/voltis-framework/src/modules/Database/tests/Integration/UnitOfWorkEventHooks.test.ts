@@ -5,8 +5,6 @@ import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommi
 import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
 import { EventDeliveryFailedError } from "@voltis/modules/Events/Errors/EventDeliveryFailedError";
 import { DispatchChain } from "@voltis/modules/Events/Internal/DispatchChain";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
@@ -18,7 +16,7 @@ import {
     BasketRepository,
 } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
 import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, errorsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
@@ -75,23 +73,10 @@ function bindWorld(registerListeners: (events: EventRegistrar) => void, afterCom
     return { database: database, transport: transport };
 }
 
-/** Every statement the fake has run but its reads, by its leading words. */
-function statementsSentBy(database: FakeOrmDatabase): readonly string[]
-{
-    return database.statements()
-        .map((statement) => statement.text)
-        .filter((statementText) => statementText.startsWith("select ") === false)
-        .map((statementText) => statementText.split(" ").slice(0, 3).join(" ").replaceAll('"', ""));
-}
-
 /** The failed hooks logged so far: their position and the failure's message. */
 async function failedHooksLogged(transport: CapturingTransport): Promise<readonly { readonly hookPosition: number; readonly error: string }[]>
 {
-    await log().flush();
-
-    return transport.records()
-        .filter((record) => record.level === LogLevel.ERROR)
-        .map((record) => record.context as { readonly hookPosition: number; readonly error: string });
+    return (await errorsCapturedBy(transport)).map((logged) => logged.context as { readonly hookPosition: number; readonly error: string });
 }
 
 /** A listener closure that throws `message`. */
@@ -405,7 +390,7 @@ describe("a delivery from a commit outside any request scope, once the transacti
         expect(failure.hookPosition).toBe(2);
         expect(failure.cause).toBeInstanceOf(EventDeliveryFailedError);
         expect(((failure.cause as Error).cause as Error).message).toBe("mailer unreachable");
-        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "commit"]);
         expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
     });
 
@@ -446,7 +431,7 @@ describe("a delivery from a commit outside any request scope, once the transacti
         expect(otherFailures).toEqual([]);
         expect(failedHook!.hookPosition).toBe(1);
         expect(failedHook!.error).toContain("the report could not be built");
-        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "commit"]);
         expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
     });
 });
@@ -461,7 +446,7 @@ describe("a listener that commits", () => {
 
             notes.stage(notes.make({ body: `basket ${String(event.getAggregateId())} renamed ${event.label}` }));
             await boundDatabases.at(-1)!.engine.commit();
-            outcomes.push(`committed in a transaction: ${String(statementsSentBy(boundDatabases.at(-1)!).includes("begin"))}`);
+            outcomes.push(`committed in a transaction: ${String(boundDatabases.at(-1)!.nonReadStatementsByLeadingWords().includes("begin"))}`);
         });
     }
 
@@ -479,7 +464,7 @@ describe("a listener that commits", () => {
             await database.engine.commit();
         });
 
-        expect(statementsSentBy(database)).toEqual(["update baskets set", "insert into audit_notes"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["update baskets set", "insert into audit_notes"]);
         expect(outcomes).toEqual(["committed in a transaction: false"]);
         expect(database.insertedRowsSoFar().map((row) => row.cells.get("body"))).toEqual(["basket 1 renamed monthly"]);
     });
@@ -502,7 +487,7 @@ describe("a listener that commits", () => {
             });
         });
 
-        expect(statementsSentBy(database)).toEqual([
+        expect(database.nonReadStatementsByLeadingWords()).toEqual([
             "begin",
             "savepoint voltis_savepoint_1",
             "update baskets set",
@@ -518,6 +503,13 @@ describe("a listener that commits", () => {
         const { database, transport } = bindWorld((events) => events.listen(BasketRenamed, async () =>
         {
             deliveries += 1;
+
+            // Fails a cycle the guard misses, which would otherwise never
+            // yield to the runner's timeout and hang the whole run.
+            if (deliveries > DispatchChain.MAXIMUM_DISPATCH_DEPTH * 2)
+            {
+                throw new Error("the cycle ran past the depth limit: nothing stopped it");
+            }
 
             const repository = new BasketRepository();
             const basket = await repository.findOrFail(1);

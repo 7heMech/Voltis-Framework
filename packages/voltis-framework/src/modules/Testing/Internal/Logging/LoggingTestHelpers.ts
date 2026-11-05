@@ -38,6 +38,12 @@ export function ensureTestLoggerBootstrapped(): Logger
     }
 }
 
+/** One record a {@link CapturingTransport} captured, by what a test asserts on. */
+export type CapturedLogEntry = {
+    readonly message: string;
+    readonly context: unknown;
+};
+
 /**
  * In-memory transport that captures every record it receives. Pass a fresh
  * instance into {@link installCapturingLogger} when a test needs to assert
@@ -130,6 +136,27 @@ export function installCapturingLogger(): {
 export async function flushTestLogger(): Promise<void>
 {
     await log().flush();
+}
+
+/** The warnings `transport` has captured once the logger flushes, by message and context. */
+export async function warningsCapturedBy(transport: CapturingTransport): Promise<readonly CapturedLogEntry[]>
+{
+    return await capturedAtLevel(transport, LogLevel.WARN);
+}
+
+/** The errors `transport` has captured once the logger flushes, by message and context. */
+export async function errorsCapturedBy(transport: CapturingTransport): Promise<readonly CapturedLogEntry[]>
+{
+    return await capturedAtLevel(transport, LogLevel.ERROR);
+}
+
+async function capturedAtLevel(transport: CapturingTransport, level: LogLevel): Promise<readonly CapturedLogEntry[]>
+{
+    await flushTestLogger();
+
+    return transport.records()
+        .filter((record) => record.level === level)
+        .map((record) => ({ message: record.message, context: record.context }));
 }
 
 /**

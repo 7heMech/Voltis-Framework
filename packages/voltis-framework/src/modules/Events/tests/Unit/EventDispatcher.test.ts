@@ -245,6 +245,35 @@ describe("EventDispatcher", () => {
             expect(log.entries).toEqual(["welcome 3"]);
         });
 
+        test("a subscriber's asynchronous handler is awaited before the next listener runs", async () => {
+            const log = new DeliveryLog();
+
+            class AccountNotifications extends Subscriber
+            {
+                public static subscribe(events: SubscriptionRegistrar<AccountNotifications>): void
+                {
+                    events.on(UserRegisteredEvent, async (_notifications, event) =>
+                    {
+                        await Bun.sleep(5);
+                        log.entries.push(`subscriber ${event.userId}`);
+                    });
+                }
+            }
+
+            const dispatcher = readyDispatcher(createTestServiceContainer(), (events) =>
+            {
+                events.subscribe(AccountNotifications);
+                events.listen(UserRegisteredEvent, () =>
+                {
+                    log.entries.push("closure");
+                });
+            });
+
+            await dispatcher.dispatch(new UserRegisteredEvent(3));
+
+            expect(log.entries).toEqual(["subscriber 3", "closure"]);
+        });
+
         test("a released domain event reaches its own listeners, then its publication builds the application event and delivers it to that event's listeners", async () => {
             const container = createTestServiceContainer();
             const log = new DeliveryLog();
@@ -634,6 +663,24 @@ describe("EventDispatcher", () => {
             // The closure was the suite module's second registration.
             expect(closureFailure.listenerDescription).toBe("The closure the test suite registered (registration 2)");
             expect(subscriberFailure.listenerDescription).toBe("AccountNotifications's handler for UserRegisteredEvent");
+        });
+
+        test("a published event's listener failing on a commit path is named, with the published event, never the publication that delivered it", async () => {
+            const listenerFailure = new Error("the published event's listener broke");
+            const { delivery } = readyDelivery(createTestServiceContainer(), (events) =>
+            {
+                events.publish(OrderPlaced, OrderPlacedEvent);
+                events.listen(OrderPlacedEvent, () =>
+                {
+                    throw listenerFailure;
+                });
+            });
+
+            const failure = await FailureCapture.rejection(() => delivery.releaseDomainEvent(new OrderPlaced("A-1")), EventDeliveryFailedError);
+
+            expect(failure.eventName).toBe("OrderPlacedEvent");
+            expect(failure.listenerDescription).toBe("The closure the test suite registered (registration 2)");
+            expect(failure.cause).toBe(listenerFailure);
         });
 
         test("a listener that throws something other than an Error is described by its type, never by its value", async () => {

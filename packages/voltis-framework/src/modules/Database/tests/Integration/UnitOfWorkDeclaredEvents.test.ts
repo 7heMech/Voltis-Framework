@@ -10,8 +10,6 @@ import { db } from "@voltis/modules/Database/Helpers/db";
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
 import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
@@ -22,7 +20,7 @@ import {
     BasketRepository,
 } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
 import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
@@ -82,7 +80,7 @@ function bindWorld(registerMoreListeners?: (events: EventRegistrar) => void, opt
     loggerRestorers.push(restore);
 
     let database: FakeOrmDatabase | null = null;
-    const recorder = new EventRecorder({ observe: () => `after ${statementsSentBy(database!).join(", ") || "nothing"}` });
+    const recorder = new EventRecorder({ observe: () => `after ${database!.nonReadStatementsByLeadingWords().join(", ") || "nothing"}` });
 
     database = FakeOrmDatabase.bind({
         ...options,
@@ -103,35 +101,42 @@ function bindWorld(registerMoreListeners?: (events: EventRegistrar) => void, opt
     return { database: database, recorder: recorder, transport: transport };
 }
 
-/** Every statement the fake has run but its reads, by its leading words. */
-function statementsSentBy(database: FakeOrmDatabase): readonly string[]
+/**
+ * Starts `leftRunningWork` inside a transaction that does not await it,
+ * settles the transaction as `settledOutcome`, and only then lets the
+ * work run, in the scope of a transaction that has ended. Resolves or
+ * rejects as the work does.
+ */
+async function runWorkLeftRunningByTransaction(
+    database: FakeOrmDatabase,
+    settledOutcome: "committed" | "rolled back",
+    leftRunningWork: () => Promise<void>
+): Promise<void>
 {
-    return database.statements()
-        .map((statement) => statement.text)
-        .filter((statementText) => statementText.startsWith("select ") === false)
-        .map((statementText) => statementText.split(" ").slice(0, 3).join(" ").replaceAll('"', ""));
+    const leftRunning = Promise.withResolvers<void>();
+    let work: Promise<void> = Promise.resolve();
+
+    await Promise.allSettled([database.engine.transactional(async () =>
+    {
+        work = leftRunning.promise.then(leftRunningWork);
+
+        if (settledOutcome === "rolled back")
+        {
+            throw new RangeError("the work fails");
+        }
+    })]);
+
+    leftRunning.resolve();
+    await work;
 }
 
 /** The event counts the lost-commit warnings logged so far report as dropped. */
 async function droppedEventCountsLogged(transport: CapturingTransport): Promise<readonly number[]>
 {
-    await log().flush();
-
-    return transport.records()
-        .filter((record) => record.level === LogLevel.WARN)
-        .map((record) => record.context as { readonly droppedEventCount?: number })
+    return (await warningsCapturedBy(transport))
+        .map((warning) => warning.context as { readonly droppedEventCount?: number })
         .filter((context) => context.droppedEventCount !== undefined)
         .map((context) => context.droppedEventCount!);
-}
-
-/** Every warning logged so far. */
-async function warningsLogged(transport: CapturingTransport): Promise<readonly string[]>
-{
-    await log().flush();
-
-    return transport.records()
-        .filter((record) => record.level === LogLevel.WARN)
-        .map((record) => record.message);
 }
 
 /** The names the reports delivered carry, in order. */
@@ -290,7 +295,7 @@ describe("commit({ events }) delivers its events once the commit stands, in each
             await database.engine.commit({
                 events: () =>
                 {
-                    calls.push({ frame: RequestScope.currentFrame(), statements: statementsSentBy(database) });
+                    calls.push({ frame: RequestScope.currentFrame(), statements: database.nonReadStatementsByLeadingWords() });
 
                     return [new ReportSentEvent("after the write")];
                 },
@@ -335,7 +340,7 @@ describe("commit({ events }) delivers its events once the commit stands, in each
             basket.addItem(2);
             basket.rename("monthly");
             repository.stage(basket);
-            database.failNextStatementContaining("commit", new ConnectionLostError("the fake database", "the connection dropped"));
+            database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
             await FailureCapture.rejection(
                 async () => await database.engine.commit({ events: [new ReportSentEvent("one"), new ReportSentEvent("two")] }),
                 ConnectionLostError
@@ -343,7 +348,7 @@ describe("commit({ events }) delivers its events once the commit stands, in each
 
             basket.addItem(4);
             repository.stage(basket);
-            database.failNextStatementContaining("commit", new ConnectionLostError("the fake database", "the connection dropped"));
+            database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
             await FailureCapture.rejection(async () => await database.engine.commit({
                 events: () =>
                 {
@@ -470,7 +475,7 @@ describe("what a commit or a transaction refuses to declare, before any SQL", ()
             }, { events: () => [new BasketRenamed("forged")] }), DomainEventDispatchError);
         });
 
-        expect(statementsSentBy(database)).toEqual([
+        expect(database.nonReadStatementsByLeadingWords()).toEqual([
             "begin",
             "savepoint voltis_savepoint_1",
             "update baskets set",
@@ -562,7 +567,7 @@ describe("transactional(work, { events }) delivers its events after the outermos
         // after its function queued its event; that attempt's hooks go
         // with its rollback.
         expect(attemptCount).toBe(2);
-        expect(statementsSentBy(database)).toEqual(["begin", "commit", "begin", "commit"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "commit", "begin", "commit"]);
         expect(reportedBasketIds(recorder)).toEqual([2]);
     });
 });
@@ -698,9 +703,9 @@ describe("outside any request scope, inside a transaction, a commit's declared e
             await database.engine.commit();
         });
 
-        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "commit"]);
         expect(recorder.deliveries()).toEqual([]);
-        expect(await warningsLogged(transport)).toEqual([]);
+        expect((await warningsCapturedBy(transport)).map((warning) => warning.message)).toEqual([]);
     });
 
     test("a rollback drops them with the work: a listener never hears of it", async () => {
@@ -713,7 +718,7 @@ describe("outside any request scope, inside a transaction, a commit's declared e
         }), RangeError);
 
         expect(failure.message).toBe("the work fails");
-        expect(statementsSentBy(database)).toEqual(["begin", "rollback"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "rollback"]);
         expect(recorder.deliveries()).toEqual([]);
     });
 
@@ -750,7 +755,7 @@ describe("outside any request scope, inside a transaction, a commit's declared e
         }, { retries: 1 });
 
         expect(attemptCount).toBe(2);
-        expect(statementsSentBy(database)).toEqual(["begin", "commit", "begin", "commit"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "commit", "begin", "commit"]);
         expect(reportNamesDelivered(recorder)).toEqual(["attempt 2"]);
     });
 
@@ -777,7 +782,7 @@ describe("outside any request scope, inside a transaction, a commit's declared e
             await database.engine.commit({
                 events: () =>
                 {
-                    statementsAtEachCall.push(statementsSentBy(database));
+                    statementsAtEachCall.push(database.nonReadStatementsByLeadingWords());
 
                     return [new ReportSentEvent("called")];
                 },
@@ -797,7 +802,7 @@ describe("outside any request scope, inside a transaction, a commit's declared e
         }), DomainEventDispatchError);
 
         expect(refusal.message).toContain("BasketRenamed");
-        expect(statementsSentBy(database)).toEqual(["begin", "rollback"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "rollback"]);
         expect(recorder.deliveries()).toEqual([]);
     });
 
@@ -815,7 +820,7 @@ describe("outside any request scope, inside a transaction, a commit's declared e
             expect(refusal.message).toContain("this was a number");
         });
 
-        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "commit"]);
         expect(recorder.deliveries()).toEqual([]);
     });
 
@@ -925,5 +930,63 @@ describe("outside any request scope, inside a transaction, a commit's declared e
         expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent", "the archive transaction settled"]);
         expect(recorder.deliveries()[0]!.insideOpenTransaction).toBe(true);
         expect(database.statementsOn("archive").map((statement) => statement.text.split(" ")[0])).toEqual(["begin", "commit"]);
+    });
+});
+
+describe("inside a request, a commit with nothing to write, from work a settled transaction left running", () => {
+    test.each(["committed", "rolled back"] as const)("once it has %s: events declared on the commit are refused with TransactionSettledError, and never delivered", async (settledOutcome) => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const refusal = await FailureCapture.rejection(async () => await runWorkLeftRunningByTransaction(database, settledOutcome, async () =>
+            {
+                await database.engine.commit({ events: [new ReportSentEvent("too late")] });
+            }), TransactionSettledError);
+
+            expect(refusal.work).toBe("unit-of-work change");
+            expect(refusal.settledOutcome).toBe(settledOutcome);
+        });
+
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test.each(["committed", "rolled back"] as const)("once it has %s: an event a root staged before the transaction holds is refused with it too, and waits for the next commit, which releases it once", async (settledOutcome) => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.announceLabel();
+            repository.stage(basket);
+
+            const refusal = await FailureCapture.rejection(async () => await runWorkLeftRunningByTransaction(database, settledOutcome, async () =>
+            {
+                await database.engine.commit();
+            }), TransactionSettledError);
+
+            expect(refusal.settledOutcome).toBe(settledOutcome);
+            expect(recorder.deliveries()).toEqual([]);
+
+            await database.engine.commit();
+        });
+
+        expect(recorder.deliveries().map((delivery) => delivery.listenerLabel)).toEqual(["renamed"]);
+    });
+
+    test("handing on nothing, it changes nothing outside the transaction, and is not refused", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            await runWorkLeftRunningByTransaction(database, "committed", async () =>
+            {
+                await database.engine.commit();
+            });
+        });
+
+        expect(recorder.deliveries()).toEqual([]);
     });
 });

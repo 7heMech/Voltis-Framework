@@ -1,4 +1,5 @@
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -232,6 +233,12 @@ export class FakeOrmDatabase
         return new FakeOrmDatabase(options, firstKey);
     }
 
+    /** The failure a test scripts onto a statement to lose its connection. */
+    public static lostConnectionFailure(): ConnectionLostError
+    {
+        return new ConnectionLostError("the fake database", "the connection dropped");
+    }
+
     /** Shuts the manager down, idempotently, and clears both global slots. */
     public async release(): Promise<void>
     {
@@ -380,6 +387,20 @@ export class FakeOrmDatabase
             text: statement.text,
             parameters: statement.parameters,
         }));
+    }
+
+    /**
+     * Every statement but the reads, in order, by its leading three words
+     * with the identifiers unquoted: `begin`, `insert into baskets`,
+     * `update baskets set`, for a suite that asserts on the shape of a
+     * commit rather than its text.
+     */
+    public nonReadStatementsByLeadingWords(): readonly string[]
+    {
+        return this.statements()
+            .map((statement) => statement.text)
+            .filter((statementText) => statementText.startsWith("select ") === false)
+            .map((statementText) => statementText.split(" ").slice(0, 3).join(" ").replaceAll('"', ""));
     }
 
     /** The INSERT, UPDATE and DELETE statements alone, by their text. */

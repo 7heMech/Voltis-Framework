@@ -55,6 +55,29 @@ afterEach(async () =>
 });
 
 describe("FakeOrmDatabase", () => {
+    test("nonReadStatementsByLeadingWords() leaves out the reads and names each other statement by its first three words, its identifiers unquoted", async () => {
+        const database = bindDatabase();
+
+        await db().from(orders).where(orders.id.eq(1)).get();
+        await db().transaction(async (transaction) =>
+        {
+            await transaction.insert(orders).values({ reference: "R-3" }).execute();
+            await transaction.from(orders).where(orders.id.eq(2)).get();
+        });
+
+        expect(database.nonReadStatementsByLeadingWords()).toEqual(["begin", "insert into orders", "commit"]);
+    });
+
+    test("lostConnectionFailure() is the failure a lost connection raises, so a statement scripted with it loses the transaction around it as a real loss does", async () => {
+        const database = bindDatabase();
+
+        database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
+
+        const failure = await FailureCapture.rejection(async () => await db().transaction(async () => undefined), ConnectionLostError);
+
+        expect(failure.message).toContain("the connection dropped");
+    });
+
     test("registerListeners reaches the engine, so a suite hears what its commits hand on", async () => {
         class OrderReportedEvent extends ApplicationEvent {}
 

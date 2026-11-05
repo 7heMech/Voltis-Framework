@@ -4,9 +4,14 @@ import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitInte
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
+import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
+import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
 import { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { Identity } from "@voltis/modules/Domain/Identity";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
@@ -17,18 +22,18 @@ import {
     BasketRepository,
 } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
 import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * A commit releases the domain events of the aggregates it writes, once
  * its writes stand: alone, in its own transaction, or — flushed into a
  * transaction, or writing nothing inside one — at that transaction's
- * outermost COMMIT. It counts each root's events as it is planned and
- * takes at most that many, oldest first, stamping each with the root's
- * id; a root it neither wrote nor tracks keeps them. A rollback of the
+ * outermost COMMIT. It captures each root's events as it is planned and
+ * takes those the root still holds, matched by identity, oldest first,
+ * stamping each with the root's id; a root it neither wrote nor tracks
+ * keeps them. A rollback of the
  * commit puts them back, unstamped, in front of any recorded since; a
  * commit whose writes may stand without its knowing drops them, and one
  * that fails takes none.
@@ -55,7 +60,7 @@ function bindWorld(): BoundWorld
     loggerRestorers.push(restore);
 
     let database: FakeOrmDatabase | null = null;
-    const recorder = new EventRecorder({ observe: () => `after ${statementsSentBy(database!).join(", ") || "nothing"}` });
+    const recorder = new EventRecorder({ observe: () => `after ${database!.nonReadStatementsByLeadingWords().join(", ") || "nothing"}` });
 
     database = FakeOrmDatabase.bind({
         registerListeners: (events) =>
@@ -73,13 +78,51 @@ function bindWorld(): BoundWorld
     return { database: database, recorder: recorder, transport: transport };
 }
 
-/** Every statement the fake has run but its reads, by its leading words. */
-function statementsSentBy(database: FakeOrmDatabase): readonly string[]
+const tickets = table("tickets", { id: uuid().primaryKey(), label: text() });
+
+class TicketOpened extends DomainEvent {}
+
+/** An aggregate whose id the application assigns, so it has one before any commit writes it. */
+class Ticket extends AggregateRoot<string>
 {
-    return database.statements()
-        .map((statement) => statement.text)
-        .filter((statementText) => statementText.startsWith("select ") === false)
-        .map((statementText) => statementText.split(" ").slice(0, 3).join(" ").replaceAll('"', ""));
+    private constructor(identity: Identity<string>, private readonly label: string)
+    {
+        super(identity);
+    }
+
+    public static open(): Ticket
+    {
+        const ticket = new Ticket(Identity.uuid(), "open");
+
+        ticket.addDomainEvent(new TicketOpened());
+
+        return ticket;
+    }
+
+    public static reconstitute(id: string, label: string): Ticket
+    {
+        return new Ticket(Identity.of(id), label);
+    }
+
+    public getLabel(): string
+    {
+        return this.label;
+    }
+}
+
+class TicketRepository extends AggregateRepository<typeof tickets, Ticket>
+{
+    protected readonly table = tickets;
+
+    protected toDomain(row: { readonly id: string; readonly label: string }): Ticket
+    {
+        return Ticket.reconstitute(row.id, row.label);
+    }
+
+    protected toRow(ticket: Ticket): { readonly id: string; readonly label: string }
+    {
+        return { id: ticket.getId(), label: ticket.getLabel() };
+    }
 }
 
 /** What a root still holds, read by taking it, as a test may. */
@@ -92,20 +135,6 @@ function heldEventsOf(basket: Basket): readonly DomainEvent[]
 function aggregateIdsOf(recorder: EventRecorder): readonly unknown[]
 {
     return recorder.events().map((event) => (event as DomainEvent).getAggregateId());
-}
-
-async function loggedWarnings(transport: CapturingTransport): Promise<readonly { readonly message: string; readonly context: unknown }[]>
-{
-    await log().flush();
-
-    return transport.records()
-        .filter((record) => record.level === LogLevel.WARN)
-        .map((record) => ({ message: record.message, context: record.context }));
-}
-
-function connectionLoss(): ConnectionLostError
-{
-    return new ConnectionLostError("the fake database", "the connection dropped");
 }
 
 afterEach(async () =>
@@ -349,6 +378,71 @@ describe("which roots release their events", () => {
         expect(FailureCapture.thrown(() => created!.getAggregateId(), DomainEventNotReleasedError).message).toContain("BasketCreated");
     });
 
+    test("a new aggregate whose id the application assigned, removed before any commit wrote it: it has an id to stamp, yet keeps its event, unstamped", async () => {
+        const { database } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new TicketRepository();
+            const ticket = Ticket.open();
+
+            repository.stage(ticket);
+            repository.remove(ticket);
+            await database.engine.commit();
+
+            expect(database.writeStatements()).toEqual([]);
+
+            const keptEvents = ticket.pullDomainEvents();
+
+            expect(keptEvents).toHaveLength(1);
+            expect(FailureCapture.thrown(() => keptEvents[0]!.getAggregateId(), DomainEventNotReleasedError).message).toContain("TicketOpened");
+        });
+    });
+
+    test("a root whose only write a rollback undid, its removal staged beside the transaction: the next commit has nothing stored to remove, so it writes nothing, and the root keeps its event", async () => {
+        const { database } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new TicketRepository();
+            const ticket = Ticket.open();
+            const flushed = Promise.withResolvers<void>();
+            const removalStaged = Promise.withResolvers<void>();
+
+            const [transactionOutcome] = await Promise.allSettled([
+                database.engine.transactional(async () =>
+                {
+                    repository.stage(ticket);
+                    await database.engine.commit();
+                    flushed.resolve();
+                    await removalStaged.promise;
+
+                    throw new RangeError("the work fails");
+                }),
+                flushed.promise.then(() =>
+                {
+                    // Work beside the transaction: its staging is not the
+                    // transaction's, so the rollback leaves it in place.
+                    repository.remove(ticket);
+                    removalStaged.resolve();
+                }),
+            ]);
+
+            expect(transactionOutcome.status).toBe("rejected");
+
+            const insertsSent = database.writeStatements().length;
+
+            await database.engine.commit();
+
+            expect(database.writeStatements()).toHaveLength(insertsSent);
+
+            const keptEvents = ticket.pullDomainEvents();
+
+            expect(keptEvents).toHaveLength(1);
+            expect(FailureCapture.thrown(() => keptEvents[0]!.getAggregateId(), DomainEventNotReleasedError).message).toContain("TicketOpened");
+        });
+    });
+
     test("an aggregate the commit did not take — never staged — keeps its events, unstamped", async () => {
         const { database, recorder } = bindWorld();
 
@@ -439,6 +533,35 @@ describe("a rollback puts the events back, unstamped, in front of any recorded s
         expect(aggregateIdsOf(recorder)).toEqual([1]);
     });
 
+    test("a transaction's rollback after a commit with nothing to write: the event it took goes back, unstamped, and the next commit delivers it once", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+            const announced = basket.announceLabel();
+
+            repository.stage(basket);
+
+            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                await database.engine.commit();
+
+                throw new RangeError("the work fails");
+            }), RangeError);
+
+            expect(recorder.deliveries()).toEqual([]);
+            expect(FailureCapture.thrown(() => announced.getAggregateId(), DomainEventNotReleasedError).message).toContain("BasketRenamed");
+
+            repository.stage(basket);
+            await database.engine.commit();
+        });
+
+        expect(recorder.deliveries().map((delivery) => delivery.listenerLabel)).toEqual(["renamed"]);
+        expect(aggregateIdsOf(recorder)).toEqual([1]);
+    });
+
     test("a retried transactional(): the first attempt's flush gives its event back, and the attempt that commits delivers it once", async () => {
         const { database, recorder } = bindWorld();
         let attemptCount = 0;
@@ -484,7 +607,7 @@ describe("a commit whose writes may stand without its knowing drops its events, 
             basket.rename("twice");
             basket.addItem(5);
             repository.stage(basket);
-            database.failNextStatementContaining("commit", connectionLoss());
+            database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
 
             await FailureCapture.rejection(async () => await database.engine.commit(), ConnectionLostError);
 
@@ -495,7 +618,7 @@ describe("a commit whose writes may stand without its knowing drops its events, 
         });
 
         expect(recorder.deliveries()).toEqual([]);
-        expect((await loggedWarnings(transport)).map((warning) => warning.context)).toContainEqual(
+        expect((await warningsCapturedBy(transport)).map((warning) => warning.context)).toContainEqual(
             expect.objectContaining({ droppedEventCount: 2, droppedCallbackCount: 0 })
         );
     });
@@ -510,7 +633,7 @@ describe("a commit whose writes may stand without its knowing drops its events, 
 
             basket.rename("monthly");
             repository.stage(basket);
-            database.failNextStatementContaining("update", connectionLoss());
+            database.failNextStatementContaining("update", FakeOrmDatabase.lostConnectionFailure());
 
             await FailureCapture.rejection(async () => await database.engine.commit(), ConnectionLostError);
 
@@ -518,7 +641,7 @@ describe("a commit whose writes may stand without its knowing drops its events, 
         });
 
         expect(recorder.deliveries()).toEqual([]);
-        expect((await loggedWarnings(transport)).map((warning) => warning.context)).toContainEqual(
+        expect((await warningsCapturedBy(transport)).map((warning) => warning.context)).toContainEqual(
             expect.objectContaining({ stagedWriteCount: 1, droppedEventCount: 1 })
         );
     });
@@ -569,7 +692,7 @@ describe("a commit whose writes may stand without its knowing drops its events, 
     });
 });
 
-describe("a commit takes the events it counted when it was planned, and no others", () => {
+describe("a commit takes the events it captured when it was planned, and no others", () => {
     test("an event recorded while the commit's statement runs waits for the next commit", async () => {
         const { database, recorder } = bindWorld();
         const recordedDuring: BasketRenamed[] = [];

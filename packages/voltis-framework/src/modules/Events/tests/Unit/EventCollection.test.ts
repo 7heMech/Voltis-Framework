@@ -15,7 +15,10 @@ import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/Tes
  * an event can go only if the dispatcher let go of it.
  */
 
-/** Longer than the probe's ten-second window, so a leak fails on its assertion, not on the runner's timeout. */
+/**
+ * Longer than the probe's ten-second window, so a leak fails on its
+ * assertion, not on the runner's timeout.
+ */
 const COLLECTION_TIMEOUT_MS = 20_000;
 
 class ReportGeneratedEvent extends ApplicationEvent

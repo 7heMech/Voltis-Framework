@@ -5,11 +5,9 @@ import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/Table
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -63,21 +61,6 @@ function bindDatabase(): { readonly database: FakeOrmDatabase; readonly transpor
     return { database: database, transport: transport };
 }
 
-function connectionLoss(): ConnectionLostError
-{
-    return new ConnectionLostError("the fake database", "the connection dropped");
-}
-
-/** The warnings logged so far, by message and context. */
-async function loggedWarnings(transport: CapturingTransport): Promise<readonly { readonly message: string; readonly context: unknown }[]>
-{
-    await log().flush();
-
-    return transport.records()
-        .filter((record) => record.level === LogLevel.WARN)
-        .map((record) => ({ message: record.message, context: record.context }));
-}
-
 /** Every statement a case sent after its reads, by its text. */
 function writesAndTransactionsOf(database: FakeOrmDatabase): readonly string[]
 {
@@ -123,7 +106,7 @@ describe("a commit whose outcome is unknown", () => {
             {
                 ranCallbacks.push("after the lost commit");
             });
-            database.failNextStatementContaining("commit", connectionLoss());
+            database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
 
             await FailureCapture.rejection(async () => await database.engine.commit(), ConnectionLostError);
 
@@ -143,7 +126,7 @@ describe("a commit whose outcome is unknown", () => {
 
         expect(ranCallbacks).toEqual([]);
         expect(writesAndTransactionsOf(database)).toEqual(["begin", NOTE_INSERT, NOTE_INSERT, NOTE_UPDATE, "commit", NOTE_UPDATE]);
-        expect((await loggedWarnings(transport)).filter((warning) => warning.message.startsWith("commit() lost its connection"))).toEqual([{
+        expect((await warningsCapturedBy(transport)).filter((warning) => warning.message.startsWith("commit() lost its connection"))).toEqual([{
             message: "commit() lost its connection on 'primary' after its writes were sent, so whether they stand is unknown. Its 3 staged write(s) are cleared, so a retried commit() writes nothing twice; 2 inserted object(s) are tracked as stored, so one that never landed fails with StaleEntityError on its next update; 1 afterCommit callback(s) and 0 event(s) were dropped.",
             context: { connection: "primary", stagedWriteCount: 3, trackedInsertCount: 2, droppedCallbackCount: 1, droppedEventCount: 0 },
         }]);
@@ -163,7 +146,7 @@ describe("a commit whose outcome is unknown", () => {
             {
                 ranCallbacks.push("after the lost statement");
             });
-            database.failNextStatementContaining('insert into "notes"', connectionLoss());
+            database.failNextStatementContaining('insert into "notes"', FakeOrmDatabase.lostConnectionFailure());
 
             await FailureCapture.rejection(async () => await database.engine.commit(), ConnectionLostError);
 
@@ -174,7 +157,7 @@ describe("a commit whose outcome is unknown", () => {
 
         expect(ranCallbacks).toEqual([]);
         expect(writesAndTransactionsOf(database)).toEqual([NOTE_INSERT]);
-        expect((await loggedWarnings(transport)).map((warning) => warning.context)).toEqual([
+        expect((await warningsCapturedBy(transport)).map((warning) => warning.context)).toEqual([
             { connection: "primary", stagedWriteCount: 1, trackedInsertCount: 0, droppedCallbackCount: 1, droppedEventCount: 0 },
         ]);
     });
@@ -199,7 +182,7 @@ describe("a commit that certainly rolled back", () => {
             });
             // The tables are written by name, labels first, so the label's
             // INSERT has run when the note's is lost.
-            database.failNextStatementContaining('insert into "notes"', connectionLoss());
+            database.failNextStatementContaining('insert into "notes"', FakeOrmDatabase.lostConnectionFailure());
 
             await FailureCapture.rejection(async () => await database.engine.commit(), ConnectionLostError);
 
@@ -212,7 +195,7 @@ describe("a commit that certainly rolled back", () => {
 
         expect(ranCallbacks).toEqual(["after the commit that stood"]);
         expect(writesAndTransactionsOf(database)).toEqual(["begin", LABEL_INSERT, NOTE_INSERT, "begin", LABEL_INSERT, NOTE_INSERT, "commit"]);
-        expect(await loggedWarnings(transport)).toEqual([]);
+        expect(await warningsCapturedBy(transport)).toEqual([]);
     });
 
     test("a transaction whose BEGIN is lost ran no statement: nothing is applied and the staged writes stay", async () => {
@@ -224,14 +207,14 @@ describe("a commit that certainly rolled back", () => {
         {
             noteRepository.stage(noteRepository.make({ body: "first" }));
             labelRepository.stage(labelRepository.make({ name: "urgent" }));
-            database.failNextStatementContaining("begin", connectionLoss());
+            database.failNextStatementContaining("begin", FakeOrmDatabase.lostConnectionFailure());
 
             await FailureCapture.rejection(async () => await database.engine.commit(), ConnectionLostError);
             await database.engine.commit();
         });
 
         expect(writesAndTransactionsOf(database)).toEqual(["begin", "begin", LABEL_INSERT, NOTE_INSERT, "commit"]);
-        expect(await loggedWarnings(transport)).toEqual([]);
+        expect(await warningsCapturedBy(transport)).toEqual([]);
     });
 
     test("a COMMIT never sent, the driver having announced the connection's death first: nothing is applied and the staged writes stay", async () => {
@@ -258,7 +241,7 @@ describe("a commit that certainly rolled back", () => {
         });
 
         expect(writesAndTransactionsOf(database)).toEqual(["begin", LABEL_INSERT, NOTE_INSERT, "begin", LABEL_INSERT, NOTE_INSERT, "commit"]);
-        expect((await loggedWarnings(transport)).filter((warning) => warning.message.startsWith("commit() lost its connection"))).toEqual([]);
+        expect((await warningsCapturedBy(transport)).filter((warning) => warning.message.startsWith("commit() lost its connection"))).toEqual([]);
     });
 });
 
@@ -283,7 +266,7 @@ describe("an ambient transaction whose COMMIT is lost after a flush", () => {
                     ranCallbacks.push("after the transaction's COMMIT");
                 });
                 await database.engine.commit();
-                database.failNextStatementContaining("commit", connectionLoss());
+                database.failNextStatementContaining("commit", FakeOrmDatabase.lostConnectionFailure());
             }), ConnectionLostError);
 
             expect([(newNote as { id?: number }).id, database.engine.isTracked(newNote)]).toEqual([101, true]);
