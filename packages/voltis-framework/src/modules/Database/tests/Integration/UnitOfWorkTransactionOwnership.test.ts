@@ -15,7 +15,8 @@ import { TransactionScope } from "@voltis/modules/Database/Transactions/Transact
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { BasketRepository } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -153,6 +154,16 @@ async function transactionEndWarnings(transport: CapturingTransport): Promise<re
     return transport.records()
         .filter((record) => record.level === LogLevel.WARN && record.message.startsWith("The transaction on"))
         .map((record) => ({ message: record.message, context: record.context }));
+}
+
+/** The warnings for writes a rollback undid, by what a test asserts on: their context. */
+async function undoneWriteWarnings(transport: CapturingTransport): Promise<readonly unknown[]>
+{
+    const warnings = await warningsCapturedBy(transport);
+
+    return warnings
+        .filter((warning) => warning.message.includes("staged outside the transaction"))
+        .map((warning) => warning.context);
 }
 
 /** The request-end warnings written so far, by their context. */
@@ -1059,6 +1070,272 @@ describe("a staging belongs to the transaction on its object's connection", () =
         expect(ranCallbacks).toEqual([]);
         expect((await transactionEndWarnings(transport)).map((warning) => warning.context)).toEqual([
             { connection: "archive", droppedCallbackCount: 1 },
+        ]);
+    });
+});
+
+describe("a rollback that undoes a write staged outside the transaction warns, since it is not staged again", () => {
+    /** What a warning for one write on `notes` carries, on the default connection. */
+    const ONE_NOTE_WRITE = { connection: "primary", undoneWriteCount: 1, undoneWritesByTable: { notes: 1 } };
+
+    test("a retried transactional(): the attempt that rolled back warns once, naming the table and never a value, and the attempt that succeeds writes nothing", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        database.failNextStatementContaining("commit", new SerializationFailureError(
+            "could not serialize access",
+            { sqlState: "40001", sql: "commit", parameterCount: 0 }
+        ));
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+
+            await database.engine.transactional(async () =>
+            {
+                await database.engine.commit();
+            }, { retries: 1 });
+        });
+
+        const warnings = await warningsCapturedBy(transport);
+        const undoneWarnings = warnings.filter((warning) => warning.message.includes("staged outside the transaction"));
+
+        expect(undoneWarnings.map((warning) => warning.context)).toEqual([ONE_NOTE_WRITE]);
+        expect(undoneWarnings[0]!.message).toBe(
+            "A rollback on 'primary' undid 1 write staged outside the transaction, which a commit() inside it had taken. " +
+            "It is no longer staged, so a retried attempt does not write it, and nothing will until it is staged again. " +
+            "Stage writes inside transactional()'s work."
+        );
+        expect(undoneWarnings[0]!.message).not.toContain("staged before");
+        expect(database.writeStatements()).toHaveLength(1);
+    });
+
+    test.each(Object.entries(STAGING_VERBS))("%s staged before a transaction whose commit takes it, then a plain rollback: warns once, naming its table", async (_verb, { tableName, ready }) => {
+        const { database, transport } = bindNotes();
+        const world: StagingWorld = { database, notes: new NoteRepository(), softNotes: new SoftNoteRepository() };
+
+        await runInTestRequestScope(async () =>
+        {
+            const stageChange = await ready(world);
+
+            stageChange();
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                await database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }));
+        });
+
+        expect(await undoneWriteWarnings(transport)).toEqual([
+            { connection: "primary", undoneWriteCount: 1, undoneWritesByTable: { [tableName]: 1 } },
+        ]);
+    });
+
+    test("a savepoint's rollback warns as well, once, while the COMMIT around it stands", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+
+            await database.engine.transactional(async () =>
+            {
+                await failureOf(database.engine.transactional(async () =>
+                {
+                    await database.engine.commit();
+
+                    throw new Error("the nested work fails");
+                }));
+            });
+        });
+
+        expect(await undoneWriteWarnings(transport)).toEqual([ONE_NOTE_WRITE]);
+    });
+
+    test("a savepoint released into a transaction that later rolls back warns once, at that rollback", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+        const warningsReadOnceReleased: (readonly unknown[])[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                await database.engine.transactional(async () =>
+                {
+                    await database.engine.commit();
+                });
+
+                warningsReadOnceReleased.push(await undoneWriteWarnings(transport));
+
+                throw new Error("the work fails after the savepoint was released");
+            }));
+        });
+
+        expect(warningsReadOnceReleased).toEqual([[]]);
+        expect(await undoneWriteWarnings(transport)).toEqual([ONE_NOTE_WRITE]);
+    });
+
+    test("two writes on two tables are counted by table, and read in the plural", async () => {
+        const { database, transport } = bindNotes();
+        const notes = new NoteRepository();
+        const softNotes = new SoftNoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            notes.stage(notes.make({ body: "first" }));
+            notes.stage(notes.make({ body: "second" }));
+            softNotes.stage(softNotes.make({ body: "third" }));
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                await database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }));
+        });
+
+        const warnings = (await warningsCapturedBy(transport)).filter((warning) => warning.message.includes("staged outside the transaction"));
+
+        expect(warnings.map((warning) => warning.context)).toEqual([
+            { connection: "primary", undoneWriteCount: 3, undoneWritesByTable: { notes: 2, soft_notes: 1 } },
+        ]);
+        expect(warnings[0]!.message).toContain("undid 3 writes staged outside the transaction");
+        expect(warnings[0]!.message).toContain("They are no longer staged, so a retried attempt does not write them, and nothing will until they are staged again.");
+    });
+
+    test("it names the connection the writes went through, which need not be the default", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new ArchivedNoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before" }));
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                await database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }, { connection: "archive" }));
+        });
+
+        expect(await undoneWriteWarnings(transport)).toEqual([
+            { connection: "archive", undoneWriteCount: 1, undoneWritesByTable: { archived_notes: 1 } },
+        ]);
+    });
+
+    test("a COMMIT that stands warns of nothing, and the write is written", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+
+            await database.engine.transactional(async () =>
+            {
+                await database.engine.commit();
+            });
+        });
+
+        expect(await undoneWriteWarnings(transport)).toEqual([]);
+        expect(database.writeStatements()).toHaveLength(1);
+    });
+
+    test("work that stages inside the transaction warns of nothing: each retried attempt stages again, and the one that commits writes", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        database.failNextStatementContaining("commit", new SerializationFailureError(
+            "could not serialize access",
+            { sqlState: "40001", sql: "commit", parameterCount: 0 }
+        ));
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                const note = await repository.findOrFail(1);
+
+                note.body = "staged inside";
+                repository.stage(note);
+                await database.engine.commit();
+            }, { retries: 1 });
+        });
+
+        expect(await undoneWriteWarnings(transport)).toEqual([]);
+        expect(database.writeStatements()).toHaveLength(2);
+    });
+
+    test("an object staged outside with nothing changed, taken beside a write made inside, warns of nothing: its rollback loses nothing", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(await repository.findOrFail(1));
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "staged inside" }));
+                await database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }));
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(await undoneWriteWarnings(transport)).toEqual([]);
+    });
+
+    test("an aggregate staged outside whose parts alone changed is a write too: its own row is untouched, but its part's INSERT is undone", async () => {
+        const { transport, restore } = installCapturingLogger();
+
+        loggerRestorers.push(restore);
+
+        const database = FakeOrmDatabase.bind()
+            .hold("baskets", [{ id: 1, label: "weekly", deleted_at: null }])
+            .hold("basket_items", []);
+
+        boundDatabases.push(database);
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.addItem(3);
+            repository.stage(basket);
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                await database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }));
+        });
+
+        expect(database.writeStatements().map((statement) => statement.split(" ").slice(0, 3).join(" "))).toEqual(['insert into "basket_items"']);
+        expect(await undoneWriteWarnings(transport)).toEqual([
+            { connection: "primary", undoneWriteCount: 1, undoneWritesByTable: { baskets: 1 } },
         ]);
     });
 });

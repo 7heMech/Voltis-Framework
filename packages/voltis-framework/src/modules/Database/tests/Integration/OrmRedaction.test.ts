@@ -1187,6 +1187,29 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return null;
         }),
     },
+    "the rollback warning for a write staged outside the transaction that a commit inside it took": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "staged outside the transaction" },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+
+            await world.database.engine.transactional(async () =>
+            {
+                await world.database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }).catch((failure: unknown) =>
+            {
+                if ((failure as Error).message !== "the work fails after its commit")
+                {
+                    throw failure;
+                }
+            });
+
+            return null;
+        }),
+    },
     "the transaction-end report of callbacks queued inside the transaction that no commit took": {
         fires: { kind: "log", level: LogLevel.WARN, phrase: "after-commit callback queued inside it that no commit() inside it took" },
         sendsPlantedValues: false,
@@ -1456,6 +1479,7 @@ const ORM_LOG_SITES: Readonly<Record<string, readonly string[]>> = {
     "UnitOfWork/TransactionEndReporter.ts": [
         "the transaction-end report of writes staged inside the transaction that no commit took",
         "the transaction-end report of callbacks queued inside the transaction that no commit took",
+        "the rollback warning for a write staged outside the transaction that a commit inside it took",
     ],
     "UnitOfWork/UnitOfWorkEngine.ts": ["the warning for a transactional() still running when its request scope ended"],
     "UnitOfWork/UnitOfWorkState.ts": ["the tracking warning past its threshold"],

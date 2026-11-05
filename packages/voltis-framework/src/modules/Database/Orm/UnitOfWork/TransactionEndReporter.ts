@@ -15,9 +15,11 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  * inside a read-only transaction are dropped the same way, but no
  * commit inside it could have taken them — a commit with writes is
  * refused there — so their warning says to stage and commit them after
- * it ends instead. A transaction that rolls back reports nothing: its
- * work was abandoned on purpose. Each warning names tables and counts,
- * never a value.
+ * it ends instead. A transaction that rolls back reports none of that:
+ * its work was abandoned on purpose. What a rollback does report is a
+ * write staged outside the transaction that a commit inside it took: it
+ * was not the abandoned work's own, and it is not staged again. Each
+ * warning names tables and counts, never a value.
  */
 export class TransactionEndReporter
 {
@@ -35,14 +37,6 @@ export class TransactionEndReporter
 
         if (droppedEntries.length > 0)
         {
-            const droppedWritesByTable: Record<string, number> = {};
-
-            for (const droppedEntry of droppedEntries)
-            {
-                const tableName = PersistedSubject.tableNameOf(droppedEntry.binding.table);
-                droppedWritesByTable[tableName] = (droppedWritesByTable[tableName] ?? 0) + 1;
-            }
-
             const remedy = isReadOnlyTransaction
                 ? `The transaction was read-only, and refuses a commit with writes: stage and commit ` +
                   `${droppedEntries.length === 1 ? "the write" : "the writes"} after it ends, or in a read-write ` +
@@ -54,7 +48,7 @@ export class TransactionEndReporter
                 `${TransactionEndReporter.countOf(droppedEntries.length, "staged write")} that no commit() inside ` +
                 `it took, so ${droppedEntries.length === 1 ? "it was" : "they were"} never written and ` +
                 `${droppedEntries.length === 1 ? "is" : "are"} dropped. ${remedy}`,
-                { connection: connectionName, droppedWriteCount: droppedEntries.length, droppedWritesByTable: droppedWritesByTable }
+                { connection: connectionName, droppedWriteCount: droppedEntries.length, droppedWritesByTable: TransactionEndReporter.countByTable(droppedEntries) }
             );
         }
 
@@ -69,6 +63,39 @@ export class TransactionEndReporter
                 { connection: connectionName, droppedCallbackCount: droppedCallbackCount }
             );
         }
+    }
+
+    /**
+     * Reports a rollback undoing writes staged outside the transaction
+     * that a commit inside it took. They are no longer staged, and a
+     * retried attempt's work stages again only what it staged itself, so
+     * the retry succeeds without writing them.
+     */
+    public static reportUndoneOutsideWrites(connectionName: string, undoneEntries: readonly StagedEntry[]): void
+    {
+        const isOneWrite = undoneEntries.length === 1;
+
+        log().channel("Database").warn(
+            `A rollback on '${connectionName}' undid ${TransactionEndReporter.countOf(undoneEntries.length, "write")} ` +
+            `staged outside the transaction, which a commit() inside it had taken. ${isOneWrite ? "It is" : "They are"} ` +
+            `no longer staged, so a retried attempt does not write ${isOneWrite ? "it" : "them"}, and nothing will ` +
+            `until ${isOneWrite ? "it is" : "they are"} staged again. Stage writes inside transactional()'s work.`,
+            { connection: connectionName, undoneWriteCount: undoneEntries.length, undoneWritesByTable: TransactionEndReporter.countByTable(undoneEntries) }
+        );
+    }
+
+    private static countByTable(entries: readonly StagedEntry[]): Record<string, number>
+    {
+        const countsByTable: Record<string, number> = {};
+
+        for (const entry of entries)
+        {
+            const tableName = PersistedSubject.tableNameOf(entry.binding.table);
+
+            countsByTable[tableName] = (countsByTable[tableName] ?? 0) + 1;
+        }
+
+        return countsByTable;
     }
 
     private static countOf(count: number, singularNoun: string): string

@@ -29,6 +29,7 @@ import type { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/Comm
 import type { DomainEventReleaser } from "@voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
+import { TransactionEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/TransactionEndReporter";
 import { TransactionHookQueue } from "@voltis/modules/Database/Orm/UnitOfWork/TransactionHookQueue";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
@@ -313,12 +314,44 @@ export class CommitExecutor
         // events.
         const journal = RollbackJournal.forTransaction(session, state);
 
+        CommitExecutor.warnWhenRollbackUndoesOutsideWrites(plan, session, journal);
         this.applier.apply(plan, executedWrites, state, journal);
 
         TransactionHookQueue.of(session).queue([
             ...state.takeAfterCommitCallbacks(callbacks),
             ...this.releaser.release(events, (root) => this.wasWrittenOrTracked(root, executedWrites), journal),
         ]);
+    }
+
+    /**
+     * A flush takes what the calling code may commit, writes staged
+     * outside its transaction among them, and those are not staged again
+     * if a rollback undoes the flush. A retried attempt's work stages
+     * again only what it staged itself, so the retry would succeed
+     * without writing them: the rollback warns. An object taken with
+     * nothing to write loses nothing by it, and is left out.
+     */
+    private static warnWhenRollbackUndoesOutsideWrites(plan: WritesCommitPlan, session: TransactionSession, journal: RollbackJournal): void
+    {
+        const writtenObjects = new Set<object>([
+            ...plan.writes.map((write) => write.stagedObject),
+            ...plan.ownedPartsRefreshes.map((refresh) => refresh.entry.trackedObject),
+        ]);
+        const outsideWrites = plan.committedEntries.filter(
+            (entry) => entry.transactionSession !== session && writtenObjects.has(entry.stagedObject)
+        );
+
+        if (outsideWrites.length === 0)
+        {
+            return;
+        }
+
+        journal.record(() =>
+        {
+            TransactionEndReporter.reportUndoneOutsideWrites(session.connectionName, outsideWrites);
+
+            return undefined;
+        });
     }
 
     private async runAlone(
