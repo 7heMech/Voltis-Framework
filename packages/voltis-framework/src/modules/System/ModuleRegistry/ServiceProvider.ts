@@ -18,9 +18,10 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
  * ## `boot()` contract
  *
  * `boot()` runs after every module has completed `register()`, so the full
- * binding graph is available. Safe to call `container.resolve()`, subscribe to
- * events, or perform any post-registration setup. Override only when needed —
- * the default implementation is a no-op.
+ * binding graph is available. Safe to call `container.resolve()` or perform any
+ * post-registration setup. Override only when needed — the default implementation
+ * is a no-op. Event listeners are not registered here: they belong in the module's
+ * `events()` hook, and registration closes before any `boot()` runs.
  */
 export abstract class ServiceProvider
 {
