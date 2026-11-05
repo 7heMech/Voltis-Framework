@@ -5,7 +5,8 @@ import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent
  * boot, to the unit of work it connects: the one path that delivers
  * domain events, and the path that delivers the events a commit or a
  * transaction declared — once the commit has stood, or at once for a
- * commit outside any request scope, which writes nothing.
+ * commit outside any request scope and any transaction, which has nothing
+ * to wait for.
  *
  * A listener that fails after a commit has stood fails after the write
  * did, so the failure is rethrown as `EventDeliveryFailedError`, naming
@@ -77,11 +78,11 @@ export class CommittedEventDelivery
 
     /**
      * Dispatches the events declared on a commit outside any request
-     * scope, at once, since it wrote nothing to wait for. Every event is
-     * checked before any is delivered, so a list holding something that
-     * is not an event, or a domain event, delivers none; then each is
-     * delivered in turn, a listener's failure rethrown as it is, since no
-     * commit has stood.
+     * scope and any transaction, at once, since it has nothing to wait
+     * for. Every event is checked before any is delivered, so a list
+     * holding something that is not an event, or a domain event, delivers
+     * none; then each is delivered in turn, a listener's failure rethrown
+     * as it is, since no commit has stood.
      */
     public async dispatchDeclaredAtOnce(events: readonly unknown[]): Promise<void>
     {

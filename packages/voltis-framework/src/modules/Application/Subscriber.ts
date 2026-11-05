@@ -51,13 +51,15 @@ export abstract class Subscriber
      * then the domain events of the aggregates it wrote are released to
      * their listeners, then the events `options.events` declares are
      * delivered: an array, or a function called once the writes stand.
-     * Outside any request scope it writes nothing and dispatches the
-     * declared events at once; once its request scope has ended, it is
-     * refused, and so it is, before any SQL, from work a transaction
-     * started and did not await, once that transaction has begun to
-     * settle, when the commit would write through that transaction's
-     * connection, or, writing nothing, hand on callbacks or events while
-     * that transaction is the innermost one the calling code runs in.
+     * Outside any request scope it writes nothing, and the declared
+     * events wait for the COMMIT of the transaction around it or, outside
+     * any transaction, are dispatched at once; once its request scope has
+     * ended, it is refused, and so it is, before any SQL, from work a
+     * transaction started and did not await, once that transaction has
+     * begun to settle, when the commit would write through that
+     * transaction's connection, or, writing nothing, hand on callbacks or
+     * events while that transaction is the innermost one the calling code
+     * runs in.
      */
     protected async commit(options?: CommitOptions): Promise<void>
     {
@@ -85,9 +87,9 @@ export abstract class Subscriber
      * object not first loaded through it — held before the attempt, or
      * loaded meanwhile by other work of the request outside it — keeps
      * the edits `work` made to it. Outside any request scope the
-     * transaction still runs: the commits inside it do nothing, and
-     * staging is refused. Once its request scope has ended, it is
-     * refused.
+     * transaction still runs: the commits inside it write nothing and
+     * hold the events declared on them for its COMMIT, and staging is
+     * refused. Once its request scope has ended, it is refused.
      */
     protected async transactional<ResultType>(
         work: () => Promise<ResultType>,

@@ -92,8 +92,9 @@ type UnitOfWorkScope =
  * a command declaring `runsInRequestScope = false`), there is no state
  * to track reads with, staging and `afterCommit()` are refused, and
  * `commit()`, `discard()` and `clear()` do nothing, since nothing can
- * have been staged, apart from `commit()` dispatching the events
- * declared on it at once. After the scope a call belongs to has ended, the
+ * have been staged, apart from `commit()` handing on the events declared
+ * on it: to the transaction around the call, or at once outside any
+ * transaction. After the scope a call belongs to has ended, the
  * commit methods, the staging verbs, tracked reads (upserts included),
  * `versionOf()` and `expectVersion()` are refused (`scope-ended`),
  * while `claim()` and `claimNewRow()` hand an object back unchanged, so
@@ -356,8 +357,9 @@ export class UnitOfWorkEngine
      * and the events `options.events` declares. A declared array holding
      * anything but an application event is refused before any SQL.
      * Outside any request scope nothing is written, and the declared
-     * events are dispatched at once, every one checked before any is
-     * delivered.
+     * events wait for the COMMIT of the transaction around the call, or,
+     * outside any transaction, are dispatched at once, every one checked
+     * before any is delivered.
      *
      * Planning, writes and memory application take turns with the other
      * commits of the transaction the calling code runs in, or, outside
@@ -378,7 +380,7 @@ export class UnitOfWorkEngine
 
         if (scope.status === "frameless")
         {
-            await this.releaser.dispatchOutsideAnyScope(declaredEvents);
+            await this.handOnOutsideAnyScope(declaredEvents);
 
             return;
         }
@@ -584,10 +586,30 @@ export class UnitOfWorkEngine
     }
 
     /**
-     * The calling code's scope. A frame whose store is disposed belongs
-     * to a request that has ended — work that outlived it — which is a
-     * different thing from running outside any request.
+     * What a commit outside any request scope hands on: only the events
+     * declared on it, since it writes nothing. Inside a transaction they
+     * wait for its COMMIT, as those of a commit with nothing to write do
+     * inside a request, so a rollback drops them with the work, and they
+     * are refused from work the transaction left running once it began to
+     * settle. Outside any transaction there is nothing to wait for, and
+     * they are dispatched at once.
      */
+    private async handOnOutsideAnyScope(declaredEvents: CommitOptions["events"]): Promise<void>
+    {
+        const surroundingSession = TransactionScope.innermostSession();
+
+        if (declaredEvents === undefined || surroundingSession === null)
+        {
+            await this.releaser.dispatchOutsideAnyScope(declaredEvents);
+
+            return;
+        }
+
+        this.releaser.requireDeclarable(declaredEvents);
+        UnitOfWorkState.requireUnsettledTransaction(surroundingSession);
+        TransactionHookQueue.of(surroundingSession).queue(this.releaser.declaredEventHooksFor(declaredEvents));
+    }
+
     /**
      * Refuses, from inside the transaction, work that would start in or
      * return into an ended request scope, which rolls the transaction, or
@@ -668,6 +690,11 @@ export class UnitOfWorkEngine
         return session;
     }
 
+    /**
+     * The calling code's scope. A frame whose store is disposed belongs
+     * to a request that has ended — work that outlived it — which is a
+     * different thing from running outside any request.
+     */
     private resolveScope(): UnitOfWorkScope
     {
         const frame = RequestScope.currentFrame();

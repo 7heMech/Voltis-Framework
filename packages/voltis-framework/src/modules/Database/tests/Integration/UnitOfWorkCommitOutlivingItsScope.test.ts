@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
@@ -840,6 +841,28 @@ describe("a transaction whose COMMIT is in flight when the request scope settlin
         expectScopeEndedRefusal(failure, "transactional()");
         expect(callbackRan).toBe(false);
         expect((await loggedWarnings(transport))[0]!.context).toEqual({ connection: "primary", droppedHookCount: 1 });
+    });
+
+    test("a commit from work the request ran outside its frame: the events declared on it are dropped and counted with the rest, never delivered", async () => {
+        const recorder = new EventRecorder();
+        const { database, transport } = bindDatabase({
+            registerListeners: (events) => events.listen(BasketReportedEvent, recorder.listenerFor("reported")),
+        });
+
+        const failure = await commitOutlivingItsRequest(database, "commit", async () => await database.engine.transactional(async () =>
+        {
+            await RequestScope.runOutside(async () =>
+            {
+                await database.engine.commit({ events: [new BasketReportedEvent(1)] });
+            });
+        }));
+
+        expectScopeEndedRefusal(failure, "transactional()");
+        expect(recorder.deliveries()).toEqual([]);
+        expect(await loggedWarnings(transport)).toEqual([{
+            message: droppedHooksWarning(1),
+            context: { connection: "primary", droppedHookCount: 1 },
+        }]);
     });
 
     test("no hook queued: the call is still refused and warned of, its writes standing", async () => {

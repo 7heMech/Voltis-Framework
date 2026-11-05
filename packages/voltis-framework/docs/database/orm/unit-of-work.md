@@ -440,8 +440,8 @@ The unit of work belongs to the calling code's request scope, so code that runs 
 | A tracked read — a finder, a query finisher that hands back rows, `load()`, `chunk()`, an upsert | Tracks nothing: a read hands back plain objects that cannot be staged | Refused before it sends anything; one whose scope ends mid-statement is refused once its rows are back |
 | `stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()` | Refused (`no-scope`) | Refused (`scope-ended`) |
 | `afterCommit()`, `versionOf()`, `expectVersion()` | Refused (`no-scope`) | Refused (`scope-ended`) |
-| `commit()`, `discard()`, `clear()` | Do nothing: nothing can have been staged | Refused (`scope-ended`) |
-| `transactional()` | Runs a plain transaction, inside which `commit()` does nothing and staging is refused | Refused (`scope-ended`) |
+| `commit()`, `discard()`, `clear()` | Do nothing, since nothing can have been staged, apart from `commit()` handing on the events declared on it: at once, or, inside a transaction, after its COMMIT | Refused (`scope-ended`) |
+| `transactional()` | Runs a plain transaction, inside which `commit()` writes nothing and holds the events declared on it for the COMMIT, and staging is refused | Refused (`scope-ended`) |
 
 Each refusal is [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror), naming the call; a repository query's `count()` and `exists()` track nothing, so neither is refused. Outside a scope means a module's `boot()`, the `serve` process, a command declaring `runsInRequestScope = false`, or a unit test that opened none; the `no-scope` message points at `container.runInScope(...)`, which opens a scope of its own ([Where state lives](./where-state-lives.md)). After a scope has ended means a promise or a timer that outlived its request:
 

@@ -350,11 +350,11 @@ The commit methods work on the calling code's request scope. Code can also run o
 
 | Method | Outside any request scope | After its scope has ended |
 |---|---|---|
-| `commit()` | Writes nothing, and dispatches the events declared on it at once. | Refused. |
+| `commit()` | Writes nothing. The events declared on it wait for the COMMIT of the transaction around the call or, outside any transaction, are dispatched at once. | Refused. |
 | `discard()` | Does nothing. | Refused. |
 | `clear()` | Does nothing. | Refused. |
 | `afterCommit()` | Refused (`no-scope`), since no commit would ever run the callback. | Refused. |
-| `transactional()` | Runs its transaction: the commits inside it do nothing, staging inside it is refused (`no-scope`), and its `afterCommit` option still runs after the COMMIT. | Refused. |
+| `transactional()` | Runs its transaction: the commits inside it write nothing and hold the events declared on them for the COMMIT, staging inside it is refused (`no-scope`), and its `afterCommit` option still runs after the COMMIT. | Refused. |
 
 Each refusal is a [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror), with the call as its `operation`. Outside a scope its `reason` is `'no-scope'`, and its message points to the way to run such work in a scope of its own:
 
@@ -368,7 +368,7 @@ After the scope has ended, its `reason` is `'scope-ended'`:
 commit() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
 ```
 
-`commit()`, `discard()` and `clear()` do nothing outside a scope even with nothing booted — a `commit()` only dispatches the events declared on it, every one checked before any is delivered, and with nothing booted does nothing at all — which is what lets a handler be tested on its own (below). `transactional()` opens a transaction in a scope and outside one, so it needs the Database module booted: with nothing booted it throws `GlobalServiceNotBoundError` from `voltis/container`, naming the unit of work.
+`commit()`, `discard()` and `clear()` do nothing outside a scope even with nothing booted — a `commit()` only hands on the events declared on it, and with nothing booted does nothing at all — which is what lets a handler be tested on its own (below). `transactional()` opens a transaction in a scope and outside one, so it needs the Database module booted: with nothing booted it throws `GlobalServiceNotBoundError` from `voltis/container`, naming the unit of work.
 
 ---
 

@@ -5,6 +5,8 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { db } from "@voltis/modules/Database/Helpers/db";
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
 import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
@@ -26,6 +28,7 @@ import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/R
 import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
+import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -38,7 +41,9 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * database assigned is set. A rollback drops them; a commit whose
  * outcome is unknown drops them uncalled; a domain event or a non-event
  * in an array is refused before any SQL. Outside any request scope
- * nothing is written, and the events are dispatched at once.
+ * nothing is written: the events wait for the COMMIT of the transaction
+ * around the call, as they do inside a request, and outside any
+ * transaction are dispatched at once.
  */
 
 class ReportSentEvent extends ApplicationEvent
@@ -58,13 +63,19 @@ type BoundWorld = {
     readonly transport: CapturingTransport;
 };
 
+/** The two ways code outside a request reaches a commit: the engine, and the bases' gateway. */
+const OUTSIDE_SCOPE_PATHS: readonly (readonly [string, (database: FakeOrmDatabase, options: CommitOptions) => Promise<void>])[] = [
+    ["the engine", async (database, options) => await database.engine.commit(options)],
+    ["the bases' gateway", async (_database, options) => await UnitOfWorkGateway.commit(options)],
+];
+
 /**
  * A fake holding basket 1 ("weekly"), whose dispatcher's listeners
  * record basket events and reports, each delivery noting the statements
  * the fake had run by then; `registerMoreListeners` adds listeners
- * after the recording ones.
+ * after the recording ones, and `options` shapes the fake.
  */
-function bindWorld(registerMoreListeners?: (events: EventRegistrar) => void): BoundWorld
+function bindWorld(registerMoreListeners?: (events: EventRegistrar) => void, options: FakeOrmDatabaseOptions = {}): BoundWorld
 {
     const { transport, restore } = installCapturingLogger();
 
@@ -74,6 +85,7 @@ function bindWorld(registerMoreListeners?: (events: EventRegistrar) => void): Bo
     const recorder = new EventRecorder({ observe: () => `after ${statementsSentBy(database!).join(", ") || "nothing"}` });
 
     database = FakeOrmDatabase.bind({
+        ...options,
         registerListeners: (events) =>
         {
             events.listen(BasketCreated, recorder.listenerFor("created"));
@@ -110,6 +122,24 @@ async function droppedEventCountsLogged(transport: CapturingTransport): Promise<
         .map((record) => record.context as { readonly droppedEventCount?: number })
         .filter((context) => context.droppedEventCount !== undefined)
         .map((context) => context.droppedEventCount!);
+}
+
+/** Every warning logged so far. */
+async function warningsLogged(transport: CapturingTransport): Promise<readonly string[]>
+{
+    await log().flush();
+
+    return transport.records()
+        .filter((record) => record.level === LogLevel.WARN)
+        .map((record) => record.message);
+}
+
+/** The names the reports delivered carry, in order. */
+function reportNamesDelivered(recorder: EventRecorder): readonly string[]
+{
+    return recorder.events()
+        .filter((event): event is ReportSentEvent => event instanceof ReportSentEvent)
+        .map((event) => event.reportName);
 }
 
 /** The basket ids the reports delivered carry, in order. */
@@ -537,13 +567,7 @@ describe("transactional(work, { events }) delivers its events after the outermos
     });
 });
 
-describe("outside any request scope a commit writes nothing, and dispatches its declared events at once, every one checked before any is delivered", () => {
-    /** The two ways code outside a request reaches a commit: the engine, and the bases' gateway. */
-    const OUTSIDE_SCOPE_PATHS: readonly (readonly [string, (database: FakeOrmDatabase, options: CommitOptions) => Promise<void>])[] = [
-        ["the engine", async (database, options) => await database.engine.commit(options)],
-        ["the bases' gateway", async (_database, options) => await UnitOfWorkGateway.commit(options)],
-    ];
-
+describe("outside any request scope and any transaction a commit writes nothing, and dispatches its declared events at once, every one checked before any is delivered", () => {
     test.each(OUTSIDE_SCOPE_PATHS)("through %s: an array and a function's list reach the unit of work's listeners, outside any scope, with nothing written", async (_, commitOutsideAnyScope) => {
         const { database, recorder } = bindWorld();
 
@@ -621,5 +645,285 @@ describe("outside any request scope a commit writes nothing, and dispatches its 
 
         expect(failure.message).toBe("the report could not be built");
         expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test("once a transaction has settled and the calling code has left it, there is nothing to wait for: delivered before the commit returns", async () => {
+        const { database, recorder } = bindWorld();
+
+        await database.engine.transactional(async () => "done");
+        await database.engine.commit({ events: [new ReportSentEvent("after the transaction")] });
+        recorder.note("the commit returned");
+
+        expect(recorder.timeline()).toEqual(["sent: ReportSentEvent", "the commit returned"]);
+    });
+});
+
+describe("outside any request scope, inside a transaction, a commit's declared events wait for the COMMIT, as inside a request", () => {
+    test.each(OUTSIDE_SCOPE_PATHS)("through %s: an array and a function's list are delivered after the COMMIT, outside any scope, and the commits return first", async (_, commitOutsideAnyScope) => {
+        const { database, recorder } = bindWorld();
+
+        await database.engine.transactional(async () =>
+        {
+            await commitOutsideAnyScope(database, { events: [new ReportSentEvent("array")] });
+            await commitOutsideAnyScope(database, { events: () => [new ReportSentEvent("function")] });
+            recorder.note("the commits returned");
+        });
+
+        expect(recorder.timeline()).toEqual(["the commits returned", "sent: ReportSentEvent", "sent: ReportSentEvent"]);
+        expect(reportNamesDelivered(recorder)).toEqual(["array", "function"]);
+        expect(recorder.deliveries().map((delivery) => [delivery.observation, delivery.insideOpenTransaction, delivery.frame])).toEqual([
+            ["after begin, commit", false, null],
+            ["after begin, commit", false, null],
+        ]);
+    });
+
+    test("a Database-layer transaction holds them as well", async () => {
+        const { database, recorder } = bindWorld();
+
+        await db().transaction(async () =>
+        {
+            await database.engine.commit({ events: [new ReportSentEvent("held")] });
+            recorder.note("the commit returned");
+        });
+
+        expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
+        expect(recorder.deliveries()[0]!.observation).toBe("after begin, commit");
+    });
+
+    test("a commit declaring nothing sends nothing, and queues nothing", async () => {
+        const { database, recorder, transport } = bindWorld();
+
+        await database.engine.transactional(async () =>
+        {
+            await database.engine.commit();
+        });
+
+        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(recorder.deliveries()).toEqual([]);
+        expect(await warningsLogged(transport)).toEqual([]);
+    });
+
+    test("a rollback drops them with the work: a listener never hears of it", async () => {
+        const { database, recorder } = bindWorld();
+
+        const failure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({ events: [new ReportSentEvent("rolled back")] });
+            throw new RangeError("the work fails");
+        }), RangeError);
+
+        expect(failure.message).toBe("the work fails");
+        expect(statementsSentBy(database)).toEqual(["begin", "rollback"]);
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test("a savepoint's rollback drops those declared inside it, and the COMMIT delivers the rest", async () => {
+        const { database, recorder } = bindWorld();
+
+        await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({ events: [new ReportSentEvent("before the savepoint")] });
+            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                await database.engine.commit({ events: [new ReportSentEvent("rolled back")] });
+                throw new Error("the savepoint rolls back");
+            }));
+            await database.engine.commit({ events: [new ReportSentEvent("after the savepoint")] });
+        });
+
+        expect(reportNamesDelivered(recorder)).toEqual(["before the savepoint", "after the savepoint"]);
+    });
+
+    test("a retried transaction delivers only what its committing attempt declared", async () => {
+        const { database, recorder } = bindWorld();
+        let attemptCount = 0;
+
+        database.failNextStatementContaining("commit", new SerializationFailureError(
+            "could not serialize access",
+            { sqlState: "40001", sql: "commit", parameterCount: 0 }
+        ));
+
+        await database.engine.transactional(async () =>
+        {
+            attemptCount += 1;
+            await database.engine.commit({ events: [new ReportSentEvent(`attempt ${attemptCount}`)] });
+        }, { retries: 1 });
+
+        expect(attemptCount).toBe(2);
+        expect(statementsSentBy(database)).toEqual(["begin", "commit", "begin", "commit"]);
+        expect(reportNamesDelivered(recorder)).toEqual(["attempt 2"]);
+    });
+
+    test("a declared array is read at the call: a change the caller makes before the COMMIT is not delivered", async () => {
+        const { database, recorder } = bindWorld();
+        const declared: DispatchableEvent[] = [new ReportSentEvent("declared")];
+
+        await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({ events: declared });
+            declared.push(new ReportSentEvent("added later"));
+            declared.shift();
+        });
+
+        expect(reportNamesDelivered(recorder)).toEqual(["declared"]);
+    });
+
+    test("a declared function is called once, at the commit, in the transaction, before its COMMIT", async () => {
+        const { database, recorder } = bindWorld();
+        const statementsAtEachCall: (readonly string[])[] = [];
+
+        await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({
+                events: () =>
+                {
+                    statementsAtEachCall.push(statementsSentBy(database));
+
+                    return [new ReportSentEvent("called")];
+                },
+            });
+        });
+
+        expect(statementsAtEachCall).toEqual([["begin"]]);
+        expect(reportNamesDelivered(recorder)).toEqual(["called"]);
+    });
+
+    test.each(OUTSIDE_SCOPE_PATHS)("through %s: a domain event in an array is refused at the call, naming it, and rolls back the work that lets it propagate", async (_, commitOutsideAnyScope) => {
+        const { database, recorder } = bindWorld();
+
+        const refusal = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+        {
+            await commitOutsideAnyScope(database, { events: [new ReportSentEvent("first"), new BasketRenamed("forged")] });
+        }), DomainEventDispatchError);
+
+        expect(refusal.message).toContain("BasketRenamed");
+        expect(statementsSentBy(database)).toEqual(["begin", "rollback"]);
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test("something that is not an event in an array is refused at the call, by its kind, and queues nothing for the COMMIT of work that carries on", async () => {
+        const { database, recorder } = bindWorld();
+
+        await database.engine.transactional(async () =>
+        {
+            const refusal = await FailureCapture.rejection(
+                // @ts-expect-error — a number where an event goes, as untyped code could pass one.
+                async () => await database.engine.commit({ events: [new ReportSentEvent("first"), 42] }),
+                InvalidEventError
+            );
+
+            expect(refusal.message).toContain("this was a number");
+        });
+
+        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test.each(["committed", "rolled back"] as const)("from work a transaction that %s left running: refused with TransactionSettledError, and nothing is delivered", async (settledOutcome) => {
+        const { database, recorder } = bindWorld();
+        const leftRunning = Promise.withResolvers<void>();
+        const stragglerCommits: Promise<void>[] = [];
+
+        await Promise.allSettled([database.engine.transactional(async () =>
+        {
+            stragglerCommits.push(leftRunning.promise.then(async () =>
+            {
+                await database.engine.commit({ events: [new ReportSentEvent("too late")] });
+            }));
+
+            if (settledOutcome === "rolled back")
+            {
+                throw new RangeError("the work fails");
+            }
+        })]);
+
+        leftRunning.resolve();
+
+        const refusal = await FailureCapture.rejection(async () => await stragglerCommits[0], TransactionSettledError);
+
+        expect(refusal.work).toBe("unit-of-work change");
+        expect(refusal.settledOutcome).toBe(settledOutcome);
+        expect(refusal.connectionName).toBe("primary");
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test("a commit declaring nothing, from work a settled transaction left running, hands on nothing and is not refused", async () => {
+        const { database, recorder } = bindWorld();
+        const leftRunning = Promise.withResolvers<void>();
+        const stragglerCommits: Promise<void>[] = [];
+
+        await database.engine.transactional(async () =>
+        {
+            stragglerCommits.push(leftRunning.promise.then(async () =>
+            {
+                await database.engine.commit();
+            }));
+        });
+
+        leftRunning.resolve();
+
+        await stragglerCommits[0];
+
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test("work a request runs outside its frame through runOutside(): they wait for the request's COMMIT, and are delivered in the request's frame", async () => {
+        const { database, recorder } = bindWorld();
+        let requestFrame: RequestScopeFrame | null = null;
+
+        await runInTestRequestScope(async () =>
+        {
+            requestFrame = RequestScope.currentFrame();
+
+            await database.engine.transactional(async () =>
+            {
+                await RequestScope.runOutside(async () =>
+                {
+                    await database.engine.commit({ events: [new ReportSentEvent("stepped out")] });
+                });
+                recorder.note("the commit returned");
+            });
+        });
+
+        expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
+        expect(recorder.deliveries()[0]!.frame).toBe(requestFrame!);
+    });
+
+    test("regression: work a request runs outside its frame declares an event, and the request's transaction rolls back: a listener never hears of it", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                await RequestScope.runOutside(async () =>
+                {
+                    await database.engine.commit({ events: [new ReportSentEvent("stepped out")] });
+                });
+                throw new RangeError("the work fails");
+            }), RangeError);
+        });
+
+        expect(recorder.deliveries()).toEqual([]);
+    });
+
+    test("inside transactions on two connections they belong to the innermost, delivered at its COMMIT with the other still open", async () => {
+        const { database, recorder } = bindWorld(undefined, {
+            extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },
+        });
+
+        await database.engine.transactional(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await database.engine.commit({ events: [new ReportSentEvent("on archive")] });
+                recorder.note("the commit returned");
+            }, { connection: "archive" });
+            recorder.note("the archive transaction settled");
+        });
+
+        expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent", "the archive transaction settled"]);
+        expect(recorder.deliveries()[0]!.insideOpenTransaction).toBe(true);
+        expect(database.statementsOn("archive").map((statement) => statement.text.split(" ")[0])).toEqual(["begin", "commit"]);
     });
 });

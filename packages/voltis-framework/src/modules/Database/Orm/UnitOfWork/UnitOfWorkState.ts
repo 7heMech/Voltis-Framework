@@ -1303,7 +1303,7 @@ export class UnitOfWorkState
      * work, or a later one — would write what is staged, or run what is
      * queued, outside the transaction, after a rollback too.
      */
-    private static requireUnsettledTransaction(session: TransactionSession | null): TransactionSession | null
+    public static requireUnsettledTransaction(session: TransactionSession | null): TransactionSession | null
     {
         const settledOutcome = session?.settledOutcome ?? null;
 

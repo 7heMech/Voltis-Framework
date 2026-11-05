@@ -95,10 +95,10 @@ export class DomainEventReleaser
 
     /**
      * Dispatches the events declared on a commit outside any request
-     * scope, which writes nothing: an array as it is, a function called
-     * now. Every event is checked before any is delivered, so a list
-     * holding a domain event or a non-event delivers none, and a
-     * listener's failure is rethrown as it is.
+     * scope and any transaction, which has nothing to wait for: an array
+     * as it is, a function called now. Every event is checked before any
+     * is delivered, so a list holding a domain event or a non-event
+     * delivers none, and a listener's failure is rethrown as it is.
      */
     public async dispatchOutsideAnyScope(declaredEvents: CommitOptions["events"]): Promise<void>
     {
@@ -157,6 +157,42 @@ export class DomainEventReleaser
     public declaredEventHooks(declaredEvents: readonly DispatchableEvent[]): readonly TransactionHook[]
     {
         return declaredEvents.map((declaredEvent) => this.deliveryHookFor(declaredEvent));
+    }
+
+    /**
+     * The hooks for a commit's declared events. A function is called
+     * here, in the committing code's frame once any writes stand, where
+     * the objects it reads are readable and an id the database assigned
+     * is set; one that throws becomes a hook that throws, so the failure
+     * follows the after-commit failure mode, as a failed delivery does.
+     */
+    public declaredEventHooksFor(declaredEvents: CommitEventCapture["declaredEvents"]): readonly TransactionHook[]
+    {
+        if (declaredEvents === null)
+        {
+            return [];
+        }
+
+        if (typeof declaredEvents !== "function")
+        {
+            return this.declaredEventHooks(declaredEvents);
+        }
+
+        let calledEvents: readonly DispatchableEvent[];
+
+        try
+        {
+            calledEvents = [...declaredEvents()];
+        }
+        catch (declarationFailure)
+        {
+            return [async () =>
+            {
+                throw declarationFailure;
+            }];
+        }
+
+        return this.declaredEventHooks(calledEvents);
     }
 
     /**
@@ -249,42 +285,6 @@ export class DomainEventReleaser
         {
             await this.delivery.releaseDomainEvent(takenEvent);
         });
-    }
-
-    /**
-     * The hooks for a commit's declared events. A function is called
-     * here, in the committing code's frame once the writes stand, where
-     * the objects it reads are readable and an id the database assigned
-     * is set; one that throws becomes a hook that throws, so the failure
-     * follows the after-commit failure mode, as a failed delivery does.
-     */
-    private declaredEventHooksFor(declaredEvents: CommitEventCapture["declaredEvents"]): readonly TransactionHook[]
-    {
-        if (declaredEvents === null)
-        {
-            return [];
-        }
-
-        if (typeof declaredEvents !== "function")
-        {
-            return this.declaredEventHooks(declaredEvents);
-        }
-
-        let calledEvents: readonly DispatchableEvent[];
-
-        try
-        {
-            calledEvents = [...declaredEvents()];
-        }
-        catch (declarationFailure)
-        {
-            return [async () =>
-            {
-                throw declarationFailure;
-            }];
-        }
-
-        return this.declaredEventHooks(calledEvents);
     }
 
     private deliveryHookFor(declaredEvent: DispatchableEvent): TransactionHook

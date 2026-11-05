@@ -23,9 +23,11 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  * Outside any request scope, `discard()` and `clear()` do nothing and
  * `afterCommit()` is refused, without touching the slot. `commit()`
  * writes nothing there, and hands the events declared on it to the
- * engine, which dispatches them at once — every one checked before any
- * is delivered — or, with no engine bound, as in a unit test that
- * booted nothing and so has no listener, does nothing at all.
+ * engine, which holds them for the COMMIT of the transaction around the
+ * call or, outside any transaction, dispatches them at once — every one
+ * checked before any is delivered — or, with no engine bound, as in a
+ * unit test that booted nothing and so has no listener, does nothing at
+ * all.
  * `transactional()` reaches the engine wherever it runs, since it opens
  * a transaction.
  */

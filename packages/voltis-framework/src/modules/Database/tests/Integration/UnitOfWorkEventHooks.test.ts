@@ -359,6 +359,98 @@ describe("a delivery that fails once its commit has stood", () => {
     });
 });
 
+describe("a delivery from a commit outside any request scope, once the transaction around it has stood, fails as one from inside a request does", () => {
+    /** A listener of reports that fails for the report named `failingReportName` and records the rest. */
+    function reportsFailingOn(failingReportName: string, recorder: EventRecorder): (events: EventRegistrar) => void
+    {
+        return (events) => events.listen(ReportSentEvent, async (event) =>
+        {
+            if (event.reportName === failingReportName)
+            {
+                throw new Error("mailer unreachable");
+            }
+
+            await recorder.listenerFor("sent")(event);
+        });
+    }
+
+    test("under log, the failure is logged, naming the event and the cause, the commit having returned, and the events after it still run", async () => {
+        const recorder = new EventRecorder();
+        const { database, transport } = bindWorld(reportsFailingOn("breaks", recorder));
+
+        await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({ events: [new ReportSentEvent("breaks"), new ReportSentEvent("after the failure")] });
+            recorder.note("the commit returned");
+        });
+
+        const [failedHook, ...otherFailures] = await failedHooksLogged(transport);
+
+        expect(otherFailures).toEqual([]);
+        expect(failedHook!.hookPosition).toBe(1);
+        expect(failedHook!.error).toContain("failed handling ReportSentEvent after its commit had stood: Error: mailer unreachable");
+        expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
+    });
+
+    test("under throw, the transaction's call rejects with AfterCommitHookError at the hook's position, its cause the delivery failure, the COMMIT standing", async () => {
+        const recorder = new EventRecorder();
+        const { database } = bindWorld(reportsFailingOn("breaks", recorder), "throw");
+
+        const failure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({ events: [new ReportSentEvent("delivered"), new ReportSentEvent("breaks"), new ReportSentEvent("never reached")] });
+            recorder.note("the commit returned");
+        }), AfterCommitHookError);
+
+        expect(failure.hookPosition).toBe(2);
+        expect(failure.cause).toBeInstanceOf(EventDeliveryFailedError);
+        expect(((failure.cause as Error).cause as Error).message).toBe("mailer unreachable");
+        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
+    });
+
+    test("a domain event a declared function returns is refused as its hook runs, so the events before it are delivered", async () => {
+        const recorder = new EventRecorder();
+        const { database } = bindWorld((events) => events.listen(ReportSentEvent, recorder.listenerFor("sent")), "throw");
+
+        const failure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({
+                events: () => [new ReportSentEvent("delivered"), new BasketRenamed("forged")],
+            });
+        }), AfterCommitHookError);
+
+        expect(failure.hookPosition).toBe(2);
+        expect(failure.cause).toBeInstanceOf(DomainEventDispatchError);
+        expect(recorder.timeline()).toEqual(["sent: ReportSentEvent"]);
+    });
+
+    test("a declared function that throws becomes a failing hook: the commit returns, the work carries on, and the COMMIT stands", async () => {
+        const recorder = new EventRecorder();
+        const { database, transport } = bindWorld((events) => events.listen(ReportSentEvent, recorder.listenerFor("sent")));
+
+        await database.engine.transactional(async () =>
+        {
+            await database.engine.commit({
+                events: () =>
+                {
+                    throw new RangeError("the report could not be built");
+                },
+            });
+            recorder.note("the commit returned");
+            await database.engine.commit({ events: [new ReportSentEvent("carried on")] });
+        });
+
+        const [failedHook, ...otherFailures] = await failedHooksLogged(transport);
+
+        expect(otherFailures).toEqual([]);
+        expect(failedHook!.hookPosition).toBe(1);
+        expect(failedHook!.error).toContain("the report could not be built");
+        expect(statementsSentBy(database)).toEqual(["begin", "commit"]);
+        expect(recorder.timeline()).toEqual(["the commit returned", "sent: ReportSentEvent"]);
+    });
+});
+
 describe("a listener that commits", () => {
     /** A listener of `BasketRenamed` that notes the rename and commits the note. */
     function auditRenames(outcomes: string[]): (events: EventRegistrar) => void
