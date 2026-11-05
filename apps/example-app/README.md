@@ -95,10 +95,16 @@ apps/example-app/
 ├── shared/                   Cross-module primitives. Only things used by multiple modules live here.
 │   ├── SharedModule.ts       Entry point for the shared module — auto-discovered alongside feature modules
 │   ├── Application/
+│   │   ├── Events/
+│   │   │   ├── ApplicationEvent.ts   Base for application events — what other modules may listen to
+│   │   │   └── Publisher.ts          Base for publishers — declares what a module makes public
 │   │   ├── Handlers/
 │   │   │   └── Handler.ts    Base for handlers — carries out one action or answers one query
 │   │   ├── Jobs/
 │   │   │   └── Job.ts        Base class for queued/background jobs
+│   │   ├── Listeners/
+│   │   │   ├── Listener.ts   Base for listeners — reacts to one kind of event
+│   │   │   └── Subscriber.ts Base for subscribers — handles several events
 │   │   └── Services/
 │   │       └── Service.ts    Base for application services — coordination that is neither a domain rule nor an adapter
 │   ├── Domain/

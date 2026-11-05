@@ -318,6 +318,7 @@ Stage an object through the unit of work that loaded it, or find it again throug
 Because the command belongs to its caller's request:
 
 - **Its after-commit callbacks read its objects** at its caller's COMMIT, when its commit ran inside its caller's transaction, though its own scope has ended by then.
+- **Its commit's events wait for that COMMIT too,** and are delivered in its caller's frame ([Events — Where deliveries run](../../events/where-deliveries-run.md#the-scope-a-listener-runs-in)).
 - **A rollback of its caller's transaction undoes what its commit applied** — a new row's key, say — even when the command has returned, so the caller never holds a key the database does not.
 
 A command that declares `runsInRequestScope = false` runs with no scope at all, even when called in-process. It has no unit of work: its staging verbs are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`no-scope`), and its `commit()` writes nothing, handing on only the events declared on it. It is work its caller's request runs outside its scope, so it still reads its caller's objects. A throw from it meets the console's default rendering alone ([Console exception handling](../../console/exception-handling.md)).
@@ -375,3 +376,4 @@ A command that declares `runsInRequestScope = false` runs with no scope at all, 
 - [Facades and helpers](../../core-concepts/facades-and-helpers.md) — *Shared is not leaked*, the rule this page applies to the database, and the request-scope API.
 - [Table repositories](./table-repositories.md) — rows as a repository hands them out, cell by cell, with `copyOf()` for a cache.
 - [Console commands](../../console/commands.md) — calling a command from application code, and `runsInRequestScope`.
+- [Events — Where deliveries run](../../events/where-deliveries-run.md) — the scope a listener gets, and why an event carries plain values.

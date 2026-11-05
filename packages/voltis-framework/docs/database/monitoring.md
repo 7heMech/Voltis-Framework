@@ -168,13 +168,29 @@ Inside a transaction opened with `readOnly: true`, no `commit()` could have take
 The transaction on 'primary' committed with 1 staged write that no commit() inside it took, so it was never written and is dropped. The transaction was read-only, and refuses a commit with writes: stage and commit the write after it ends, or in a read-write transaction.
 ```
 
-**A commit that lost its connection** — when a `commit()` running in a transaction of its own loses its connection once every statement has run, and its COMMIT may have been sent, whether its writes stand is unknown. The unit of work then clears the commit's staged writes, tracks the objects whose INSERTs answered as stored, and drops the commit's callbacks, and warns, with `connection`, `stagedWriteCount`, `trackedInsertCount` and `droppedCallbackCount`:
+**A commit that lost its connection** — when a `commit()` running in a transaction of its own loses its connection once every statement has run, and its COMMIT may have been sent, whether its writes stand is unknown. The unit of work then clears the commit's staged writes, tracks the objects whose INSERTs answered as stored, and drops the commit's callbacks and events, and warns, with `connection`, `stagedWriteCount`, `trackedInsertCount`, `droppedCallbackCount` and `droppedEventCount`:
 
 ```
-commit() lost its connection on 'primary' after its writes were sent, so whether they stand is unknown. Its 3 staged write(s) are cleared, so a retried commit() writes nothing twice; 2 inserted object(s) are tracked as stored, so one that never landed fails with StaleEntityError on its next update; 1 afterCommit callback(s) were dropped.
+commit() lost its connection on 'primary' after its writes were sent, so whether they stand is unknown. Its 3 staged write(s) are cleared, so a retried commit() writes nothing twice; 2 inserted object(s) are tracked as stored, so one that never landed fails with StaleEntityError on its next update; 1 afterCommit callback(s) and 1 event(s) were dropped.
 ```
 
 A lone statement whose connection was lost gives the same line, tracking nothing it inserted.
+
+**A rollback that undoes a write staged outside the transaction** — a `commit()` inside a transaction writes everything staged, whoever staged it, and a rollback does not stage it again, so a retried attempt succeeds without writing it ([The unit of work — What to watch](./orm/unit-of-work.md#what-to-watch)). The rollback warns, once per flush, with `connection`, `undoneWriteCount` and `undoneWritesByTable`:
+
+```
+A rollback on 'primary' undid 1 write staged outside the transaction, which a commit() inside it had taken. It is no longer staged, so a retried attempt does not write it, and nothing will until it is staged again. Stage writes inside transactional()'s work.
+```
+
+**Work that outlived its request** — a `commit()` still running when its request scope ended warns, with `connection`, `stagedWriteCount`, `droppedCallbackCount` and `droppedEventCount`, and is refused; one still waiting for its turn sent nothing, and is refused without the warning. Its writes are named as they stand: sent and standing, sent inside the transaction around it, or never sent. `transactional()` warns the same way, with `connection` and `transactionOutcome`. And a transaction that commits after the scope settling it has ended drops the hooks the unit of work queued in it, with `connection` and `droppedHookCount`:
+
+```
+commit() on 'primary' was still running when its request scope ended. Its 1 staged write(s) were sent and stand, but nothing was applied to the request's objects, and its 0 afterCommit callback(s) and 1 event(s) were dropped. Await commit() before the handler or command returns.
+transactional() on 'primary' was still running when its request scope ended. Its transaction was rolled back, and nothing queued in it runs. Await transactional() before the handler or command returns.
+A transaction on 'primary' committed after the request scope settling it had ended. Its writes stand, but the unit of work's 2 after-commit hook(s) queued in it, its afterCommit callbacks and events, were dropped. Await the transaction before the handler or command returns.
+```
+
+**A failed delivery of an event** — a listener failing once its commit has stood is a failing hook, logged under `afterCommitHookFailure: "log"` as [above](#transaction-signals), with the listener, the event and its failure in the record's `error` field ([Events after a commit](../events/events-after-a-commit.md#when-a-delivery-fails)).
 
 **An earlier object an INSERT stops tracking** — when a commit inserts a row under a key the request had already loaded another object for, because that object's row left the database outside the unit of work, the older object stops being tracked, with `table`:
 

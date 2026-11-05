@@ -192,7 +192,7 @@ A commit picks its shape from what it writes and where it runs:
 
 | Situation | Shape |
 |---|---|
-| Nothing to write | No round trip. Waiting callbacks run now, or join the surrounding transaction, a read-only one included. |
+| Nothing to write | No round trip. Waiting callbacks and events run now, or join the surrounding transaction, a read-only one included. |
 | One statement, outside any transaction | Sent alone, with no BEGIN or COMMIT: a single statement is atomic. A multi-row INSERT is one statement while its rows number at most 65,535 divided by the columns its table declares, and a DELETE over a composite key while they number at most 65,535 divided by the key's columns; past either, the commit sends several ([Write order](#write-order)). |
 | Two or more statements, outside any transaction | Run in a transaction of their own, so they stand or fall together — a table's INSERTs, or its DELETEs over a composite key, split under the parameter limit included. The `database.transactions.defaultRetries` setting — `0` in a new app — re-runs the same statements after a deadlock or a serialisation failure. |
 | Inside a read-write transaction open on the writes' connection | A **flush**: the statements run in a savepoint scope of their own inside that transaction, and stand or fall with its COMMIT. |
@@ -409,6 +409,20 @@ Code that owns the transaction uses the `afterCommit` option; code that only sta
 
 ---
 
+## Events
+
+A commit hands on events as well as callbacks. Once its writes stand, its hooks run in a fixed order:
+
+1. the callbacks queued with `afterCommit()`;
+2. the domain events of the aggregates it wrote or tracks, in the order they were staged, each aggregate's oldest first, stamped with its id;
+3. the events declared on the call, `commit({ events })`: an array, checked before any SQL and copied as the commit is planned, or a function called once the writes stand.
+
+They follow the same rules as the callbacks. Outside any transaction they run before `commit()` resolves, under `database.transactions.afterCommitHookFailure`. Inside a transaction they join its COMMIT, and a rollback takes them back: declared events are dropped, and domain events return to their aggregates, unstamped, for the next commit. A commit whose outcome is unknown drops them: a commit that lost its connection counts them in its warning, while a mismatched answer raises `CommitIntegrityError` with no count, and a lost COMMIT of a transaction around it runs nothing queued for that COMMIT.
+
+The behaviour itself is on [Events — Domain events](../../events/domain-events.md) and [Events after a commit](../../events/events-after-a-commit.md).
+
+---
+
 ## `discard()` and `clear()`
 
 - **`discard()` drops the staged writes and the waiting callbacks** without touching the database. Tracked objects stay tracked, with the changes made to them in memory, so staging one again writes it. Inside a transaction, a rollback of the work that discarded puts back what it dropped: each write if the transaction open on its object's connection rolls back, the callbacks if the innermost transaction does.
@@ -469,18 +483,18 @@ When a commit's connection is lost, what it does depends on whether its writes c
 
 - **Lost before the commit's own COMMIT** — at BEGIN, or while its statements run — the transaction certainly rolled back: nothing is applied, nothing is cleared, and [`ConnectionLostError`](../errors.md#connectionlosterror) propagates, unretried. The writes and the callbacks stay waiting, so the next commit writes them again.
 - **A COMMIT known never to have been sent** — the connection already gone — is a certain rollback too, with the same result.
-- **A COMMIT sent and its answer lost,** after every statement ran, has an unknown outcome. Its callbacks are dropped, a warning is logged, and `ConnectionLostError` propagates. In memory:
+- **A COMMIT sent and its answer lost,** after every statement ran, has an unknown outcome. Its callbacks and events are dropped, a warning is logged, and `ConnectionLostError` propagates. In memory:
   - The commit's entries leave the staged set, so a retried `commit()` writes nothing twice.
   - Inserts whose rows came back are tracked as stored, so one that never landed fails with `StaleEntityError` on its next update.
   - Updated and removed objects stay as they were, so staging them again writes them again. That is harmless if the first write stood, except on a table with the `versionColumn` option: there the UPDATE still requires the version the object was loaded with, so if the first write stood it fails with `StaleEntityError` (`update-affected-no-row`).
   - An owner whose parts changed records both the parts it held and those it holds now, so a part it removed is deleted again when the owner is next written, harmlessly if its row is already gone.
-- **A lone statement whose connection was lost** is an unknown outcome too: its entries are cleared, its callbacks dropped and a warning logged, but nothing it inserted is tracked — so staging a new object again may insert it twice, if the first INSERT landed.
+- **A lone statement whose connection was lost** is an unknown outcome too: its entries are cleared, its callbacks and events dropped and a warning logged, but nothing it inserted is tracked — so staging a new object again may insert it twice, if the first INSERT landed.
 - **Inside a transaction**, a flush whose connection is lost dooms the transaction, which rolls back: what the work staged inside it is dropped, what earlier flushes inside it applied is undone, and what was staged before waits for the next commit. When the transaction's own COMMIT is sent and its answer lost, what the flushes inside it applied is kept, since the work may stand, and what no commit inside took is dropped and reported as for any COMMIT.
 
 An answer that does not match the plan ([`CommitIntegrityError`](../errors.md#commitintegrityerror)) is handled by where the statements ran:
 
 - **Inside a transaction** — the commit's own, or a flush's savepoint — the writes roll back and stay staged (`rolledBack: true`). A returned row that cannot be decoded there fails the commit with the decode failure itself — [`UnrepresentableNumericValueError`](../errors.md#unrepresentablenumericvalueerror), [`UnrepresentableTemporalValueError`](../errors.md#unrepresentabletemporalvalueerror) or [`ColumnDecryptionError`](../errors.md#columndecryptionerror) — rolled back the same way, its writes still staged and its callbacks waiting.
-- **A lone statement** has taken effect, or may have, and cannot be rolled back (`rolledBack: false`) — a lone INSERT whose returned row cannot be decoded among them, with the decode failure as the error's `cause`. Its entries leave the staged set and its callbacks are dropped, as a lost commit's are. Nothing is applied either way, so after a lone INSERT the object stays new, and staging it again inserts it again. Find the rows through the repository rather than staging the objects again — except for an aggregate whose part's INSERT ran alone: a read hands back the owner the request holds, still holding the part, and staging it inserts the part again. Call `clear()`, read the owner again, and stage the object that read builds.
+- **A lone statement** has taken effect, or may have, and cannot be rolled back (`rolledBack: false`) — a lone INSERT whose returned row cannot be decoded among them, with the decode failure as the error's `cause`. Its entries leave the staged set and its callbacks and events are dropped, as a lost commit's are. Nothing is applied either way, so after a lone INSERT the object stays new, and staging it again inserts it again. Find the rows through the repository rather than staging the objects again — except for an aggregate whose part's INSERT ran alone: a read hands back the owner the request holds, still holding the part, and staging it inserts the part again. Call `clear()`, read the owner again, and stage the object that read builds.
 
 The lost-COMMIT warning and the transaction-layer lines are on [Monitoring](../monitoring.md), and the transaction's own rules for a lost COMMIT on [Transactions — Commit, rollback, and the one genuine ambiguity](../transactions.md#commit-rollback-and-the-one-genuine-ambiguity).
 
@@ -567,5 +581,6 @@ The object refuses outside its request on its own as well — every read of its 
 - [Where state lives](./where-state-lives.md) — what is per request and what is process-wide, request-owned objects, `copyOf()`, in-process commands and `container.runInScope()`.
 - [Transactions](../transactions.md) — the transactions a flush writes into: savepoints, one scope at a time, hooks and the lost COMMIT.
 - [Monitoring](../monitoring.md) — the request-end report, the transaction-end warnings and the lost-commit warning, with their context fields.
+- [Events](../../events/index.md) — what a commit releases and delivers, and to whom.
 - [Working at scale](./working-at-scale.md) — how much a request holds, `chunk()` and `clear()` for long walks, the tracking warning, and what a commit costs.
 - [Errors — Unit-of-work and repository errors](../errors.md#unit-of-work-and-repository-errors) — the reference entry for every refusal on this page, with its code and fields.

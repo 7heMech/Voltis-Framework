@@ -154,7 +154,7 @@ The contract:
 - **Continue-on-error.** A throwing hook is logged (`error` level, naming the module), recorded in the report, and the remaining modules still tear down. The failure surfaces at the end as a `ShutdownStepFailedError`.
 - **Typical work:** closing client connections, flushing buffers, stopping background timers or pollers, releasing file handles.
 
-Framework modules have the same hook, run after userland's in their own reverse order. Most are explicit no-ops today — placeholders for the resources future modules will own — with the Database module's hook as the first real occupant: it drains every instantiated connection pool concurrently, sizing the drain's in-use grace to what remains of the shutdown ceiling when its turn comes — the coordinator hands every framework hook that live budget — and gives the drain its own line in the shutdown narrative (see [the shutdown drain](../database/pooling.md#the-shutdown-drain)). The one deliberate exception: the Logging module's hook never closes the logger — the coordinator owns the logger's lifecycle as the sequence's final step, because "last among module hooks" is not "last overall".
+Framework modules have the same hook, run after userland's in their own reverse order. Most are explicit no-ops today — placeholders for the resources future modules will own — with the Database module's hook as the first real occupant: it drains every instantiated connection pool concurrently, sizing the drain's in-use grace to what remains of the shutdown ceiling when its turn comes — the coordinator hands every framework hook that live budget — and gives the drain its own line in the shutdown narrative (see [the shutdown drain](../database/pooling.md#the-shutdown-drain)). The Events module's hook closes the event dispatcher, after the Database module's drain: nothing is buffered, so there is nothing to flush, and from there a dispatch is refused with [`EventDispatcherClosedError`](../events/errors.md#eventdispatcherclosederror). Your modules' hooks and `app.onShutdown(...)` callbacks may still dispatch ([Events — At shutdown](../events/where-deliveries-run.md#at-shutdown)). The one deliberate exception: the Logging module's hook never closes the logger — the coordinator owns the logger's lifecycle as the sequence's final step, because "last among module hooks" is not "last overall".
 
 ## One-off cleanup: `app.onShutdown()`
 
@@ -287,7 +287,7 @@ On a timed-out run the final line becomes `✗ Shutdown timed out after 30.0s du
 
 The honest list of what the shutdown lifecycle does not cover yet:
 
-- **No per-channel drain coordination.** Jobs, queues, and events do not exist yet; when the Job runtime lands, its worker drain will slot in as a step between app callbacks and module hooks (module `shutdown()` hooks are the seam today).
+- **No per-channel drain coordination.** Jobs and queues do not exist yet; when the Job runtime lands, its worker drain will slot in as a step between app callbacks and module hooks (module `shutdown()` hooks are the seam today).
 - **No kernel-level hooks.** `KernelDefinition` has `boot()` but deliberately no `shutdown()` — teardown belongs to module hooks and `onShutdown` callbacks for now.
 - **No readiness-probe integration.** The framework does not expose a "draining" health endpoint for load balancers to poll; orchestrator endpoint removal and the drain run independently.
 - **Cluster / multi-worker shutdown** is out of scope until the multi-worker request model lands (post-v1).

@@ -230,6 +230,8 @@ A class with no export form is not reachable by the bundler and will be absent f
 
 The ORM adds nothing to this contract. A repository is an ordinary exported class the container builds from its constructor like any other, through the compiled class registry in a bundle. The unit of work is not a container service: the framework registers no `typeName` for it, and userland registers nothing for it. A tier-2 repository's contract is bound in the module's service provider like any other contract. See [ORM — Table repositories](../database/orm/table-repositories.md) and [ORM — Aggregate repositories](../database/orm/aggregate-repositories.md).
 
+Event listener and subscriber classes join this contract, since the container resolves them at runtime with no binding naming them. One whose file does not export it fails the boot with `UnplaceableRootClassError`, in development as in a build, rather than at its first dispatch. A publisher is only read, so nothing asks it to be registered. Diagnostics name a listener or an event from the class metadata the container scanned; where none applies, a `displayName` keeps the name readable ([Events — Names in production builds](../events/errors.md#names-in-production-builds)).
+
 ---
 
 ## Dev vs prod comparison
@@ -286,6 +288,7 @@ Add these to your `package.json`:
 - [Config and env in production](./config-and-env-in-production.md) — where `config/*.ts` and `.env` files must live for a production deployment.
 - [Controllers](../core-concepts/controllers.md) — export requirements for controller definition classes.
 - [Service Container](../core-concepts/service-container.md) — how the container resolves services.
+- [Events — Registering](../events/registering.md#what-the-boot-checks) — what the boot checks of a listener class.
 - [Modules](../core-concepts/modules.md) — how modules are discovered and booted.
 - [Framework modules](../architecture/framework-modules.md) — why every framework registration needs an explicit `typeName` string literal to survive minification.
 - [Application boot](../system/application-boot.md) — the dev-scan vs compiled-artefact hydration step in the boot sequence.

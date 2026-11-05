@@ -175,6 +175,10 @@ How the scope ends decides what the unit of work reports:
 
 Each commit method, inside a scope and outside one, is taught on [The application layer](../core-concepts/application-layer.md); how a commit plans and writes is on [The unit of work](../database/orm/unit-of-work.md).
 
+## Dispatching events
+
+A command carries `dispatch()` too: `await this.dispatch(new ImportFinishedEvent(importId))` delivers the event to its listeners and resolves once every one has run, in the invocation's request scope when it has one. `await this.commit({ events: [...] })` announces it once the commit's writes stand instead. A listener's failure on a dispatch reaches the [console's exception chain](./exception-handling.md), as if the command had thrown it. See [Events](../events/index.md).
+
 ## Optional statics
 
 Beyond `signature` and `description`, a command may declare:
@@ -323,3 +327,4 @@ A command that declares `runsInRequestScope = false` is the exception: it leaves
 - [The application layer](../core-concepts/application-layer.md) — the commit methods a command shares with services, handlers, controllers and middleware.
 - [The unit of work](../database/orm/unit-of-work.md) — what a command's `commit()` writes, and the request-end report.
 - [Where state lives](../database/orm/where-state-lives.md) — a command called in-process, its caller's objects, and `container.runInScope()`.
+- [Events — Dispatching](../events/dispatching.md) — what `this.dispatch()` guarantees, and what it refuses.

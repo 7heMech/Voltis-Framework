@@ -570,7 +570,7 @@ await this.commit();                      // the stock, in a commit of its own
 
 Either way, one commit writes through one connection: aggregates whose tables are on different connections cannot share a commit, and are refused with [`CommitSpansConnectionsError`](../errors.md#commitspansconnectionserror) before any SQL.
 
-The event-driven route — the order records an event, and the stock reacts to it in a commit of its own — needs no call of its own: `Order.place()` records `OrderPlaced`, and the commit that writes the order releases it to its listeners once that commit stands ([Domain model](../../core-concepts/domain-model.md)).
+The event-driven route — the order records an event, and the stock reacts to it in a commit of its own — needs no call of its own: `Order.place()` records `OrderPlaced`, and the commit that writes the order releases it to its listeners once that commit stands ([Events — Domain events](../../events/domain-events.md)).
 
 ---
 
@@ -642,6 +642,7 @@ The example app's `Calendar` module (`apps/example-app/modules/Calendar/`) is a 
 - [Domain model](../../core-concepts/domain-model.md) — `AggregateRoot`, `Entity`, value objects, `Identity`, and `create()` beside `reconstitute()`.
 - [Application layer](../../core-concepts/application-layer.md) — handlers and services, the commit methods, and testing a handler against an in-memory contract.
 - [Module structure](../../architecture/module-structure.md) — why aggregates belong to one module, and why contracts live in the Application layer.
+- [Events — Domain events](../../events/domain-events.md) — what a commit does with the events a root records.
 - [Soft deletes](./soft-deletes.md) — `remove()`, `restore()` and `hardDelete()` on roots and parts.
 - [Optimistic locking](./optimistic-locking.md) — the `versionColumn` option on a root, `versionOf()` and `expectVersion()` on a contract, and `StaleEntityError`.
 - [Errors — `RepositoryDefinitionError`](../errors.md#repositorydefinitionerror) — the reference entry for the declaration and mapping refusals.

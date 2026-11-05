@@ -1,0 +1,145 @@
+# Where deliveries run
+
+A delivery runs inside the request or command that caused it, on its async chain. This page covers what that means in the cases where it is not obvious: which scope a listener gets, what an event should carry, work that outlives its request, listeners that commit, and boot and shutdown.
+
+---
+
+## The scope a listener runs in
+
+A listener class is resolved in the request scope of the code the delivery runs in, so it may inject request-scoped services, and shares them with the rest of that scope. Which code that is depends on how the event was delivered:
+
+| The delivery | Runs in |
+|---|---|
+| `dispatch()` | The frame of the code that dispatched |
+| After a commit, outside any transaction | The frame of the code that committed |
+| After a transaction's COMMIT | The frame of the code that settles the transaction, which is the code that opened it |
+| Outside any request scope | No frame at all |
+
+Two listeners in one scope share its request-scoped services, and two requests never do, however they interleave. A command called in-process belongs to its caller's request but has a scope of its own, so a listener dispatched from it gets the command's instances, not its caller's.
+
+**A transaction's COMMIT decides.** Work inside a transaction may run in a scope of its own, which can end before the transaction does. Its events wait for the COMMIT and run in the frame that settles it:
+
+- **An in-process command** called inside its caller's transaction: its commit's events are delivered in its caller's frame, after its caller's COMMIT.
+- **`container.runInScope()` work** inside a transaction: the same. It is a request of its own, and has ended by then, so a rollback of the transaction keeps what its commit applied to its own objects, though the writes are gone.
+
+**Outside any request scope** — a module's `boot()`, a command declaring `runsInRequestScope = false` — a request-scoped dependency is built afresh each time it is resolved, and a [request-scoped facade](../core-concepts/facades-and-helpers.md#request-scoped-facades) read throws `NoActiveRequestScopeError`. A dispatch itself is fine there.
+
+---
+
+## What an event should carry
+
+Ids and plain values. A row or an entity the ORM handed out belongs to the request that loaded it, and is refused anywhere else ([Where state lives](../database/orm/where-state-lives.md)):
+
+```typescript
+// Illustrative — inside a handler
+await this.dispatch(new OrderBookedEvent(order));            // an entity in the payload: avoid
+await this.dispatch(new OrderBookedEvent(order.getId()));    // what a listener can always read
+```
+
+Inside one request the first form works, and fails only where the frames part. A listener delivered in another request's frame meets [`RequestOwnedObjectError`](../database/errors.md#requestownedobjecterror) as it reads the entity, which is the failure a `runInScope()` commit inside a transaction would get. A listener that needs the row reads it from the id, in its own request. When a listener needs a row's values as they were, copy them into the event: `copyOf()` makes a plain copy of a row, and a value or a DTO stands in for an entity, which `copyOf()` refuses.
+
+The queued listeners to come will need the same discipline, since a queued event has to leave the process.
+
+---
+
+## After its request has ended
+
+A promise nothing awaited, or a timer set inside a handler, can outlive the request that started it. A delivery that starts once its request is over is refused, whichever way it was on its way:
+
+| What outlived its request | What happens |
+|---|---|
+| `dispatch()`, or a delivery started by a commit that stood in time | Refused with `RequestScopeEndedError`, naming the event. On the after-commit paths this is a failed delivery, under the failure mode |
+| `commit()` still running when its scope ended | Refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`scope-ended`), its events and callbacks dropped. A warning counts them, unless it was still waiting for its turn and sent nothing. Writes it sent stand, or stand or fall with the transaction around it |
+| A transaction whose COMMIT finds its scope has ended | The COMMIT stands, and the unit of work's hooks queued in it, events included, are dropped with a warning |
+
+The check runs as each event's delivery starts, not between its listeners. A request that ends while one listener runs leaves the next to run, and that listener fails only if it needs something the request held, such as a request-scoped dependency.
+
+The fix is the same in each: await the work before the handler or command returns. [The unit of work — Outside a request, and after one](../database/orm/unit-of-work.md#outside-a-request-and-after-one) has the commit's side of this.
+
+---
+
+## Work a transaction left running
+
+Work a transaction started and did not await may outlive it. Once that transaction has begun to settle, these are refused with [`TransactionSettledError`](../database/errors.md#transactionsettlederror) (`unit-of-work change`), and nothing is delivered:
+
+- **A commit that writes through that transaction's connection,** with whatever it hands on.
+- **A commit with nothing to write that would hand on events,** declared on it or held by a staged aggregate, while that transaction is the innermost one the work runs in.
+- **Outside any request scope, a commit declaring events,** while that transaction is the innermost.
+
+Let through, those events would be delivered with no transaction to stand or fall with, after a rollback too.
+
+The refusal follows the connection, so a commit that writes through another connection, which that transaction never covered, is not refused, and delivers its events once its own writes stand. Nor is a commit that hands on nothing and writes nothing, since it changes nothing. Await what a transaction's work starts before the work returns.
+
+---
+
+## Transactions on two connections
+
+A transaction belongs to one connection, and code can run inside one on each:
+
+- **A flush's events belong to the transaction on the connection it wrote through,** whichever is innermost. They wait for that COMMIT, and fall with that rollback.
+- **Events declared with nothing written name no connection,** so they belong to the innermost transaction, as an `afterCommit()` callback does. That includes the events of a staged aggregate with nothing to write.
+
+So an inner transaction's events are delivered at its COMMIT, with the outer one still open, and the outer one's rollback does not take them back:
+
+```typescript
+// Illustrative — inside a handler
+await this.transactional(async () =>
+{
+    await this.transactional(async () =>
+    {
+        this.archive.stage(archivedOrder);
+        await this.commit({ events: [new OrderArchivedEvent(orderId)] });
+    }, { connection: 'archive' });
+    // archive has committed: OrderArchivedEvent's listeners have run
+
+    this.orders.stage(order);
+    await this.commit();
+    // if this transaction rolls back, order's events go back on it; the archive's stand
+});
+```
+
+---
+
+## A listener that commits
+
+A listener may stage and commit work of its own:
+
+- **The connection has gone back to the pool before any after-commit listener runs,** so a listener's commit works on a pool of one, and a slow listener holds no connection.
+- **Its commit takes its own shape.** It runs outside the transaction that has settled, alone or in a transaction of its own, and releases its own events. Those deliveries nest, and count towards the [depth limit](./dispatching.md#the-depth-limit).
+- **With another transaction still open around it,** as for a listener of an inner connection's COMMIT, its commit flushes into that one when its writes go through that connection, and falls with it.
+- **A listener dispatched inside a transaction** runs inside it, so its commit is a flush into that transaction ([Dispatching inside a transaction](./dispatching.md#dispatching-inside-a-transaction)).
+
+---
+
+## At boot
+
+| When | A dispatch |
+|---|---|
+| A module's `register()` or `events()` hook | Refused with [`EventDispatcherNotReadyError`](./errors.md#eventdispatchernotreadyerror): the listeners are not all known yet |
+| A module's `boot()` | Reaches the listeners of every module, outside any request scope |
+| Once the server is running | Runs in the request that made it |
+
+---
+
+## At shutdown
+
+Nothing is buffered, so there is nothing to flush: every delivery runs inside the request or command that caused it, which the HTTP drain and the command's own run already wait for.
+
+The dispatcher stays open while code that may still need it runs, through these [shutdown steps](../system/shutdown.md#the-shutdown-sequence):
+
+- **`app.onShutdown(...)` callbacks** may dispatch.
+- **Your modules' `shutdown()` hooks** may dispatch.
+- **The framework modules' hooks** run in reverse order, so the Database module drains its pools first and the Events module closes the dispatcher after. A listener that needs the database cannot rely on it by then.
+
+Once the dispatcher has closed, every dispatch and delivery is refused with [`EventDispatcherClosedError`](./errors.md#eventdispatcherclosederror). A handler the drain abandoned, still running after shutdown began, meets this if it dispatches late.
+
+---
+
+## Related
+
+- [Dispatching](./dispatching.md) — what a dispatch guarantees, and the depth limit.
+- [Events after a commit](./events-after-a-commit.md) — the deliveries a commit hands on.
+- [Where state lives](../database/orm/where-state-lives.md) — request-owned objects, in-process commands and `runInScope()`.
+- [Facades and helpers — The request scope](../core-concepts/facades-and-helpers.md#the-request-scope) — frames, and what a scope's end means.
+- [Graceful shutdown](../system/shutdown.md) — the whole sequence.
+- [The unit of work](../database/orm/unit-of-work.md) — a commit's turn, and a transaction's ownership of its work.

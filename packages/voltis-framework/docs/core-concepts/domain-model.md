@@ -233,7 +233,7 @@ export class Order extends AggregateRoot<string>
 ```
 
 - **`addDomainEvent(event)`** is protected: it records an event on the aggregate. A static factory may call it on the instance it builds, as `place()` does.
-- **The commit that writes the aggregate releases its events,** once its writes stand — after the COMMIT of the transaction around it, inside one — oldest first, each stamped with the aggregate's id, to the listeners the modules register. A commit takes the events the aggregate held when it was planned, those it still holds: one recorded while it runs waits for the next commit, and one pulled meanwhile is never released. A rollback that undoes it puts them back for the next commit.
+- **The commit that writes the aggregate releases its events,** once its writes stand — after the COMMIT of the transaction around it, inside one — oldest first, each stamped with the aggregate's id, to the listeners the modules register. A rollback that undoes it puts them back for the next commit ([Events — Domain events](../events/domain-events.md)).
 - **`pullDomainEvents()`** returns the recorded events, oldest first, and clears them, so a second call returns an empty array. A pulled event is taken out of release: no listener receives it. A domain unit test reads what an aggregate recorded with it.
 - **A root refers to another module's aggregate by its id,** never the aggregate itself: an order holds its customer's id, and the customer belongs to the Accounts module. Where an aggregate lives, and why it belongs to one module, is on [Module structure](../architecture/module-structure.md).
 
@@ -358,6 +358,8 @@ placed.occurredAt.toIso();                                 // throws ConfigNotBo
 ```
 
 A released event carries the id of the aggregate that recorded it, read with `getAggregateId()`; before its commit releases it, the call throws [`DomainEventNotReleasedError`](#domaineventnotreleasederror). A stable event name, which queued listeners need, is *Not yet implemented*.
+
+This page covers the class. When a commit releases an event, what withholds it, who may listen and how a module publishes one to others are on [Events — Domain events](../events/domain-events.md) and [Publishing](../events/publishing.md).
 
 ---
 
@@ -569,6 +571,7 @@ aggregate still holds or one pulled with pullDomainEvents().
 - [Domain and Application Exceptions](./domain-exceptions.md) — `DomainException` and `AppException`: the business-rule errors the domain throws, and how they reach HTTP.
 - [Aggregate repositories](../database/orm/aggregate-repositories.md) — mapping a root and its parts to rows with `toDomain()` and `toRow()`, and how large an aggregate should be.
 - [The application layer](./application-layer.md) — the handlers and services that build domain objects, stage them and commit.
+- [Events — Domain events](../events/domain-events.md) — what happens to an event an aggregate records: its release, its listeners and what withholds them.
 - [Module structure](../architecture/module-structure.md) — where the domain layer sits in a module, and the dependency rules between layers.
 - [Where state lives](../database/orm/where-state-lives.md) — request-owned objects, singletons and caches, and handing data on with `copyOf()`.
 - [The type model](../datetime/type-model.md) — the immutable datetime primitives a value object or an entity holds instead of a `Date`.

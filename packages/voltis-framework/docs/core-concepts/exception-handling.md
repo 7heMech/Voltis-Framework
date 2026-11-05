@@ -56,6 +56,10 @@ The framework default never goes away — it remains the safety floor regardless
 - No duplicate log entries from per-controller + global + framework default all reporting the same error
 - Handlers can return `ExceptionReport.suppress()` to opt out of writing a log entry while still flipping the flag — useful when an external integration (e.g. Sentry SDK) has already taken responsibility
 
+### A listener's failure
+
+An event listener that fails during `dispatch()` has its error rethrown as it is, so it reaches this flow as if the action had thrown it, and a mapping for its class matches. A listener that fails once a commit has stood does not reach it by default: the failure is logged, wrapped in `EventDeliveryFailedError`, and the request goes on. Under the `afterCommitHookFailure: "throw"` setting the call waiting on those hooks — the `commit()`, or inside a transaction the call that opened it — rejects with `AfterCommitHookError`, which does ([Events after a commit](../events/events-after-a-commit.md#when-a-delivery-fails)).
+
 ---
 
 ## The default framework handler

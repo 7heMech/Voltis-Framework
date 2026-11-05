@@ -359,6 +359,10 @@ The example app runs both tiers. Its `Calendar` module (`apps/example-app/module
 - [Timestamps](./timestamps.md) — what a commit stamps and when, a time the object sets itself, aggregates and their parts, how commits, upserts and builder writes compare, and frozen clocks in tests.
 - [Optimistic locking](./optimistic-locking.md) — `versionColumn`, what a commit checks, `StaleEntityError` and its default 409, the `versionOf()` / `expectVersion()` round trip with an edit form, aggregates, versions over HTTP with `ETag` and `If-Match`, a version the application sets, builder writes, `int8` versions, and row locks as the alternative.
 
+**Events**
+
+- [Events](../../events/index.md) — what a commit releases and delivers once its writes stand: domain events, and the events declared on it.
+
 **Working at scale**
 
 - [Working at scale](./working-at-scale.md) — what a request holds, `chunk()` and what a walk releases, loops of your own with `clear()`, the tracking warning, what each read and each commit costs, and screens through read models and the builder.

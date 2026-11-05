@@ -617,7 +617,7 @@ export class CommitAfterMiddleware extends Middleware
 }
 ```
 
-Commit where the work is done — in the controller action, the handler or the service. The commit methods are taught in full on [The application layer](./application-layer.md).
+Commit where the work is done — in the controller action, the handler or the service. The commit methods are taught in full on [The application layer](./application-layer.md). `Middleware` also carries `dispatch()`, which announces an event ([Events — Dispatching](../events/dispatching.md)).
 
 ---
 
