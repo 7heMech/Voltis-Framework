@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { basename, join as joinPath } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
@@ -11,10 +13,13 @@ import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
  * identity over the real array. Position sequences register-vs-register (and
  * boot-vs-boot), and the shutdown pass runs the array in reverse, so it is
  * load-bearing exactly where one module's hook reads what another's produced
- * or still needs it standing — so each pin names the reason.
+ * or still needs it standing — so each pin names the reason. A position no
+ * hook depends on is left free, so adding a module moves only what it must.
  */
 
-function positionOf(moduleClass: abstract new (...args: never[]) => unknown): number
+type ModuleClass = abstract new (...args: never[]) => unknown;
+
+function positionOf(moduleClass: ModuleClass): number
 {
     return frameworkModules.findIndex((frameworkModule) => frameworkModule instanceof moduleClass);
 }
@@ -42,5 +47,29 @@ describe("the framework module array", () => {
     test("QueueFrameworkModule is the last entry, with DatabaseFrameworkModule before it — the shutdown pass reaches them first, while every other module still stands", () => {
         expect(positionOf(QueueFrameworkModule)).toBe(frameworkModules.length - 1);
         expect(positionOf(DatabaseFrameworkModule)).toBe(frameworkModules.length - 2);
+    });
+
+    test("holds an instance of every framework module in the tree — one left out would never register, boot or shut down", async () => {
+        const modulesRoot = fileURLToPath(new URL("../../../", import.meta.url));
+        const moduleFiles = [...new Bun.Glob("*/*FrameworkModule.ts").scanSync({ cwd: modulesRoot })]
+            .filter((relativePath) => relativePath !== "System/FrameworkModule.ts");
+
+        // A scan that found nothing would pass whatever the array held.
+        expect(moduleFiles).toContain("Queue/QueueFrameworkModule.ts");
+
+        const modulesLeftOut: string[] = [];
+
+        for (const relativePath of moduleFiles)
+        {
+            const moduleExports = await import(joinPath(modulesRoot, relativePath)) as Record<string, ModuleClass>;
+            const moduleClass = moduleExports[basename(relativePath, ".ts")];
+
+            if (moduleClass === undefined || positionOf(moduleClass) < 0)
+            {
+                modulesLeftOut.push(relativePath);
+            }
+        }
+
+        expect(modulesLeftOut).toEqual([]);
     });
 });
