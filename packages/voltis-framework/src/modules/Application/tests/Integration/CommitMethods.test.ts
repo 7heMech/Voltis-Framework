@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 import { Handler } from "@voltis/modules/Application/Handler";
+import { Job } from "@voltis/modules/Application/Job";
 import { Listener } from "@voltis/modules/Application/Listener";
 import { Service } from "@voltis/modules/Application/Service";
 import { Subscriber } from "@voltis/modules/Application/Subscriber";
@@ -99,6 +100,14 @@ class NoteListener extends Listener {}
 
 class NoteSubscriber extends Subscriber {}
 
+class NoteJob extends Job
+{
+    public handle(): void
+    {
+        // Exists only to instantiate the abstract base.
+    }
+}
+
 class NoteArchivedEvent extends ApplicationEvent {}
 
 class NoteRewritten extends DomainEvent {}
@@ -126,6 +135,7 @@ const BASES: readonly (readonly [string, () => UnitOfWorkMethods])[] = [
     ["Command", (): UnitOfWorkMethods => new NoteCommand() as unknown as UnitOfWorkMethods],
     ["Listener", (): UnitOfWorkMethods => new NoteListener() as unknown as UnitOfWorkMethods],
     ["Subscriber", (): UnitOfWorkMethods => new NoteSubscriber() as unknown as UnitOfWorkMethods],
+    ["Job", (): UnitOfWorkMethods => new NoteJob() as unknown as UnitOfWorkMethods],
 ];
 
 const boundDatabases: FakeOrmDatabase[] = [];

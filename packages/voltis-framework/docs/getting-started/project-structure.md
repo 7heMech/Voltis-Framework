@@ -28,7 +28,7 @@ my-app/
 | `bootstrap/App.ts` | Creates the `App` and gives it one kernel per channel. Routes are not wired here: each module registers its own. |
 | `bootstrap/HttpKernel.ts` | The HTTP channel's declarations: global middleware, the input transforms run on every request body, and the app-wide exception handler mappings ([Exception handling](../core-concepts/exception-handling.md)). |
 | `bootstrap/ConsoleKernel.ts` | The console channel's declarations: commands from outside the scanned folders, console exception handlers and command aliases ([Console](../console/index.md)). |
-| `bootstrap/JobKernel.ts` | A placeholder for the job channel. The Job runtime is *Not yet implemented*. |
+| `bootstrap/JobKernel.ts` | The job channel's kernel: how a job's failure is answered, through its exception handler mappings. |
 | `config/` | The framework's settings, one file per area — `app.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
 | `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
@@ -103,7 +103,7 @@ shared/
 
 ### The shared bases
 
-A class of each kind below extends the app's own base, never the framework's directly. Each base but `Job` is an empty subclass of its framework class, so a convention every class of that kind should share — a helper method, a default — has one home in the app. Other classes — modules, controllers, middleware, form requests, resources, exceptions and service providers — extend the framework's classes directly.
+A class of each kind below extends the app's own base, never the framework's directly. Each base is an empty subclass of its framework class, so a convention every class of that kind should share — a helper method, a default — has one home in the app. Other classes — modules, controllers, middleware, form requests, resources, exceptions and service providers — extend the framework's classes directly.
 
 | Base | Extends | What extends it |
 |---|---|---|
@@ -120,7 +120,7 @@ A class of each kind below extends the app's own base, never the framework's dir
 | `shared/Infrastructure/Persistence/TableRepository.ts` | `TableRepository` from `voltis/database` | a repository that hands out a table's rows ([Table repositories](../database/orm/table-repositories.md)) |
 | `shared/Infrastructure/Persistence/AggregateRepository.ts` | `AggregateRepository` from `voltis/database` | a repository that maps rows to aggregate roots ([Aggregate repositories](../database/orm/aggregate-repositories.md)) |
 | `shared/Interface/Commands/ConsoleCommand.ts` | `Command` from `voltis/console` | a console command |
-| `shared/Application/Jobs/Job.ts` | nothing yet | a queued job, once the Job runtime exists (*Not yet implemented*) |
+| `shared/Application/Jobs/Job.ts` | `Job` from `voltis/application` | a queued job |
 
 The repository bases take the same type parameters as the framework's and pass them on: `TableRepository<TableType, RowType>`, whose row type defaults to the table's writable row, and `AggregateRepository<TableType, RootType, PartsType>`, whose parts default to none. A class imports its base through the `@shared/*` alias:
 
@@ -183,7 +183,7 @@ Then `/` answers with a JSON body ([Key management](../console/key-management.md
 ```
 
 - **`Interface/`** holds the route and the controller: the only layer a module that answers one request needs.
-- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/`, once the Job runtime exists (*Not yet implemented*).
+- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/`.
 - **`Infrastructure/`** is empty, holding only a `.gitkeep`.
 
 The module is a starting point, not a feature: build your first module beside it, then delete it. A module of your own starts with its folder and its `<Name>Module.ts`, written by hand, since no generator writes a module (`create:module` is *Not yet implemented*). The generators then fill it in, such as `bun voltis create:controller PostController --module=Blog` or `bun voltis create:table Posts --module=Blog`: each refuses a `--module` that is not a folder under `modules/`, and with no `--module` it targets the only module there is, or, run interactively, asks which one. The [Generators](../console/generators.md) page lists every file they write.

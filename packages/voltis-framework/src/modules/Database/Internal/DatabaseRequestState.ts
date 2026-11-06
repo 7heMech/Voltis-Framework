@@ -6,8 +6,8 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
 /**
  * Per-invocation database state, resolved through the active request
  * scope's instance store — one instance per HTTP request, console
- * command invocation, or out-of-band frame, never shared across
- * concurrent work.
+ * command invocation, job attempt or out-of-band frame, never shared
+ * across concurrent work.
  *
  * It carries three concerns. The sticky read-your-writes flags: once a
  * request performs a write-routed query on a connection, that

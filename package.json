@@ -30,6 +30,7 @@
         "test:domain": "cd packages/voltis-framework && bun test ./src/modules/Domain/tests",
         "test:application": "cd packages/voltis-framework && bun test ./src/modules/Application/tests",
         "test:events": "cd packages/voltis-framework && bun test ./src/modules/Events/tests",
+        "test:job": "cd packages/voltis-framework && bun test ./src/modules/Job/tests",
         "test:internal": "cd packages/voltis-framework && bun test ./src/modules/Testing/tests",
         "test:e2e:build": "cd apps/example-app && bun run test:e2e:build",
         "test:feature:all": "cd packages/voltis-framework && bun test ./tests/Feature",

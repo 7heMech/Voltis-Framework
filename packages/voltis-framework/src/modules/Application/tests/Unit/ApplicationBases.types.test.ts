@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent, Handler, Listener, Service, Subscriber } from "@voltis/modules/Application/main";
+import { ApplicationEvent, Handler, Job, Listener, Service, Subscriber } from "@voltis/modules/Application/main";
 import { Command } from "@voltis/modules/Console/Command";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
@@ -12,7 +12,7 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
- * How the unit-of-work methods and `dispatch()` are typed on the seven
+ * How the unit-of-work methods and `dispatch()` are typed on the eight
  * bases: protected, so a class commits its own use case and announces
  * its own events, and nothing outside it can call `commit()` or
  * `dispatch()` on it; and `transactional()` carries what its work
@@ -97,6 +97,14 @@ class ReportListener extends Listener
 
 class ReportSubscriber extends Subscriber {}
 
+class ReportJob extends Job
+{
+    public handle(): void
+    {
+        // Exists only to instantiate the abstract base.
+    }
+}
+
 function protectedOutside(): void
 {
     // @ts-expect-error — commit() is protected: a class commits its own use case
@@ -111,8 +119,10 @@ function protectedOutside(): void
     void new ReportCommand().commit();
     // @ts-expect-error — on a listener
     void new ReportListener().commit();
-    // @ts-expect-error — and on a subscriber
+    // @ts-expect-error — on a subscriber
     void new ReportSubscriber().commit();
+    // @ts-expect-error — and on a job
+    void new ReportJob().commit();
     // @ts-expect-error — transactional() is protected too
     void new ReportService().transactional(async () => 1);
     // @ts-expect-error — and discard()
@@ -133,8 +143,10 @@ function protectedOutside(): void
     void new ReportCommand().dispatch(new ReportFiledEvent());
     // @ts-expect-error — on a listener
     void new ReportListener().dispatch(new ReportFiledEvent());
-    // @ts-expect-error — and on a subscriber
+    // @ts-expect-error — on a subscriber
     void new ReportSubscriber().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — and on a job
+    void new ReportJob().dispatch(new ReportFiledEvent());
 }
 
 function optionsShape(): void

@@ -1,7 +1,9 @@
-// TODO: extend Job base class from voltis/queue once the queue system exists.
-// Shared jobs live in shared/Application/Jobs/ when they coordinate work across modules.
-export abstract class Job
+import { Job as FrameworkJob } from 'voltis/application';
+
+// The app-level base for jobs: background work with its data in
+// this.payload, declaring its own handle(). Concrete jobs extend this,
+// never voltis/application's Job directly, so app-wide job conventions
+// have one home; commit(), dispatch() and their siblings come with it.
+export abstract class Job<PayloadType = null> extends FrameworkJob<PayloadType>
 {
-    // TODO: add shared queued job conventions once the framework queue module exists:
-    // queue name, delay, retries, timeout, and a run() or execute() contract.
 }

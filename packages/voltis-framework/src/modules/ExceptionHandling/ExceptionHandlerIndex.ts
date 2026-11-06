@@ -42,9 +42,9 @@ export type ExceptionHandlerIndexEntry<HandlerConstructor> = {
  * set a static `displayName` property on your handler and exception
  * classes to preserve readable diagnostics.
  *
- * Used by `GlobalExceptionResolver` for the HTTP layer today and reusable
- * by future channels (jobs, queues, CLI commands) without changes — each
- * channel constructs its own index over its own handler type.
+ * Used by each channel's resolver: `GlobalExceptionResolver` for HTTP,
+ * and the console's and jobs' own. Each channel constructs its own index
+ * over its own handler type.
  */
 export class ExceptionHandlerIndex<HandlerConstructor>
 {

@@ -1,15 +1,10 @@
 import { JobKernelDefinition } from 'voltis/job';
 
 /**
- * Userland job kernel definition.
- *
- * Placeholder until the framework's Job runtime module lands. Once it does,
- * declare job-channel exception handler mappings (and any future per-channel
- * concerns) here, mirroring how `HttpKernel` declares its middleware and
- * exception handlers.
+ * Userland job kernel definition: where job-channel concerns are declared,
+ * mirroring how `HttpKernel` declares its middleware and exception handlers.
  */
 export class JobKernel extends JobKernelDefinition
 {
-    // Add job-channel exception handlers and other per-channel concerns here
-    // once the Job runtime module is built.
+    // Declare job-channel exception handlers here, on `exceptionHandlers`.
 }

@@ -16,10 +16,10 @@ import type { Application } from "@voltis/modules/System/Application";
  *
  * Voltis distinguishes between two kinds of kernels:
  *
- *   - **Runtime kernels** (`SystemKernel`, `HttpKernel`, the future
- *     `JobKernel` and `ConsoleKernel`) live inside the framework and own the
- *     real per-channel runtime — booting modules, dispatching HTTP requests,
- *     processing queued jobs, and so on.
+ *   - **Runtime kernels** (`SystemKernel`, `HttpKernel`, `ConsoleKernel`,
+ *     `JobKernel`) live inside the framework and own the real per-channel
+ *     runtime — booting modules, dispatching HTTP requests, running queued
+ *     jobs, and so on.
  *   - **Kernel definitions** (the channel-specific subclasses
  *     `HttpKernelDefinition`, `JobKernelDefinition`, `ConsoleKernelDefinition`)
  *     are extended by userland in `bootstrap/<Channel>Kernel.ts`. They are

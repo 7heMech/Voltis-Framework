@@ -10,7 +10,7 @@ import type { ScopeFailureReason } from "@voltis/modules/Container/Types/ScopeOu
  * nobody saw fail completed.
  */
 
-const EVERY_FAILURE_REASON: readonly ScopeFailureReason[] = ["threw", "producer-failed", "disconnected", "shutdown"];
+const EVERY_FAILURE_REASON: readonly ScopeFailureReason[] = ["threw", "producer-failed", "disconnected", "timed-out", "shutdown"];
 
 describe("ScopeOutcomeRecorder", () => {
     test("a scope with no failure recorded completed", () => {

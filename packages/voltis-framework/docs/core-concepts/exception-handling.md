@@ -456,7 +456,7 @@ Where a per-controller handler is scoped to one controller, a **global handler**
 
 Global HTTP handlers extend the `HttpExceptionHandler` class from `voltis/http`. The contract is identical to `ControllerExceptionHandler` — both define `render()` and `report()` — but global handlers mount at the app level. They can live in **`shared/Interface/Exceptions/`** for cross-cutting concerns or **`modules/<Module>/Interface/Exceptions/`** for handlers tied to one module's domain — see [File layout for global handlers](#file-layout-for-global-handlers) below for guidance on choosing.
 
-> **Channel-agnostic root.** `HttpExceptionHandler` extends a channel-agnostic `ExceptionHandler<ContextType>` base from `voltis/exceptions`. Each channel has its own subclass of that base, with a render contract appropriate to the channel: the console channel's is `ConsoleExceptionHandler` from `voltis/console`, whose `render()` returns an exit code, or `null` to pass through ([Console — Exception handling](../console/exception-handling.md)). Handlers for jobs and queues are *Not yet implemented*. HTTP userland never has to think about the base directly; it extends `HttpExceptionHandler` from `voltis/http` and gets the right context and response types automatically.
+> **Channel-agnostic root.** `HttpExceptionHandler` extends a channel-agnostic `ExceptionHandler<ContextType>` base from `voltis/exceptions`. Each channel has its own subclass of that base, with a render contract appropriate to the channel: the console channel's is `ConsoleExceptionHandler` from `voltis/console`, whose `render()` returns an exit code, or `null` to pass through ([Console — Exception handling](../console/exception-handling.md)), and the job channel's is `JobExceptionHandler` from `voltis/job`, whose `render()` returns a `JobOutcome`, or `null` to pass through. HTTP userland never has to think about the base directly; it extends `HttpExceptionHandler` from `voltis/http` and gets the right context and response types automatically.
 
 ### Creating a handler
 
@@ -972,7 +972,7 @@ public override async render(error: unknown, context: Context): Promise<HttpResp
 
 ## `report()` is optional, with a sensible default
 
-`report()` is non-abstract on the channel-agnostic `ExceptionHandler<ContextType>` base, so the userland subclasses (`ControllerExceptionHandler`, `HttpExceptionHandler`, and the console channel's `ConsoleExceptionHandler`) inherit a working default. Handlers for jobs and queues are *Not yet implemented*.
+`report()` is non-abstract on the channel-agnostic `ExceptionHandler<ContextType>` base, so the userland subclasses (`ControllerExceptionHandler`, `HttpExceptionHandler`, the console channel's `ConsoleExceptionHandler` and the job channel's `JobExceptionHandler`) inherit a working default.
 
 **Default behaviour** — when you don't override `report()`:
 

@@ -198,7 +198,7 @@ Every disposal listener receives a `ScopeOutcome`, a type exported from
 // Illustrative — the shape a disposal listener receives.
 type ScopeOutcome =
     | { readonly outcome: "completed" }
-    | { readonly outcome: "failed"; readonly reason: "threw" | "producer-failed" | "disconnected" | "shutdown" };
+    | { readonly outcome: "failed"; readonly reason: "threw" | "producer-failed" | "disconnected" | "shutdown" | "timed-out" };
 ```
 
 A failure carries why the scope failed, never the error itself: the exception
@@ -235,6 +235,11 @@ How each channel records it:
 - **A console command** ends `failed` with `threw` when it threw — whether its
   own exception handler rendered the throw or the console chain did — and
   `completed` otherwise, whatever exit code it returned.
+- **An attempt at a job** ends `completed` when `handle()` returns, `failed` with
+  `threw` when it throws, `timed-out` when it passes its timeout, and `shutdown`
+  when a worker's drain interrupts it. The store is disposed as soon as the
+  attempt ends, so a job's code still running after a timeout meets the ended
+  scope.
 - **Out-of-band work** run through `container.runInScope(work)` ends
   `completed` when `work` returns and `failed` with `threw` when it throws; the
   recipe is on [Facades & Helpers](../core-concepts/facades-and-helpers.md#out-of-band-work-containerruninscope).

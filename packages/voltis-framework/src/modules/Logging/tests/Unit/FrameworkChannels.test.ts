@@ -20,7 +20,8 @@ describe("FrameworkChannels", () => {
             expect(FRAMEWORK_CHANNELS.has("Encryption")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Hashing")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Database")).toBe(true);
-            expect(FRAMEWORK_CHANNELS.size).toBe(10);
+            expect(FRAMEWORK_CHANNELS.has("Queue")).toBe(true);
+            expect(FRAMEWORK_CHANNELS.size).toBe(11);
         });
     });
 

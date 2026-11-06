@@ -37,7 +37,7 @@ Only an application event can be dispatched. A domain event reaches its listener
 
 | From | Use | Reaches |
 |---|---|---|
-| `Handler`, `Service`, `Controller`, `Middleware`, `Command`, `Listener`, `Subscriber` | `await this.dispatch(event)` | The bound dispatcher, through a `protected` method of the base |
+| `Handler`, `Service`, `Controller`, `Middleware`, `Command`, `Listener`, `Subscriber`, `Job` | `await this.dispatch(event)` | The bound dispatcher, through a `protected` method of the base |
 | Any class the container builds | An injected `EventDispatcher`: `await this.events.dispatch(event)` | The same dispatcher |
 | A route closure, or glue code with no constructor | `await Events.dispatch(event)`, or `await events().dispatch(event)` | The same dispatcher |
 

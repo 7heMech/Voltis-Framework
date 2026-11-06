@@ -41,7 +41,7 @@ modules/Orders/
     Listeners/ReserveStock.ts           ← listeners and subscribers, reacting to events
     Services/                           ← application services
     Exceptions/                         ← application-layer failures
-    Jobs/                               ← queued work, once the Job runtime exists
+    Jobs/                               ← queued work, with its exception handlers in Exceptions/
   Infrastructure/
     Persistence/
       Schema/OrdersTable.ts  OrderLinesTable.ts   ← the table() declarations

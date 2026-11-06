@@ -91,8 +91,8 @@ export const databaseConfig: DatabaseConfigShape = {
 
     /**
      * The unit of work — what repositories load and stage, and commit()
-     * writes. When an HTTP request or console command completes, it warns
-     * about staged writes that were never committed and afterCommit()
+     * writes. When an HTTP request, console command or job completes, it
+     * warns about staged writes that were never committed and afterCommit()
      * callbacks no commit took and, outside production, about tracked
      * objects that changed but were never staged.
      */
@@ -168,8 +168,9 @@ export const databaseConfig: DatabaseConfigShape = {
              * Sticky read-your-writes: once an HTTP request (or console
              * command invocation) performs a write on this connection, its
              * later read-routed queries stay on the write side — replication
-             * lag cannot lose your own writes. Ambient via the request scope;
-             * a no-op without an active frame or without a read side.
+             * lag cannot lose your own writes. A job's attempt reads from the
+             * write side from its start. Ambient via the request scope; a
+             * no-op without an active frame or without a read side.
              */
             sticky: true,
 

@@ -7,11 +7,10 @@
  * during index construction (boot time) so the misconfiguration is caught
  * long before any work is dispatched.
  *
- * Channel-agnostic: thrown for HTTP today, will be thrown for any future
- * channel (jobs, queues, CLI commands) that reuses the index. The error
- * message is intentionally generic — it does not reference a specific
- * userland file path because the index does not know which channel
- * triggered it.
+ * Channel-agnostic: thrown for every channel that builds the index (HTTP,
+ * the console and jobs). The error message is intentionally generic — it
+ * does not reference a specific userland file path because the index does
+ * not know which channel triggered it.
  *
  * Internal — not exported from any `main.ts`. Userland code never throws
  * or catches this directly.

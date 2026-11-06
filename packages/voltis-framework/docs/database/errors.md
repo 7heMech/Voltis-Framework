@@ -852,11 +852,11 @@ not a list. List handles of its own relations, such as defaultWith =
 |---|---|
 | `code` | `"database-unit-of-work-unavailable"` |
 | Fields | `reason: UnitOfWorkUnavailableReason` (a union type from `voltis/database`) — `"no-scope"` or `"scope-ended"`; `operation: UnitOfWorkOperation` (a union type from `voltis/database`) — the call that was refused, as written: one of the unit of work's own verbs (`"stage()"`, `"commit()"`, …), a repository call that reads what it recorded for an object (`"versionOf()"`, `"expectVersion()"`), or a repository read or upsert that tracks what it loads (`"find()"`, `"paginate()"`, `"firstOrCreate()"`, …) |
-| Fires when | The unit of work could not serve a call. It lives in a request scope — one per HTTP request, one per console command run. Outside any scope, staging (`stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`), `afterCommit()`, `versionOf()` and `expectVersion()` are refused (`no-scope`), while `commit()` writes nothing, any events declared on it waiting for the COMMIT of the transaction around the call or, outside any transaction, dispatched at once, every one checked before any is delivered, `discard()` and `clear()` do nothing, `transactional()` runs its work in a transaction, and reads hand back untracked objects. Once the scope a call belongs to has ended — a promise or timer that outlived its request — every call that needs the unit of work is refused (`scope-ended`), `transactional()` included: a read or an upsert that starts then is refused before it sends anything, and one whose scope ends while its statement runs is refused once its rows are back — an upsert's row has been written by then. A `commit()` whose scope ends while it runs is refused too: before any SQL when it has sent nothing, and once its statements are back otherwise, when its writes stand — or, inside a transaction, stand or fall with it. Nothing is applied to the request's objects, and its callbacks and events are dropped, which a warning counts; a commit whose connection was lost, or whose lone statement's answer did not match, keeps its own error. A `transactional()` call whose scope ends while it runs is refused as well: when its work would start in the ended scope or returns into it, which rolls its transaction back, and once a COMMIT that found the scope ended has stood, dropping the callbacks and events queued in it. `make()` is not refused there: it hands back a row no request owns, which staging then refuses. |
+| Fires when | The unit of work could not serve a call. It lives in a request scope — one per HTTP request, one per console command run, one per job attempt. Outside any scope, staging (`stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`), `afterCommit()`, `versionOf()` and `expectVersion()` are refused (`no-scope`), while `commit()` writes nothing, any events declared on it waiting for the COMMIT of the transaction around the call or, outside any transaction, dispatched at once, every one checked before any is delivered, `discard()` and `clear()` do nothing, `transactional()` runs its work in a transaction, and reads hand back untracked objects. Once the scope a call belongs to has ended — a promise or timer that outlived its request — every call that needs the unit of work is refused (`scope-ended`), `transactional()` included: a read or an upsert that starts then is refused before it sends anything, and one whose scope ends while its statement runs is refused once its rows are back — an upsert's row has been written by then. A `commit()` whose scope ends while it runs is refused too: before any SQL when it has sent nothing, and once its statements are back otherwise, when its writes stand — or, inside a transaction, stand or fall with it. Nothing is applied to the request's objects, and its callbacks and events are dropped, which a warning counts; a commit whose connection was lost, or whose lone statement's answer did not match, keeps its own error. A `transactional()` call whose scope ends while it runs is refused as well: when its work would start in the ended scope or returns into it, which rolls its transaction back, and once a COMMIT that found the scope ended has stood, dropping the callbacks and events queued in it. `make()` is not refused there: it hands back a row no request owns, which staging then refuses. |
 
 ```
 stage() needs the unit of work, which lives in a request scope, and no scope
-is active: this code runs outside any HTTP request or console command (a
+is active: this code runs outside any HTTP request, console command or job (a
 module's boot(), the serve process, or a command declaring runsInRequestScope
 = false). Run work outside a request through container.runInScope(...), which
 opens a scope of its own and ends it when the work settles.
@@ -866,12 +866,12 @@ After the scope ended:
 
 ```
 commit() ran after the request scope it belongs to had ended, or was still
-running when it ended: a promise or timer outlived the HTTP request or
-console command that started it, and that scope's unit of work is gone. Await
-the work before the handler or command returns.
+running when it ended: a promise or timer outlived the HTTP request, console
+command or job that started it, and that scope's unit of work is gone. Await
+the work before the handler, command or job returns.
 ```
 
-**Resolution:** for `no-scope`, run the work inside a request or command, or run it through `container.runInScope(...)`, which opens a scope of its own and disposes its store with the work's outcome. For `scope-ended`, await the work before the handler or command returns.
+**Resolution:** for `no-scope`, run the work inside a request or command, or run it through `container.runInScope(...)`, which opens a scope of its own and disposes its store with the work's outcome. For `scope-ended`, await the work before the handler, command or job returns.
 
 ### `CrossRequestEntityError`
 

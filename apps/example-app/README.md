@@ -74,7 +74,7 @@ apps/example-app/
 ├── bootstrap/
 │   ├── App.ts                Constructs the App and wires the per-channel kernels
 │   ├── HttpKernel.ts         HTTP-channel kernel: global middleware + exception handler mappings
-│   ├── JobKernel.ts          Job-channel kernel (placeholder until the Job runtime module lands)
+│   ├── JobKernel.ts          Job-channel kernel: exception handler mappings for jobs
 │   └── ConsoleKernel.ts      Console-channel kernel: explicit commands, exception handler mappings + aliases
 │
 ├── config/
@@ -345,7 +345,7 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 | `voltis/http`      | Framework HTTP public API            | HTTP kernel, requests, responses, `Resource` |
 | `voltis/system`    | Framework system public API          | `App` and system utilities            |
 | `voltis/console`   | Framework console public API         | `ConsoleKernelDefinition` and console types |
-| `voltis/job`       | Framework job public API             | `JobKernelDefinition` and job types         |
+| `voltis/job`       | Framework job public API             | `JobKernelDefinition`, `JobOutcome`, `Backoff`, `JobExceptionHandler` and job types |
 | `voltis/logging`   | Framework logging public API         | Logger, request logging middleware    |
 | `voltis/exceptions`| Framework exceptions public API      | `DomainException`, `AppException`, `ExceptionHandler` |
 | `voltis/database`  | Framework database public API        | `db()`, `table()`, the query builder, `InferRow`, the repository bases the shared ones extend |

@@ -269,6 +269,8 @@ The console channel has the same shape: one command invocation is the console ch
 
 A command called in-process — from an HTTP handler, another command or out-of-band work, through `app().callCommand(...)` — opens a frame of its own, with its own store, so its request-scoped services and its unit of work are its own. Its frame names its caller's as its `parentFrame`, because the command belongs to its caller's request: the state a whole request shares — the database's sticky read-your-writes flags, its refusal of a commit while a manual transaction is open on the commit's connection, and the objects the ORM hands out — spans the command and its caller ([The frame API](#the-frame-api) below; [Where state lives](../database/orm/where-state-lives.md) for the ORM's side). A command declaring `runsInRequestScope = false` stays frameless even when called in-process: it never reaches its caller's frame, though the objects its caller's ORM handed out stay usable in it ([`runOutside()`](#the-frame-api) below).
 
+The job channel opens one frame per attempt at a job, with no parent, carrying the attempt's `JobContext`, so a request-scoped facade works inside a job as it does in a request.
+
 ### The validity window — fail loud, never leak
 
 A request-scoped read has three ways to be unavailable, and each fails loud with its own error rather than quietly resolving something shared:
@@ -281,10 +283,10 @@ A request-scoped read has three ways to be unavailable, and each fails loud with
 
 ### Out-of-band work: `container.runInScope()`
 
-Scripts, scheduled tasks and warm-ups run outside any kernel-opened scope. `container.runInScope(work)` runs them in a request scope of their own, where request-scoped facades, request-scoped services and the database's repositories and unit of work behave as they do in a request:
+Scripts and warm-ups run outside any kernel-opened scope. `container.runInScope(work)` runs them in a request scope of their own, where request-scoped facades, request-scoped services and the database's repositories and unit of work behave as they do in a request:
 
 ```ts
-// Illustrative — out-of-band work, such as a scheduled task. `container` is
+// Illustrative — out-of-band work, such as a warm-up script. `container` is
 // the app's ServiceContainer, for example app().container.
 import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
 import { Visit } from '@modules/Calendar/Interface/Facades/Visit';
@@ -313,7 +315,7 @@ Cannot open a request scope on a disposed service container — the application 
 
 `RequestScope.run(frame, callback)`, from `voltis/container`, stays the low-level primitive the kernels open their frames with, and the one the [testing recipe below](#testing) uses. The caller builds the frame and owns its store, and `run()` disposes nothing: until the caller disposes the store, the frame's scope never ends — no request-end report, no sweep of what was left open — and work started inside it still finds a live scope after `run()` returns. Out-of-band work uses `runInScope()`, which does both for you.
 
-Pick the channel by who is opening the frame: **`OUT_OF_BAND`** for real work outside any kernel — scheduled tasks, warm-up scripts — which is the channel `runInScope()` opens, and **`TEST`** strictly for frames test code opens with `RequestScope.run(...)` (as in the [testing recipe below](#testing)). The two exist separately because consumers narrow behaviour on the channel string, and production work identifying as a test would misdirect any channel-conditional logic or diagnostics.
+Pick the channel by who is opening the frame: **`OUT_OF_BAND`** for real work outside any kernel — scripts, warm-ups — which is the channel `runInScope()` opens, and **`TEST`** strictly for frames test code opens with `RequestScope.run(...)` (as in the [testing recipe below](#testing)). The two exist separately because consumers narrow behaviour on the channel string, and production work identifying as a test would misdirect any channel-conditional logic or diagnostics. `HTTP`, `CONSOLE` and `JOB` are the kernels' own.
 
 ### How a scope ended — `ScopeOutcome`
 
@@ -328,7 +330,7 @@ A frame (`RequestScopeFrame`) carries the scope's store, its `channel`, its `cha
 | `RequestScope.currentFrame()` | The frame this code inherited, or `null` — a raw read that still returns a frame whose scope has ended. |
 | `RequestScope.hasActiveFrame()` | Whether this code runs inside a **live** scope: a frame is present and its store has not been disposed. |
 | `RequestScope.requireFrame()` | The inherited frame, throwing `NoActiveRequestScopeError` when there is none. |
-| `frame.parentFrame` | The frame current where a command was called in-process — an HTTP handler's, another command's, out-of-band work's — and `null` for every frame that starts a request of its own: an HTTP request, a command run from the command line, the frame `runInScope()` opens. |
+| `frame.parentFrame` | The frame current where a command was called in-process — an HTTP handler's, another command's, out-of-band work's — and `null` for every frame that starts a request of its own: an HTTP request, a command run from the command line, an attempt at a job, the frame `runInScope()` opens. |
 | `RequestScope.liveFrameChain()` | The live frames this code runs within, innermost first: the current frame, then each `parentFrame`, stopping before the first whose scope has ended. Empty outside a live scope. |
 | `RequestScope.outermostLiveFrame()` | The chain's last frame — the request the current frame belongs to, as far as it still runs — or `null`. |
 | `RequestScope.runOutside(callback)` | Runs `callback` with no frame, though its caller runs in one: request-scoped facade reads and `requireFrame()` fail inside it, and staging is refused as outside any scope. A transaction it is called inside still holds. |

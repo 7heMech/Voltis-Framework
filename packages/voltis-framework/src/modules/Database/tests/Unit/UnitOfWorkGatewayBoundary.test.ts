@@ -26,6 +26,7 @@ const GATEWAY_PATH = join(graph.modulesRoot, "Database", "Orm", "UnitOfWork", "U
 /** The bases, each importing the gateway, as paths under the modules root. */
 const BASE_PATHS = [
     "Application/Handler.ts",
+    "Application/Job.ts",
     "Application/Listener.ts",
     "Application/Service.ts",
     "Application/Subscriber.ts",

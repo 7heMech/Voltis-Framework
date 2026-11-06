@@ -5,6 +5,7 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { CommandContext } from "@voltis/modules/Console/CommandContext";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { Context } from "@voltis/modules/Http/Context";
+import type { JobContext } from "@voltis/modules/Job/JobContext";
 
 export type StatementAnnotatorOptions = {
     readonly enabled: boolean;
@@ -13,9 +14,12 @@ export type StatementAnnotatorOptions = {
     readonly applicationName: string;
 };
 
-/** The origin an active frame names: the matched route on the HTTP channel, the command on the console channel. */
+/**
+ * The origin an active frame names: the matched route on the HTTP
+ * channel, the command on the console channel, the job on the job channel.
+ */
 type StatementOrigin = {
-    readonly key: "route" | "command";
+    readonly key: "route" | "command" | "job";
     readonly name: string;
 };
 
@@ -174,7 +178,7 @@ export class StatementAnnotator
 
     /**
      * The channel context is typed `object` on the frame because the
-     * Container module cannot name the Http and Console classes; the
+     * Container module cannot name the Http, Console and Job classes; the
      * channel string says which one it is, and the cast follows that
      * fact — the frame's own documented rule. A `TEST` or
      * `OUT_OF_BAND` frame, or no frame at all, names no origin.
@@ -198,6 +202,11 @@ export class StatementAnnotator
         if (frame.channel === RequestScopeChannel.CONSOLE)
         {
             return { key: "command", name: (frame.channelContext as CommandContext).commandName };
+        }
+
+        if (frame.channel === RequestScopeChannel.JOB)
+        {
+            return { key: "job", name: (frame.channelContext as JobContext).jobName };
         }
 
         return null;

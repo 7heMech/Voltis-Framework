@@ -15,7 +15,7 @@ A freshly scaffolded Voltis app has this shape under `bootstrap/`:
 bootstrap/
   App.ts            ← creates the App and registers the kernels
   HttpKernel.ts     ← HTTP channel definition
-  JobKernel.ts      ← Job channel definition (placeholder until the Job runtime lands)
+  JobKernel.ts      ← Job channel definition
   ConsoleKernel.ts  ← Console channel definition
 ```
 
@@ -123,20 +123,34 @@ A fourth field, `discoverCommands`, defaults to `true` and disables the auto-dis
 
 ## `JobKernel`
 
-A placeholder today: the Job runtime is *Not yet implemented*, so `JobKernelDefinition.register()` does nothing and no job runs through the `JobKernel` you pass in `App.ts`. The class gives you a stable bootstrap shape so you don't have to restructure your app when the Job runtime lands in a future version.
+The job channel's definition. Each attempt at a job runs in a request scope of its own, and the `JobKernel` declares how the channel answers a job's failure, through the same `exceptionHandlers` field the other kernels have. An empty subclass is a valid kernel.
 
 ```typescript
 // bootstrap/JobKernel.ts
-import { JobKernelDefinition } from 'voltis/job';
+import { JobExceptionHandler, JobKernelDefinition, JobOutcome } from 'voltis/job';
+import { Duration } from 'voltis/datetime';
+
+class RateLimitedError extends Error {}
+
+class RateLimitedJobExceptionHandler extends JobExceptionHandler
+{
+    public override async render(): Promise<JobOutcome>
+    {
+        return JobOutcome.retry(Duration.ofMinutes(5));
+    }
+}
 
 export class JobKernel extends JobKernelDefinition
 {
-    // Job-channel exception handlers and other concerns will live here once
-    // the Job runtime module lands.
+    protected override readonly exceptionHandlers = [
+        { exceptions: [RateLimitedError], handler: RateLimitedJobExceptionHandler },
+    ];
 }
 ```
 
-Until that runtime is real, the class is an empty subclass with no fields: it costs you nothing, and you won't have to rewrite anything when the runtime ships. Background work runs as a [console command](../console/commands.md) instead, called by a cron entry or a deploy script as `bun voltis <command>`, whose `handle()` runs in a request scope of its own (unless the command declares `runsInRequestScope = false`), so the unit of work's `commit()` and the request-scoped services work there as in an HTTP request. Work the app starts itself outside any request, such as a warm-up at boot, opens a scope with `container.runInScope(work)` (see [Facades & Helpers](../core-concepts/facades-and-helpers.md#out-of-band-work-containerruninscope) and [ORM — Where state lives](../database/orm/where-state-lives.md)).
+A handler's `render()` returns a `JobOutcome` — `JobOutcome.retry()`, `JobOutcome.fail()` or `JobOutcome.drop()` — or `null` to pass through. A job can also name a handler of its own. With no handler claiming a failure, the job retries until its attempts are used, then fails.
+
+Queueing a job and running workers are *Not yet implemented*, so background work runs as a [console command](../console/commands.md) instead, called by a cron entry or a deploy script as `bun voltis <command>`, whose `handle()` runs in a request scope of its own (unless the command declares `runsInRequestScope = false`), so the unit of work's `commit()` and the request-scoped services work there as in an HTTP request. Work the app starts itself outside any request, such as a warm-up at boot, opens a scope with `container.runInScope(work)` (see [Facades & Helpers](../core-concepts/facades-and-helpers.md#out-of-band-work-containerruninscope) and [ORM — Where state lives](../database/orm/where-state-lives.md)).
 
 ## Wiring it up — `App.ts`
 
@@ -190,7 +204,6 @@ Most apps never override this. Default to leaving it alone unless you have a spe
 - **Framework-owned wiring.** Userland doesn't know which fluent method on `Application` corresponds to which declared field. Adding a new HTTP-channel concern in a framework version bump means updating one abstract — every existing userland kernel picks it up automatically.
 - **Per-channel separation.** HTTP middleware lives only on the HTTP kernel definition; console exception handlers live only on `ConsoleKernel`. The shared base (`KernelDefinition`) has no channel-specific surface, so the channels never bleed into each other.
 - **Typed slots.** Naming the slots `http`, `job`, `console` makes intent explicit and prevents the kind of mistake an unordered array would allow ("did I put the right kernel in the right place?"). The compiler answers that question for you.
-- **Stable shape ahead of runtime.** The Job runtime doesn't ship yet, but its bootstrap structure does. Apps written today will compose with it without restructuring — exactly as apps written before the Console runtime composed with that one when it shipped.
 
 ## Related reading
 

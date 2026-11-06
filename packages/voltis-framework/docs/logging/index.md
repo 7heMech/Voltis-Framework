@@ -13,7 +13,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
-- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`) are reserved and protected from userland config.
+- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`) are reserved and protected from userland config.
 
 ---
 
@@ -155,6 +155,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Encryption`  | Key-material warnings, encryption boot summary. |
 | `Hashing`     | Argon2id calibration results.                 |
 | `Database`    | Boot health check, slow queries, pool maintenance and shutdown. |
+| `Queue`       | Job failures, and job hooks and handlers that fail. |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 

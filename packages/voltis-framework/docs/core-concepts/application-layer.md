@@ -2,7 +2,7 @@
 
 The application layer is the code between a module's interface — its controllers, commands and routes — and its domain. It carries out the module's use cases: a handler places an order, an application service imports a file of orders, a query handler answers a screen's read. It loads what it needs through its contracts, asks the domain objects to change, stages what changed — `this.orders.stage(order)` — and writes it with one call, `await this.commit()`.
 
-`voltis/application` gives this layer its bases — `Service` and `Handler`, and for events `ApplicationEvent`, `Listener`, `Subscriber` and `Publisher` — and the types its code is written against. `Service`, `Handler`, `Listener` and `Subscriber` carry the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — which reach the request's unit of work, so application code writes through the [ORM](../database/orm/index.md) without touching a connection, and `dispatch()`, which announces an [event](../events/index.md). The domain objects it works with are taught on [The domain model](./domain-model.md), and the repositories it stages through on [Aggregate repositories](../database/orm/aggregate-repositories.md) and [Table repositories](../database/orm/table-repositories.md).
+`voltis/application` gives this layer its bases — `Service`, `Handler` and `Job`, and for events `ApplicationEvent`, `Listener`, `Subscriber` and `Publisher` — and the types its code is written against. `Service`, `Handler`, `Job`, `Listener` and `Subscriber` carry the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — which reach the request's unit of work, so application code writes through the [ORM](../database/orm/index.md) without touching a connection, and `dispatch()`, which announces an [event](../events/index.md). The domain objects it works with are taught on [The domain model](./domain-model.md), and the repositories it stages through on [Aggregate repositories](../database/orm/aggregate-repositories.md) and [Table repositories](../database/orm/table-repositories.md).
 
 ```typescript
 // modules/Orders/Application/Actions/PlaceOrder/PlaceOrderHandler.ts
@@ -179,7 +179,7 @@ A dependency typed by a contract, such as `OrderRepositoryInterface`, resolves t
 
 ## The commit methods
 
-Every base that runs application work — `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener` and `Subscriber` — carries the same commit methods, as `protected` members, so a class and its subclasses call them and nothing else can:
+Every base that runs application work — `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener`, `Subscriber` and `Job` — carries the same commit methods, as `protected` members, so a class and its subclasses call them and nothing else can:
 
 | Method | What it does inside a request scope |
 |---|---|
@@ -191,9 +191,7 @@ Every base that runs application work — `Service`, `Handler`, `Controller`, `M
 
 Code with no such base has no commit methods: an exception handler, a route closure, a class that only implements `MiddlewareContract`, a plain class. It calls a service or a handler that has them, or uses the query builder directly.
 
-The unit of work itself is built in. Every request scope — an HTTP request, or one console command run — has one, created on first use, holding the scope's identity map, its staged writes and its waiting callbacks. It is not a container service: an app registers nothing for it and injects nothing to reach it. How it plans, orders and writes a commit is taught on [The unit of work](../database/orm/unit-of-work.md).
-
-The app's `Job` base carries no commit methods: jobs gain them with the Job runtime (*Not yet implemented*).
+The unit of work itself is built in. Every request scope — an HTTP request, one console command run, or one attempt at a job — has one, created on first use, holding the scope's identity map, its staged writes and its waiting callbacks. It is not a container service: an app registers nothing for it and injects nothing to reach it. How it plans, orders and writes a commit is taught on [The unit of work](../database/orm/unit-of-work.md).
 
 ### `commit()` writes what the scope staged
 
@@ -386,13 +384,13 @@ The commit methods work on the calling code's request scope. Code can also run o
 Each refusal is a [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror), with the call as its `operation`. Outside a scope its `reason` is `'no-scope'`, and its message points to the way to run such work in a scope of its own:
 
 ```
-afterCommit() needs the unit of work, which lives in a request scope, and no scope is active: this code runs outside any HTTP request or console command (a module's boot(), the serve process, or a command declaring runsInRequestScope = false). Run work outside a request through container.runInScope(...), which opens a scope of its own and ends it when the work settles.
+afterCommit() needs the unit of work, which lives in a request scope, and no scope is active: this code runs outside any HTTP request, console command or job (a module's boot(), the serve process, or a command declaring runsInRequestScope = false). Run work outside a request through container.runInScope(...), which opens a scope of its own and ends it when the work settles.
 ```
 
 After the scope has ended, its `reason` is `'scope-ended'`:
 
 ```
-commit() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
+commit() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request, console command or job that started it, and that scope's unit of work is gone. Await the work before the handler, command or job returns.
 ```
 
 `commit()`, `discard()` and `clear()` do nothing outside a scope even with nothing booted — a `commit()` only hands on the events declared on it, and with nothing booted does nothing at all — which is what lets a handler be tested on its own (below). `transactional()` opens a transaction in a scope and outside one, so it needs the Database module booted: with nothing booted it throws `GlobalServiceNotBoundError` from `voltis/container`, naming the unit of work.

@@ -12,7 +12,6 @@
  * depends on it. Concrete classes remain assignable to an abstract
  * constructor type, so this widening costs nothing.
  *
- * Channel-agnostic: used by the HTTP exception handler index today and
- * reusable by future channels (jobs, queues, CLI commands).
+ * Channel-agnostic: every channel's exception handler index uses it.
  */
 export type ExceptionConstructor = abstract new (...args: never[]) => unknown;

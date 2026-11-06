@@ -19,6 +19,7 @@ import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
 import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
 import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
@@ -93,6 +94,7 @@ export class Application
     private readonly registeredKernels: KernelDefinition[] = [];
     private readonly registeredConsoleCommands: CommandClass[] = [];
     private readonly registeredConsoleExceptionHandlers: ConsoleExceptionHandlerMapping[] = [];
+    private readonly registeredJobExceptionHandlers: JobExceptionHandlerMapping[] = [];
     private registeredConsoleAliases: Readonly<Record<string, string>> = {};
     private consoleCommandDiscoveryEnabled = true;
 
@@ -454,6 +456,32 @@ export class Application
         this.registeredConsoleExceptionHandlers.push(...mappings);
 
         return this;
+    }
+
+    /**
+     * Register job-channel exception handler mappings. Same dispatch
+     * semantics as the other channels: prototype-chain matching, closest
+     * registered ancestor wins, duplicates rejected at boot.
+     */
+    public jobExceptionHandlers(...mappings: JobExceptionHandlerMapping[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register job exception handlers after the application has booted.");
+        }
+
+        this.registeredJobExceptionHandlers.push(...mappings);
+
+        return this;
+    }
+
+    /**
+     * The job-channel exception handler mappings, which the job runtime
+     * reads at boot.
+     */
+    public get jobExceptionHandlerMappings(): readonly JobExceptionHandlerMapping[]
+    {
+        return this.registeredJobExceptionHandlers;
     }
 
     /** Register shorthand → full command name aliases (e.g. `{ migrate: "db:migrate" }`). */

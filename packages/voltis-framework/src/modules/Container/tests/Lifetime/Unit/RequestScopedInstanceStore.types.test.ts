@@ -12,7 +12,7 @@ import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/
  */
 
 type _OutcomePins = [
-    Expect<Equal<ScopeFailureReason, "threw" | "producer-failed" | "disconnected" | "shutdown">>,
+    Expect<Equal<ScopeFailureReason, "threw" | "producer-failed" | "disconnected" | "timed-out" | "shutdown">>,
     Expect<Equal<ScopeOutcome, { readonly outcome: "completed" } | { readonly outcome: "failed"; readonly reason: ScopeFailureReason }>>,
     Expect<Equal<Parameters<RequestScopedInstanceStore["dispose"]>, [outcome: ScopeOutcome]>>,
 ];
@@ -27,7 +27,7 @@ function disposalsAtCompileTime(store: RequestScopedInstanceStore): void
     // @ts-expect-error — a failure names its reason
     store.dispose({ outcome: "failed" });
     // @ts-expect-error — a reason must be one the framework records
-    store.dispose({ outcome: "failed", reason: "timed-out" });
+    store.dispose({ outcome: "failed", reason: "cancelled" });
     // @ts-expect-error — a completed scope carries no reason
     store.dispose({ outcome: "completed", reason: "threw" });
     // @ts-expect-error — an outcome is the object, never its bare name

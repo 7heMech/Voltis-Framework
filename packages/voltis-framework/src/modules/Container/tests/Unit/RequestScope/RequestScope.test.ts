@@ -414,7 +414,7 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
     });
 
     describe("channel literals", () => {
-        test("the four channel values are stable wire literals — consumers narrow on these exact strings", () => {
+        test("the channel values are stable wire literals — consumers narrow on these exact strings", () => {
             // Hybrid facades and channel-conditional logic compare against
             // these strings (never instanceof — class identity diverges
             // across bundle copies), so renaming a value is a breaking
@@ -422,6 +422,7 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
             expect(RequestScopeChannel).toEqual({
                 HTTP: "http",
                 CONSOLE: "console",
+                JOB: "job",
                 OUT_OF_BAND: "out-of-band",
                 TEST: "test",
             });

@@ -138,7 +138,7 @@ A row a repository hands out and a root an [aggregate repository](./aggregate-re
 
 ### Reads outside a request
 
-The identity map lives in a request scope: the scope a kernel opens around one HTTP request or console command. A repository read outside any scope — in a module's `boot()`, say — comes back **untracked**: a fresh object each read, with no identity map, which cannot be staged. A tracked read that starts after its request scope has ended is refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`scope-ended`) before it sends any SQL, and one whose scope ends while its statement runs is refused once its rows are back. [The unit of work](./unit-of-work.md) has the full lifetime.
+The identity map lives in a request scope: the scope a kernel opens around one HTTP request, console command or attempt at a job. A repository read outside any scope — in a module's `boot()`, say — comes back **untracked**: a fresh object each read, with no identity map, which cannot be staged. A tracked read that starts after its request scope has ended is refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`scope-ended`) before it sends any SQL, and one whose scope ends while its statement runs is refused once its rows are back. [The unit of work](./unit-of-work.md) has the full lifetime.
 
 ---
 
