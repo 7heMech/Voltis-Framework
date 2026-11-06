@@ -8,6 +8,7 @@ import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
 import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
+import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
 import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
 
 /**
@@ -63,9 +64,9 @@ export const frameworkModules: readonly FrameworkModule[] = [
     // reverse, the event dispatcher closes after Database's hooks.
     new EventsFrameworkModule(),
     new DatabaseFrameworkModule(),
+    // After Database, so that at shutdown, which runs this array in reverse,
+    // the queue closes while a job still running can still query.
+    new QueueFrameworkModule(),
     // TODO: new MailFrameworkModule(),
-    // TODO: new QueueFrameworkModule(),
-    //       (queue workers drain via its shutdown() hook — reverse order
-    //       runs it before Database's, so in-flight jobs can still query)
     // TODO: new CacheFrameworkModule(),
 ];

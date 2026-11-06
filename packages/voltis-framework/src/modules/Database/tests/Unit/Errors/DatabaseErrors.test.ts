@@ -1016,6 +1016,26 @@ describe("Database module errors", () => {
         });
     });
 
+    describe("TransactionSettledError — a job queued by work the transaction left running names that push", () => {
+        test("the message names the connection and how the transaction settled, says why the push is refused and what to do, and speaks of no handle", () => {
+            const error = new TransactionSettledError("primary", "rolled back", "queue push");
+
+            expect([error.work, error.settledOutcome, error.connectionName, error.code]).toEqual([
+                "queue push",
+                "rolled back",
+                "primary",
+                "database-transaction-settled",
+            ]);
+            expect(error.message).toBe(
+                "A job was queued by work the transaction on connection 'primary' started and did not await, after " +
+                "that transaction had settled — it rolled back. A job exists only if every transaction around the " +
+                "call stands, and this one was over before the job could stand or fall with it. Await everything " +
+                "the transaction's work starts before the work returns."
+            );
+            expect(error.message).not.toContain("handle");
+        });
+    });
+
     describe("TransactionSettledError — rows read inside a transaction that settled before they came back name that read", () => {
         test("the message names the connection and how the transaction settled, says why the rows are not tracked, and speaks of no handle", () => {
             const error = new TransactionSettledError("primary", "rolled back", "tracked read");

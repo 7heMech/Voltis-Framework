@@ -1,3 +1,5 @@
+import type { Instant } from "@voltis/modules/DateTime/Instant";
+
 export type JobContextOptions = {
     readonly jobName: string;
     readonly jobId: string;
@@ -5,6 +7,7 @@ export type JobContextOptions = {
     readonly maxAttempts: number;
     readonly queue: string;
     readonly connection: string;
+    readonly queuedAt: Instant;
     readonly signal: AbortSignal;
     readonly previousErrorMessage: string | null;
 };
@@ -37,6 +40,14 @@ export class JobContext
     public readonly connection: string;
 
     /**
+     * When the job was queued, the same on every attempt, so a job can tell
+     * whether its work has gone stale. A job with a `delay` was queued before
+     * its delay began, so this says how old the work is, not how long it
+     * waited for a worker.
+     */
+    public readonly queuedAt: Instant;
+
+    /**
      * Fires when this attempt should stop: it passed its timeout, or a
      * draining worker's time ran out. Nothing on this thread can interrupt
      * running code, so a long job passes this to whatever it awaits, or
@@ -57,6 +68,7 @@ export class JobContext
         this.maxAttempts = options.maxAttempts;
         this.queue = options.queue;
         this.connection = options.connection;
+        this.queuedAt = options.queuedAt;
         this.signal = options.signal;
         this.previousErrorMessage = options.previousErrorMessage;
     }

@@ -1,0 +1,38 @@
+// Static facade — for route closures and glue code with no base class or
+// constructor to reach the queue through.
+export { Queue } from "@voltis/modules/Queue/Queue";
+
+// Manager — exposed for constructor injection
+// (`constructor(private readonly queues: QueueManager)`). The same instance
+// backs the facade, the helper and the bases' `queue()`.
+export { QueueManager } from "@voltis/modules/Queue/QueueManager";
+
+// Helper — mirror of `log()` / `hash()` / `events()`.
+export { queue } from "@voltis/modules/Queue/Helpers/queue";
+
+// Errors — `QueueError` is the family base; a single
+// `{ exceptions: [QueueError], handler: ... }` mapping covers every failure.
+export { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+export { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
+export { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
+export { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
+export { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
+export { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
+export { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
+export { SyncJobDepthExceededError } from "@voltis/modules/Queue/Errors/SyncJobDepthExceededError";
+export { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
+
+// Types a call and `config/queue.ts` are written against.
+export type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+export type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
+export type { QueueWiringReason } from "@voltis/modules/Queue/Types/QueueWiringReason";
+export type {
+    DatabaseQueueConnectionConfig,
+    QueueConfigShape,
+    QueueConnectionConfig,
+    QueueFinishedJobsConfig,
+    QueueJobDefaultsConfig,
+    QueueTableNames,
+    QueueWorkerConfig,
+    SyncQueueConnectionConfig,
+} from "@voltis/modules/Queue/Config/QueueConfig";

@@ -107,7 +107,9 @@ passes it to the kernel automatically — no other call site changes.
 Position in the array matters where one module uses another. The Events module
 sits before the Database module: Database's `register()` reads the dispatcher
 through the `Events` facade to connect the unit of work, and at shutdown, which
-runs the array in reverse, the dispatcher closes after Database's hook.
+runs the array in reverse, the dispatcher closes after Database's hook. The
+Queue module sits after Database, so the queue closes first, while a job still
+running can still query.
 
 ```ts
 import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";

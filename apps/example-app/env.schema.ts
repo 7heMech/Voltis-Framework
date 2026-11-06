@@ -132,6 +132,10 @@ export const envSchema = defineEnvSchema({
     DB_SSL_KEY:       { type: 'string', optional: true, allowEmpty: false },
     DB_SSL_KEY_PATH:  { type: 'string', optional: true, allowEmpty: false },
 
+    // Queue — read by config/queue.ts: the connection a job goes on when
+    // nothing names one. 'sync' runs jobs inside the process that queues them.
+    QUEUE_CONNECTION: { type: 'string', default: 'sync' },
+
     // Mail — optional until the mail module lands
     MAIL_MAILER:       { type: 'string',  optional: true },
     MAIL_HOST:         { type: 'string',  optional: true },

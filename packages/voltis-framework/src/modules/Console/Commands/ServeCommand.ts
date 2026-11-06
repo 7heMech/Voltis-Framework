@@ -2,6 +2,7 @@ import packageDefinition from "../../../../package.json" with { type: "json" };
 
 import { Command } from "@voltis/modules/Console/Command";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import type { Application } from "@voltis/modules/System/Application";
 import type { BootCheckOutcome } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { Input } from "@voltis/modules/Console/Input/Input";
@@ -96,6 +97,7 @@ export class ServeCommand extends Command
             { label: "Env", value: this.io.sanitise(environment) },
             { label: "Version", value: `voltis ${packageDefinition.version} · bun ${Bun.version}` },
             ...(await this.buildDatabaseBoxLines(application, environment)),
+            await this.buildQueueBoxLine(application),
             "",
             "Press Ctrl+C to stop",
         ];
@@ -142,6 +144,19 @@ export class ServeCommand extends Command
             label: "Database",
             value: this.describeBootCheckOutcome(outcome, report.outcomes, environment),
         }));
+    }
+
+    /**
+     * The default queue connection and its driver, so an operator can see
+     * whether jobs go to a worker or run inside the request. The connection's
+     * name comes from config, so it passes through `io.sanitise` here.
+     */
+    private async buildQueueBoxLine(application: Application): Promise<BoxLine>
+    {
+        const queueManager = await application.container.resolve(QueueManager);
+        const { connectionName, driverName } = queueManager.defaultConnection();
+
+        return { label: "Queue", value: `${this.io.sanitise(connectionName)} — ${driverName} driver` };
     }
 
     private describeBootCheckOutcome(

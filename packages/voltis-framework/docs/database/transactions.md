@@ -230,7 +230,7 @@ A connection-class failure (socket death, a terminated backend) aborts beyond ev
 
 ## Hooks — `afterCommit` and `afterRollback`
 
-Side effects that must only happen once the transaction is real — emails, job dispatch, cache invalidation, event publishing — belong in hooks:
+Side effects that must only happen once the transaction is real — emails, cache invalidation, event publishing — belong in hooks. A job needs none: queued inside a transaction, it already stands or falls with it.
 
 ```typescript
 // Illustrative — assumes an order id in hand, and a mailer and metrics of your own

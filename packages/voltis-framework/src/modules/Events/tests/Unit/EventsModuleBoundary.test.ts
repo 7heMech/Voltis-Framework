@@ -7,8 +7,8 @@ import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/
  * The Events module sits below every module that announces or reacts
  * to events: Database connects to it at boot, and the application
  * layer's bases dispatch through it. So it imports nothing from them —
- * no Database, Application, Domain, Http or Console file, not even for
- * a type — and from System only the `FrameworkModule` base its own
+ * no Database, Application, Domain, Http, Console, Job or Queue file, not
+ * even for a type — and from System only the `FrameworkModule` base its own
  * framework module extends. And code elsewhere reaches the dispatcher
  * through the gateway, the facade or the container, never the slot's
  * accessor. These scans read the real source.
@@ -19,10 +19,10 @@ const EVENTS_ROOT = join(graph.modulesRoot, "Events");
 const ACCESSOR_SPECIFIER = "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 
 /** The modules above Events, which it must never import. */
-const MODULES_ABOVE = ["Database", "Application", "Domain", "Http", "Console"];
+const MODULES_ABOVE = ["Database", "Application", "Domain", "Http", "Console", "Job", "Queue"];
 
 describe("the Events module's boundary", () => {
-    test("no Events file imports Database, Application, Domain, Http or Console — type-only imports included", () => {
+    test("no Events file imports Database, Application, Domain, Http, Console, Job or Queue — type-only imports included", () => {
         const offenders = graph.sourceFilesUnder(EVENTS_ROOT).flatMap((filePath) => graph.importsOf(filePath)
             .filter((statement) => MODULES_ABOVE.some((moduleName) => statement.specifier.startsWith(`@voltis/modules/${moduleName}/`)))
             .map((statement) => `${graph.relativeToModules(filePath)} imports ${statement.specifier}`));

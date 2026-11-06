@@ -1,3 +1,4 @@
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { Backoff } from "@voltis/modules/Job/Backoff";
 import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
 
@@ -14,6 +15,9 @@ export type JobAttemptRequest = {
     readonly payload: JobPayloadValue;
     readonly queue: string;
     readonly connection: string;
+
+    /** When the job was queued, the same on every attempt. */
+    readonly queuedAt: Instant;
 
     /** This attempt's number, the first being 1. */
     readonly attempt: number;
@@ -33,4 +37,11 @@ export type JobAttemptRequest = {
      * its lease was lost. `null` when nothing outside can stop it.
      */
     readonly abortSignal: AbortSignal | null;
+
+    /**
+     * Wraps everything the attempt runs, inside its clean async context, so
+     * a caller can carry across what that context clears, as the sync driver
+     * carries its depth. `null` when there is nothing to carry.
+     */
+    readonly enterAttemptContext: (<ResultType>(work: () => Promise<ResultType>) => Promise<ResultType>) | null;
 };

@@ -1,6 +1,7 @@
 import type { Job } from "@voltis/modules/Application/Job";
 import type { Duration } from "@voltis/modules/DateTime/Duration";
 import type { Backoff } from "@voltis/modules/Job/Backoff";
+import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
 import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 
 /**
@@ -18,5 +19,7 @@ export type JobClass<PayloadType = unknown> = {
     readonly timeout?: Duration | null;
     readonly backoff?: Backoff;
     readonly delay?: Duration;
+    readonly onLeaseLost?: LeaseLost;
+    readonly runOnce?: boolean;
     readonly exceptionHandler?: JobExceptionHandlerConstructor | null;
 };

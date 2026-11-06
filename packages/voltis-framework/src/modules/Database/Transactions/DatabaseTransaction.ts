@@ -416,9 +416,10 @@ export class DatabaseTransaction
     /**
      * Queue work for AFTER the transaction is durably committed and
      * its connection is back in the pool — the sanctioned home for
-     * side effects (emails, job dispatch, cache invalidation), and
-     * what makes enabling `retries` safe: a failed attempt's queue is
-     * discarded, so hooks never run twice. Hooks run sequentially in
+     * side effects (emails, cache invalidation), and what makes
+     * enabling `retries` safe: a failed attempt's queue is discarded,
+     * so hooks never run twice. A job needs no hook: queued inside a
+     * transaction, it already stands or falls with it. Hooks run sequentially in
      * registration order and are awaited; a failing hook follows the
      * `afterCommitHookFailure` policy. Registered from a savepoint
      * scope, the hook rides the outermost commit — a savepoint

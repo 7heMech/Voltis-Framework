@@ -1,6 +1,6 @@
 # Voltis Facades & App-Level Helpers
 
-Voltis exposes a small set of global access surfaces — `config()`, `log()`, `hash()`, `Hash.*`, `Lockbox.*`, `Clock.*`, `Events.*`, `events()` — for consumers with no DI wiring path. This rule defines their **anatomy**: the three layers, the naming, the slot contract, and the duties that come with adding one.
+Voltis exposes a small set of global access surfaces — `config()`, `log()`, `hash()`, `Hash.*`, `Lockbox.*`, `Clock.*`, `Events.*`, `events()`, `Queue.*`, `queue()` — for consumers with no DI wiring path. This rule defines their **anatomy**: the three layers, the naming, the slot contract, and the duties that come with adding one.
 
 **Whether a global may exist at all is decided elsewhere.** The global-accessor litmus test under *Hard rules* in [`voltis-di-system.md`](./voltis-di-system.md) owns that decision (*"if I deleted the global, could the consumer still get the dependency?"*). This rule applies only after a global has passed it.
 

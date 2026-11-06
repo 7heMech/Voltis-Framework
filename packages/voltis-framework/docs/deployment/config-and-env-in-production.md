@@ -27,6 +27,7 @@ Here is what your production server needs:
     http.ts
     logging.ts
     pagination.ts
+    queue.ts
     validation.ts
   env.schema.ts           ← required
   .env                    ← required (or set the vars via your environment)
@@ -118,6 +119,7 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 | `config/http.ts` | `HttpConfigMissingError` |
 | `config/logging.ts` | `LoggingConfigMissingError` |
 | `config/pagination.ts` | `PaginationConfigMissingError` |
+| `config/queue.ts` | `QueueConfigMissingError` |
 | `config/validation.ts` | `ValidationConfigMissingError` |
 
 This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
@@ -128,6 +130,7 @@ The same posture applies at the **value** level where a key is load-bearing:
 - A `config/app.ts` whose `app.url` is absent, or is a non-empty value that is not a valid absolute `http(s)` URL, fails the boot with `InvalidApplicationUrlError` — so a typo'd base is caught at boot, not on the first redirect or signed-URL request. Set `app.url` to your public URL, or to `""` to explicitly opt out of absolute URL generation (an app that never builds absolute links); building an absolute URL while opted out then fails loud at the call. See [URL generation](../core-concepts/url-generation.md).
 - A `config/http.ts` whose optional `securityHeaders` block carries a malformed value — a misspelled enum token, a non-safe-integer HSTS `maxAgeSeconds`, or a policy string with header-unsafe characters — fails the boot with `InvalidSecurityHeadersConfigError`; the server never starts silently unhardened. See [Security response headers](../core-concepts/http/security-headers.md).
 - A `config/pagination.ts` that is present but whose `cursor` names no cursor protection, whose `defaultSize`, `maxSize` or `maxLinkWindow` is not a positive whole number, or whose `defaultSize` exceeds `maxSize` fails the boot with `PaginationConfigInvalidError` — every paged request is sized, and every page-link window bounded, by values you chose, never by a stand-in.
+- A `config/queue.ts` that is present but wrong — an unknown driver, a `default` naming no connection, a table name that is not a plain identifier, a duration with months or years in it or outside its domain, or a default connection on the `database` driver naming a connection `config/database.ts` does not declare — fails the boot with `QueueConfigInvalidError`, naming the exact key.
 - A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, a `logging` / `transactions` / `annotations` / `streaming` block carrying a value outside its domain, an `orm` block whose `trackedObjectWarningThreshold` is neither a positive whole number nor `null` or whose `warnUnstagedChangesInProduction` is not a boolean, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
 
 ### Clear sign something is wrong

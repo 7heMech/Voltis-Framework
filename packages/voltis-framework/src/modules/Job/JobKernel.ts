@@ -5,8 +5,6 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
 import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 import { DefaultJobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
@@ -15,6 +13,7 @@ import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHa
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
 import { JobActionInvoker } from "@voltis/modules/Job/Invocation/JobActionInvoker";
 import type { JobInvocation } from "@voltis/modules/Job/Invocation/JobActionInvoker";
+import { JobClassGuard } from "@voltis/modules/Job/JobClassGuard";
 import { JobContext } from "@voltis/modules/Job/JobContext";
 import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
@@ -94,7 +93,9 @@ export class JobKernel
     public async runAttempt(request: JobAttemptRequest): Promise<JobAttemptResult>
     {
         return await this.runInCleanContext(async () =>
-            await log().runWithRequestId(request.jobId, async () => await this.runAttemptInOwnScope(request))
+            await log().runWithRequestId(request.jobId, async () =>
+                await JobKernel.enterAttemptContext(request, async () => await this.runAttemptInOwnScope(request))
+            )
         );
     }
 
@@ -109,8 +110,18 @@ export class JobKernel
     public async runFailedHook(request: JobAttemptRequest, error: unknown): Promise<void>
     {
         await this.runInCleanContext(async () =>
-            await log().runWithRequestId(request.jobId, async () => await this.runFailedHookInOwnScope(request, error))
+            await log().runWithRequestId(request.jobId, async () =>
+                await JobKernel.enterAttemptContext(request, async () => await this.runFailedHookInOwnScope(request, error))
+            )
         );
+    }
+
+    private static async enterAttemptContext<ResultType>(
+        request: JobAttemptRequest,
+        work: () => Promise<ResultType>
+    ): Promise<ResultType>
+    {
+        return request.enterAttemptContext === null ? await work() : await request.enterAttemptContext(work);
     }
 
     private async runAttemptInOwnScope(request: JobAttemptRequest): Promise<JobAttemptResult>
@@ -148,12 +159,13 @@ export class JobKernel
             ? timeoutController.signal
             : AbortSignal.any([timeoutController.signal, request.abortSignal]);
         const context = new JobContext({
-            jobName: JobKernel.jobNameOf(request.jobClassKey),
+            jobName: JobProtocol.jobNameOf(request.jobClassKey),
             jobId: request.jobId,
             attempt: request.attempt,
             maxAttempts: request.maxAttempts,
             queue: request.queue,
             connection: request.connection,
+            queuedAt: request.queuedAt,
             signal: signal,
             previousErrorMessage: request.previousErrorMessage,
         });
@@ -462,20 +474,7 @@ export class JobKernel
             throw new JobClassNotFoundError(jobClassKey, { cause: loadFailure });
         }
 
-        if (JobProtocol.isJobClass(loadedClass) === false)
-        {
-            throw new InvalidJobClassError(jobName, "not-a-job");
-        }
-
-        const jobClass = loadedClass as JobClass;
-        const lifetime = this.serviceContainer.findRegisteredLifetime(jobClass);
-
-        if (lifetime !== null && lifetime !== Lifetime.TRANSIENT)
-        {
-            throw new InvalidJobClassError(jobName, "not-transient");
-        }
-
-        return jobClass;
+        return JobClassGuard.requireRunnable(this.serviceContainer, loadedClass, jobName);
     }
 
     private buildInvocation(attemptRun: AttemptRun, jobClass: JobClass, payload: unknown): JobInvocation
@@ -492,14 +491,5 @@ export class JobKernel
     private elapsedMs(attemptRun: AttemptRun): number
     {
         return Math.round(performance.now() - attemptRun.startedAt);
-    }
-
-    /**
-     * A class key ends in the name the source declares, which minification
-     * does not touch.
-     */
-    private static jobNameOf(jobClassKey: string): string
-    {
-        return jobClassKey.slice(jobClassKey.lastIndexOf("#") + 1);
     }
 }

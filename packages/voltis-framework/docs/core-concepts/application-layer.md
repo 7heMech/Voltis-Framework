@@ -369,6 +369,17 @@ Reactions live in this layer as well, in a module's `Application/Listeners/`: a 
 
 ---
 
+## Jobs
+
+The bases that carry the commit methods carry `queue()` too, as a `protected` member. It queues a job, with the plain data it reads as `this.payload`:
+
+```typescript
+// Illustrative — inside a handler, with a SendReceiptJob of your own
+await this.queue(SendReceiptJob, { orderId: order.getId() });
+```
+
+A job exists only if every transaction around the call stands: inside a transaction, it goes in with the transaction or waits for its COMMIT, so a rollback drops it. A class extending one of these bases therefore cannot declare an instance member named `queue`; a job's `static queue`, which names the queue it goes on, is no conflict.
+
 ## Outside a scope, and after one
 
 The commit methods work on the calling code's request scope. Code can also run outside any scope — a module's `boot()`, the `serve` process, a command declaring `runsInRequestScope = false`, a unit test that opened none — or after its scope has ended, in a promise or a timer that outlived the request:
@@ -529,7 +540,7 @@ test('an order with no lines is refused, and nothing is staged', async () =>
 ```
 
 - **The test's entities take their ids from the app.** Nothing public gives an entity an id after it is built, so an in-memory repository cannot fill a pending id the way a commit does: entities a test builds use `Identity.uuid()`, as `Order.place()` does, or `Identity.of(id)`. A pending id's `getId()` throws ([The domain model](./domain-model.md)).
-- **Nothing is delivered.** With no application booted no listener can exist, so `dispatch()` delivers to nobody, and `commit({ events })` does nothing, a declared function going uncalled. Assert what the handler staged, and what its aggregates recorded with `pullDomainEvents()` ([Events — Testing](../events/testing.md)).
+- **Nothing is delivered.** With no application booted no listener can exist, so `dispatch()` delivers to nobody, and `commit({ events })` does nothing, a declared function going uncalled. `queue()` likewise queues nowhere. Assert what the handler staged, and what its aggregates recorded with `pullDomainEvents()` ([Events — Testing](../events/testing.md)).
 - **`afterCommit()` and `transactional()` need more.** `afterCommit()` is refused outside a scope, and `transactional()` needs the Database module booted, so a handler that uses either is tested through the booted app, by a request or a console command, each of which runs in a scope of its own.
 - **Inside a request scope, compare an entity's `Map` or `Set` through a copy.** There, a `Map` or a `Set` an entity holds is its request's own, and Bun's `toEqual()` does not see its entries. Compare a plain copy, made with `copyOf()` from `voltis/database`, or compare its entries. A copy keeps a `Set`'s members and a `Map`'s keys as they are, so a copy of a `Set` of entities, or of a `Map` keyed by them, still holds the request's own entities; a `Map` holding entities as values is refused with `UncopyableEntityError`:
 
@@ -577,7 +588,7 @@ Userland testing helpers, such as a way to run a test in a request scope over a 
   }
   ```
 
-- **Work that outlives its request, or its transaction, is refused.** A promise left running when the handler returns, or a timer set inside it, that later calls a commit method meets `scope-ended`. Work a transaction started and did not await meets [`TransactionSettledError`](../database/errors.md#transactionsettlederror) sooner, inside the request: once the transaction has begun to settle, it can no longer stage, unstage, discard, queue a callback or commit what belongs to that transaction, and the rows of a read it started are not tracked when they come back ([The unit of work — Work a settled transaction left running](../database/orm/unit-of-work.md#work-a-settled-transaction-left-running)). Await the work before the handler, the command or the transaction's `work` returns. In-process work meant to outlive its caller belongs to the Job runtime (*Not yet implemented*).
+- **Work that outlives its request, or its transaction, is refused.** A promise left running when the handler returns, or a timer set inside it, that later calls a commit method meets `scope-ended`. Work a transaction started and did not await meets [`TransactionSettledError`](../database/errors.md#transactionsettlederror) sooner, inside the request: once the transaction has begun to settle, it can no longer stage, unstage, discard, queue a callback or commit what belongs to that transaction, and the rows of a read it started are not tracked when they come back ([The unit of work — Work a settled transaction left running](../database/orm/unit-of-work.md#work-a-settled-transaction-left-running)). Await the work before the handler, the command or the transaction's `work` returns. Work meant to outlive its caller belongs in a [job](#jobs), though queue workers are *Not yet implemented*, so on the shipped `sync` connection a job still runs inside the call.
 - **`discard()` keeps the edits.** It drops what was staged, not the changes made to the objects, so a later `stage()` of one writes them, and the request-end report warns of them outside production. To drop the work on purpose, `discard()` and then `clear()`.
 
 ---

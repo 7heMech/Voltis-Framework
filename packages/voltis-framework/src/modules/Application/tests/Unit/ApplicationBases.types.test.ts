@@ -12,11 +12,12 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
- * How the unit-of-work methods and `dispatch()` are typed on the eight
- * bases: protected, so a class commits its own use case and announces
- * its own events, and nothing outside it can call `commit()` or
- * `dispatch()` on it; and `transactional()` carries what its work
- * returns into its result and into its `afterCommit` option. The
+ * How the unit-of-work methods, `dispatch()` and `queue()` are typed on
+ * the eight bases: protected, so a class commits its own use case and
+ * announces its own events and jobs, and nothing outside it can call
+ * `commit()`, `dispatch()` or `queue()` on it; `transactional()` carries
+ * what its work returns into its result and into its `afterCommit` option;
+ * and `queue()` takes the payload its job class declares. The
  * barrel exports the application layer's bases, the options type, and
  * the contract a module's aggregate repository contract extends — the
  * Database module's own declaration, so every aggregate repository
@@ -105,6 +106,36 @@ class ReportJob extends Job
     }
 }
 
+class ReportFiledJob extends Job<{ reportId: string }>
+{
+    public handle(): void
+    {
+        // Exists only to give queue() a job with a payload.
+    }
+}
+
+class ReportQueueingService extends Service
+{
+    public async queuePayloads(): Promise<void>
+    {
+        await this.queue(ReportJob);
+        await this.queue(ReportJob, null);
+        await this.queue(ReportJob, null, { queue: "reports" });
+        await this.queue(ReportFiledJob, { reportId: "r-1" });
+        await this.queue(ReportFiledJob, { reportId: "r-1" }, { queue: "reports" });
+        // @ts-expect-error — a job with a payload type needs its payload
+        await this.queue(ReportFiledJob);
+        // @ts-expect-error — of that type
+        await this.queue(ReportFiledJob, { reportId: 1 });
+        // @ts-expect-error — and a job with no payload takes none
+        await this.queue(ReportJob, { reportId: "r-1" });
+        // @ts-expect-error — the abstract base cannot run, so it cannot be queued
+        await this.queue(Job);
+        // @ts-expect-error — nor can a class that is not a job
+        await this.queue(ReportQueueingService);
+    }
+}
+
 function protectedOutside(): void
 {
     // @ts-expect-error — commit() is protected: a class commits its own use case
@@ -147,6 +178,22 @@ function protectedOutside(): void
     void new ReportSubscriber().dispatch(new ReportFiledEvent());
     // @ts-expect-error — and on a job
     void new ReportJob().dispatch(new ReportFiledEvent());
+    // @ts-expect-error — queue() is protected: a class queues its own jobs
+    void new ReportService().queue(ReportJob);
+    // @ts-expect-error — on a handler too
+    void new ReportHandler().queue(ReportJob);
+    // @ts-expect-error — on a controller
+    void new ReportControllerDefinition().queue(ReportJob);
+    // @ts-expect-error — on a middleware
+    void new ReportMiddleware().queue(ReportJob);
+    // @ts-expect-error — on a command
+    void new ReportCommand().queue(ReportJob);
+    // @ts-expect-error — on a listener
+    void new ReportListener().queue(ReportJob);
+    // @ts-expect-error — on a subscriber
+    void new ReportSubscriber().queue(ReportJob);
+    // @ts-expect-error — and on a job
+    void new ReportJob().queue(ReportJob);
 }
 
 function optionsShape(): void
@@ -180,6 +227,6 @@ describe("the application bases' typing", () => {
     test("every compile-time pin above is enforced by the type checker, not by this runtime pass", () => {
         // Bun erases types, so this case only proves the module loaded.
         // `bun run typecheck` is what enforces the pins.
-        expect([typeof protectedOutside, typeof optionsShape, typeof contractShape, typeof ReportService]).toEqual(["function", "function", "function", "function"]);
+        expect([typeof protectedOutside, typeof optionsShape, typeof contractShape, typeof ReportService, typeof ReportQueueingService]).toEqual(["function", "function", "function", "function", "function"]);
     });
 });

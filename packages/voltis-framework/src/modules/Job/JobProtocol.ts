@@ -27,4 +27,13 @@ export abstract class JobProtocol
     {
         return typeof value === "function" && Reflect.get(value, JobProtocol.JOB_BRAND) === true;
     }
+
+    /**
+     * A job's name, from the class key it is queued under: a key ends in
+     * the name the source declares, which minification does not touch.
+     */
+    public static jobNameOf(jobClassKey: string): string
+    {
+        return jobClassKey.slice(jobClassKey.lastIndexOf("#") + 1);
+    }
 }

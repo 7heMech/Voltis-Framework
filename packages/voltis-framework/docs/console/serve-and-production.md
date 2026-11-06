@@ -17,6 +17,7 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 │   Env        development                                   │
 │   Version    voltis 0.0.0 · bun 1.4.2                      │
 │   Database   primary — PostgreSQL 18.6 — connected (3ms)   │
+│   Queue      sync — sync driver                            │
 │                                                            │
 │   Press Ctrl+C to stop                                     │
 │                                                            │
@@ -24,6 +25,8 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 ```
 
 The `Database` row is always there: the database boot check's verdict for each configured connection, with a row per side for a connection split into read and write sides; one `<name> — bootCheck off` row per connection when `database.bootCheck` is `'off'`; or `not configured` when the app configures none ([The serve startup box](../database/monitoring.md#the-serve-startup-box)).
+
+The `Queue` row names the default queue connection and its driver, so you can see whether jobs go to a worker or run inside the request that queues them.
 
 Serve is the one command that calls `Application.run()` in *your* terminal — every other application-tier command boots the app but never binds a socket, and the [bootless commands](#the-two-dispatch-tiers) never boot it. Ctrl+C triggers the framework's [graceful shutdown](../system/shutdown.md).
 

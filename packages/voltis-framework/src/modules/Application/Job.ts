@@ -5,9 +5,13 @@ import type { Duration } from "@voltis/modules/DateTime/Duration";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
 import type { Backoff } from "@voltis/modules/Job/Backoff";
+import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
 import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import type { JobContext } from "@voltis/modules/Job/JobContext";
 import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
+import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
+import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
+import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
 
 /**
  * The base of a job: application-layer work that runs in the background.
@@ -42,9 +46,9 @@ import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
  * injected dependency, and the class declares no constructor, since the
  * container reads only a class's own.
  *
- * Delivery is at-least-once: a worker can crash, or lose its lease, after
- * the work is done and before that is recorded. So a job must be safe to
- * run twice.
+ * Delivery is at-least-once by default: a worker can crash, or lose its
+ * lease, after the work is done and before that is recorded. So a job
+ * should be safe to run twice. One that cannot be declares `runOnce`.
  *
  * A job with no data is a `Job` with the payload `null`.
  */
@@ -74,6 +78,24 @@ export abstract class Job<PayloadType = null>
 
     /** How long it waits before its first attempt, when the call names none. */
     public static readonly delay?: Duration;
+
+    /**
+     * What happens when its worker's lease lapses, leaving its outcome
+     * unknown, when the call names none.
+     */
+    public static readonly onLeaseLost?: LeaseLost;
+
+    /**
+     * Whether `handle()` must start at most once, whatever happens: a
+     * crash, a lost lease, a failed attempt or a drain ends the job in
+     * `failed_jobs` rather than running it again. This is at most once,
+     * never exactly once, since a crash just after the job's work cannot be
+     * told apart from one just before. It belongs to the class because
+     * whether running twice is safe depends on what the job does, and a
+     * higher `maxAttempts` or `LeaseLost.Retry` beside it is refused when
+     * the job is queued.
+     */
+    public static readonly runOnce?: boolean;
 
     /**
      * Optional per-job exception handler: gets first chance at this job's
@@ -216,5 +238,27 @@ export abstract class Job<PayloadType = null>
     protected async dispatch(event: DispatchableEvent): Promise<void>
     {
         await EventDispatchGateway.dispatch(event);
+    }
+
+    /**
+     * Queues `job`, with `payload`, the plain data it reads as
+     * `this.payload`, and `options` over what the job class and
+     * `config/queue.ts` declare. A worker runs it in the background. On a
+     * sync connection it runs in this process instead: before this resolves,
+     * throwing if it fails, or at the COMMIT of a transaction around the
+     * call. A job exists only if every transaction around the call stands:
+     * it goes in with a transaction it can join, and otherwise waits for the
+     * COMMIT, so a rollback drops it. It is refused while a
+     * `beginTransaction()` handle is open in the request, from work a
+     * transaction left running once that transaction has settled, and from
+     * work that outlives its request. With no application booted, as in a
+     * unit test, nothing is queued and nothing is checked.
+     */
+    protected async queue<PayloadType>(
+        job: JobClass<PayloadType>,
+        ...queueArguments: QueueArguments<PayloadType>
+    ): Promise<void>
+    {
+        await QueueGateway.push(job, ...queueArguments);
     }
 }

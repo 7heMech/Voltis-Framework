@@ -5,6 +5,7 @@ export { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
 export type { JobContext } from "@voltis/modules/Job/JobContext";
 export { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 export { Backoff } from "@voltis/modules/Job/Backoff";
+export { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
 export { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
 export type {
     JobExceptionHandlerConstructor,

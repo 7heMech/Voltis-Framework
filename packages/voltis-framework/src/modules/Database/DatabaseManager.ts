@@ -17,6 +17,7 @@ import { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssemb
 import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { TransactionPlacement } from "@voltis/modules/Database/Transactions/TransactionPlacement";
 import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -29,6 +30,7 @@ import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execut
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
+import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 
 /**
@@ -142,6 +144,16 @@ export class DatabaseManager
     public configuredConnectionNames(): readonly string[]
     {
         return Object.keys(this.databaseConfig.connections);
+    }
+
+    /**
+     * Where work that must stand or fall with the transactions around the
+     * calling code can go right now. `connectionName` is the connection the
+     * work can write through, or `null` when it can join no transaction.
+     */
+    public async transactionPlacementFor(connectionName: string | null): Promise<TransactionPlacementOutcome>
+    {
+        return await TransactionPlacement.resolve(this.container, connectionName);
     }
 
     /**

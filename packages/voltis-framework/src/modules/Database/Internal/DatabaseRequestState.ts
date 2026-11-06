@@ -80,6 +80,25 @@ export class DatabaseRequestState
         return false;
     }
 
+    /**
+     * Whether any `beginTransaction()` handle is still open in this
+     * invocation, on any connection — what a queue push refuses to run
+     * beside, since a handle is not ambient and nothing can tell whether the
+     * pushing code is part of it.
+     */
+    public hasOpenManualTransaction(): boolean
+    {
+        for (const handle of this.openManualTransactionRegisteredAtMs.keys())
+        {
+            if (handle.isSettled === false)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** A settled handle needs no net — the settle path clears its registration. */
     public clearSettledManualTransaction(handle: OpenManualTransaction): void
     {

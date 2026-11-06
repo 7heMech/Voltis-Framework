@@ -641,7 +641,7 @@ public override report(error: unknown, context: Context): ExceptionReport
 }
 ```
 
-A custom transport implements `TransportContract`, or extends `AbstractTransport`, from `voltis/logging` ([Writing a custom transport](../logging/transports.md#writing-a-custom-transport)). The logger hands it every record, from every channel, that passes the configured level and the transport's own `minimumLevel` (unless a transport before it stops [bubbling](../logging/transports.md#handler-bubbling)), so every error path benefits — handlers, the framework default and console commands on the [application tier](../console/serve-and-production.md#the-two-dispatch-tiers) (jobs once they land, *Not yet implemented*) all reach Sentry the same way. Handlers don't need to know Sentry exists. Logging and response shaping stay decoupled.
+A custom transport implements `TransportContract`, or extends `AbstractTransport`, from `voltis/logging` ([Writing a custom transport](../logging/transports.md#writing-a-custom-transport)). The logger hands it every record, from every channel, that passes the configured level and the transport's own `minimumLevel` (unless a transport before it stops [bubbling](../logging/transports.md#handler-bubbling)), so every error path benefits — handlers, the framework default, console commands on the [application tier](../console/serve-and-production.md#the-two-dispatch-tiers) and jobs all reach Sentry the same way. Handlers don't need to know Sentry exists. Logging and response shaping stay decoupled.
 
 **Without a transport**, calling the SDK directly from `report()` also works:
 

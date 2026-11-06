@@ -12,5 +12,8 @@
  *   transaction started and did not await, back after it began to
  *   settle: they were read inside it, so they show what it changed,
  *   which a rollback undoes.
+ * - `queue push`: a job queued by work the transaction started and did
+ *   not await: a job exists only if every transaction around the call
+ *   stands, and the push came too late to stand or fall with this one.
  */
-export type TransactionSettledWork = "handle use" | "unit-of-work change" | "tracked read";
+export type TransactionSettledWork = "handle use" | "unit-of-work change" | "tracked read" | "queue push";
