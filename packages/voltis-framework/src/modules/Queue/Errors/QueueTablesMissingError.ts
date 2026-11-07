@@ -14,7 +14,7 @@ export class QueueTablesMissingError extends QueueError
     {
         super(
             `Queue connection '${connectionName}' is missing one or more of its tables: ${tableNames.join(", ")}. ` +
-            `Create them with 'queue:install --connection=${connectionName}', adding '--print' to see the SQL.`,
+            `Create them with 'queue:install-tables --connection=${connectionName}', adding '--print' to see the SQL.`,
             options
         );
         this.name = "QueueTablesMissingError";

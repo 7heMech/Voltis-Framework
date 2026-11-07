@@ -1,7 +1,7 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
 import { QueueTableInspector } from "@voltis/modules/Queue/Drivers/Database/QueueTableInspector";
-import type { QueueInstallReport } from "@voltis/modules/Queue/Drivers/Database/Types/QueueInstallReport";
+import type { QueueTableInstallReport } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableInstallReport";
 import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 
@@ -13,9 +13,9 @@ import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTable
  * It refuses a table of the same name with another shape first, since
  * `create table if not exists` would silently keep it.
  */
-export class QueueInstaller
+export class QueueTableInstaller
 {
-    public static readonly displayName: string = "QueueInstaller";
+    public static readonly displayName: string = "QueueTableInstaller";
 
     private readonly inspector: QueueTableInspector;
 
@@ -33,7 +33,7 @@ export class QueueInstaller
         return QueueSchemaSql.render(this.names);
     }
 
-    public async install(): Promise<QueueInstallReport>
+    public async install(): Promise<QueueTableInstallReport>
     {
         const tableStates = await this.inspector.inspect();
 

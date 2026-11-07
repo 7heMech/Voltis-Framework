@@ -8,7 +8,8 @@ export const queueConfig: QueueConfigShape = {
      * The connection a job goes on when neither the call nor its class names
      * one. 'sync' runs a job at once, inside the process that queues it, so it
      * needs no worker and a slow job holds up its request. 'database' stores
-     * it for a worker to run: `bun voltis queue:install` creates the tables.
+     * it for a worker to run: `bun voltis queue:install-tables` creates the
+     * tables.
      */
     default: env<string>('QUEUE_CONNECTION', 'sync'),
 

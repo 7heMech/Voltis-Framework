@@ -5,15 +5,16 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 
 /**
- * Implements `voltis queue:install`: creates the tables a database queue
- * connection keeps its jobs in, or shows the SQL. It needs the booted app for
- * `config/queue.ts` and `config/database.ts`, and it can run again safely.
+ * Implements `voltis queue:install-tables`: creates the tables a database
+ * queue connection keeps its jobs in, or shows the SQL. It needs the booted
+ * app for `config/queue.ts` and `config/database.ts`, and it can run again
+ * safely.
  */
-export class QueueInstallCommand extends Command
+export class QueueInstallTablesCommand extends Command
 {
-    public static override readonly displayName: string = "QueueInstallCommand";
+    public static override readonly displayName: string = "QueueInstallTablesCommand";
 
-    public static readonly signature = defineSignature("queue:install")
+    public static readonly signature = defineSignature("queue:install-tables")
         .option("connection", {
             description: "The queue connection to install, from config/queue.ts (default: the default connection)",
         })
@@ -23,18 +24,20 @@ export class QueueInstallCommand extends Command
 
     public static readonly description = "Create the tables a database queue connection keeps its jobs in.";
 
-    public async handle(input: Input<typeof QueueInstallCommand.signature>): Promise<number>
+    public async handle(input: Input<typeof QueueInstallTablesCommand.signature>): Promise<number>
     {
         const application = this.context.application;
 
         if (application === null)
         {
-            this.fail("queue:install needs a booted Voltis application — run it from inside a Voltis project directory.");
+            this.fail(
+                "queue:install-tables needs a booted Voltis application — run it from inside a Voltis project directory."
+            );
         }
 
         const queues = await application.container.resolve(QueueManager);
         const connectionName = input.option("connection") ?? queues.defaultConnection().connectionName;
-        const installer = await queues.installerFor(connectionName);
+        const installer = await queues.tableInstallerFor(connectionName);
 
         if (input.option("print"))
         {

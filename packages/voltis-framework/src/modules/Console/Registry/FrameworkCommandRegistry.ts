@@ -3,7 +3,7 @@ import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
 import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
 import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
-import { QueueInstallCommand } from "@voltis/modules/Console/Commands/QueueInstallCommand";
+import { QueueInstallTablesCommand } from "@voltis/modules/Console/Commands/QueueInstallTablesCommand";
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { ServerRestartCommand } from "@voltis/modules/Console/Commands/ServerRestartCommand";
 import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStartCommand";
@@ -98,8 +98,8 @@ export class FrameworkCommandRegistry
             },
             {
                 tier: FrameworkCommandTier.Application,
-                commandClass: QueueInstallCommand,
-                create: () => new QueueInstallCommand(),
+                commandClass: QueueInstallTablesCommand,
+                create: () => new QueueInstallTablesCommand(),
             },
             // The server:* commands are Bootless by necessity, not
             // convenience: stop/status must work even when the app's

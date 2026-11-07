@@ -4,10 +4,10 @@ import type {
 } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 
 /**
- * The one source of the SQL behind the queue's tables, which `queue:install`
- * runs and `--print` shows. Every statement is idempotent, and an index is
- * named after its table, which is why a table name is bounded well below what
- * Postgres keeps whole.
+ * The one source of the SQL behind the queue's tables, which
+ * `queue:install-tables` runs and `--print` shows. Every statement is
+ * idempotent, and an index is named after its table, which is why a table
+ * name is bounded well below what Postgres keeps whole.
  */
 export class QueueSchemaSql
 {

@@ -17,7 +17,7 @@ import { SyncJobRunner } from "@voltis/modules/Queue/Drivers/Sync/SyncJobRunner"
 import { SyncQueueDriver } from "@voltis/modules/Queue/Drivers/Sync/SyncQueueDriver";
 import type { DatabaseQueueConnectionConfig, QueueConnectionConfig } from "@voltis/modules/Queue/Config/QueueConfig";
 import { DatabaseQueueDriver } from "@voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
-import { QueueInstaller } from "@voltis/modules/Queue/Drivers/Database/QueueInstaller";
+import { QueueTableInstaller } from "@voltis/modules/Queue/Drivers/Database/QueueTableInstaller";
 import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
 import type { QueueDriver, WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
 import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
@@ -156,11 +156,11 @@ export class QueueManager
     }
 
     /** What creates a connection's tables. For the queue's own commands. */
-    public async installerFor(connectionName: string): Promise<QueueInstaller>
+    public async tableInstallerFor(connectionName: string): Promise<QueueTableInstaller>
     {
         const entry = this.requireDatabaseEntry(connectionName);
 
-        return new QueueInstaller(
+        return new QueueTableInstaller(
             connectionName,
             await this.databaseConnectionFor(connectionName, entry),
             QueueTables.resolveNames(entry.tables)

@@ -17,7 +17,7 @@ export class QueueConfigValidator
 
     /**
      * Unquoted identifiers, because a table name is interpolated into the SQL
-     * `queue:install` runs.
+     * `queue:install-tables` runs.
      */
     private static readonly TABLE_NAME_PATTERN: RegExp = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
