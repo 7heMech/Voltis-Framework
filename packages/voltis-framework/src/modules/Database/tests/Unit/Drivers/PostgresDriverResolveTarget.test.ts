@@ -341,6 +341,15 @@ describe("PostgresDriver.resolveTarget", () => {
             expect(failure.message).toContain("'searchPath' is an empty list");
         });
 
+        test("Regression: anything but a list fails loud at resolution — a plain string once passed the entry rule one character at a time, then threw a TypeError at connect", () => {
+            for (const illegalSearchPath of ["app", 42, true, { length: 1 }] as never[])
+            {
+                const failure = captureResolutionFailure({ ...DISCRETE_BASE, searchPath: illegalSearchPath });
+
+                expect(failure.message).toContain("'searchPath' must be a list of schema names");
+            }
+        });
+
         test("empty, NUL-carrying and non-string entries all fail the entry rule", () => {
             // "app\x00public" carries U+0000 — the escape keeps this
             // file plain text while probing the real byte.
