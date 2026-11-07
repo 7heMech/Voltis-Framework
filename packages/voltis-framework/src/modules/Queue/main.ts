@@ -16,11 +16,17 @@ export { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
 export { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
 export { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 export { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
+export { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
 export { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
 export { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
+export { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
+export { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 export { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
 export { SyncJobDepthExceededError } from "@voltis/modules/Queue/Errors/SyncJobDepthExceededError";
 export { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
+
+// What `failed_jobs.failure_kind` holds, for a dashboard or an alert reading it.
+export { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 
 // Types a call and `config/queue.ts` are written against.
 export type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";

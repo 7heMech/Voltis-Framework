@@ -2,6 +2,7 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 import { Clock } from "@voltis/modules/DateTime/Clock";
@@ -14,14 +15,19 @@ import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
 import { SyncJobRunner } from "@voltis/modules/Queue/Drivers/Sync/SyncJobRunner";
 import { SyncQueueDriver } from "@voltis/modules/Queue/Drivers/Sync/SyncQueueDriver";
-import type { QueueConnectionConfig } from "@voltis/modules/Queue/Config/QueueConfig";
-import type { QueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
+import type { DatabaseQueueConnectionConfig, QueueConnectionConfig } from "@voltis/modules/Queue/Config/QueueConfig";
+import { DatabaseQueueDriver } from "@voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
+import { QueueInstaller } from "@voltis/modules/Queue/Drivers/Database/QueueInstaller";
+import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
+import type { QueueDriver, WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
 import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
+import { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
 import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
 import { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
 import { JobOptionResolver } from "@voltis/modules/Queue/Internal/JobOptionResolver";
 import { JobPlacement } from "@voltis/modules/Queue/Internal/JobPlacement";
+import { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
 import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
@@ -101,7 +107,7 @@ export class QueueManager
         QueueManager.requireLiveScope(jobMetadata.className);
 
         const resolvedOptions = this.optionResolver.resolve(job, jobMetadata.className, options);
-        const driver = this.driverFor(resolvedOptions.connection);
+        const driver = await this.driverFor(resolvedOptions.connection);
         const envelope = QueueManager.buildEnvelope(jobMetadata.classKey, payload, resolvedOptions);
 
         await this.placement.place(driver, envelope);
@@ -130,6 +136,46 @@ export class QueueManager
         const connectionName = this.settings.defaultConnection;
 
         return { connectionName: connectionName, driverName: this.connectionEntryFor(connectionName).driver };
+    }
+
+    /**
+     * A connection's driver as a worker needs it. For the queue's own commands.
+     */
+    public async workableDriverFor(connectionName: string): Promise<WorkableQueueDriver>
+    {
+        this.requireDatabaseEntry(connectionName);
+
+        const driver = await this.driverFor(connectionName);
+
+        if (QueueManager.isWorkable(driver) === false)
+        {
+            throw new QueueDriverNotWorkableError(connectionName, this.workableConnectionNames());
+        }
+
+        return driver;
+    }
+
+    /** What creates a connection's tables. For the queue's own commands. */
+    public async installerFor(connectionName: string): Promise<QueueInstaller>
+    {
+        const entry = this.requireDatabaseEntry(connectionName);
+
+        return new QueueInstaller(
+            connectionName,
+            await this.databaseConnectionFor(connectionName, entry),
+            QueueTables.resolveNames(entry.tables)
+        );
+    }
+
+    /** What became of a connection's jobs. For the queue's own commands. */
+    public async jobHistoryFor(connectionName: string): Promise<DatabaseJobHistory>
+    {
+        const entry = this.requireDatabaseEntry(connectionName);
+
+        return new DatabaseJobHistory(
+            await this.databaseConnectionFor(connectionName, entry),
+            QueueTables.resolveNames(entry.tables)
+        );
     }
 
     /** Refuses every later push. Jobs already stored stay for a worker. */
@@ -203,7 +249,7 @@ export class QueueManager
         };
     }
 
-    private driverFor(connectionName: string): QueueDriver
+    private async driverFor(connectionName: string): Promise<QueueDriver>
     {
         const existingDriver = this.drivers.get(connectionName);
 
@@ -212,7 +258,16 @@ export class QueueManager
             return existingDriver;
         }
 
-        const builtDriver = this.buildDriver(connectionName);
+        const builtDriver = await this.buildDriver(connectionName);
+
+        // A push beside this one may have built it during the wait, and one
+        // driver serves a connection.
+        const driverBuiltMeanwhile = this.drivers.get(connectionName);
+
+        if (driverBuiltMeanwhile !== undefined)
+        {
+            return driverBuiltMeanwhile;
+        }
 
         this.drivers.set(connectionName, builtDriver);
 
@@ -236,7 +291,7 @@ export class QueueManager
         return entry;
     }
 
-    private buildDriver(connectionName: string): QueueDriver
+    private async buildDriver(connectionName: string): Promise<QueueDriver>
     {
         const entry = this.connectionEntryFor(connectionName);
 
@@ -245,12 +300,56 @@ export class QueueManager
             case "sync":
                 return this.buildSyncDriver(connectionName);
             case "database":
-                // TODO: build the database driver here.
-                throw new QueueConfigInvalidError(
-                    `queue.connections.${connectionName}.driver`,
-                    "the database driver is not implemented yet."
+                return new DatabaseQueueDriver(
+                    connectionName,
+                    entry.connection,
+                    await this.databaseConnectionFor(connectionName, entry),
+                    QueueTables.resolveNames(entry.tables),
+                    this.settings.keepsFinishedJobs
                 );
         }
+    }
+
+    private requireDatabaseEntry(connectionName: string): DatabaseQueueConnectionConfig
+    {
+        const entry = this.connectionEntryFor(connectionName);
+
+        if (entry.driver !== "database")
+        {
+            throw new QueueDriverNotWorkableError(connectionName, this.workableConnectionNames());
+        }
+
+        return entry;
+    }
+
+    private workableConnectionNames(): readonly string[]
+    {
+        return Object.entries(this.settings.connections)
+            .filter(([, entry]) => entry.driver === "database")
+            .map(([connectionName]) => connectionName);
+    }
+
+    private async databaseConnectionFor(
+        connectionName: string,
+        entry: DatabaseQueueConnectionConfig
+    ): Promise<DatabaseConnection>
+    {
+        if (this.container.has(DatabaseManager) === false)
+        {
+            throw new QueueConfigInvalidError(
+                `queue.connections.${connectionName}.driver`,
+                "uses the database driver, but this application has no Database module."
+            );
+        }
+
+        const databaseManager = await this.container.resolve(DatabaseManager);
+
+        return databaseManager.connection(entry.connection);
+    }
+
+    private static isWorkable(driver: QueueDriver): driver is WorkableQueueDriver
+    {
+        return "reserve" in driver;
     }
 
     private buildSyncDriver(connectionName: string): SyncQueueDriver

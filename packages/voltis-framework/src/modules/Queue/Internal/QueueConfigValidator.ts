@@ -1,4 +1,5 @@
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
@@ -21,10 +22,11 @@ export class QueueConfigValidator
     private static readonly TABLE_NAME_PATTERN: RegExp = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
     /**
-     * The longest identifier Postgres keeps whole: it truncates anything
-     * longer, silently.
+     * What leaves room for the indexes named after a table, inside the longest
+     * identifier Postgres keeps whole: it truncates anything longer, silently,
+     * which could leave two indexes one name.
      */
-    private static readonly MAXIMUM_TABLE_NAME_BYTES: number = 63;
+    private static readonly MAXIMUM_TABLE_NAME_BYTES: number = 63 - QueueSchemaSql.LONGEST_INDEX_SUFFIX_BYTES;
 
     private static readonly TABLE_KEYS: readonly string[] = ["jobs", "failed", "finished", "schedules"];
 
