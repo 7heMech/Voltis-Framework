@@ -1,9 +1,10 @@
 import { JobError } from "@voltis/modules/Job/Errors/JobError";
 import type { JobPayloadRefusalReason } from "@voltis/modules/Job/Types/JobPayloadRefusalReason";
+import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
 
 /**
- * Thrown when a job's payload cannot be carried, naming where in the
- * payload and why, never the value itself.
+ * Thrown when a job's payload, or an event queued for a listener, cannot
+ * be carried, naming where in it and why, never the value itself.
  */
 export class JobPayloadError extends JobError
 {
@@ -11,21 +12,41 @@ export class JobPayloadError extends JobError
 
     public override readonly code = "job-payload-invalid" as const;
 
-    /** Where in the payload, such as `payload.user.tags[2]`. */
+    /**
+     * Where in the payload or the event, such as `payload.user.tags[2]` or
+     * `UserRegisteredEvent.user`.
+     */
     public readonly path: string;
 
     public readonly reason: JobPayloadRefusalReason;
 
-    public constructor(path: string, reason: JobPayloadRefusalReason, options?: { cause?: unknown })
+    /** What carried the value: a job's payload, or an event queued for a listener. */
+    public readonly kind: QueuedWorkKind;
+
+    public constructor(path: string, reason: JobPayloadRefusalReason, kind: QueuedWorkKind, options?: { cause?: unknown })
     {
-        super(`A job's payload cannot carry ${path}: ${JobPayloadError.describe(reason)}`, options);
+        super(`${JobPayloadError.describeCarrier(kind)} cannot carry ${path}: ${JobPayloadError.describe(reason, kind)}`, options);
         this.name = "JobPayloadError";
         this.path = path;
         this.reason = reason;
+        this.kind = kind;
     }
 
-    private static describe(reason: JobPayloadRefusalReason): string
+    private static describeCarrier(kind: QueuedWorkKind): string
     {
+        switch (kind)
+        {
+            case "job":
+                return "A job's payload";
+            case "listener":
+                return "An event queued for a listener";
+        }
+    }
+
+    private static describe(reason: JobPayloadRefusalReason, kind: QueuedWorkKind): string
+    {
+        const receiver = kind === "job" ? "the job" : "the listener";
+
         switch (reason)
         {
             case "undefined":
@@ -43,11 +64,11 @@ export class JobPayloadError extends JobError
             case "symbol":
                 return "it is a symbol.";
             case "class-instance":
-                return "it is a class instance. Send plain data, and rebuild the object inside the job.";
+                return `it is a class instance. Carry plain data, such as a value object's own value, and rebuild the object inside ${receiver}.`;
             case "request-owned":
                 return (
-                    "it is an object the ORM handed out, which belongs to the request that read it. Send its id " +
-                    "and load it inside the job, or send a plain copy from copyOf()."
+                    "it is an object the ORM handed out, which belongs to the request that read it. Carry its id " +
+                    `and load it inside ${receiver}, or carry a plain copy from copyOf().`
                 );
             case "cycle":
                 return "it refers back to itself.";
@@ -71,6 +92,8 @@ export class JobPayloadError extends JobError
                 return "it has a tag this code does not know, so a newer process may have queued it.";
             case "malformed-temporal":
                 return "it is a temporal value this code cannot read.";
+            case "malformed-event":
+                return "it is not in the form the queue stores an event in, so other code wrote it or it was edited by hand.";
         }
     }
 }

@@ -7,6 +7,17 @@ import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
 import type { JobPayloadRefusalReason } from "@voltis/modules/Job/Types/JobPayloadRefusalReason";
 import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
+
+/**
+ * One encoding walk's state: what carries the value, which a refusal
+ * names, and the objects being encoded around the current one, so a
+ * cycle is found.
+ */
+type EncodingWalk = {
+    readonly kind: QueuedWorkKind;
+    readonly ancestors: Set<object>;
+};
 
 /**
  * The boundary a job's data crosses: what a job is queued with, and what
@@ -25,6 +36,10 @@ import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue"
  *
  * `decode()` takes parsed data, since a `jsonb` read arrives parsed, and
  * rebuilds the temporal values.
+ *
+ * An event queued for a listener crosses the same boundary, through
+ * `encodeOwnFields()` and `decodeFields()`, with its refusals naming the
+ * event rather than a payload.
  */
 export class JobPayloadCodec
 {
@@ -44,40 +59,59 @@ export class JobPayloadCodec
 
     public static encode(payload: unknown): JobPayloadValue
     {
-        return JobPayloadCodec.encodeValue(payload, "payload", new Set(), 0);
+        return JobPayloadCodec.encodeValue(payload, "payload", { kind: "job", ancestors: new Set() }, 0);
     }
 
     public static decode(value: unknown): unknown
     {
-        return JobPayloadCodec.decodeValue(value, "payload");
+        return JobPayloadCodec.decodeValue(value, "payload", "job");
     }
 
-    private static encodeValue(value: unknown, path: string, ancestors: Set<object>, depth: number): JobPayloadValue
+    /**
+     * An event's own fields, encoded as a plain object would be, the
+     * event's class aside: the rules a payload follows apply to each
+     * field. `rootPath`, the event's name, starts every path a refusal
+     * names, such as `UserRegisteredEvent.user`.
+     */
+    public static encodeOwnFields(event: object, rootPath: string): JobPayloadValue
+    {
+        const walk: EncodingWalk = { kind: "listener", ancestors: new Set([event]) };
+
+        return JobPayloadCodec.encodeOwnProperties(event, rootPath, walk, 0);
+    }
+
+    /** An event's fields, decoded from what `encodeOwnFields()` gave. */
+    public static decodeFields(value: unknown, rootPath: string): unknown
+    {
+        return JobPayloadCodec.decodeValue(value, rootPath, "listener");
+    }
+
+    private static encodeValue(value: unknown, path: string, walk: EncodingWalk, depth: number): JobPayloadValue
     {
         switch (typeof value)
         {
             case "string":
-                JobPayloadCodec.requireStorableText(value, path);
+                JobPayloadCodec.requireStorableText(value, path, walk.kind);
 
                 return value;
             case "boolean":
                 return value;
             case "number":
-                return Number.isFinite(value) ? value : JobPayloadCodec.refuse(path, "not-finite");
+                return Number.isFinite(value) ? value : JobPayloadCodec.refuse(path, "not-finite", walk.kind);
             case "undefined":
-                return JobPayloadCodec.refuse(path, "undefined");
+                return JobPayloadCodec.refuse(path, "undefined", walk.kind);
             case "bigint":
-                return JobPayloadCodec.refuse(path, "bigint");
+                return JobPayloadCodec.refuse(path, "bigint", walk.kind);
             case "function":
-                return JobPayloadCodec.refuse(path, "function");
+                return JobPayloadCodec.refuse(path, "function", walk.kind);
             case "symbol":
-                return JobPayloadCodec.refuse(path, "symbol");
+                return JobPayloadCodec.refuse(path, "symbol", walk.kind);
             case "object":
-                return value === null ? null : JobPayloadCodec.encodeObject(value, path, ancestors, depth);
+                return value === null ? null : JobPayloadCodec.encodeObject(value, path, walk, depth);
         }
     }
 
-    private static encodeObject(value: object, path: string, ancestors: Set<object>, depth: number): JobPayloadValue
+    private static encodeObject(value: object, path: string, walk: EncodingWalk, depth: number): JobPayloadValue
     {
         // Checked first: nothing else may read an object the ORM handed
         // out, whose every other read could refuse. Held in a boolean
@@ -86,7 +120,7 @@ export class JobPayloadCodec
 
         if (isRequestOwned)
         {
-            return JobPayloadCodec.refuse(path, "request-owned");
+            return JobPayloadCodec.refuse(path, "request-owned", walk.kind);
         }
 
         const temporalValue = JobPayloadCodec.encodeTemporal(value);
@@ -98,36 +132,36 @@ export class JobPayloadCodec
 
         if (value instanceof Date)
         {
-            return JobPayloadCodec.refuse(path, "date");
+            return JobPayloadCodec.refuse(path, "date", walk.kind);
         }
 
         if (value instanceof Map || value instanceof Set)
         {
-            return JobPayloadCodec.refuse(path, "collection");
+            return JobPayloadCodec.refuse(path, "collection", walk.kind);
         }
 
-        if (ancestors.has(value))
+        if (walk.ancestors.has(value))
         {
-            return JobPayloadCodec.refuse(path, "cycle");
+            return JobPayloadCodec.refuse(path, "cycle", walk.kind);
         }
 
         if (depth >= JobPayloadCodec.MAXIMUM_NESTING_DEPTH)
         {
-            return JobPayloadCodec.refuse(path, "too-deep");
+            return JobPayloadCodec.refuse(path, "too-deep", walk.kind);
         }
 
-        ancestors.add(value);
+        walk.ancestors.add(value);
 
         const encoded = Array.isArray(value)
-            ? JobPayloadCodec.encodeArray(value, path, ancestors, depth)
-            : JobPayloadCodec.encodePlainObject(value, path, ancestors, depth);
+            ? JobPayloadCodec.encodeArray(value, path, walk, depth)
+            : JobPayloadCodec.encodePlainObject(value, path, walk, depth);
 
-        ancestors.delete(value);
+        walk.ancestors.delete(value);
 
         return encoded;
     }
 
-    private static encodeArray(value: readonly unknown[], path: string, ancestors: Set<object>, depth: number): JobPayloadValue
+    private static encodeArray(value: readonly unknown[], path: string, walk: EncodingWalk, depth: number): JobPayloadValue
     {
         const encoded: JobPayloadValue[] = [];
 
@@ -135,32 +169,41 @@ export class JobPayloadCodec
         {
             if (Object.hasOwn(value, index) === false)
             {
-                return JobPayloadCodec.refuse(`${path}[${index}]`, "sparse-array");
+                return JobPayloadCodec.refuse(`${path}[${index}]`, "sparse-array", walk.kind);
             }
 
-            encoded.push(JobPayloadCodec.encodeValue(value[index], `${path}[${index}]`, ancestors, depth + 1));
+            encoded.push(JobPayloadCodec.encodeValue(value[index], `${path}[${index}]`, walk, depth + 1));
         }
 
         return encoded;
     }
 
-    private static encodePlainObject(value: object, path: string, ancestors: Set<object>, depth: number): JobPayloadValue
+    private static encodePlainObject(value: object, path: string, walk: EncodingWalk, depth: number): JobPayloadValue
     {
         const prototype: unknown = Object.getPrototypeOf(value);
 
         if (prototype !== Object.prototype && prototype !== null)
         {
-            return JobPayloadCodec.refuse(path, "class-instance");
+            return JobPayloadCodec.refuse(path, "class-instance", walk.kind);
         }
 
+        return JobPayloadCodec.encodeOwnProperties(value, path, walk, depth);
+    }
+
+    /**
+     * An object's own properties as a plain object, whatever its
+     * prototype: a plain object's, or an event's fields.
+     */
+    private static encodeOwnProperties(value: object, path: string, walk: EncodingWalk, depth: number): JobPayloadValue
+    {
         if (Object.getOwnPropertySymbols(value).length > 0)
         {
-            return JobPayloadCodec.refuse(path, "symbol-key");
+            return JobPayloadCodec.refuse(path, "symbol-key", walk.kind);
         }
 
         if (JobPayloadCodec.hasDangerousKey(value))
         {
-            return JobPayloadCodec.refuse(path, "dangerous-key");
+            return JobPayloadCodec.refuse(path, "dangerous-key", walk.kind);
         }
 
         const encoded: Record<string, JobPayloadValue> = {};
@@ -169,21 +212,21 @@ export class JobPayloadCodec
         {
             const keyPath = JobPayloadCodec.pathOfKey(path, key);
 
-            JobPayloadCodec.requireStorableText(key, keyPath);
+            JobPayloadCodec.requireStorableText(key, keyPath, walk.kind);
 
             if (key === JobPayloadCodec.TAG_KEY)
             {
-                return JobPayloadCodec.refuse(keyPath, "reserved-key");
+                return JobPayloadCodec.refuse(keyPath, "reserved-key", walk.kind);
             }
 
             const descriptor = Object.getOwnPropertyDescriptor(value, key);
 
             if (descriptor === undefined || Object.hasOwn(descriptor, "value") === false)
             {
-                return JobPayloadCodec.refuse(keyPath, "accessor");
+                return JobPayloadCodec.refuse(keyPath, "accessor", walk.kind);
             }
 
-            encoded[key] = JobPayloadCodec.encodeValue(descriptor.value, keyPath, ancestors, depth + 1);
+            encoded[key] = JobPayloadCodec.encodeValue(descriptor.value, keyPath, walk, depth + 1);
         }
 
         return encoded;
@@ -219,16 +262,16 @@ export class JobPayloadCodec
         return { [JobPayloadCodec.TAG_KEY]: tag, [JobPayloadCodec.VALUE_KEY]: text };
     }
 
-    private static requireStorableText(text: string, path: string): void
+    private static requireStorableText(text: string, path: string, kind: QueuedWorkKind): void
     {
         if (text.isWellFormed() === false)
         {
-            JobPayloadCodec.refuse(path, "lone-surrogate");
+            JobPayloadCodec.refuse(path, "lone-surrogate", kind);
         }
 
         if (text.includes("\u0000"))
         {
-            JobPayloadCodec.refuse(path, "nul");
+            JobPayloadCodec.refuse(path, "nul", kind);
         }
     }
 
@@ -264,16 +307,16 @@ export class JobPayloadCodec
         return JobPayloadCodec.SIMPLE_KEY_PATTERN.test(key) ? `${path}.${key}` : `${path}[<key>]`;
     }
 
-    private static refuse(path: string, reason: JobPayloadRefusalReason): never
+    private static refuse(path: string, reason: JobPayloadRefusalReason, kind: QueuedWorkKind): never
     {
-        throw new JobPayloadError(path, reason);
+        throw new JobPayloadError(path, reason, kind);
     }
 
-    private static decodeValue(value: unknown, path: string): unknown
+    private static decodeValue(value: unknown, path: string, kind: QueuedWorkKind): unknown
     {
         if (Array.isArray(value))
         {
-            return value.map((element, index) => JobPayloadCodec.decodeValue(element, `${path}[${index}]`));
+            return value.map((element, index) => JobPayloadCodec.decodeValue(element, `${path}[${index}]`, kind));
         }
 
         if (typeof value !== "object" || value === null)
@@ -283,27 +326,27 @@ export class JobPayloadCodec
 
         if (Object.hasOwn(value, JobPayloadCodec.TAG_KEY))
         {
-            return JobPayloadCodec.decodeTagged(value, path);
+            return JobPayloadCodec.decodeTagged(value, path, kind);
         }
 
         const decoded: Record<string, unknown> = {};
 
         for (const [key, element] of Object.entries(value))
         {
-            decoded[key] = JobPayloadCodec.decodeValue(element, JobPayloadCodec.pathOfKey(path, key));
+            decoded[key] = JobPayloadCodec.decodeValue(element, JobPayloadCodec.pathOfKey(path, key), kind);
         }
 
         return decoded;
     }
 
-    private static decodeTagged(value: object, path: string): unknown
+    private static decodeTagged(value: object, path: string, kind: QueuedWorkKind): unknown
     {
         const tag: unknown = Reflect.get(value, JobPayloadCodec.TAG_KEY);
         const text: unknown = Reflect.get(value, JobPayloadCodec.VALUE_KEY);
 
         if (typeof text !== "string")
         {
-            return JobPayloadCodec.refuse(path, "malformed-temporal");
+            return JobPayloadCodec.refuse(path, "malformed-temporal", kind);
         }
 
         try
@@ -322,9 +365,9 @@ export class JobPayloadCodec
         }
         catch (parseFailure)
         {
-            throw new JobPayloadError(path, "malformed-temporal", { cause: parseFailure });
+            throw new JobPayloadError(path, "malformed-temporal", kind, { cause: parseFailure });
         }
 
-        return JobPayloadCodec.refuse(path, "unknown-tag");
+        return JobPayloadCodec.refuse(path, "unknown-tag", kind);
     }
 }

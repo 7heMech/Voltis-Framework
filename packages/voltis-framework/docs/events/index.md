@@ -2,7 +2,7 @@
 
 Something happens in one part of an application, and other parts need to react: an order is placed, so a confirmation goes out and an audit line is written. Events let the code that made it happen say so without knowing who reacts, and let each module wire its own reactions.
 
-Everything runs in-process. There is no worker and no queue: a listener runs inside the request or command that caused the event, one listener at a time, each awaited. What differs is *when* a listener runs: now, or once a commit has stood.
+A listener runs in-process, inside the request or command that caused the event, one listener at a time, each awaited, unless it is a queued listener, whose delivery goes on the queue for a worker to run. What differs otherwise is *when* a listener runs: now, or once a commit has stood.
 
 ---
 
@@ -198,7 +198,7 @@ Each class extends the app's shared base, never the framework's directly: `share
 
 ## What it is not
 
-- **Not a queue.** A listener runs in the request that raised the event, so a slow listener holds its response. Queued listeners are *Not yet implemented*, and arrive with the Job runtime.
+- **Not a queue of its own.** A listener runs in the request that raised the event, so a slow listener holds its response. A listener declaring `queued = true` hands its delivery to the Queue module instead ([Queued listeners](./events-and-listeners.md#queued-listeners)).
 - **Not an outbox.** A delivery is at most once: a commit whose outcome is unknown drops its events rather than risk delivering them for work that did not stand, and nothing retries a listener that failed ([Domain events](./domain-events.md#what-withholds-a-release)).
 - **Not row events.** The ORM raises nothing when a row is inserted or updated: events come from your aggregates and your code. Row events are *Not yet implemented*.
 

@@ -39,6 +39,7 @@ export class SyncJobRunner
         const chainWithThisJob = [...chain, JobProtocol.jobNameOf(envelope.job)];
         const request: JobAttemptRequest = {
             jobId: envelope.id,
+            kind: envelope.kind,
             jobClassKey: envelope.job,
             payload: envelope.payload,
             queue: envelope.queue,

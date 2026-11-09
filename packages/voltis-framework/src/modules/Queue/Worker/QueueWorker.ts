@@ -955,11 +955,9 @@ export class QueueWorker
     {
         const { envelope } = reservation;
 
-        // TODO: a queued listener's envelope (kind "listener") is run here as a
-        // job for now. Nothing queues one yet; queued listeners will give the job
-        // runtime a path that runs the listener with its event.
         return {
             jobId: envelope.id,
+            kind: envelope.kind,
             jobClassKey: envelope.job,
             payload: envelope.payload,
             queue: envelope.queue,

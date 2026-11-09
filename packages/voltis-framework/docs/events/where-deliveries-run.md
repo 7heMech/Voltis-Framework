@@ -28,17 +28,17 @@ Two listeners in one scope share its request-scoped services, and two requests n
 
 ## What an event should carry
 
-Ids and plain values. A row or an entity the ORM handed out belongs to the request that loaded it, and is refused anywhere else ([Where state lives](../database/orm/where-state-lives.md)):
+Ids and plain values. A row or an entity the ORM handed out belongs to the request that loaded it, and is refused anywhere else ([Where state lives](../database/orm/where-state-lives.md)), so an event holding one is refused with [`EventPayloadError`](./errors.md#eventpayloaderror):
 
 ```typescript
 // Illustrative — inside a handler
-await this.dispatch(new OrderBookedEvent(order));            // an entity in the payload: avoid
+await this.dispatch(new OrderBookedEvent(order));            // an entity in the payload: refused
 await this.dispatch(new OrderBookedEvent(order.getId()));    // what a listener can always read
 ```
 
-Inside one request the first form works, and fails only where the frames part. A listener delivered in another request's frame meets [`RequestOwnedObjectError`](../database/errors.md#requestownedobjecterror) as it reads the entity, which is the failure a `runInScope()` commit inside a transaction would get. A listener that needs the row reads it from the id, in its own request. When a listener needs a row's values as they were, copy them into the event: `copyOf()` makes a plain copy of a row, and a value or a DTO stands in for an entity, which `copyOf()` refuses.
+The check walks the event's own fields, and what they hold — arrays, plain objects, class instances, and the keys, values and members of `Map`s and `Set`s — for anything the ORM handed out: a row, an entity built inside a request, or a document or collection read off one. It refuses before any listener runs: at `dispatch()`, for the events declared on a `commit()` or a `transactional()` call before the commit sends any SQL, and for the domain events an aggregate holds as its commit is planned. An event nothing listens to is not looked at, an entity built outside any request is not the ORM's and passes, and a domain event's publication is built only once its commit has stood, so an application event its `from()` builds is refused then, as a failed delivery. The walk reads no getter, and stops after a fixed number of objects rather than failing a very large event, logging at debug on the `Events` channel that the rest of the event was not checked.
 
-The queued listeners to come will need the same discipline, since a queued event has to leave the process.
+A listener that needs the row reads it from the id, in its own request. When a listener needs a row's values as they were, copy them into the event: `copyOf()` makes a plain copy of a row, and a value or a DTO stands in for an entity, which `copyOf()` refuses. An event a [queued listener](./events-and-listeners.md#queued-listeners) hears goes further: it leaves the process as plain data, so a value object is refused there too, and a value or a DTO stands in for it as plain fields.
 
 ---
 

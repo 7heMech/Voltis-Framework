@@ -7,6 +7,7 @@ import type { ListenerClosure } from "@voltis/modules/Events/Types/ListenerClosu
 import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
 import type { ListenerRegistration } from "@voltis/modules/Events/Types/ListenerRegistration";
 import type { PublishableEventClass } from "@voltis/modules/Events/Types/PublishableEventClass";
+import type { QueuedListenerQueue } from "@voltis/modules/Events/Types/QueuedListenerQueue";
 import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
 import type { SubscriptionHandler } from "@voltis/modules/Events/Types/SubscriptionHandler";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
@@ -45,6 +46,9 @@ export class ListenerRegistry
 
     private state: "open" | "closed" | "without-dispatcher" = "open";
 
+    /** What queues a queued listener's deliveries, once the Queue module connects it. */
+    private queue: QueuedListenerQueue | null = null;
+
     /**
      * A registry for an application booted without the Events module,
      * which refuses every registration: nothing would deliver an event
@@ -71,7 +75,21 @@ export class ListenerRegistry
         this.state = "closed";
     }
 
-    /** Registers a `Listener` class for `eventClass`. */
+    /**
+     * Hands the registry the queue, so a queued listener can be
+     * registered: the Queue module's, through the dispatcher, before any
+     * `events()` hook runs. Without it, every queued listener is refused.
+     */
+    public connectQueue(queue: QueuedListenerQueue): void
+    {
+        this.queue = queue;
+    }
+
+    /**
+     * Registers a `Listener` class for `eventClass`: one that runs in the
+     * code that dispatched, or, when it declares `queued = true`, one the
+     * dispatcher queues a delivery to.
+     */
     public addListenerClass<EventType extends DispatchableEvent>(
         eventClass: EventConstructor<EventType>,
         listenerClass: ListenerConstructor<EventType>,
@@ -82,7 +100,8 @@ export class ListenerRegistry
         this.requireEventClass(eventClass, origin);
 
         const alreadyRegistered = this.registrationsOf(eventClass).some(
-            (registration) => registration.kind === "listener-class" && registration.listenerClass === listenerClass
+            (registration) => (registration.kind === "listener-class" || registration.kind === "queued-listener")
+                && registration.listenerClass === listenerClass
         );
 
         if (alreadyRegistered)
@@ -95,13 +114,27 @@ export class ListenerRegistry
             );
         }
 
+        // Erased once, here: the registry hands this listener only events
+        // of `eventClass` or a subclass, which its typed `handle()` accepts.
+        const erasedListenerClass = listenerClass as unknown as Extract<ListenerRegistration, { kind: "listener-class" }>["listenerClass"];
+
+        if (EventProtocol.isQueuedListener(listenerClass))
+        {
+            this.append(eventClass, {
+                kind: "queued-listener",
+                eventClass: eventClass,
+                listenerClass: erasedListenerClass,
+                queue: this.requireQueueable(eventClass, erasedListenerClass, origin),
+                origin: origin,
+            });
+
+            return;
+        }
+
         this.append(eventClass, {
             kind: "listener-class",
             eventClass: eventClass,
-            // Erased once, here: the registry hands this listener only
-            // events of `eventClass` or a subclass, which its typed
-            // `handle()` accepts.
-            listenerClass: listenerClass as unknown as Extract<ListenerRegistration, { kind: "listener-class" }>["listenerClass"],
+            listenerClass: erasedListenerClass,
             origin: origin,
         });
     }
@@ -298,7 +331,9 @@ export class ListenerRegistry
         {
             for (const registration of registrations)
             {
-                if (registration.kind === "listener-class")
+                // A queued listener is resolved by a worker, from the same
+                // container, so it is a root too.
+                if (registration.kind === "listener-class" || registration.kind === "queued-listener")
                 {
                     classes.add(registration.listenerClass);
                 }
@@ -361,6 +396,57 @@ export class ListenerRegistry
         {
             throw new ListenerRegistryClosedError(origin.moduleLabel);
         }
+    }
+
+    /**
+     * The checks a queued listener passes as it is registered, so a
+     * mistake fails the boot rather than the first dispatch: its event is
+     * not a domain event, a queue is connected, and the queue accepts the
+     * listener's class and options.
+     */
+    private requireQueueable(
+        eventClass: EventConstructor,
+        listenerClass: ListenerConstructor,
+        origin: RegistrationOrigin
+    ): QueuedListenerQueue
+    {
+        if (EventProtocol.isReleasedByCommit(eventClass))
+        {
+            throw new ListenerRegistrationError(
+                "queued-domain-event",
+                origin.moduleLabel,
+                `${readConstructorName(listenerClass)} is a queued listener, and ${readConstructorName(eventClass)} is a ` +
+                "domain event, which stays inside its module and cannot be queued. Publish it as an application event " +
+                "and register the listener for that."
+            );
+        }
+
+        if (this.queue === null)
+        {
+            throw new ListenerRegistrationError(
+                "no-queued-delivery",
+                origin.moduleLabel,
+                `${readConstructorName(listenerClass)} is a queued listener, but this application booted without the ` +
+                "Queue framework module, so nothing would queue its deliveries."
+            );
+        }
+
+        try
+        {
+            this.queue.requireQueueableListener(listenerClass);
+        }
+        catch (queueRefusal)
+        {
+            throw new ListenerRegistrationError(
+                "unqueueable-listener",
+                origin.moduleLabel,
+                `${readConstructorName(listenerClass)} is a queued listener the queue refused: ` +
+                (queueRefusal instanceof Error ? queueRefusal.message : String(queueRefusal)),
+                { cause: queueRefusal }
+            );
+        }
+
+        return this.queue;
     }
 
     private requireEventClass(eventClass: unknown, origin: RegistrationOrigin): void

@@ -28,9 +28,9 @@ Every event carries these, stamped as it is created:
 
 ### What belongs in an event
 
-Plain values: ids, strings, numbers, datetime primitives and value objects. Every listener receives the same object, so treat it as read-only.
+Plain values: ids, strings, numbers, datetime primitives and value objects. Every listener receives the same object, so treat it as read-only. An event a [queued listener](#queued-listeners) hears travels as plain data, so it holds no value object either.
 
-Keep rows and entities out of an event. A row or an entity belongs to the request that loaded it, and an event can outlive that request's use of it: [Where deliveries run](./where-deliveries-run.md#what-an-event-should-carry) explains when that bites. A listener that needs the row reads it from the id the event carries.
+Keep rows and entities out of an event. A row or an entity belongs to the request that loaded it, and an event can outlive that request's use of it, so an event with listeners that holds one is refused with [`EventPayloadError`](./errors.md#eventpayloaderror): [Where deliveries run](./where-deliveries-run.md#what-an-event-should-carry) has the details. A listener that needs the row reads it from the id the event carries.
 
 ---
 
@@ -63,6 +63,43 @@ export class SendSecurityNotice extends Listener
 - **Its dependencies are checked at boot.** One the container cannot resolve fails the boot, naming the listener ([Registering](./registering.md#what-the-boot-checks)).
 - **Its file must export it,** as `export class`, so a production build can register it.
 - **It carries the commit methods and `dispatch()`,** as every base that runs application work does, as `protected` members. A listener can stage and commit work of its own, and dispatch further events. See [The application layer — The commit methods](../core-concepts/application-layer.md#the-commit-methods).
+
+---
+
+## Queued listeners
+
+A listener class declaring `queued = true` runs on the queue instead of inside the dispatch. Its turn in the order queues one delivery of the event, and a queue worker resolves the listener and calls `handle()` later, in a request scope of its own. It is registered with `listen()` as any listener is:
+
+```typescript
+// modules/Accounts/Application/Listeners/SendWelcomeEmail.ts
+import { Listener } from '@shared/Application/Listeners/Listener';
+import { Duration } from 'voltis/datetime';
+import type { MailerInterface } from '@shared/Application/Contracts/MailerInterface';
+import type { UserRegisteredEvent } from '@modules/Accounts/Application/Events/UserRegisteredEvent';
+
+export class SendWelcomeEmail extends Listener
+{
+    public static override queued = true;
+    public static override delay = Duration.ofMinutes(5);
+
+    public constructor(private readonly mailer: MailerInterface)
+    {
+        super();
+    }
+
+    public async handle(event: UserRegisteredEvent): Promise<void>
+    {
+        await this.mailer.sendWelcome(event.userId);
+    }
+}
+```
+
+- **Its statics set the delivery's options,** over `config/queue.ts`, as a job's do: `queue`, `connection`, `delay`, `maxAttempts`, `timeout` and `backoff`. They are checked at boot, with the class itself, so a class a worker could not find again or an option outside its domain fails the boot ([`unqueueable-listener`](./errors.md#listenerregistrationerror)).
+- **A delivery stands or falls with the transactions around the dispatch,** as a queued job does: inside a transaction it waits for the COMMIT, so a rollback drops it.
+- **On a sync connection** the delivery runs in the same process, in a scope of its own: before the dispatch moves on, or, inside a transaction, at its COMMIT. So a mistake shows in development.
+- **The event travels as plain data.** Its fields are encoded as a job's payload is, so an event holding a class instance, such as a value object, a `Map` or a `Set`, is refused before any of its listeners runs, naming the field. On the worker the event is rebuilt from its class without its constructor running: its methods and getters work, and a `#private` field is not there.
+- **Only application events are queued.** A queued listener registered for a domain event fails the boot (`queued-domain-event`), and a domain event reaching one through a base class is refused with [`QueuedDomainEventError`](./errors.md#queueddomaineventerror). Publish the domain event as an application event, and queue on that.
+- **A failed delivery is retried** while it has attempts left, and then lands with the queue's failed jobs. On a sync connection it has one attempt: its failure is rethrown to the dispatch, as a listener's is, or, when it ran at a COMMIT, reported. A queued listener has no `failed()` hook.
 
 ---
 
@@ -178,6 +215,7 @@ A `handle()` that takes a base of the event compiles, as it should: it accepts e
 It depends on how the event was delivered:
 
 - **Dispatched with `dispatch()`:** the failure stops the listeners after it, and is rethrown as it is to the code that dispatched ([Dispatching](./dispatching.md#when-a-listener-fails)).
+- **A queued listener:** a delivery that cannot be queued fails like a listener in its place; once queued, a delivery that fails is the queue's to retry, and the dispatch knows nothing of it.
 - **Delivered after a commit:** the commit has stood, so the failure cannot undo it. The listeners after it for that event do not run, and the failure follows `database.transactions.afterCommitHookFailure` ([Events after a commit](./events-after-a-commit.md#when-a-delivery-fails)).
 
 ---

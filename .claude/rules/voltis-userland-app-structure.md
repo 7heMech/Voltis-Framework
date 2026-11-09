@@ -148,6 +148,8 @@ Interface → Infrastructure             (the tier-1 path only: a table reposito
 - CLI commands live in `Interface/Commands/` because the CLI is another interface to the application, like HTTP
 - Jobs live in `Application/Jobs/` because they orchestrate application work asynchronously and are not an external interface
 - **Domain events never leave their module.** Another module may import a module's application events (`Application/Events/`) and listen to them, never its domain events (`Domain/Events/`); a module that wants another to react to a domain event publishes it as an application event, with `events.publish(OrderPlaced, OrderPlacedEvent)` or a publisher, the application event building itself with a static `from()`. A convention, kept by these rules and the docs: nothing checks it at runtime
+- **An event carries ids and plain values.** An event with listeners that holds an object the ORM handed out — a row, an entity built inside a request, a document or collection read off one — is refused with `EventPayloadError`, at the dispatch, or before the commit that releases or declares it sends any SQL. An event a queued listener hears travels as plain data, so a value object, a `Map` or a `Set` in it is refused too (`JobPayloadError`)
+- **A queued listener is a `Listener` declaring `queued = true`**, registered with `events.listen()` as any listener is. Its turn queues one delivery, which a queue worker runs in a scope of its own, with the options its statics declare (`queue`, `connection`, `delay`, `maxAttempts`, `timeout`, `backoff`) over `config/queue.ts`. It hears application events only — one registered for a domain event fails the boot — and has no `failed()` hook
 - A module wires its reactions to events in its own `events()` hook, never in `config/*.ts`
 
 ## Module entry point
@@ -231,7 +233,7 @@ shared/Infrastructure/Persistence/TableRepository / AggregateRepository   ← th
 CalendarEventRepository   ← an AggregateRepository over calendarEvents, implementing toDomain / toRow
 ```
 
-A repository finds and stages; the commit methods on the bases that run application work (`Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener`, `Subscriber`) write what was staged.
+A repository finds and stages; the commit methods on the bases that run application work (`Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener`, `Subscriber`, `Job`) write what was staged.
 
 - **Tier 1, `TableRepository<typeof table>`** hands back the table's rows as tracked objects in the declared shape. `bun voltis create:repository <Name> --table=<table>` scaffolds one.
 - **Tier 2, `AggregateRepository<typeof table, Root, Parts>`** maps each row to an aggregate root and back through `toDomain` / `toRow`, with the parts the root owns. `create:repository --aggregate` scaffolds one, mapping the root named after it from the module's `Domain/Entities/`.

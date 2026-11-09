@@ -21,7 +21,7 @@ export class JobClassGuard
     {
         if (JobProtocol.isJobClass(candidate) === false)
         {
-            throw new InvalidJobClassError(jobName, "not-a-job");
+            throw new InvalidJobClassError(jobName, "not-a-job", "job");
         }
 
         const jobClass = candidate as JobClass;
@@ -29,7 +29,7 @@ export class JobClassGuard
 
         if (lifetime !== null && lifetime !== Lifetime.TRANSIENT)
         {
-            throw new InvalidJobClassError(jobName, "not-transient");
+            throw new InvalidJobClassError(jobName, "not-transient", "job");
         }
 
         return jobClass;

@@ -5,6 +5,10 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
+import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
+import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
 import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 import { DefaultJobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
@@ -13,14 +17,18 @@ import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHa
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
 import { JobActionInvoker } from "@voltis/modules/Job/Invocation/JobActionInvoker";
 import type { JobInvocation } from "@voltis/modules/Job/Invocation/JobActionInvoker";
+import { QueuedListenerInvoker } from "@voltis/modules/Job/Invocation/QueuedListenerInvoker";
+import type { QueuedListenerInvocation } from "@voltis/modules/Job/Invocation/QueuedListenerInvoker";
 import { JobClassGuard } from "@voltis/modules/Job/JobClassGuard";
 import { JobContext } from "@voltis/modules/Job/JobContext";
 import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
+import { QueuedListenerPayload } from "@voltis/modules/Job/Payload/QueuedListenerPayload";
 import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
 import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
+import type { QueuedClassRole } from "@voltis/modules/Job/Types/QueuedClassRole";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type JobKernelOptions = {
@@ -35,6 +43,14 @@ type AttemptEnding =
     | { readonly kind: "timed-out"; readonly timeoutMs: number }
     | { readonly kind: "interrupted" };
 
+/**
+ * What an attempt runs, once its classes are loaded and its data
+ * decoded: a job, or a delivery to a queued listener.
+ */
+type PreparedWork =
+    | { readonly kind: "job"; readonly invocation: JobInvocation }
+    | { readonly kind: "listener"; readonly invocation: QueuedListenerInvocation };
+
 /** One attempt's shared state, passed down the steps that run it. */
 type AttemptRun = {
     readonly request: JobAttemptRequest;
@@ -48,6 +64,12 @@ type AttemptRun = {
 /**
  * Runs queued jobs: the job channel's runtime, as `ConsoleKernel` is the
  * console's. A queue driver or worker hands it one attempt at a time.
+ *
+ * It runs deliveries to queued listeners too. One loads the listener's
+ * class and its event's by their keys, rebuilds the event, and calls the
+ * listener's `handle()`, with the same frame, timeout and exception
+ * chain a job gets, apart from the job's own handler: a listener has
+ * none, and no `failed()` hook.
  *
  * Each attempt is a request of its own. It runs in a `JOB` frame with no
  * parent, over a fresh store it disposes with the attempt's outcome, so
@@ -77,6 +99,7 @@ export class JobKernel
     private readonly exceptionResolver: JobExceptionResolver;
     private readonly defaultExceptionHandler: DefaultJobExceptionHandler = new DefaultJobExceptionHandler();
     private readonly invoker: JobActionInvoker = new JobActionInvoker();
+    private readonly listenerInvoker: QueuedListenerInvoker = new QueuedListenerInvoker();
     private readonly runInCleanContext: <ReturnType>(work: () => ReturnType) => ReturnType;
 
     public constructor(options: JobKernelOptions)
@@ -105,10 +128,16 @@ export class JobKernel
      * crash there was none. Never rejects, since the failure it follows
      * already stands: its own failure is logged and changes nothing. With
      * no class or payload to give it, the hook is skipped, and that is
-     * logged, naming the job.
+     * logged, naming the job. A queued listener has no `failed()` hook,
+     * so for a delivery to one this does nothing.
      */
     public async runFailedHook(request: JobAttemptRequest, error: unknown): Promise<void>
     {
+        if (request.kind === "listener")
+        {
+            return;
+        }
+
         await this.runInCleanContext(async () =>
             await log().runWithRequestId(request.jobId, async () =>
                 await JobKernel.enterAttemptContext(request, async () => await this.runFailedHookInOwnScope(request, error))
@@ -188,26 +217,22 @@ export class JobKernel
     private async runAttemptInFrame(attemptRun: AttemptRun): Promise<JobAttemptResult>
     {
         const { request, context, scopeOutcomeRecorder } = attemptRun;
-        let jobClass: JobClass | null = null;
-        let payload: unknown;
+        let work: PreparedWork;
 
-        // A class or payload this process cannot read counts as a failed
+        // A class or data this process cannot read counts as a failed
         // attempt like any other: during a rolling deploy an older worker
-        // can reserve a job only newer code knows, and a newer one will
+        // can reserve work only newer code knows, and a newer one will
         // pick it up on a later attempt.
         try
         {
-            jobClass = await this.loadJobClass(request.jobClassKey, context.jobName);
-            payload = JobPayloadCodec.decode(request.payload);
+            work = await this.prepareWork(attemptRun);
         }
         catch (preparationFailure)
         {
             scopeOutcomeRecorder.recordFailure("threw");
 
-            return await this.resultOfFailure(attemptRun, preparationFailure, jobClass, null, null);
+            return await this.resultOfFailure(attemptRun, preparationFailure, null, null);
         }
-
-        const invocation = this.buildInvocation(attemptRun, jobClass, payload);
 
         if (request.abortSignal?.aborted === true)
         {
@@ -216,7 +241,7 @@ export class JobKernel
             return { outcome: "interrupted", durationMs: this.elapsedMs(attemptRun), unsettledWork: null };
         }
 
-        const raced = await this.raceWork(this.invoker.invokeHandle(invocation), request.timeoutMs, request.abortSignal);
+        const raced = await this.raceWork(this.runPreparedWork(work), request.timeoutMs, request.abortSignal);
 
         switch (raced.ending.kind)
         {
@@ -225,7 +250,7 @@ export class JobKernel
             case "threw":
                 scopeOutcomeRecorder.recordFailure("threw");
 
-                return await this.resultOfFailure(attemptRun, raced.ending.error, jobClass, invocation, raced.unsettledWork);
+                return await this.resultOfFailure(attemptRun, raced.ending.error, work, raced.unsettledWork);
             case "timed-out":
             {
                 const timedOutError = new JobTimedOutError(context.jobName, raced.ending.timeoutMs);
@@ -233,12 +258,84 @@ export class JobKernel
                 scopeOutcomeRecorder.recordFailure("timed-out");
                 attemptRun.timeoutController.abort(timedOutError);
 
-                return await this.resultOfFailure(attemptRun, timedOutError, jobClass, invocation, raced.unsettledWork);
+                return await this.resultOfFailure(attemptRun, timedOutError, work, raced.unsettledWork);
             }
             case "interrupted":
                 scopeOutcomeRecorder.recordFailure("shutdown");
 
                 return { outcome: "interrupted", durationMs: this.elapsedMs(attemptRun), unsettledWork: raced.unsettledWork };
+        }
+    }
+
+    /** Loads what the attempt names by key, and decodes its data. */
+    private async prepareWork(attemptRun: AttemptRun): Promise<PreparedWork>
+    {
+        const { request, context } = attemptRun;
+
+        switch (request.kind)
+        {
+            case "job":
+            {
+                const jobClass = await this.loadJobClass(request.jobClassKey, context.jobName);
+
+                return {
+                    kind: "job",
+                    invocation: this.buildInvocation(attemptRun, jobClass, JobPayloadCodec.decode(request.payload)),
+                };
+            }
+            case "listener":
+                return { kind: "listener", invocation: await this.prepareListenerInvocation(attemptRun) };
+        }
+    }
+
+    /**
+     * Loads a queued listener's class and its event's, both named by keys
+     * from a row, so each must carry its brand before anything runs: a
+     * listener with a `handle()`, and an application event, never a domain
+     * event, which is never queued.
+     */
+    private async prepareListenerInvocation(attemptRun: AttemptRun): Promise<QueuedListenerInvocation>
+    {
+        const { request, context, frame } = attemptRun;
+        const listenerClass = await this.loadClassByKey(request.jobClassKey, "listener");
+
+        if (JobKernel.isListenerClassWithHandle(listenerClass) === false)
+        {
+            throw new InvalidJobClassError(context.jobName, "not-a-listener", "listener");
+        }
+
+        const delivery = QueuedListenerPayload.decode(request.payload);
+        const eventClass = await this.loadClassByKey(delivery.eventClassKey, "event");
+
+        if (EventProtocol.isEventClass(eventClass) === false || EventProtocol.isReleasedByCommit(eventClass))
+        {
+            throw new InvalidJobClassError(JobProtocol.jobNameOf(delivery.eventClassKey), "not-an-event", "event");
+        }
+
+        // The brand check above proved it a class, so it has a prototype.
+        const eventPrototype = (eventClass as { readonly prototype: object }).prototype;
+        const event = QueuedListenerPayload.rebuild(eventPrototype, delivery.fields);
+
+        return {
+            listenerClass: listenerClass as ListenerConstructor,
+            event: event as DispatchableEvent,
+            serviceContainer: this.serviceContainer,
+            requestScopedInstanceStore: frame.requestScopedInstanceStore,
+        };
+    }
+
+    private async runPreparedWork(work: PreparedWork): Promise<void>
+    {
+        switch (work.kind)
+        {
+            case "job":
+                await this.invoker.invokeHandle(work.invocation);
+
+                return;
+            case "listener":
+                await this.listenerInvoker.invokeHandle(work.invocation);
+
+                return;
         }
     }
 
@@ -360,13 +457,12 @@ export class JobKernel
     private async resultOfFailure(
         attemptRun: AttemptRun,
         error: unknown,
-        jobClass: JobClass | null,
-        invocation: JobInvocation | null,
+        work: PreparedWork | null,
         unsettledWork: Promise<unknown> | null
     ): Promise<JobAttemptResult>
     {
         const { request } = attemptRun;
-        const outcome = await this.decideOutcome(attemptRun, error, jobClass, invocation);
+        const outcome = await this.decideOutcome(attemptRun, error, work);
         const durationMs = this.elapsedMs(attemptRun);
 
         if (outcome.kind === "drop")
@@ -394,21 +490,18 @@ export class JobKernel
      * The chain: the job's own handler, then the kernel's, then the
      * framework's default, which always decides. A handler that crashes
      * never replaces the original failure, and however many layers it
-     * passes through, it is reported once.
+     * passes through, it is reported once. `work` is `null` when the
+     * attempt failed before its work was prepared; the job's own handler
+     * runs only for a job that was.
      */
-    private async decideOutcome(
-        attemptRun: AttemptRun,
-        error: unknown,
-        jobClass: JobClass | null,
-        invocation: JobInvocation | null
-    ): Promise<JobOutcome>
+    private async decideOutcome(attemptRun: AttemptRun, error: unknown, work: PreparedWork | null): Promise<JobOutcome>
     {
         const { context, frame } = attemptRun;
         let reported = false;
 
-        if (jobClass !== null && invocation !== null)
+        if (work !== null && work.kind === "job")
         {
-            const perJobResolution = await this.invoker.runPerJobExceptionHandler(error, invocation);
+            const perJobResolution = await this.invoker.runPerJobExceptionHandler(error, work.invocation);
 
             if (perJobResolution.outcome !== null)
             {
@@ -463,18 +556,34 @@ export class JobKernel
      */
     private async loadJobClass(jobClassKey: string, jobName: string): Promise<JobClass>
     {
-        let loadedClass: unknown;
+        const loadedClass = await this.loadClassByKey(jobClassKey, "job");
 
+        return JobClassGuard.requireRunnable(this.serviceContainer, loadedClass, jobName);
+    }
+
+    /** A class by the key a row names, unchecked: its caller checks its brand. */
+    private async loadClassByKey(classKey: string, role: QueuedClassRole): Promise<unknown>
+    {
         try
         {
-            loadedClass = await this.serviceContainer.loadConstructorByClassKey(jobClassKey);
+            return await this.serviceContainer.loadConstructorByClassKey(classKey);
         }
         catch (loadFailure)
         {
-            throw new JobClassNotFoundError(jobClassKey, { cause: loadFailure });
+            throw new JobClassNotFoundError(classKey, role, { cause: loadFailure });
+        }
+    }
+
+    private static isListenerClassWithHandle(value: unknown): boolean
+    {
+        if (EventProtocol.isListenerClass(value) === false)
+        {
+            return false;
         }
 
-        return JobClassGuard.requireRunnable(this.serviceContainer, loadedClass, jobName);
+        const prototype: unknown = Reflect.get(value as object, "prototype");
+
+        return typeof prototype === "object" && prototype !== null && typeof Reflect.get(prototype, "handle") === "function";
     }
 
     private buildInvocation(attemptRun: AttemptRun, jobClass: JobClass, payload: unknown): JobInvocation

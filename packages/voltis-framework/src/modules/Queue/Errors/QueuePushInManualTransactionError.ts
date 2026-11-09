@@ -1,11 +1,13 @@
+import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
 import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
 
 /**
- * Thrown when a job is queued while a `beginTransaction()` handle is open
- * anywhere in the request. A job exists only if every transaction around the
- * call stands, and a handle is not ambient, so nothing can tell whether the
- * calling code is part of it. A job running at once could also block on the
- * handle's locks, with nothing able to detect it.
+ * Thrown when a job, or a delivery to a queued listener, is queued while
+ * a `beginTransaction()` handle is open anywhere in the request. Queued
+ * work exists only if every transaction around the call stands, and a
+ * handle is not ambient, so nothing can tell whether the calling code is
+ * part of it. Work running at once could also block on the handle's
+ * locks, with nothing able to detect it.
  */
 export class QueuePushInManualTransactionError extends QueueError
 {
@@ -13,17 +15,34 @@ export class QueuePushInManualTransactionError extends QueueError
 
     public override readonly code = "queue-push-in-manual-transaction" as const;
 
-    public readonly jobName: string;
+    /** The job's or the queued listener's class, read minification-safely. */
+    public readonly className: string;
 
-    public constructor(jobName: string, options?: { cause?: unknown })
+    /** Whether a job or a delivery to a queued listener was refused. */
+    public readonly kind: QueuedWorkKind;
+
+    public constructor(className: string, kind: QueuedWorkKind, options?: { cause?: unknown })
     {
         super(
-            `Job '${jobName}' cannot be queued while a beginTransaction() handle is open in the request: nothing ` +
-            "can tell whether the job should stand or fall with it. Settle the handle first, or use " +
-            "db().transaction(...), whose jobs stand or fall with it.",
+            `${QueuePushInManualTransactionError.describeWork(className, kind)} cannot be queued while a ` +
+            "beginTransaction() handle is open in the request: nothing can tell whether it should stand or fall " +
+            "with it. Settle the handle first, or use db().transaction(...), whose queued work stands or falls " +
+            "with it.",
             options
         );
         this.name = "QueuePushInManualTransactionError";
-        this.jobName = jobName;
+        this.className = className;
+        this.kind = kind;
+    }
+
+    private static describeWork(className: string, kind: QueuedWorkKind): string
+    {
+        switch (kind)
+        {
+            case "job":
+                return `Job '${className}'`;
+            case "listener":
+                return `A delivery to the queued listener '${className}'`;
+        }
     }
 }

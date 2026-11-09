@@ -70,16 +70,16 @@ router.post('/reports/:id/publish', async (context) =>
 });
 ```
 
-`EventDispatcher`, the `Events` facade and the `events()` helper reach one object, built fresh on each boot. On the dispatcher, `dispatch()` and `hasListeners()` are for your code; `openRegistration()`, `connectUnitOfWork()` and `close()` are the boot's and shutdown's own wiring, each refused or final after its one use.
+`EventDispatcher`, the `Events` facade and the `events()` helper reach one object, built fresh on each boot. On the dispatcher, `dispatch()` and `hasListeners()` are for your code; `openRegistration()`, `connectUnitOfWork()`, `connectQueuedDelivery()` and `close()` are the boot's and shutdown's own wiring, each refused or final after its one use.
 
 ---
 
 ## What `await dispatch()` guarantees
 
-- **In-process.** Listeners run in the calling code's request, on its async chain. Nothing is queued, and nothing runs after a response or a process has gone.
+- **In-process, apart from queued listeners.** Listeners run in the calling code's request, on its async chain. A [queued listener](./events-and-listeners.md#queued-listeners) is the exception: its turn queues one delivery of the event, which a queue worker runs later, in a request of its own.
 - **One at a time.** Each listener is awaited before the next starts, in [the order they registered](./events-and-listeners.md#the-order-listeners-run-in).
-- **Done when it resolves.** Every listener has run. The same is not true of a promise you leave unawaited: `dispatch()` always returns a promise, so await it.
-- **A slow listener holds its caller.** A request waits for its listeners, so work that should not delay a response needs a queue, which is *Not yet implemented*.
+- **Done when it resolves.** Every listener has run, and every queued listener's delivery is queued. The same is not true of a promise you leave unawaited: `dispatch()` always returns a promise, so await it.
+- **A slow listener holds its caller.** A request waits for its listeners, so work that should not delay a response belongs in a [queued listener](./events-and-listeners.md#queued-listeners).
 
 An event nothing listens to costs its construction and a lookup, and resolves.
 

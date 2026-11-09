@@ -1,17 +1,25 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { Backoff } from "@voltis/modules/Job/Backoff";
 import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
 
-/** One attempt of a queued job, as a queue driver hands it to `JobKernel`. */
+/**
+ * One attempt of a queued job, or of a delivery to a queued listener, as
+ * a queue driver hands it to `JobKernel`.
+ */
 export type JobAttemptRequest = {
     readonly jobId: string;
 
+    /** What the attempt runs: a job, or a queued listener with its event. */
+    readonly kind: QueuedWorkKind;
+
     /**
-     * The class key the job was queued under, found again through the
-     * container.
+     * The class key the job or the queued listener was queued under,
+     * found again through the container.
      */
     readonly jobClassKey: string;
 
+    /** A job's encoded payload, or a queued listener's encoded event. */
     readonly payload: JobPayloadValue;
     readonly queue: string;
     readonly connection: string;

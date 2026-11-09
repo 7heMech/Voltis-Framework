@@ -1,6 +1,7 @@
 /**
- * Why a value cannot travel in a job's payload. Each is something a queue
- * could not store, or would silently change on the way back:
+ * Why a value cannot travel in a job's payload, or in an event queued for
+ * a listener. Each is something a queue could not store, or would
+ * silently change on the way back:
  *
  * - `undefined`, `not-finite`, `bigint`, `date`, `collection`, `function`,
  *   `symbol`, `class-instance`: JSON has no faithful form for them.
@@ -15,6 +16,8 @@
  * - `reserved-key`: a key the codec uses to tag temporal values.
  * - `unknown-tag`, `malformed-temporal`: on the way back, a stored value
  *   this code cannot decode.
+ * - `malformed-event`: on the way back, a queued listener's stored event
+ *   that is not in the form the queue stores one in.
  */
 export type JobPayloadRefusalReason =
     | "undefined"
@@ -36,4 +39,5 @@ export type JobPayloadRefusalReason =
     | "dangerous-key"
     | "reserved-key"
     | "unknown-tag"
-    | "malformed-temporal";
+    | "malformed-temporal"
+    | "malformed-event";

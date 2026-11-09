@@ -69,6 +69,8 @@ function describeRegistrations(registrations: readonly ListenerRegistration[]): 
         {
             case "listener-class":
                 return `class:${registration.listenerClass.name}`;
+            case "queued-listener":
+                return `queued:${registration.listenerClass.name}`;
             case "closure":
                 return `closure@${registration.eventClass.name}`;
             case "subscriber":

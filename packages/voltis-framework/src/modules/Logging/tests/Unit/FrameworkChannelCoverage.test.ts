@@ -200,7 +200,7 @@ describe("Framework log output — every record lands on a reserved channel", ()
         expect(scan.scannedFileCount).toBeGreaterThan(100);
         expect(scan.emissions.some((emission) => emission.location === "System/SystemKernel.ts:123")).toBe(true);
 
-        for (const expectedChannel of ["Kernel", "HTTP", "Application", "Console", "Server", "Encryption", "Hashing", "Database", "Queue"])
+        for (const expectedChannel of ["Kernel", "HTTP", "Application", "Console", "Server", "Encryption", "Hashing", "Database", "Queue", "Events"])
         {
             expect(emittedChannels.has(expectedChannel)).toBe(true);
         }

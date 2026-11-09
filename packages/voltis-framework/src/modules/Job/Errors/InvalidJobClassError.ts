@@ -1,7 +1,12 @@
 import { JobError } from "@voltis/modules/Job/Errors/JobError";
 import type { InvalidJobClassReason } from "@voltis/modules/Job/Types/InvalidJobClassReason";
+import type { QueuedClassRole } from "@voltis/modules/Job/Types/QueuedClassRole";
 
-/** Thrown when a class cannot run as a job, naming the class and why. */
+/**
+ * Thrown when a class cannot take part in queued work — as a job, a
+ * queued listener, or the class of an event queued for one — naming the
+ * class, its part and why.
+ */
 export class InvalidJobClassError extends JobError
 {
     public static override readonly displayName: string = "InvalidJobClassError";
@@ -12,46 +17,69 @@ export class InvalidJobClassError extends JobError
 
     public readonly reason: InvalidJobClassReason;
 
-    public constructor(className: string, reason: InvalidJobClassReason)
+    /** The part the class was to play: a job, a queued listener, or an event queued for one. */
+    public readonly role: QueuedClassRole;
+
+    public constructor(className: string, reason: InvalidJobClassReason, role: QueuedClassRole)
     {
-        super(InvalidJobClassError.composeMessage(className, reason));
+        super(InvalidJobClassError.composeMessage(className, reason, role));
         this.name = "InvalidJobClassError";
         this.className = className;
         this.reason = reason;
+        this.role = role;
     }
 
-    private static composeMessage(className: string, reason: InvalidJobClassReason): string
+    private static composeMessage(className: string, reason: InvalidJobClassReason, role: QueuedClassRole): string
     {
+        const refusal = `'${className}' ${InvalidJobClassError.describeRole(role)}`;
+
         switch (reason)
         {
             case "not-a-job":
-                return `'${className}' cannot run as a job: it does not extend Job.`;
+                return `${refusal}: it does not extend Job.`;
+            case "not-a-listener":
+                return `${refusal}: it does not extend Listener, or declares no handle() method.`;
+            case "not-an-event":
+                return `${refusal}: it is not an application event, and only an application event is queued for a listener.`;
             case "not-transient":
                 return (
-                    `'${className}' cannot run as a job: it is bound as a singleton or request-scoped, and a job's ` +
-                    "payload and context live on its instance, so each attempt needs a fresh one. Remove the binding."
+                    `${refusal}: it is bound as a singleton or request-scoped, and a job's payload and context live ` +
+                    "on its instance, so each attempt needs a fresh one. Remove the binding."
                 );
             case "ambiguous":
                 return (
-                    `'${className}' cannot run as a job: another class under modules/ or shared/ has the same name, ` +
-                    "and a worker could not tell which one to load. Rename one of them."
+                    `${refusal}: another class under modules/ or shared/ has the same name, and a worker could not ` +
+                    "tell which one to load. Rename one of them."
                 );
             case "unexported":
                 return (
-                    `'${className}' cannot run as a job: its file does not export it, so a production build would ` +
-                    `not register it. Declare it as \`export class ${className}\`.`
+                    `${refusal}: its file does not export it, so a production build would not register it. Declare ` +
+                    `it as \`export class ${className}\`.`
                 );
             case "unscanned":
                 return (
-                    `'${className}' cannot run as a job: the container knows no such class among those scanned from ` +
-                    "modules/ and shared/ (in a production build, among those the build registered), so a worker " +
-                    "could not find it again. Declare it in a file under modules/ or shared/."
+                    `${refusal}: the container knows no such class among those scanned from modules/ and shared/ ` +
+                    "(in a production build, among those the build registered), so a worker could not find it " +
+                    "again. Declare it in a file under modules/ or shared/."
                 );
             case "unreadable-handle-parameters":
                 return (
-                    `'${className}' cannot run as a job: it inherits a handle() that takes parameters, and the ` +
-                    "container reads parameters only off a class's own methods. Declare handle() on the class itself."
+                    `${refusal}: it inherits a handle() that takes parameters, and the container reads parameters ` +
+                    "only off a class's own methods. Declare handle() on the class itself."
                 );
+        }
+    }
+
+    private static describeRole(role: QueuedClassRole): string
+    {
+        switch (role)
+        {
+            case "job":
+                return "cannot run as a job";
+            case "listener":
+                return "cannot run as a queued listener";
+            case "event":
+                return "cannot be queued for a listener";
         }
     }
 }

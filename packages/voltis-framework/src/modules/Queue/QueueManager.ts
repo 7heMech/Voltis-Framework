@@ -2,17 +2,24 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
+import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobClassGuard } from "@voltis/modules/Job/JobClassGuard";
 import type { JobKernel } from "@voltis/modules/Job/JobKernel";
 import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
+import { QueuedListenerPayload } from "@voltis/modules/Job/Payload/QueuedListenerPayload";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
+import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedClassRole } from "@voltis/modules/Job/Types/QueuedClassRole";
+import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
 import { SyncJobRunner } from "@voltis/modules/Queue/Drivers/Sync/SyncJobRunner";
 import { SyncQueueDriver } from "@voltis/modules/Queue/Drivers/Sync/SyncQueueDriver";
 import type { DatabaseQueueConnectionConfig, QueueConnectionConfig } from "@voltis/modules/Queue/Config/QueueConfig";
@@ -29,6 +36,7 @@ import { JobOptionResolver } from "@voltis/modules/Queue/Internal/JobOptionResol
 import { JobPlacement } from "@voltis/modules/Queue/Internal/JobPlacement";
 import { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQueueOptions";
 import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
 import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
@@ -43,6 +51,9 @@ import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/Queu
  *
  * Injected as `QueueManager`, name the field `queues`, because the bases' own
  * `queue()` method takes the name `queue`.
+ *
+ * It also queues the deliveries to queued listeners, for the event
+ * dispatcher, which the Queue module connects to it at boot.
  *
  * Drivers are built lazily from config, one per connection, so a configured
  * but unused connection costs nothing.
@@ -101,16 +112,74 @@ export class QueueManager
         const [payload, options] = queueArguments as unknown as readonly [unknown?, QueueOptions?];
         const jobMetadata = this.requireQueueableJobClass(job);
 
-        if (this.isClosed)
-        {
-            throw new QueueClosedError(jobMetadata.className);
-        }
+        this.requireOpenAndLiveScope(jobMetadata.className, "job");
 
-        QueueManager.requireLiveScope(jobMetadata.className);
-
-        const resolvedOptions = this.optionResolver.resolve(job, jobMetadata.className, options);
+        const resolvedOptions = this.optionResolver.resolve(job, jobMetadata.className, "job", options);
         const driver = await this.driverFor(resolvedOptions.connection);
-        const envelope = QueueManager.buildEnvelope(jobMetadata.classKey, payload, resolvedOptions);
+        const encodedPayload = JobPayloadCodec.encode(payload === undefined ? null : payload);
+        const envelope = QueueManager.buildEnvelope("job", jobMetadata.classKey, encodedPayload, resolvedOptions);
+
+        await this.placement.place(driver, envelope);
+    }
+
+    /**
+     * Refuses a queued listener the queue could not run, as it is
+     * registered at boot: a class a worker could not find again by its key,
+     * an option outside its domain, or a connection `config/queue.ts` does
+     * not declare. The event dispatcher calls it, through the queue the
+     * Queue module connects to it.
+     */
+    public requireQueueableListener(listenerClass: ListenerConstructor): void
+    {
+        const listenerMetadata = this.requirePlaced(listenerClass, "listener");
+        const resolvedOptions = this.optionResolver.resolve(
+            QueueManager.declaredOptionsOfListener(listenerClass),
+            listenerMetadata.className,
+            "listener",
+            undefined
+        );
+
+        this.connectionEntryFor(resolvedOptions.connection);
+    }
+
+    /**
+     * Refuses an event a queued listener could not receive: one of a class a
+     * worker could not find again by its key, or one holding a value the queue
+     * cannot carry, named by its field. Synchronous and free of I/O, so a
+     * dispatch refuses before any of the event's listeners runs, and a commit
+     * declaring the event before it sends any SQL.
+     */
+    public requireQueueableEvent(event: DispatchableEvent): void
+    {
+        this.encodeEvent(event);
+    }
+
+    /**
+     * Queues one delivery of `event` to `listenerClass`, a queued listener,
+     * with the options its class and `config/queue.ts` declare. A delivery
+     * stands or falls with the transactions around the dispatch, as a job
+     * does. On a sync connection with no transaction around the dispatch it
+     * runs before this resolves, and inside one at the COMMIT.
+     */
+    public async pushListener(listenerClass: ListenerConstructor, event: DispatchableEvent): Promise<void>
+    {
+        const listenerMetadata = this.requirePlaced(listenerClass, "listener");
+
+        this.requireOpenAndLiveScope(listenerMetadata.className, "listener");
+
+        const resolvedOptions = this.optionResolver.resolve(
+            QueueManager.declaredOptionsOfListener(listenerClass),
+            listenerMetadata.className,
+            "listener",
+            undefined
+        );
+        const driver = await this.driverFor(resolvedOptions.connection);
+        const envelope = QueueManager.buildEnvelope(
+            "listener",
+            listenerMetadata.classKey,
+            this.encodeEvent(event),
+            resolvedOptions
+        );
 
         await this.placement.place(driver, envelope);
     }
@@ -214,40 +283,89 @@ export class QueueManager
      */
     private requireQueueableJobClass(job: unknown): ClassMetadata
     {
-        const nameForDiagnostics = readConstructorName(job);
-        const jobClass = JobClassGuard.requireRunnable(this.container, job, nameForDiagnostics);
-        const placement = this.container.placementOf(jobClass);
+        const jobClass = JobClassGuard.requireRunnable(this.container, job, readConstructorName(job));
+
+        return this.requirePlaced(jobClass, "job");
+    }
+
+    /**
+     * The container must be able to find a class again by its key alone, in
+     * development and in a build, since a worker loads it from a row.
+     */
+    private requirePlaced(constructor: ServiceConstructor, role: QueuedClassRole): ClassMetadata
+    {
+        const placement = this.container.placementOf(constructor);
 
         switch (placement.outcome)
         {
             case "placed":
                 return placement.metadata;
             case "ambiguous":
-                throw new InvalidJobClassError(nameForDiagnostics, "ambiguous");
+                throw new InvalidJobClassError(readConstructorName(constructor), "ambiguous", role);
             case "unexported":
-                throw new InvalidJobClassError(placement.metadata.className, "unexported");
+                throw new InvalidJobClassError(placement.metadata.className, "unexported", role);
             case "unscanned":
-                throw new InvalidJobClassError(nameForDiagnostics, "unscanned");
+                throw new InvalidJobClassError(readConstructorName(constructor), "unscanned", role);
         }
     }
 
     /**
-     * Work that outlived its request cannot queue: nothing awaits it, and its
-     * request has gone.
+     * An event as a queued listener's delivery carries it, checked by the
+     * rules a job's payload follows.
      */
-    private static requireLiveScope(jobName: string): void
+    private encodeEvent(event: DispatchableEvent): JobPayloadValue
     {
+        const eventMetadata = this.requirePlaced(event.constructor as ServiceConstructor, "event");
+
+        return QueuedListenerPayload.encode(event, eventMetadata.classKey, eventMetadata.className);
+    }
+
+    /**
+     * Nothing is queued once the queue has closed, nor by work that outlived
+     * its request: nothing awaits it, and its request has gone.
+     */
+    private requireOpenAndLiveScope(className: string, kind: QueuedWorkKind): void
+    {
+        if (this.isClosed)
+        {
+            throw new QueueClosedError(className, kind);
+        }
+
         const frame = RequestScope.currentFrame();
 
         if (frame !== null && frame.requestScopedInstanceStore.isDisposed)
         {
-            throw new RequestScopeEndedError({ serviceLabel: `The push of job '${jobName}'` });
+            throw new RequestScopeEndedError({
+                serviceLabel: kind === "job"
+                    ? `The push of job '${className}'`
+                    : `The push of a delivery to the queued listener '${className}'`,
+            });
         }
     }
 
+    /**
+     * The queue options a listener class declares: those the `Listener`
+     * base offers, read by name, since the Queue module does not import it.
+     * The domain of each is checked as it is resolved.
+     */
+    private static declaredOptionsOfListener(listenerClass: ListenerConstructor): DeclaredQueueOptions
+    {
+        const statics = listenerClass as unknown as DeclaredQueueOptions;
+
+        return {
+            queue: statics.queue,
+            connection: statics.connection,
+            maxAttempts: statics.maxAttempts,
+            timeout: statics.timeout,
+            backoff: statics.backoff,
+            delay: statics.delay,
+        };
+    }
+
     private static buildEnvelope(
-        jobClassKey: string,
-        payload: unknown,
+        kind: QueuedWorkKind,
+        classKey: string,
+        encodedPayload: JobPayloadValue,
         options: ResolvedJobOptions
     ): QueuedJobEnvelope
     {
@@ -256,9 +374,9 @@ export class QueueManager
         return {
             id: Bun.randomUUIDv7(),
             queue: options.queue,
-            kind: "job",
-            job: jobClassKey,
-            payload: JobPayloadCodec.encode(payload === undefined ? null : payload),
+            kind: kind,
+            job: classKey,
+            payload: encodedPayload,
             attempts: 0,
             maxAttempts: options.maxAttempts,
             timeoutMs: options.timeoutMs,

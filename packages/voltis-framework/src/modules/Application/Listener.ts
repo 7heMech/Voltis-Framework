@@ -1,8 +1,10 @@
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
 import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { Duration } from "@voltis/modules/DateTime/Duration";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
+import type { Backoff } from "@voltis/modules/Job/Backoff";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
 import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
 import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
@@ -17,6 +19,32 @@ import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
  * code that dispatched. Userland extends it through the app's
  * `shared/Application/Listeners/Listener` base.
  *
+ * A listener declaring `queued = true` runs on the queue instead: the
+ * dispatch queues one delivery of the event, and a queue worker resolves
+ * the listener in a request scope of its own and calls `handle()`, after
+ * the dispatch has returned. On a sync connection the delivery runs in
+ * this process, in a scope of its own: during the dispatch, or at the
+ * COMMIT of a transaction around it. The event travels as plain data and
+ * is rebuilt without its constructor running, so its fields must be plain
+ * data and temporal values, and a value it keeps in a `#private` field is
+ * not there.
+ * The statics below set the delivery's options, over `config/queue.ts`,
+ * as a job's do. A queued listener is registered for an application
+ * event, never a domain event, and has no `failed()` hook.
+ *
+ * ```ts
+ * export class SendWelcomeEmail extends Listener
+ * {
+ *     public static override queued = true;
+ *     public static override delay = Duration.ofMinutes(5);
+ *
+ *     public async handle(event: UserRegisteredEvent): Promise<void>
+ *     {
+ *         // ...
+ *     }
+ * }
+ * ```
+ *
  * It declares no constructor: the container reads only a class's own
  * constructor, so a subclass declares the dependencies it needs, and
  * the methods below reach the request's unit of work and the event
@@ -28,6 +56,34 @@ export abstract class Listener
     public static readonly displayName: string = "Listener";
 
     public static readonly [EventProtocol.LISTENER_BRAND]: true = true;
+
+    /**
+     * Whether the listener runs on the queue rather than inside the
+     * dispatch. Read by the Events module, by name, when it is
+     * registered.
+     */
+    public static readonly queued?: boolean;
+
+    /** The queue its deliveries go on, when queued. */
+    public static readonly queue?: string;
+
+    /** The queue connection its deliveries go on, when queued. */
+    public static readonly connection?: string;
+
+    /** How many attempts a delivery gets, when queued. */
+    public static readonly maxAttempts?: number;
+
+    /**
+     * How long one attempt at a delivery may run, when queued: `null`
+     * means no limit.
+     */
+    public static readonly timeout?: Duration | null;
+
+    /** How long a delivery waits between attempts, when queued. */
+    public static readonly backoff?: Backoff;
+
+    /** How long a delivery waits before its first attempt, when queued. */
+    public static readonly delay?: Duration;
 
     /**
      * Writes everything staged in this request scope's unit of work,

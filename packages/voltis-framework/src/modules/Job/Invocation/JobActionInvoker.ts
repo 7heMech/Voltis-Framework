@@ -150,7 +150,7 @@ export class JobActionInvoker
     {
         if (invocation.jobClass.prototype.handle.length > 0)
         {
-            throw new InvalidJobClassError(invocation.context.jobName, "unreadable-handle-parameters");
+            throw new InvalidJobClassError(invocation.context.jobName, "unreadable-handle-parameters", "job");
         }
 
         return [];

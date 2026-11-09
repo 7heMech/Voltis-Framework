@@ -1,16 +1,24 @@
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
+import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
 import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQueueOptions";
 import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
 import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
 import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
 
+/** The job or listener a refusal names. */
+type RefusalSubject = {
+    readonly className: string;
+    readonly kind: QueuedWorkKind;
+};
+
 /**
  * Merges a job's options: the call, then its class, then `config/queue.ts`.
  * Each value is checked to its domain wherever it came from, and the result
- * is fully concrete, so nothing downstream meets an absent value.
+ * is fully concrete, so nothing downstream meets an absent value. A queued
+ * listener's options merge the same way, from its class and config alone.
  *
  * `runOnce` belongs to the class alone: whether running twice is safe depends
  * on what the job does, not on who queues it. It forces one attempt and
@@ -23,27 +31,34 @@ export class JobOptionResolver
 
     public constructor(private readonly settings: QueueSettings) {}
 
-    public resolve(jobClass: JobClass, jobName: string, callOptions: QueueOptions | undefined): ResolvedJobOptions
+    /** `className` and `kind` name the job or the listener in a refusal. */
+    public resolve(
+        declaredOptions: DeclaredQueueOptions,
+        className: string,
+        kind: QueuedWorkKind,
+        callOptions: QueueOptions | undefined
+    ): ResolvedJobOptions
     {
-        const runOnce = JobOptionResolver.resolveRunOnce(jobClass, jobName);
-        const queue = JobOptionResolver.declared(callOptions?.queue, jobClass.queue);
-        const connection = JobOptionResolver.declared(callOptions?.connection, jobClass.connection);
-        const delay = JobOptionResolver.declared(callOptions?.delay, jobClass.delay);
-        const timeout = JobOptionResolver.declared(callOptions?.timeout, jobClass.timeout);
-        const backoff = JobOptionResolver.declared(callOptions?.backoff, jobClass.backoff);
-        const maxAttempts = JobOptionResolver.declared(callOptions?.maxAttempts, jobClass.maxAttempts);
-        const onLeaseLost = JobOptionResolver.declared(callOptions?.onLeaseLost, jobClass.onLeaseLost);
+        const subject: RefusalSubject = { className: className, kind: kind };
+        const runOnce = JobOptionResolver.resolveRunOnce(declaredOptions, subject);
+        const queue = JobOptionResolver.declared(callOptions?.queue, declaredOptions.queue);
+        const connection = JobOptionResolver.declared(callOptions?.connection, declaredOptions.connection);
+        const delay = JobOptionResolver.declared(callOptions?.delay, declaredOptions.delay);
+        const timeout = JobOptionResolver.declared(callOptions?.timeout, declaredOptions.timeout);
+        const backoff = JobOptionResolver.declared(callOptions?.backoff, declaredOptions.backoff);
+        const maxAttempts = JobOptionResolver.declared(callOptions?.maxAttempts, declaredOptions.maxAttempts);
+        const onLeaseLost = JobOptionResolver.declared(callOptions?.onLeaseLost, declaredOptions.onLeaseLost);
 
-        JobOptionResolver.requireDomain(queue, jobName, "queue", QueueValueDomain.QUEUE_NAME);
-        JobOptionResolver.requireDomain(delay, jobName, "delay", QueueValueDomain.FIXED_DURATION);
-        JobOptionResolver.requireDomain(timeout, jobName, "timeout", QueueValueDomain.TIMEOUT);
-        JobOptionResolver.requireDomain(backoff, jobName, "backoff", QueueValueDomain.BACKOFF);
-        JobOptionResolver.requireDomain(maxAttempts, jobName, "maxAttempts", QueueValueDomain.MAX_ATTEMPTS);
-        JobOptionResolver.requireDomain(onLeaseLost, jobName, "onLeaseLost", QueueValueDomain.ON_LEASE_LOST);
+        JobOptionResolver.requireDomain(queue, subject, "queue", QueueValueDomain.QUEUE_NAME);
+        JobOptionResolver.requireDomain(delay, subject, "delay", QueueValueDomain.FIXED_DURATION);
+        JobOptionResolver.requireDomain(timeout, subject, "timeout", QueueValueDomain.TIMEOUT);
+        JobOptionResolver.requireDomain(backoff, subject, "backoff", QueueValueDomain.BACKOFF);
+        JobOptionResolver.requireDomain(maxAttempts, subject, "maxAttempts", QueueValueDomain.MAX_ATTEMPTS);
+        JobOptionResolver.requireDomain(onLeaseLost, subject, "onLeaseLost", QueueValueDomain.ON_LEASE_LOST);
 
         if (runOnce)
         {
-            JobOptionResolver.requireNoContradictionOfRunOnce(jobName, maxAttempts, onLeaseLost);
+            JobOptionResolver.requireNoContradictionOfRunOnce(subject, maxAttempts, onLeaseLost);
         }
 
         return {
@@ -67,28 +82,28 @@ export class JobOptionResolver
         return fromCall === undefined ? fromClass : fromCall;
     }
 
-    private static resolveRunOnce(jobClass: JobClass, jobName: string): boolean
+    private static resolveRunOnce(declaredOptions: DeclaredQueueOptions, subject: RefusalSubject): boolean
     {
-        const runOnce: unknown = jobClass.runOnce;
+        const runOnce: unknown = declaredOptions.runOnce;
 
         if (runOnce !== undefined && typeof runOnce !== "boolean")
         {
-            throw new QueueOptionInvalidError(jobName, "runOnce", "must be true or false.");
+            throw new QueueOptionInvalidError(subject.className, subject.kind, "runOnce", "must be true or false.");
         }
 
         return runOnce === true;
     }
 
-    private static requireDomain(value: unknown, jobName: string, option: string, rule: QueueValueRule): void
+    private static requireDomain(value: unknown, subject: RefusalSubject, option: string, rule: QueueValueRule): void
     {
         if (value !== undefined && rule.accepts(value) === false)
         {
-            throw new QueueOptionInvalidError(jobName, option, rule.requirement);
+            throw new QueueOptionInvalidError(subject.className, subject.kind, option, rule.requirement);
         }
     }
 
     private static requireNoContradictionOfRunOnce(
-        jobName: string,
+        subject: RefusalSubject,
         maxAttempts: number | undefined,
         onLeaseLost: LeaseLost | undefined
     ): void
@@ -96,7 +111,8 @@ export class JobOptionResolver
         if (maxAttempts !== undefined && maxAttempts !== 1)
         {
             throw new QueueOptionInvalidError(
-                jobName,
+                subject.className,
+                subject.kind,
                 "maxAttempts",
                 "contradicts runOnce, which allows one attempt. Remove one of them."
             );
@@ -105,7 +121,8 @@ export class JobOptionResolver
         if (onLeaseLost === LeaseLost.Retry)
         {
             throw new QueueOptionInvalidError(
-                jobName,
+                subject.className,
+                subject.kind,
                 "onLeaseLost",
                 "contradicts runOnce, which never runs the job again. Remove one of them."
             );

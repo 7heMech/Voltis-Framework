@@ -2,6 +2,7 @@ import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { Events } from "@voltis/modules/Events/Events";
 import { JobKernel } from "@voltis/modules/Job/JobKernel";
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
@@ -26,8 +27,10 @@ const REQUIRED_QUEUE_CONFIG_KEYS: readonly string[] = [
  * Wires the Queue module into the framework:
  *
  *   - `register()`  validates the `queue.*` tree, builds the singleton
- *                   `QueueManager`, publishes it on the `Queue` facade's slot
- *                   and registers it on the container.
+ *                   `QueueManager`, publishes it on the `Queue` facade's slot,
+ *                   registers it on the container, and connects it to the
+ *                   event dispatcher, which queues each delivery to a
+ *                   queued listener through it.
  *
  *   - `boot()`      connects the job runtime, built with the job kernel's
  *                   exception handlers, and checks the default connection's
@@ -75,6 +78,25 @@ export class QueueFrameworkModule extends FrameworkModule
             manager,
             "QueueManager"
         );
+
+        // The Events module registered before this one, so its facade is
+        // bound here, and every events() hook runs after this, so a queued
+        // listener is checked against this queue as it is registered.
+        // Connecting a second time is refused.
+        Events.current().connectQueuedDelivery({
+            requireQueueableListener: (listenerClass) =>
+            {
+                manager.requireQueueableListener(listenerClass);
+            },
+            requireQueueableEvent: (event) =>
+            {
+                manager.requireQueueableEvent(event);
+            },
+            push: async (listenerClass, event) =>
+            {
+                await manager.pushListener(listenerClass, event);
+            },
+        });
     }
 
     public override async boot(container: ServiceContainer): Promise<void>

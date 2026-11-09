@@ -9,10 +9,12 @@ import { EventDispatchDepthExceededError } from "@voltis/modules/Events/Errors/E
 import { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventDispatcherClosedError";
 import { EventDispatcherNotReadyError } from "@voltis/modules/Events/Errors/EventDispatcherNotReadyError";
 import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
 import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
 import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { QueuedDomainEventError } from "@voltis/modules/Events/Errors/QueuedDomainEventError";
 
 /**
  * The Events module's errors, as one family: each concrete class
@@ -74,6 +76,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new EventDispatcherWiringError("registration-already-opened", options),
     },
     {
+        className: "EventPayloadError",
+        errorClass: EventPayloadError,
+        expectedCode: "events-payload-request-owned",
+        construct: (options) => new EventPayloadError("UserRegisteredEvent", "user", options),
+    },
+    {
         className: "InvalidEventError",
         errorClass: InvalidEventError,
         expectedCode: "events-invalid-event",
@@ -90,6 +98,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: ListenerRegistryClosedError,
         expectedCode: "events-listener-registry-closed",
         construct: (options) => new ListenerRegistryClosedError("modules/Users/UsersModule.ts", options),
+    },
+    {
+        className: "QueuedDomainEventError",
+        errorClass: QueuedDomainEventError,
+        expectedCode: "events-queued-domain-event",
+        construct: (options) => new QueuedDomainEventError("OrderPlaced", "AuditEverything", options),
     },
 ];
 
@@ -182,12 +196,15 @@ describe("Events module errors", () => {
         test("EventDispatcherWiringError has a message of its own for each seam called twice", () => {
             const registration = new EventDispatcherWiringError("registration-already-opened");
             const unitOfWork = new EventDispatcherWiringError("unit-of-work-already-connected");
+            const queuedDelivery = new EventDispatcherWiringError("queued-delivery-already-connected");
 
             expect(registration.reason).toBe("registration-already-opened");
             expect(registration.message).toContain("registration window was opened twice");
             expect(unitOfWork.reason).toBe("unit-of-work-already-connected");
             expect(unitOfWork.message).toContain("connected to the unit of work twice");
-            expect(registration.message).not.toBe(unitOfWork.message);
+            expect(queuedDelivery.reason).toBe("queued-delivery-already-connected");
+            expect(queuedDelivery.message).toContain("connected to the queue twice");
+            expect(new Set([registration.message, unitOfWork.message, queuedDelivery.message]).size).toBe(3);
         });
 
         test("ListenerRegistrationError prefixes the detail with the module that made the registration", () => {

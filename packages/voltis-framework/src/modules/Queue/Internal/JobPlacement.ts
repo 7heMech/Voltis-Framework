@@ -58,7 +58,7 @@ export class JobPlacement
             case "settled":
                 throw new TransactionSettledError(placement.connectionName, placement.settledOutcome, "queue push");
             case "manual-handle-open":
-                throw new QueuePushInManualTransactionError(JobProtocol.jobNameOf(envelope.job));
+                throw new QueuePushInManualTransactionError(JobProtocol.jobNameOf(envelope.job), envelope.kind);
         }
     }
 
@@ -76,8 +76,9 @@ export class JobPlacement
             }
 
             log().channel("Queue").error(
-                "A job queued inside a transaction could not be placed after its COMMIT, so it will not run.",
+                "Work queued inside a transaction could not be placed after its COMMIT, so it will not run.",
                 {
+                    kind: envelope.kind,
                     job: JobProtocol.jobNameOf(envelope.job),
                     jobId: envelope.id,
                     error: failure instanceof Error ? failure.message : String(failure),
