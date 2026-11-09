@@ -410,6 +410,11 @@ export class QueueWorker
             return { action: "take-next-job" };
         }
 
+        if (reservation.previousOwner !== null)
+        {
+            this.reportReclaim(reservation, request, logContext);
+        }
+
         this.leaseKeeper.renew(lease, jobName, envelope.timeoutMs);
 
         try
@@ -441,6 +446,26 @@ export class QueueWorker
         {
             this.leaseKeeper.stop(lease);
         }
+    }
+
+    /**
+     * A worker before this one held the job and let its lease lapse before
+     * the job settled, usually because that worker crashed or was killed,
+     * and the job is about to run here. A job that is failed instead, rather
+     * than run again, is reported when it fails.
+     */
+    private reportReclaim(reservation: JobReservation, request: JobAttemptRequest, logContext: JobLogContext): void
+    {
+        const whatFollows = reservation.envelope.runOnce
+            ? "It had not started there, so this is its one run."
+            : "Its earlier attempt may have done some of its work, and the job runs again as attempt " +
+                `${request.attempt} of ${request.maxAttempts}.`;
+
+        this.channel().warn(
+            `Job '${logContext.job}' was reclaimed from a worker whose lease on it lapsed before the job settled, ` +
+            `usually because that worker crashed or was killed. ${whatFollows}`,
+            { ...logContext, previousOwner: reservation.previousOwner }
+        );
     }
 
     /**
