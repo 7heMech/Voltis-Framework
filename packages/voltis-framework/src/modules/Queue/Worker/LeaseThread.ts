@@ -7,6 +7,7 @@ import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { DatabaseLeaseRenewer } from "@voltis/modules/Queue/Drivers/Database/DatabaseLeaseRenewer";
 import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
+import { DeadlineTimer } from "@voltis/modules/Queue/Worker/DeadlineTimer";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
@@ -21,7 +22,7 @@ type CurrentLease = {
     readonly lease: JobLease;
     readonly jobName: string;
     readonly renewalTimer: ReturnType<typeof setInterval>;
-    readonly deadlineTimer: ReturnType<typeof setTimeout> | null;
+    readonly deadlineTimer: DeadlineTimer | null;
 };
 
 /**
@@ -199,22 +200,24 @@ export class LeaseThread
             return;
         }
 
-        if (currentLease.deadlineTimer !== null)
-        {
-            clearTimeout(currentLease.deadlineTimer);
-        }
+        currentLease.deadlineTimer?.cancel();
 
         this.currentLease = { ...currentLease, deadlineTimer: this.armDeadline(deadlineInMs) };
     }
 
-    private armDeadline(deadlineInMs: number | null): ReturnType<typeof setTimeout> | null
+    /**
+     * A timeout can be as long as the longest wait one `setTimeout` can
+     * arm, so the deadline, which adds the grace period to it, can be
+     * longer: {@link DeadlineTimer} arms it in steps.
+     */
+    private armDeadline(deadlineInMs: number | null): DeadlineTimer | null
     {
         if (deadlineInMs === null)
         {
             return null;
         }
 
-        return setTimeout(() => this.killProcessPastDeadline(), deadlineInMs + LeaseThread.DEADLINE_GRACE_MS);
+        return DeadlineTimer.start(deadlineInMs + LeaseThread.DEADLINE_GRACE_MS, () => this.killProcessPastDeadline());
     }
 
     private stopKeepingLease(): void
@@ -227,11 +230,7 @@ export class LeaseThread
         }
 
         clearInterval(currentLease.renewalTimer);
-
-        if (currentLease.deadlineTimer !== null)
-        {
-            clearTimeout(currentLease.deadlineTimer);
-        }
+        currentLease.deadlineTimer?.cancel();
 
         this.currentLease = null;
     }
