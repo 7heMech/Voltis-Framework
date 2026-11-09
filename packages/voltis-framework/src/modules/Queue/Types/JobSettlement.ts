@@ -2,8 +2,10 @@ import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 
 /**
- * How a change a worker made to its job ended: `settled`, or `lease-lost`,
- * when the job is no longer this worker's and nothing changed.
+ * The result of a worker changing a job it reserved (renewing, finishing,
+ * releasing, failing or dropping it): `settled` when the change was made,
+ * or `lease-lost` when nothing was changed, because the job is no longer
+ * reserved by this worker.
  */
 export type LeaseSettlement = "settled" | "lease-lost";
 

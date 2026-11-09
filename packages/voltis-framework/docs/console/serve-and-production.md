@@ -60,7 +60,7 @@ Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired
 `bin/voltis` routes every invocation through one of two tiers:
 
 - **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, `schema:validate`, the `create:*` generators, and the [`server:*` lifecycle commands](./detached-server.md) run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` stop a server whose current code no longer boots. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier.
-- **Application** — `serve`, `queue:install-tables` and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
+- **Application** — `serve`, the queue's commands (`queue:install-tables`, `queue:work`, `queue:failed`, `queue:retry`, `queue:stats`) and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
 
 Bare `voltis`, `voltis list`, and `--help` render entirely from the command manifest — your command classes are never loaded or instantiated just to be listed.
 
@@ -92,7 +92,7 @@ The console channel resolves this with a per-run policy:
 - **One-shot commands** cap the console log transport at warnings by default — the command's own output is all you see, while failures stay visible.
 - `-v` restores the INFO boot narrative; `-vv` and above restore everything.
 - `--quiet` tightens the cap to errors only.
-- **`serve` is the exception** — the terminal is the dev server console, so the full narrative always shows.
+- **`serve` and `queue:work` are the exception** — their terminal is their console, the dev server's or the worker's, so the full narrative always shows. Started detached (`serve --detached`, `queue:work --detached`), they write nothing to the console at all: the log files keep the record.
 
 File log transports are never capped: the complete boot narrative always lands in the log files regardless of what the terminal shows.
 

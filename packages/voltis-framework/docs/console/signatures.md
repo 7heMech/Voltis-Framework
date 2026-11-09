@@ -66,7 +66,7 @@ A smushed short option (`-Qredis`) is always a parse error (exit `2`) with a sug
 
 The builder fails loudly at declaration time on names it will not accept:
 
-- **Command names** are lowercase kebab-case segments joined by colons, each starting with a letter: `serve`, `key:generate`, `queue:work:retry`. No uppercase, no underscores, no unicode — the token is typed at a shell and matched byte-exact against the manifest. (Descriptions are free text; put the emoji there.) The colon segments are a real feature, not just style — see [Command namespaces](./commands.md#command-namespaces).
+- **Command names** are lowercase kebab-case segments joined by colons, each starting with a letter: `serve`, `key:generate`, `calendar:events:prune`. No uppercase, no underscores, no unicode — the token is typed at a shell and matched byte-exact against the manifest. (Descriptions are free text; put the emoji there.) The colon segments are a real feature, not just style — see [Command namespaces](./commands.md#command-namespaces).
 - **Field names** (arguments, options, flags) are kebab-case: lowercase letters and digits separated by single dashes, starting with a letter (`user`, `dry-run`, `utf8-mode`).
 - Names that collide with JavaScript object prototype members (`__proto__`, `constructor`, `prototype`) are rejected outright — field names become record keys throughout the pipeline, so these are never valid.
 - Argument and option names share one namespace within a signature — parsed values map to unique keys.

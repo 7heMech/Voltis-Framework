@@ -5,7 +5,8 @@ import type { Duration } from "@voltis/modules/DateTime/Duration";
  *
  * - `finished`: `handle()` returned.
  * - `retry`: it failed and attempts remain; try again after `delay`.
- * - `failed`: it failed for good.
+ * - `failed`: it failed, and will not be retried: no attempts remain, or a
+ *   handler failed it.
  * - `dropped`: it failed, and a handler chose to discard it.
  * - `interrupted`: something outside stopped it, which is no failure of
  *   the job's own, so nothing in its exception chain ran.

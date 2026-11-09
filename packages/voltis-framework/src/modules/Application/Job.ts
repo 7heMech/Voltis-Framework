@@ -113,11 +113,12 @@ export abstract class Job<PayloadType = null>
     public abstract handle(...handleArguments: readonly unknown[]): Promise<void> | void;
 
     /**
-     * Runs once, when the job has failed for good: its attempts are used
-     * up, a handler failed it, or a crash lost its last attempt, when the
-     * worker that finds the job runs this with `JobWorkerLostError`. A job
-     * that is retried does not reach it, so put per-attempt cleanup in
-     * `handle()`, using `try` and `finally`.
+     * Runs once, when the job has failed and will not be retried: its
+     * attempts are used up, a handler failed it, or a worker running it
+     * was lost and the job will not run again, when the worker that
+     * reclaims it runs this with `JobWorkerLostError`, whose `reason` says
+     * which. A job that is retried does not reach it, so put per-attempt
+     * cleanup in `handle()`, using `try` and `finally`.
      *
      * It runs on a fresh instance in a request scope of its own, so nothing
      * set in `handle()` carries over, though `this.payload` and

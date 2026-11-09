@@ -33,6 +33,8 @@ import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments"
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
 import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
 import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
+import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
+import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
 
 /**
  * The process-wide owner of the queue connections: `this.queue()`, the `Queue`
@@ -153,6 +155,25 @@ export class QueueManager
         }
 
         return driver;
+    }
+
+    /**
+     * A worker for a connection's jobs, for `queue:work`. It runs them through
+     * this manager's job runtime, the one a sync connection uses, so a job
+     * runs the same either way.
+     */
+    public async createWorker(options: QueueWorkerOptions): Promise<QueueWorker>
+    {
+        const driver = await this.workableDriverFor(options.connectionName);
+
+        return new QueueWorker(options, {
+            workerId: QueueWorker.newWorkerId(),
+            driver: driver,
+            jobKernel: this.requireJobKernel(),
+            history: await this.jobHistoryFor(options.connectionName),
+            settings: this.settings,
+            container: this.container,
+        });
     }
 
     /** What creates a connection's tables. For the queue's own commands. */
@@ -300,13 +321,18 @@ export class QueueManager
             case "sync":
                 return this.buildSyncDriver(connectionName);
             case "database":
+            {
+                const databaseManager = await this.databaseManagerFor(connectionName);
+
                 return new DatabaseQueueDriver(
                     connectionName,
                     entry.connection,
-                    await this.databaseConnectionFor(connectionName, entry),
+                    databaseManager.connection(entry.connection),
                     QueueTables.resolveNames(entry.tables),
-                    this.settings.keepsFinishedJobs
+                    this.settings.keepsFinishedJobs,
+                    () => databaseManager.standaloneConnectionTargetFor(entry.connection)
                 );
+            }
         }
     }
 
@@ -334,6 +360,11 @@ export class QueueManager
         entry: DatabaseQueueConnectionConfig
     ): Promise<DatabaseConnection>
     {
+        return (await this.databaseManagerFor(connectionName)).connection(entry.connection);
+    }
+
+    private async databaseManagerFor(connectionName: string): Promise<DatabaseManager>
+    {
         if (this.container.has(DatabaseManager) === false)
         {
             throw new QueueConfigInvalidError(
@@ -342,9 +373,7 @@ export class QueueManager
             );
         }
 
-        const databaseManager = await this.container.resolve(DatabaseManager);
-
-        return databaseManager.connection(entry.connection);
+        return await this.container.resolve(DatabaseManager);
     }
 
     private static isWorkable(driver: QueueDriver): driver is WorkableQueueDriver

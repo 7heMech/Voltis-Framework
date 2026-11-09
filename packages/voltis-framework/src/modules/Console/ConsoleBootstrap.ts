@@ -14,6 +14,7 @@ import type { GlobalFlagSet } from "@voltis/modules/Console/Parsing/GlobalFlagEx
 import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
 import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 
 export type ConsoleBootstrapOptions = {
     readonly currentWorkingDirectory: string;
@@ -55,6 +56,16 @@ export class ConsoleBootstrap
 
     public async run(options: ConsoleBootstrapOptions): Promise<number>
     {
+        // A queue worker started from `voltis queue:work` re-enters this
+        // entry for its lease thread, with no argv of its own, so the
+        // thread hands over here before anything is listed or booted. Its
+        // exit code, once the thread has finished, ends the thread through
+        // the entry's own process.exit().
+        if (LeaseThread.isCurrentThread())
+        {
+            return await LeaseThread.serve();
+        }
+
         const extraction = new GlobalFlagExtractor().extract(options.argumentVector);
 
         if (extraction.flags.version)

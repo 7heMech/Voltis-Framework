@@ -31,6 +31,8 @@ import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/Loggin
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
+import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
+import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
@@ -49,6 +51,7 @@ import type { ShutdownCallback, ShutdownReport } from "@voltis/modules/System/Sh
 import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
+import type { TerminationSignalListener } from "@voltis/modules/System/Types/TerminationSignalPress";
 
 const DEFAULT_APPLICATION_NAME = "Voltis Application";
 const DEFAULT_APPLICATION_ENVIRONMENT: ApplicationEnvironment = ApplicationEnvironment.DEVELOPMENT;
@@ -106,13 +109,14 @@ export class Application
     // Set by bootForCommand() before boot() runs; applyLoggerConfig()
     // threads it into the LoggerConfigurator so the console log transport
     // is capped for the whole command run. Null (the default, and always
-    // for serve/HTTP boots) leaves the configured levels untouched.
+    // for HTTP boots, `serve` and `queue:work`) leaves the configured
+    // levels untouched.
     private consoleTransportLevelFloor: LogLevel | null = null;
 
-    // Set by bootForCommand() for a detached serve child (`serve
-    // --detached`): applyLoggerConfig() swaps the console transport for a
-    // NullTransport and the phase-1 pre-config logger is silenced, so
-    // structured logs flow only to the file transports.
+    // Set by bootForCommand() for a detached child (`serve --detached`,
+    // `queue:work --detached`): applyLoggerConfig() swaps the console
+    // transport for a NullTransport and the phase-1 pre-config logger is
+    // silenced, so structured logs flow only to the file transports.
     private consoleTransportSuppressed: boolean = false;
 
     // Captured at construction, logged at boot start (see boot()).
@@ -139,10 +143,15 @@ export class Application
     // that same press (see DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS) are
     // measured against this.
     private firstShutdownSignalAtMs: number | null = null;
-    // The SIGTERM/SIGINT listeners run() bound, kept so they can be
-    // detached once the shutdown sequence settles — a multi-boot process
-    // (embedded hosts, test suites) must not accumulate listeners closed
-    // over disposed applications. Empty before run() and after detachment.
+    // When the last press onTerminationSignal() acted on arrived — its
+    // duplicate deliveries are measured against this, so an echo of a
+    // deliberate second press is ignored too.
+    private lastTerminationPressAtMs: number | null = null;
+    // The SIGTERM/SIGINT listeners run() or onTerminationSignal() bound,
+    // kept so they can be detached once the shutdown sequence settles — a
+    // multi-boot process (embedded hosts, test suites) must not accumulate
+    // listeners closed over disposed applications. Empty before either
+    // binds them and after detachment.
     private boundShutdownSignalListeners: ReadonlyArray<{
         readonly signalName: "SIGTERM" | "SIGINT";
         readonly listener: () => void;
@@ -421,6 +430,58 @@ export class Application
     }
 
     /**
+     * Hands SIGTERM and SIGINT to a long-running command for as long as it
+     * runs, as `queue:work` drains its running job on the first press and
+     * stops waiting on a second. One press of Ctrl+C can reach the process
+     * more than once (see `DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS`), so
+     * deliveries inside that window count as one, and `listener` hears each
+     * press once, with `isRepeat` set on every press after the first.
+     *
+     * The listeners stay bound until `shutdown()` settles, so a press during
+     * the shutdown that follows the command is never left to the runtime's
+     * default, which would end the process with its logs unflushed. A first
+     * press there waits for the shutdown, which the entry exits after, and a
+     * later one forces the exit, as it does for `serve`.
+     *
+     * Bound once per application, and never beside `run()`'s own handlers.
+     */
+    public onTerminationSignal(listener: TerminationSignalListener): this
+    {
+        const handleTerminationSignal = (signalName: "SIGTERM" | "SIGINT"): void =>
+        {
+            const lastPressAtMs = this.lastTerminationPressAtMs;
+
+            if (lastPressAtMs !== null && this.isDuplicateSignalDelivery(lastPressAtMs))
+            {
+                return;
+            }
+
+            this.lastTerminationPressAtMs = performance.now();
+
+            if (this.activeShutdown !== null)
+            {
+                if (lastPressAtMs !== null)
+                {
+                    this.announceForcedExit(signalName);
+                    process.exit(1);
+                }
+
+                log().channel("Application").info(
+                    `Received ${signalName} during an in-progress shutdown; exiting when it completes...`
+                );
+
+                return;
+            }
+
+            listener({ signalName: signalName, isRepeat: lastPressAtMs !== null });
+        };
+
+        this.bindShutdownSignalListeners(handleTerminationSignal);
+
+        return this;
+    }
+
+    /**
      * Register command classes that live OUTSIDE the conventional scan
      * roots (e.g. shipped by a package). Commands inside
      * `modules/<M>/Interface/Commands/` or `shared/Interface/Commands/`
@@ -578,8 +639,8 @@ export class Application
      * boot narrative stays out of the command's terminal output. The cap
      * derives from the argv's global verbosity flags (default WARN; `-v`
      * restores INFO, `-vv`/`-vvv` the full narrative, `--quiet` errors
-     * only) and is skipped entirely for `serve`, where the terminal is
-     * the dev server console. File transports always receive the full
+     * only) and is skipped entirely for `serve` and `queue:work`, whose
+     * terminal is their console. File transports always receive the full
      * boot log regardless.
      *
      * Entry points that dispatch commands (`bin/voltis`, the argv-aware
@@ -593,7 +654,7 @@ export class Application
 
         if (this.consoleTransportSuppressed === true)
         {
-            // A detached serve child's stdout is a capture file nobody
+            // A detached child's stdout is a capture file nobody
             // tails. Phase 1 of the logger bootstrap is console-only, and
             // the root gate treats a SILENT minimum as suppress-all — the
             // pre-config equivalent of the NullTransport swap that
@@ -658,6 +719,15 @@ export class Application
         argumentVector: readonly string[] = process.argv.slice(2)
     ): Promise<number>
     {
+        // A queue worker's lease thread re-enters this entry, with no argv
+        // of its own, so it hands over here before anything boots or
+        // serves. Its exit code, once the thread has finished, ends the
+        // thread through the entry's own process.exit().
+        if (LeaseThread.isCurrentThread())
+        {
+            return await LeaseThread.serve();
+        }
+
         const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ["serve"];
 
         try
@@ -721,6 +791,15 @@ export class Application
 
     public async boot(): Promise<void>
     {
+        // A queue worker's lease thread must be handed over by its entry
+        // file before anything boots, as runFromCommandLine() does. An
+        // entry that boots without doing so is refused here, before any
+        // config or module loads and before any port is bound.
+        if (LeaseThread.isCurrentThread())
+        {
+            throw new LeaseThreadBootRefusedError();
+        }
+
         if (this.booted)
         {
             throw new Error("Application has already been booted.");
@@ -1163,8 +1242,26 @@ export class Application
             this.exitWhenShutdownSettles();
         };
 
-        const terminationListener = (): void => handleShutdownSignal("SIGTERM");
-        const interruptListener = (): void => handleShutdownSignal("SIGINT");
+        this.bindShutdownSignalListeners(handleShutdownSignal);
+    }
+
+    /**
+     * Binds one handler to SIGTERM and SIGINT, kept for
+     * {@link detachShutdownSignalListeners}. Two owners would each act on
+     * every press, so a second binding is refused.
+     */
+    private bindShutdownSignalListeners(handleSignal: (signalName: "SIGTERM" | "SIGINT") => void): void
+    {
+        if (this.boundShutdownSignalListeners.length > 0)
+        {
+            throw new Error(
+                "SIGTERM and SIGINT are already handled by this application: run() and onTerminationSignal() " +
+                "each bind them once, and never both."
+            );
+        }
+
+        const terminationListener = (): void => handleSignal("SIGTERM");
+        const interruptListener = (): void => handleSignal("SIGINT");
 
         process.on("SIGTERM", terminationListener);
         process.on("SIGINT", interruptListener);
@@ -1176,12 +1273,13 @@ export class Application
     }
 
     /**
-     * Remove the SIGTERM/SIGINT listeners `run()` bound. Called once the
-     * shutdown sequence settles — their job (starting a graceful shutdown,
-     * force-exiting on an insisting second signal) ends with the sequence,
-     * and leaving them attached would accumulate listeners over disposed
-     * applications in a process that boots more than one app. Idempotent,
-     * and a no-op for an application that never ran.
+     * Remove the SIGTERM/SIGINT listeners `run()` or `onTerminationSignal()`
+     * bound. Called once the shutdown sequence settles — their job (starting
+     * a graceful shutdown or a drain, force-exiting on an insisting second
+     * signal) ends with the sequence, and leaving them attached would
+     * accumulate listeners over disposed applications in a process that
+     * boots more than one app. Idempotent, and a no-op when neither bound
+     * them.
      */
     private detachShutdownSignalListeners(): void
     {

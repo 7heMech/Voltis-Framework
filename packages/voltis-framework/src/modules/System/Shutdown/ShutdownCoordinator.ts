@@ -161,10 +161,9 @@ export class ShutdownCoordinator
     {
         await this.runStep("http-drain", () => this.drainHttp());
         await this.runStep("app-callbacks", () => this.runShutdownCallbacks());
-        // TODO: a future Job runtime's worker drain slots in here — stop
-        // job intake and drain in-flight jobs after app callbacks, before
-        // module teardown (module shutdown() hooks may prove sufficient;
-        // decide when the Jobs module is designed).
+        // A queue worker drains before this sequence starts: queue:work
+        // returns once its running job has settled, and only then does the
+        // command line shut down, so no step here waits on jobs.
         await this.runStep("userland-module-hooks", () => this.runUserlandModuleHooks());
         await this.runStep("framework-module-hooks", () => this.runFrameworkModuleHooks(shutdownBudget));
         await this.runStep("container-dispose", () => this.disposeContainer());

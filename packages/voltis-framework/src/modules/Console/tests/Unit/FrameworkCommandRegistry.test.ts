@@ -29,7 +29,14 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["compile", FrameworkCommandTier.Bootless],
     ["build", FrameworkCommandTier.Bootless],
     ["serve", FrameworkCommandTier.Application],
+    // The queue's application-tier commands read config/queue.ts and
+    // config/database.ts, and a worker runs jobs through the booted
+    // container, so each needs the booted application.
     ["queue:install-tables", FrameworkCommandTier.Application],
+    ["queue:work", FrameworkCommandTier.Application],
+    ["queue:failed", FrameworkCommandTier.Application],
+    ["queue:retry", FrameworkCommandTier.Application],
+    ["queue:stats", FrameworkCommandTier.Application],
     // The server:* commands are Bootless by necessity: stop/status/
     // restart must work even when the app's current code would not
     // boot, and start spawns a child that boots anyway (the
@@ -71,7 +78,7 @@ describe("FrameworkCommandRegistry", () => {
             expect(actualNames).toEqual(expectedNames);
         });
 
-        test("every command sits on its declared tier — only serve and queue:install-tables require the booted application", () => {
+        test("every command sits on its declared tier — only serve and the queue's commands require the booted application", () => {
             const registry = FrameworkCommandRegistry.standard();
 
             for (const [commandName, expectedTier] of expectedTiersByCommandName)

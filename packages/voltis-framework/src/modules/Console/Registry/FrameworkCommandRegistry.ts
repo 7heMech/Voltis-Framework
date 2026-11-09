@@ -3,7 +3,11 @@ import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
 import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
 import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
+import { QueueFailedCommand } from "@voltis/modules/Console/Commands/QueueFailedCommand";
 import { QueueInstallTablesCommand } from "@voltis/modules/Console/Commands/QueueInstallTablesCommand";
+import { QueueRetryCommand } from "@voltis/modules/Console/Commands/QueueRetryCommand";
+import { QueueStatsCommand } from "@voltis/modules/Console/Commands/QueueStatsCommand";
+import { QueueWorkCommand } from "@voltis/modules/Console/Commands/QueueWorkCommand";
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { ServerRestartCommand } from "@voltis/modules/Console/Commands/ServerRestartCommand";
 import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStartCommand";
@@ -100,6 +104,26 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Application,
                 commandClass: QueueInstallTablesCommand,
                 create: () => new QueueInstallTablesCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueWorkCommand,
+                create: () => new QueueWorkCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueFailedCommand,
+                create: () => new QueueFailedCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueRetryCommand,
+                create: () => new QueueRetryCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueStatsCommand,
+                create: () => new QueueStatsCommand(),
             },
             // The server:* commands are Bootless by necessity, not
             // convenience: stop/status must work even when the app's

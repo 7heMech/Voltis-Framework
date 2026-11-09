@@ -21,5 +21,9 @@ export { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownT
 export { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
 export type { ApplicationKernels } from "@voltis/modules/System/Types/ApplicationKernels";
 export type { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
+export type {
+    TerminationSignalListener,
+    TerminationSignalPress,
+} from "@voltis/modules/System/Types/TerminationSignalPress";
 export { setCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 export type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";

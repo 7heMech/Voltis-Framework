@@ -1,0 +1,1085 @@
+import { hostname } from "node:os";
+
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
+import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Duration } from "@voltis/modules/DateTime/Duration";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { Backoff } from "@voltis/modules/Job/Backoff";
+import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
+import { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
+import { JobKernel } from "@voltis/modules/Job/JobKernel";
+import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
+import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
+import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
+import type { WorkerLossReason } from "@voltis/modules/Job/Types/WorkerLossReason";
+import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
+import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
+import { InvalidJobRowError } from "@voltis/modules/Queue/Errors/InvalidJobRowError";
+import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
+import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
+import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
+import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
+import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
+import type { JobFailureRecord, LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
+import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
+import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
+import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
+import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+
+export type QueueWorkerDependencies = {
+    readonly workerId: string;
+    readonly driver: WorkableQueueDriver;
+    readonly jobKernel: JobKernel;
+
+    /** Prunes finished jobs' history, or `null` when none is kept. */
+    readonly history: DatabaseJobHistory | null;
+
+    readonly settings: QueueSettings;
+
+    /** Names a job's error class the way it was declared, through its metadata. */
+    readonly container: ServiceContainer;
+};
+
+/** Why the running attempt's signal was aborted. */
+type AbortCause = "drain" | "lease-lost";
+
+/** The attempt the worker is running now. */
+type RunningAttempt = {
+    readonly lease: JobLease;
+    readonly controller: AbortController;
+    abortCause: AbortCause | null;
+    drainTimer: ReturnType<typeof setTimeout> | null;
+};
+
+/** What the worker does after one job: take the next, or end with a reason. */
+type NextStep =
+    | { readonly action: "take-next-job" }
+    | { readonly action: "end"; readonly ending: QueueWorkerEnding };
+
+/** What the log lines about one job carry. Never the payload. */
+type JobLogContext = {
+    readonly worker: string;
+    readonly job: string;
+    readonly jobId: string;
+    readonly queue: string;
+    readonly attempt: number;
+    readonly waitMs: number;
+};
+
+/**
+ * One queue worker: it takes one job at a time from a workable driver, runs
+ * it through the job runtime, and settles it, for as long as it is left to.
+ *
+ * The loop: stop requested? recycle due? reserve; nothing ready? sleep,
+ * waking early to stop; run; settle. Every change to a held job is fenced by
+ * its lease, so a job this worker lost is never settled by it.
+ *
+ * A lease thread (`LeaseKeeper`) renews the running job's lease from the
+ * moment it is reserved until it settles, `failed()` included, so a job that
+ * blocks this thread cannot lose its lease while the process lives.
+ *
+ * A database outage is logged and backed off, up to
+ * {@link OUTAGE_BACKOFF_UP_TO_MS}, rather than ending the worker. Missing or
+ * mismatched tables do end it, since only a deploy can fix them, and so does
+ * a database the app has already closed.
+ */
+export class QueueWorker
+{
+    public static readonly displayName: string = "QueueWorker";
+
+    /**
+     * How long a job's code may run on after its attempt ended, by a timeout
+     * or a drain, before the worker exits for recycling.
+     */
+    public static readonly UNSETTLED_WORK_GRACE_MS: number = 10_000;
+
+    public static readonly OUTAGE_BACKOFF_FROM_MS: number = 1_000;
+    public static readonly OUTAGE_BACKOFF_UP_TO_MS: number = 30_000;
+
+    /** How often a worker prunes finished jobs' history, after once at start. */
+    public static readonly PRUNE_INTERVAL_MS: number = 60 * 60 * 1000;
+
+    private readonly outageBackoff: Backoff = Backoff.exponential({
+        from: Duration.ofMilliseconds(QueueWorker.OUTAGE_BACKOFF_FROM_MS),
+        upTo: Duration.ofMilliseconds(QueueWorker.OUTAGE_BACKOFF_UP_TO_MS),
+    });
+
+    private readonly leaseKeeper: LeaseKeeper;
+    private stopRequest: "none" | "drain" | "now" = "none";
+    private runningAttempt: RunningAttempt | null = null;
+    private endPause: (() => void) | null = null;
+    private pruneTimer: ReturnType<typeof setInterval> | null = null;
+    private consecutiveOutages: number = 0;
+    private jobsTaken: number = 0;
+    private startedAtMs: number | null = null;
+
+    public constructor(
+        private readonly options: QueueWorkerOptions,
+        private readonly dependencies: QueueWorkerDependencies
+    )
+    {
+        this.leaseKeeper = new LeaseKeeper({
+            connectionName: options.connectionName,
+            plan: dependencies.driver.leaseRenewalPlan(dependencies.workerId),
+            leaseMs: dependencies.settings.leaseMs,
+            renewOnMainThread: async (lease) =>
+                await dependencies.driver.renewLease(lease, Duration.ofMilliseconds(dependencies.settings.leaseMs)),
+            events: {
+                onLeaseLost: (jobId) => this.loseLease(jobId),
+                onRenewalFailed: (jobId, reason) => this.channel().warn(
+                    "The lease on a running job could not be renewed. The next renewal tries again; if renewals " +
+                    "keep failing until the lease runs out, another worker may reclaim the job while it is still " +
+                    "running here.",
+                    { worker: dependencies.workerId, jobId: jobId, reason: reason }
+                ),
+                onThreadLost: (reason) => this.channel().error(
+                    "The worker's lease thread died, so leases are renewed from the main thread until the " +
+                    "running job settles, and the worker then exits for recycling.",
+                    { worker: dependencies.workerId, reason: reason }
+                ),
+                onThreadClosed: (closeFailure) =>
+                {
+                    if (closeFailure !== null)
+                    {
+                        this.channel().warn("The worker's lease thread could not close its connection cleanly.", {
+                            worker: dependencies.workerId,
+                            reason: closeFailure,
+                        });
+                    }
+                },
+            },
+        });
+    }
+
+    /**
+     * Runs until the worker is stopped or recycles, and says which. Rejects
+     * when the store cannot hold jobs, or the lease thread cannot start.
+     */
+    public async run(): Promise<QueueWorkerEnding>
+    {
+        if (this.startedAtMs !== null)
+        {
+            throw new Error("A queue worker runs once.");
+        }
+
+        this.startedAtMs = performance.now();
+
+        if (await this.waitUntilReady() === false)
+        {
+            return { reason: "stopped" };
+        }
+
+        await this.leaseKeeper.start();
+        this.startPruning();
+        this.channel().info("The queue worker is taking jobs.", {
+            worker: this.dependencies.workerId,
+            connection: this.options.connectionName,
+            queues: this.options.selection.kind === "every-queue" ? "every queue" : this.options.selection.queues.join(", "),
+        });
+
+        try
+        {
+            return await this.takeJobsUntilDone();
+        }
+        finally
+        {
+            this.stopPruning();
+            this.leaseKeeper.close();
+        }
+    }
+
+    /**
+     * Stops taking jobs. A running job may finish, for up to
+     * `worker.drainTimeout`, and is then stopped through its signal and put
+     * back on its queue, without the attempt counting against its attempts.
+     * A started `runOnce` job, or a `LeaseLost.Fail` job whose code is still
+     * running, fails instead, since its outcome is unknown. Idempotent.
+     */
+    public stop(): void
+    {
+        if (this.stopRequest !== "none")
+        {
+            return;
+        }
+
+        this.stopRequest = "drain";
+        this.channel().info("The queue worker is stopping: it takes no more jobs, and lets the running job finish.", {
+            worker: this.dependencies.workerId,
+            drainTimeoutMs: this.dependencies.settings.drainTimeoutMs,
+        });
+        this.endPause?.();
+        this.beginDrainOfRunningAttempt();
+    }
+
+    /**
+     * An id for a new worker, unique across hosts and restarts: the host and
+     * process show where a lease is held, and the random part tells one run of
+     * a process from the next.
+     */
+    public static newWorkerId(): string
+    {
+        return `${hostname()}:${process.pid}:${Bun.randomUUIDv7().slice(-12)}`;
+    }
+
+    /** Stops at once: a running job is stopped through its signal now, without the drain's wait. */
+    public stopNow(): void
+    {
+        if (this.stopRequest === "now")
+        {
+            return;
+        }
+
+        this.stopRequest = "now";
+        this.channel().warn("The queue worker is stopping now: the running job is stopped without waiting.", {
+            worker: this.dependencies.workerId,
+        });
+        this.endPause?.();
+        this.abortRunningAttempt("drain");
+    }
+
+    private channel(): ChannelLogger
+    {
+        return log().channel("Queue");
+    }
+
+    private static isQueueTableError(failure: unknown): boolean
+    {
+        return failure instanceof QueueTablesMissingError || failure instanceof QueueTableMismatchError;
+    }
+
+    private static describeFailure(failure: unknown): string
+    {
+        return failure instanceof Error ? failure.message : String(failure);
+    }
+
+    /**
+     * Failures that waiting cannot fix end the worker: tables only a deploy
+     * can create or reshape, and a database the app has already closed.
+     */
+    private static requireRecoverable(failure: unknown): void
+    {
+        if (QueueWorker.isQueueTableError(failure) || failure instanceof DatabaseClosedError)
+        {
+            throw failure;
+        }
+    }
+
+    /** False when the worker was stopped before the store was ready. */
+    private async waitUntilReady(): Promise<boolean>
+    {
+        while (this.stopRequest === "none")
+        {
+            try
+            {
+                await this.dependencies.driver.requireReady();
+                this.consecutiveOutages = 0;
+
+                return true;
+            }
+            catch (readinessFailure)
+            {
+                QueueWorker.requireRecoverable(readinessFailure);
+                await this.pauseForOutage("check the queue's tables", readinessFailure);
+            }
+        }
+
+        return false;
+    }
+
+    private async takeJobsUntilDone(): Promise<QueueWorkerEnding>
+    {
+        while (true)
+        {
+            if (this.stopRequest !== "none")
+            {
+                return { reason: "stopped" };
+            }
+
+            const recycle = this.recycleDue();
+
+            if (recycle !== null)
+            {
+                return recycle;
+            }
+
+            const reservation = await this.reserveNext();
+
+            switch (reservation.outcome)
+            {
+                case "store-unavailable":
+                    continue;
+                case "none":
+                    await this.pause(this.idleWaitMs());
+
+                    continue;
+                case "invalid":
+                    this.jobsTaken += 1;
+                    await this.failInvalidRow(reservation.lease, reservation.problem);
+
+                    continue;
+                case "reserved":
+                {
+                    this.jobsTaken += 1;
+
+                    const nextStep = await this.handleReservation(reservation.reservation);
+
+                    if (nextStep.action === "end")
+                    {
+                        return nextStep.ending;
+                    }
+
+                    continue;
+                }
+            }
+        }
+    }
+
+    private recycleDue(): QueueWorkerEnding | null
+    {
+        if (this.leaseKeeper.hasLostThread)
+        {
+            return { reason: "lease-thread-lost" };
+        }
+
+        if (this.options.maxJobs !== null && this.jobsTaken >= this.options.maxJobs)
+        {
+            return { reason: "max-jobs" };
+        }
+
+        if (this.options.maxRuntimeMs !== null && this.elapsedMs() >= this.options.maxRuntimeMs)
+        {
+            return { reason: "max-runtime" };
+        }
+
+        return null;
+    }
+
+    /** `store-unavailable` after an outage, once the backoff has been waited out. */
+    private async reserveNext(): Promise<ReservationResult | { readonly outcome: "store-unavailable" }>
+    {
+        try
+        {
+            const reservation = await this.dependencies.driver.reserve(
+                this.options.selection,
+                this.dependencies.workerId,
+                Duration.ofMilliseconds(this.dependencies.settings.leaseMs)
+            );
+
+            this.consecutiveOutages = 0;
+
+            return reservation;
+        }
+        catch (reservationFailure)
+        {
+            QueueWorker.requireRecoverable(reservationFailure);
+            await this.pauseForOutage("reserve its next job", reservationFailure);
+
+            return { outcome: "store-unavailable" };
+        }
+    }
+
+    /** Runs one reserved job and settles it, and says what the worker does next. */
+    private async handleReservation(reservation: JobReservation): Promise<NextStep>
+    {
+        const { lease, envelope, disposition } = reservation;
+        const jobName = JobProtocol.jobNameOf(envelope.job);
+        const logContext = this.jobLogContextOf(reservation, jobName);
+        const controller = new AbortController();
+        const request = this.attemptRequestOf(reservation, controller.signal);
+
+        // A worker before this one was lost holding the job, and the job must
+        // not run again. That holds through a stop, which would otherwise
+        // hide the loss by putting the job back.
+        if (disposition.action === "fail")
+        {
+            await this.failJobLeftByLostWorker(request, lease, jobName, disposition.reason, logContext);
+
+            return { action: "take-next-job" };
+        }
+
+        if (this.stopRequest !== "none")
+        {
+            await this.giveBackUnstarted(lease, logContext);
+
+            return { action: "take-next-job" };
+        }
+
+        this.leaseKeeper.renew(lease, jobName, envelope.timeoutMs);
+
+        try
+        {
+            if (envelope.runOnce && await this.claimStartOf(lease, logContext) === false)
+            {
+                return { action: "take-next-job" };
+            }
+
+            const runningAttempt: RunningAttempt = { 
+                lease: lease, 
+                controller: controller, 
+                abortCause: null, 
+                drainTimer: null 
+            };
+
+            this.runningAttempt = runningAttempt;
+            this.beginDrainOfRunningAttempt();
+            this.channel().debug(`Job '${jobName}' started.`, logContext);
+
+            const result = await this.dependencies.jobKernel.runAttempt(request);
+
+            this.endRunningAttempt(runningAttempt);
+            await this.settleResult(reservation, request, result, runningAttempt.abortCause, logContext);
+
+            return await this.nextStepAfterJob(result, logContext);
+        }
+        finally
+        {
+            this.leaseKeeper.stop(lease);
+        }
+    }
+
+    /**
+     * A `runOnce` job runs only after this worker has claimed its one start,
+     * in one fenced statement. False means the claim was lost, and the job
+     * must not run.
+     */
+    private async claimStartOf(lease: JobLease, logContext: JobLogContext): Promise<boolean>
+    {
+        const claim = await this.settleRetrying(lease, logContext, async () => await this.dependencies.driver.claimStart(lease));
+
+        if (claim === "claimed")
+        {
+            return true;
+        }
+
+        this.channel().warn(
+            `Job '${logContext.job}' was not started: its start could not be claimed, so another worker holds it or ` +
+            "the claim could not be recorded.",
+            logContext
+        );
+
+        return false;
+    }
+
+    private async settleResult(
+        reservation: JobReservation,
+        request: JobAttemptRequest,
+        result: JobAttemptResult,
+        abortCause: AbortCause | null,
+        logContext: JobLogContext
+    ): Promise<void>
+    {
+        const { lease } = reservation;
+        const driver = this.dependencies.driver;
+
+        switch (result.outcome)
+        {
+            case "finished":
+            {
+                const settlement = await this.settleRetrying(lease, logContext, async () =>
+                    await driver.finish(lease, { durationMs: result.durationMs })
+                );
+
+                this.reportSettlement(settlement, `Job '${logContext.job}' finished.`, "info", {
+                    ...logContext,
+                    durationMs: result.durationMs,
+                });
+
+                return;
+            }
+            case "retry":
+            {
+                const availableAt = Clock.now().plus(result.delay);
+                const settlement = await this.settleRetrying(lease, logContext, async () =>
+                    await driver.release(lease, {
+                        availableAt: availableAt,
+                        lastError: QueueWorker.describeFailure(result.error),
+                        countAttempt: true,
+                    })
+                );
+
+                this.reportSettlement(settlement, `Job '${logContext.job}' goes back on its queue to be retried.`, "debug", {
+                    ...logContext,
+                    durationMs: result.durationMs,
+                    retryAt: availableAt.toIso(),
+                });
+
+                return;
+            }
+            case "failed":
+            {
+                await this.runFailedHookHoldingLease(request, lease, result.error);
+
+                const settlement = await this.settleRetrying(lease, logContext, async () =>
+                    await driver.fail(lease, this.failureRecordOf(JobFailureKind.Failed, result.error))
+                );
+
+                this.reportSettlement(
+                    settlement,
+                    `Job '${logContext.job}' failed and will not be retried. It is recorded as a failed job, which ` +
+                    "`queue:failed` lists.",
+                    "info",
+                    { ...logContext, durationMs: result.durationMs }
+                );
+
+                return;
+            }
+            case "dropped":
+            {
+                const settlement = await this.settleRetrying(lease, logContext, async () => await driver.drop(lease));
+
+                this.reportSettlement(settlement, `Job '${logContext.job}' was dropped by its exception handler.`, "info", {
+                    ...logContext,
+                    durationMs: result.durationMs,
+                });
+
+                return;
+            }
+            case "interrupted":
+            {
+                await this.settleInterrupted(reservation, request, result, abortCause, logContext);
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * When the lease was lost, the job is no longer reserved by this worker,
+     * and another worker may already be running it, so nothing is settled
+     * here. A drain puts the job back on its queue, without the attempt
+     * counting against its attempts, unless its outcome is unknown: a
+     * `runOnce` job that started, or a `LeaseLost.Fail` job whose code was
+     * still running, fails instead.
+     */
+    private async settleInterrupted(
+        reservation: JobReservation,
+        request: JobAttemptRequest,
+        result: Extract<JobAttemptResult, { outcome: "interrupted" }>,
+        abortCause: AbortCause | null,
+        logContext: JobLogContext
+    ): Promise<void>
+    {
+        const { lease, envelope } = reservation;
+
+        if (abortCause === "lease-lost")
+        {
+            this.channel().warn(
+                `Job '${logContext.job}' was stopped: its lease was lost, so another worker may run it.`,
+                logContext
+            );
+
+            return;
+        }
+
+        const lossReason: WorkerLossReason | null = envelope.runOnce
+            ? "run-once-started"
+            : envelope.onLeaseLost === LeaseLost.Fail && result.unsettledWork !== null ? "lease-lost" : null;
+
+        if (lossReason !== null)
+        {
+            await this.failAsWorkerLost(request, lease, lossReason, JobFailureKind.OutcomeUnknown, logContext);
+
+            return;
+        }
+
+        const settlement = await this.settleRetrying(lease, logContext, async () =>
+            await this.dependencies.driver.release(lease, {
+                availableAt: Clock.now(),
+                lastError: null,
+                countAttempt: false,
+            })
+        );
+
+        this.reportSettlement(
+            settlement,
+            `Job '${logContext.job}' was stopped by the worker's drain. It goes back on its queue, and this attempt ` +
+            "does not count against its attempts.",
+            "warn",
+            { ...logContext, durationMs: result.durationMs }
+        );
+    }
+
+    /**
+     * A job whose code kept running after its attempt ended may still be
+     * changing things, so the worker waits a while for it and then exits
+     * rather than let it linger beside the next job.
+     */
+    private async nextStepAfterJob(result: JobAttemptResult, logContext: JobLogContext): Promise<NextStep>
+    {
+        const unsettledWork = result.outcome === "finished" ? null : result.unsettledWork;
+
+        if (unsettledWork !== null
+            && await PromiseSettlement.settledWithin(unsettledWork, QueueWorker.UNSETTLED_WORK_GRACE_MS) === false)
+        {
+            this.channel().warn(
+                `Job '${logContext.job}' kept running ${QueueWorker.UNSETTLED_WORK_GRACE_MS}ms after its attempt ` +
+                "ended, so the worker exits for recycling.",
+                logContext
+            );
+
+            return { action: "end", ending: { reason: "job-outlived-timeout" } };
+        }
+
+        return { action: "take-next-job" };
+    }
+
+    /**
+     * A worker before this one was lost while holding the job, and the job
+     * will not run again: its `failed()` hook is told why, and the job is
+     * moved to the failed jobs table. A job that never started is recorded
+     * as `failed`; any other may have done its work, so it is recorded as
+     * `outcome-unknown`.
+     */
+    private async failJobLeftByLostWorker(
+        request: JobAttemptRequest,
+        lease: JobLease,
+        jobName: string,
+        reason: WorkerLossReason,
+        logContext: JobLogContext
+    ): Promise<void>
+    {
+        const failureKind = reason === "run-once-reclaims-used" ? JobFailureKind.Failed : JobFailureKind.OutcomeUnknown;
+
+        this.leaseKeeper.renew(lease, jobName, null);
+
+        try
+        {
+            await this.failAsWorkerLost(request, lease, reason, failureKind, logContext);
+        }
+        finally
+        {
+            this.leaseKeeper.stop(lease);
+        }
+    }
+
+    private async failAsWorkerLost(
+        request: JobAttemptRequest,
+        lease: JobLease,
+        reason: WorkerLossReason,
+        failureKind: JobFailureKind,
+        logContext: JobLogContext
+    ): Promise<void>
+    {
+        const lossError = new JobWorkerLostError(logContext.job, reason);
+
+        await this.runFailedHookHoldingLease(request, lease, lossError);
+
+        const settlement = await this.settleRetrying(lease, logContext, async () =>
+            await this.dependencies.driver.fail(lease, this.failureRecordOf(failureKind, lossError))
+        );
+
+        this.reportSettlement(settlement, lossError.message, "warn", { ...logContext, failureKind: failureKind });
+    }
+
+    /**
+     * A row that cannot be run, which only someone editing it by hand could
+     * have caused. No deploy can fix a bad column, so the row is moved
+     * straight to the failed jobs table, with no attempt counted and no hook
+     * run, since nothing in it can be trusted.
+     */
+    private async failInvalidRow(lease: JobLease, problem: string): Promise<void>
+    {
+        const invalidRowError = new InvalidJobRowError(this.options.connectionName, lease.jobId, problem);
+        const logContext = { worker: this.dependencies.workerId, jobId: lease.jobId };
+
+        this.channel().error(invalidRowError.message, logContext);
+
+        const settlement = await this.settleRetrying(lease, logContext, async () =>
+            await this.dependencies.driver.fail(lease, {
+                kind: JobFailureKind.Failed,
+                errorClass: InvalidJobRowError.displayName,
+                errorMessage: invalidRowError.message,
+                errorStack: null,
+            })
+        );
+
+        if (settlement === "lease-lost")
+        {
+            this.channel().warn("An unrunnable job row was reclaimed by another worker before it could be failed.", logContext);
+        }
+    }
+
+    /**
+     * Stopped between taking a job and running it: the job goes back on its
+     * queue, without the attempt counting against its attempts.
+     */
+    private async giveBackUnstarted(lease: JobLease, logContext: JobLogContext): Promise<void>
+    {
+        const settlement = await this.settleRetrying(lease, logContext, async () =>
+            await this.dependencies.driver.release(lease, { availableAt: Clock.now(), lastError: null, countAttempt: false })
+        );
+
+        this.reportSettlement(settlement, `Job '${logContext.job}' was not started, because the worker is stopping.`, "debug", logContext);
+    }
+
+    /** `failed()` runs while the lease is held, under its own deadline. */
+    private async runFailedHookHoldingLease(request: JobAttemptRequest, lease: JobLease, error: unknown): Promise<void>
+    {
+        this.leaseKeeper.renew(
+            lease,
+            JobProtocol.jobNameOf(request.jobClassKey),
+            request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS
+        );
+
+        await this.dependencies.jobKernel.runFailedHook(request, error);
+    }
+
+    /**
+     * Settles through the driver, retrying a database failure with the
+     * outage backoff until the job's lease could have run out. Past that, it
+     * gives up: the lease lapses, and another worker reclaims the job and
+     * decides its fate.
+     */
+    private async settleRetrying<SettlementType>(
+        lease: JobLease,
+        logContext: Readonly<Record<string, unknown>>,
+        settle: () => Promise<SettlementType>
+    ): Promise<SettlementType | "gave-up">
+    {
+        const leaseMs = this.dependencies.settings.leaseMs;
+        const giveUpAtMs = performance.now() + leaseMs;
+        let failedAttempts = 0;
+
+        // The loop has three exits: it returns once the settlement succeeds,
+        // rethrows a failure that retrying cannot fix, or returns "gave-up"
+        // once the next wait would pass giveUpAtMs. Every failed try waits at
+        // least OUTAGE_BACKOFF_FROM_MS, so that deadline is always reached.
+        while (true)
+        {
+            try
+            {
+                return await settle();
+            }
+            catch (settlementFailure)
+            {
+                QueueWorker.requireRecoverable(settlementFailure);
+
+                failedAttempts += 1;
+
+                const backoffMs = this.outageBackoff.delayForAttempt(failedAttempts).toMilliseconds();
+
+                if (performance.now() + backoffMs >= giveUpAtMs)
+                {
+                    this.channel().error(
+                        `The worker could not update a job it holds in the queue within ${leaseMs} ms, so it gives ` +
+                        "up on the job. Another worker will reclaim it once its lease lapses.",
+                        { ...logContext, jobId: lease.jobId, reason: QueueWorker.describeFailure(settlementFailure) }
+                    );
+
+                    return "gave-up";
+                }
+
+                this.channel().warn(
+                    `The worker could not update a job it holds in the queue. It tries again in ${backoffMs} ms, and ` +
+                    `gives up if the update has not succeeded within ${leaseMs} ms of its first try.`,
+                    {
+                        ...logContext,
+                        jobId: lease.jobId,
+                        retryInMs: backoffMs,
+                        reason: QueueWorker.describeFailure(settlementFailure),
+                    }
+                );
+                await Bun.sleep(backoffMs);
+            }
+        }
+    }
+
+    private reportSettlement(
+        settlement: LeaseSettlement | "gave-up",
+        message: string,
+        level: "debug" | "info" | "warn",
+        logContext: Readonly<Record<string, unknown>>
+    ): void
+    {
+        if (settlement === "gave-up")
+        {
+            return;
+        }
+
+        if (settlement === "lease-lost")
+        {
+            this.channel().warn(
+                `${message} Its lease had already been lost, so another worker holds it and nothing was recorded here.`,
+                logContext
+            );
+
+            return;
+        }
+
+        this.channel()[level](message, logContext);
+    }
+
+    private failureRecordOf(kind: JobFailureKind, error: unknown): JobFailureRecord
+    {
+        return {
+            kind: kind,
+            errorClass: this.errorClassOf(error),
+            errorMessage: QueueWorker.describeFailure(error),
+            errorStack: error instanceof Error ? error.stack ?? null : null,
+        };
+    }
+
+    /**
+     * The class an error was declared as, through the container's metadata
+     * first, so the name survives a minified build; then its `displayName`,
+     * or its runtime name.
+     */
+    private errorClassOf(error: unknown): string
+    {
+        if (typeof error !== "object" || error === null)
+        {
+            return typeof error;
+        }
+
+        const errorConstructor: unknown = error.constructor;
+
+        if (typeof errorConstructor === "function")
+        {
+            const metadata = this.dependencies.container.findClassMetadataByConstructor(
+                errorConstructor as ServiceConstructor
+            );
+
+            if (metadata !== null)
+            {
+                return metadata.className;
+            }
+        }
+
+        return readConstructorName(errorConstructor);
+    }
+
+    private attemptRequestOf(reservation: JobReservation, abortSignal: AbortSignal): JobAttemptRequest
+    {
+        const { envelope } = reservation;
+
+        // TODO: a queued listener's envelope (kind "listener") is run here as a
+        // job for now. Nothing queues one yet; queued listeners will give the job
+        // runtime a path that runs the listener with its event.
+        return {
+            jobId: envelope.id,
+            jobClassKey: envelope.job,
+            payload: envelope.payload,
+            queue: envelope.queue,
+            connection: this.options.connectionName,
+            queuedAt: envelope.createdAt,
+            // A runOnce job's attempts count the workers lost before it
+            // started, which never ran it: this is its one run.
+            attempt: envelope.runOnce ? 1 : envelope.attempts,
+            maxAttempts: envelope.maxAttempts,
+            timeoutMs: envelope.timeoutMs,
+            backoff: Backoff.fromPlainData(envelope.backoff),
+            previousErrorMessage: reservation.lastError,
+            abortSignal: abortSignal,
+            enterAttemptContext: null,
+        };
+    }
+
+    private jobLogContextOf(reservation: JobReservation, jobName: string): JobLogContext
+    {
+        return {
+            worker: this.dependencies.workerId,
+            job: jobName,
+            jobId: reservation.lease.jobId,
+            queue: reservation.envelope.queue,
+            attempt: reservation.envelope.runOnce ? 1 : reservation.envelope.attempts,
+            waitMs: reservation.waitMs,
+        };
+    }
+
+    /** Arms the drain's wait on the running attempt, when a stop has been asked for. */
+    private beginDrainOfRunningAttempt(): void
+    {
+        const runningAttempt = this.runningAttempt;
+
+        if (runningAttempt === null || this.stopRequest === "none")
+        {
+            return;
+        }
+
+        if (this.stopRequest === "now")
+        {
+            this.abortRunningAttempt("drain");
+
+            return;
+        }
+
+        if (runningAttempt.drainTimer === null)
+        {
+            runningAttempt.drainTimer = setTimeout(
+                () => this.abortRunningAttempt("drain"),
+                this.dependencies.settings.drainTimeoutMs
+            );
+        }
+    }
+
+    private abortRunningAttempt(cause: AbortCause): void
+    {
+        const runningAttempt = this.runningAttempt;
+
+        if (runningAttempt === null || runningAttempt.abortCause !== null)
+        {
+            return;
+        }
+
+        runningAttempt.abortCause = cause;
+        this.clearDrainTimer(runningAttempt);
+        runningAttempt.controller.abort();
+    }
+
+    private endRunningAttempt(runningAttempt: RunningAttempt): void
+    {
+        this.clearDrainTimer(runningAttempt);
+
+        if (this.runningAttempt === runningAttempt)
+        {
+            this.runningAttempt = null;
+        }
+    }
+
+    private clearDrainTimer(runningAttempt: RunningAttempt): void
+    {
+        if (runningAttempt.drainTimer !== null)
+        {
+            clearTimeout(runningAttempt.drainTimer);
+            runningAttempt.drainTimer = null;
+        }
+    }
+
+    /**
+     * The lease thread reported that the running job is no longer reserved
+     * by this worker, so the job's signal is aborted, which ends its attempt.
+     */
+    private loseLease(jobId: string): void
+    {
+        if (this.runningAttempt?.lease.jobId === jobId)
+        {
+            this.abortRunningAttempt("lease-lost");
+        }
+    }
+
+    private async pauseForOutage(whatFailed: string, failure: unknown): Promise<void>
+    {
+        this.consecutiveOutages += 1;
+
+        const backoffMs = this.outageBackoff.delayForAttempt(this.consecutiveOutages).toMilliseconds();
+
+        this.channel().warn(
+            `The queue worker could not ${whatFailed} on queue connection '${this.options.connectionName}', and ` +
+            `takes no jobs until it can. It tries again in ${backoffMs} ms, waiting longer after each failure in ` +
+            `a row, up to ${QueueWorker.OUTAGE_BACKOFF_UP_TO_MS} ms.`,
+            {
+                worker: this.dependencies.workerId,
+                connection: this.options.connectionName,
+                consecutiveFailures: this.consecutiveOutages,
+                retryInMs: backoffMs,
+                reason: QueueWorker.describeFailure(failure),
+            }
+        );
+        await this.pause(backoffMs);
+    }
+
+    /**
+     * Waits `durationMs`, or less when the worker is stopped meanwhile. The
+     * timer keeps the process alive, since waiting for work is the worker's
+     * job.
+     */
+    private async pause(durationMs: number): Promise<void>
+    {
+        if (this.stopRequest !== "none")
+        {
+            return;
+        }
+
+        const paused = Promise.withResolvers<void>();
+        const pauseTimer = setTimeout(() => paused.resolve(), durationMs);
+
+        this.endPause = () => paused.resolve();
+
+        try
+        {
+            await paused.promise;
+        }
+        finally
+        {
+            clearTimeout(pauseTimer);
+            this.endPause = null;
+        }
+    }
+
+    /** The poll interval, or less when the worker's runtime ends sooner. */
+    private idleWaitMs(): number
+    {
+        const pollIntervalMs = this.dependencies.settings.pollIntervalMs;
+
+        if (this.options.maxRuntimeMs === null)
+        {
+            return pollIntervalMs;
+        }
+
+        return Math.max(0, Math.min(pollIntervalMs, this.options.maxRuntimeMs - this.elapsedMs()));
+    }
+
+    private elapsedMs(): number
+    {
+        return this.startedAtMs === null ? 0 : performance.now() - this.startedAtMs;
+    }
+
+    /** Prunes once now, then every {@link PRUNE_INTERVAL_MS}, when finished jobs are kept. */
+    private startPruning(): void
+    {
+        const history = this.dependencies.history;
+
+        if (history === null || this.dependencies.settings.keepsFinishedJobs === false)
+        {
+            return;
+        }
+
+        void this.pruneFinishedJobs(history);
+        this.pruneTimer = setInterval(() => void this.pruneFinishedJobs(history), QueueWorker.PRUNE_INTERVAL_MS);
+        this.pruneTimer.unref();
+    }
+
+    private stopPruning(): void
+    {
+        if (this.pruneTimer !== null)
+        {
+            clearInterval(this.pruneTimer);
+            this.pruneTimer = null;
+        }
+    }
+
+    /** Never rejects: a failed prune is logged, and the next one tries again. */
+    private async pruneFinishedJobs(history: DatabaseJobHistory): Promise<void>
+    {
+        const before = Clock.now().minus(Duration.ofMilliseconds(this.dependencies.settings.finishedJobRetentionMs));
+
+        try
+        {
+            const prunedCount = await history.prune(before);
+
+            if (prunedCount > 0)
+            {
+                this.channel().debug(`Pruned ${prunedCount} finished job(s) from the finished jobs table.`, {
+                    worker: this.dependencies.workerId,
+                });
+            }
+        }
+        catch (pruneFailure)
+        {
+            this.channel().warn(
+                "Finished jobs older than `finishedJobs.retention` could not be pruned from the finished jobs " +
+                `table. The worker tries again at its next prune, in ${QueueWorker.PRUNE_INTERVAL_MS / 60_000} minutes.`,
+                {
+                    worker: this.dependencies.workerId,
+                    reason: QueueWorker.describeFailure(pruneFailure),
+                }
+            );
+        }
+    }
+}

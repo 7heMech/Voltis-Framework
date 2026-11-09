@@ -3,8 +3,9 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import type { FragmentInterpolation } from "@voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
 import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import type { StandaloneConnectionTarget } from "@voltis/modules/Database/Types/StandaloneConnectionTarget";
 import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { Instant } from "@voltis/modules/DateTime/Instant";
 import { JobRowReader } from "@voltis/modules/Queue/Drivers/Database/JobRowReader";
 import { QueueTableInspector } from "@voltis/modules/Queue/Drivers/Database/QueueTableInspector";
 import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
@@ -16,6 +17,7 @@ import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTable
 import { FailureText } from "@voltis/modules/Queue/Internal/FailureText";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
+import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
 import type {
     JobFailureRecord,
     JobFinishRecord,
@@ -45,12 +47,19 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
     private readonly tables: DeclaredQueueTables;
     private readonly inspector: QueueTableInspector;
 
+    /**
+     * A job id no row holds, bound where a renewal binds its job, so the plan
+     * can find that position in the compiled statement.
+     */
+    private static readonly PLAN_JOB_ID_PLACEHOLDER: string = "00000000-0000-7000-8000-000000000000";
+
     public constructor(
         private readonly queueConnectionName: string,
         databaseConnectionName: string,
         private readonly connection: DatabaseConnection,
         private readonly names: ResolvedQueueTableNames,
-        private readonly keepsFinishedJobs: boolean
+        private readonly keepsFinishedJobs: boolean,
+        private readonly standaloneConnectionTarget: () => StandaloneConnectionTarget
     )
     {
         this.transactionConnection = databaseConnectionName;
@@ -152,6 +161,34 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
         return DatabaseQueueDriver.settlementOf(renewedCount);
     }
 
+    /**
+     * The statement `renewLease()` runs, compiled once with stand-ins for the
+     * job and the expiry, and the positions they bind at, found by the values
+     * themselves rather than by reading the SQL. The thread binds the real
+     * ones on each renewal.
+     */
+    public leaseRenewalPlan(workerId: string): DatabaseLeaseRenewalPlan
+    {
+        const jobs = this.tables.jobs;
+        const reservedUntilPlaceholder = Instant.fromEpochMilliseconds(0);
+        const statement = this.connection.update(jobs)
+            .set({ reservedUntil: reservedUntilPlaceholder })
+            .where(jobs.id.eq(DatabaseQueueDriver.PLAN_JOB_ID_PLACEHOLDER))
+            .where(jobs.reservedBy.eq(workerId))
+            .toSql();
+        const parameters = statement.parameters;
+
+        return {
+            driver: "database",
+            connection: this.standaloneConnectionTarget(),
+            statementText: statement.text,
+            parameterCount: parameters.length,
+            jobIdParameterIndex: DatabaseQueueDriver.onlyPositionOf(parameters, DatabaseQueueDriver.PLAN_JOB_ID_PLACEHOLDER),
+            workerIdParameterIndex: DatabaseQueueDriver.onlyPositionOf(parameters, workerId),
+            reservedUntilParameterIndex: DatabaseQueueDriver.onlyPositionOf(parameters, reservedUntilPlaceholder),
+        };
+    }
+
     public async finish(lease: JobLease, record: JobFinishRecord): Promise<LeaseSettlement>
     {
         if (this.keepsFinishedJobs === false)
@@ -251,6 +288,26 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
     private static settlementOf(changedCount: number): LeaseSettlement
     {
         return changedCount === 1 ? "settled" : "lease-lost";
+    }
+
+    /**
+     * Where `value` binds in a compiled statement, which must be exactly
+     * once: anything else means the statement is not the one the plan was
+     * written for, and a renewal would bind the wrong values.
+     */
+    private static onlyPositionOf(parameters: readonly unknown[], value: unknown): number
+    {
+        const position = parameters.indexOf(value);
+
+        if (position === -1 || parameters.lastIndexOf(value) !== position || parameters.length !== 3)
+        {
+            throw new Error(
+                "The lease renewal statement did not compile to the three parameters its plan binds, so the " +
+                "worker cannot renew leases from its lease thread."
+            );
+        }
+
+        return position;
     }
 
     /**

@@ -1,0 +1,356 @@
+import { Worker } from "node:worker_threads";
+
+import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
+import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
+import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
+import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
+import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
+import type {
+    LeaseThreadInstruction,
+    LeaseThreadReport,
+    LeaseThreadRunningReport,
+    LeaseThreadStart,
+} from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+
+/**
+ * What the keeper tells its worker. Each is called on the main thread, once it
+ * is free, and none may throw.
+ */
+export type LeaseKeeperEvents = {
+    /**
+     * The job is no longer reserved by this worker, so renewing its lease
+     * changed nothing: usually its lease ran out, and another worker has
+     * reserved it.
+     */
+    readonly onLeaseLost: (jobId: string) => void;
+
+    /** A renewal could not reach the database; the next one tries again. */
+    readonly onRenewalFailed: (jobId: string, reason: string) => void;
+
+    /** The thread died, so renewals now run on the main thread. */
+    readonly onThreadLost: (reason: string) => void;
+
+    /** The thread closed its connection; `closeFailure` is `null` when that went cleanly. */
+    readonly onThreadClosed: (closeFailure: string | null) => void;
+};
+
+export type LeaseKeeperOptions = {
+    readonly connectionName: string;
+    readonly plan: LeaseRenewalPlan;
+    readonly leaseMs: number;
+
+    /** Renews from the main thread, for when the thread has died. */
+    readonly renewOnMainThread: (lease: JobLease) => Promise<LeaseSettlement>;
+
+    readonly events: LeaseKeeperEvents;
+};
+
+type ThreadState =
+    | { readonly state: "not-started" }
+    | { readonly state: "running"; readonly thread: Worker }
+    | { readonly state: "lost" }
+    | { readonly state: "closed" };
+
+/** Whether a new thread could begin renewing, and why not when it could not. */
+type ThreadReadiness =
+    | { readonly isReady: true }
+    | { readonly isReady: false; readonly reason: string };
+
+/**
+ * The main thread's side of a worker's lease thread (see `LeaseThread`): it
+ * starts the thread, tells it which job to keep and when the job settles, and
+ * hears back when a lease is lost.
+ *
+ * The thread is never stopped with `terminate()`, which Bun's docs mark as
+ * experimental: `close()` asks it to close its connection and end, and
+ * otherwise it ends with the process, which it never holds open. If it dies,
+ * the keeper renews from the main thread until the job settles, and the
+ * worker then exits for recycling.
+ */
+export class LeaseKeeper
+{
+    public static readonly displayName: string = "LeaseKeeper";
+
+    /** How long the thread may take to open its connection and report ready. */
+    public static readonly START_TIMEOUT_MS: number = 30_000;
+
+    private threadState: ThreadState = { state: "not-started" };
+    private keptLease: JobLease | null = null;
+    private mainThreadRenewalTimer: ReturnType<typeof setInterval> | null = null;
+    private isRenewingOnMainThread: boolean = false;
+
+    public constructor(private readonly options: LeaseKeeperOptions) {}
+
+    /** Whether the thread has died, so the worker should recycle once its job settles. */
+    public get hasLostThread(): boolean
+    {
+        return this.threadState.state === "lost";
+    }
+
+    /**
+     * Starts the thread and waits for it to report ready, failing with
+     * `LeaseThreadStartError`, naming why, when it does not.
+     */
+    public async start(): Promise<void>
+    {
+        if (this.threadState.state !== "not-started")
+        {
+            throw new Error("A lease keeper starts its thread once.");
+        }
+
+        const start: LeaseThreadStart = {
+            kind: LeaseThread.WORKER_DATA_KIND,
+            plan: this.options.plan,
+            leaseMs: this.options.leaseMs,
+        };
+        const thread = new Worker(Bun.main, { workerData: start });
+        const readiness = await LeaseKeeper.waitForReady(thread);
+
+        // It must never hold the process open, ready or not.
+        thread.unref();
+
+        if (readiness.isReady === false)
+        {
+            throw new LeaseThreadStartError(this.options.connectionName, readiness.reason);
+        }
+
+        this.threadState = { state: "running", thread: thread };
+
+        thread.on("message", (report: LeaseThreadRunningReport) => this.hearReport(report));
+        thread.on("error", (threadError: Error) => this.loseThread(`it failed: ${threadError.message}`));
+        thread.on("exit", (exitCode: number) => this.loseThread(`it exited with code ${exitCode}`));
+    }
+
+    /**
+     * Keeps `lease` from now until {@link stop}. `deadlineInMs` is the time
+     * the attempt may still run, after which a blocked process is killed, or
+     * `null` for no limit. Called again for the same job, it replaces the
+     * deadline, as before a job's `failed()` hook.
+     */
+    public renew(lease: JobLease, jobName: string, deadlineInMs: number | null): void
+    {
+        this.keptLease = lease;
+
+        switch (this.threadState.state)
+        {
+            case "running":
+                this.instruct(this.threadState.thread, {
+                    type: "renew",
+                    lease: lease,
+                    jobName: jobName,
+                    deadlineInMs: deadlineInMs,
+                });
+
+                return;
+            case "lost":
+                this.startRenewingOnMainThread();
+
+                return;
+            case "not-started":
+            case "closed":
+                throw new Error(`A lease keeper renews only while its thread runs, and it is ${this.threadState.state}.`);
+        }
+    }
+
+    /** The job has settled, `failed()` included, so its lease needs no more renewing. */
+    public stop(lease: JobLease): void
+    {
+        if (this.keptLease?.jobId !== lease.jobId)
+        {
+            return;
+        }
+
+        this.keptLease = null;
+        this.stopRenewingOnMainThread();
+
+        if (this.threadState.state === "running")
+        {
+            this.instruct(this.threadState.thread, { type: "stop", jobId: lease.jobId });
+        }
+    }
+
+    /** Asks the thread to close its connection and end. Idempotent. */
+    public close(): void
+    {
+        this.keptLease = null;
+        this.stopRenewingOnMainThread();
+
+        if (this.threadState.state === "running")
+        {
+            this.instruct(this.threadState.thread, { type: "close" });
+        }
+
+        this.threadState = { state: "closed" };
+    }
+
+    /**
+     * The first report says whether the thread could open its connection. An
+     * error or an exit first means it could not even begin.
+     */
+    private static async waitForReady(thread: Worker): Promise<ThreadReadiness>
+    {
+        const readiness = Promise.withResolvers<ThreadReadiness>();
+
+        const onReport = (report: LeaseThreadReport): void =>
+        {
+            readiness.resolve(report.type === "ready"
+                ? { isReady: true }
+                : {
+                    isReady: false,
+                    reason: report.type === "start-failed" ? report.reason : `it reported '${report.type}' first`,
+                });
+        };
+
+        const onError = (threadError: Error): void =>
+        {
+            readiness.resolve({
+                isReady: false,
+                reason: threadError.message,
+            });
+        };
+
+        const onExit = (exitCode: number): void =>
+        {
+            readiness.resolve({
+                isReady: false,
+                reason: `it exited with code ${exitCode} before it was ready`,
+            });
+        };
+
+        const onStartTimeout = (): void =>
+        {
+            readiness.resolve({
+                isReady: false,
+                reason: `it did not report ready within ${LeaseKeeper.START_TIMEOUT_MS}ms`,
+            });
+        };
+
+        const startTimer = setTimeout(onStartTimeout, LeaseKeeper.START_TIMEOUT_MS);
+
+        thread.once("message", onReport);
+        thread.once("error", onError);
+        thread.once("exit", onExit);
+
+        try
+        {
+            return await readiness.promise;
+        }
+        finally
+        {
+            clearTimeout(startTimer);
+            thread.off("message", onReport);
+            thread.off("error", onError);
+            thread.off("exit", onExit);
+        }
+    }
+
+    /**
+     * Hears the thread once it is ready: `start()` attaches this only after
+     * `waitForReady()` has heard the one start report a thread sends.
+     */
+    private hearReport(report: LeaseThreadRunningReport): void
+    {
+        switch (report.type)
+        {
+            case "lease-lost":
+                if (this.keptLease?.jobId === report.jobId)
+                {
+                    this.keptLease = null;
+                }
+
+                this.options.events.onLeaseLost(report.jobId);
+
+                return;
+            case "renewal-failed":
+                this.options.events.onRenewalFailed(report.jobId, report.reason);
+
+                return;
+            case "closed":
+                this.options.events.onThreadClosed(report.closeFailure);
+
+                return;
+        }
+    }
+
+    /** An exit after `close()` is the thread ending as asked, not a loss. */
+    private loseThread(reason: string): void
+    {
+        if (this.threadState.state !== "running")
+        {
+            return;
+        }
+
+        this.threadState = { state: "lost" };
+        this.options.events.onThreadLost(reason);
+
+        if (this.keptLease !== null)
+        {
+            this.startRenewingOnMainThread();
+        }
+    }
+
+    private instruct(thread: Worker, instruction: LeaseThreadInstruction): void
+    {
+        thread.postMessage(instruction);
+    }
+
+    private startRenewingOnMainThread(): void
+    {
+        if (this.mainThreadRenewalTimer !== null)
+        {
+            return;
+        }
+
+        const renewalIntervalMs = Math.max(1, Math.floor(this.options.leaseMs / 3));
+
+        this.mainThreadRenewalTimer = setInterval(() => void this.renewOnMainThread(), renewalIntervalMs);
+        this.mainThreadRenewalTimer.unref();
+    }
+
+    private stopRenewingOnMainThread(): void
+    {
+        if (this.mainThreadRenewalTimer === null)
+        {
+            return;
+        }
+
+        clearInterval(this.mainThreadRenewalTimer);
+        this.mainThreadRenewalTimer = null;
+    }
+
+    /** Never rejects: a failure is reported, and the next renewal tries again. */
+    private async renewOnMainThread(): Promise<void>
+    {
+        const keptLease = this.keptLease;
+
+        if (keptLease === null || this.isRenewingOnMainThread)
+        {
+            return;
+        }
+
+        this.isRenewingOnMainThread = true;
+
+        try
+        {
+            const settlement = await this.options.renewOnMainThread(keptLease);
+
+            if (settlement === "lease-lost" && this.keptLease === keptLease)
+            {
+                this.keptLease = null;
+                this.stopRenewingOnMainThread();
+                this.options.events.onLeaseLost(keptLease.jobId);
+            }
+        }
+        catch (renewalFailure)
+        {
+            this.options.events.onRenewalFailed(
+                keptLease.jobId,
+                renewalFailure instanceof Error ? renewalFailure.message : String(renewalFailure)
+            );
+        }
+        finally
+        {
+            this.isRenewingOnMainThread = false;
+        }
+    }
+}

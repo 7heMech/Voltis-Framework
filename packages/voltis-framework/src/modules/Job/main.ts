@@ -20,3 +20,4 @@ export { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFou
 export { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
 export { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 export { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
+export type { WorkerLossReason } from "@voltis/modules/Job/Types/WorkerLossReason";

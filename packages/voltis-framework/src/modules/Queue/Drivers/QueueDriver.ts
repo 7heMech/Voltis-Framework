@@ -1,5 +1,6 @@
 import type { Duration } from "@voltis/modules/DateTime/Duration";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
+import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
 import type {
     JobFailureRecord,
     JobFinishRecord,
@@ -62,6 +63,13 @@ export interface WorkableQueueDriver extends QueueDriver
      * reclaims it while it runs.
      */
     renewLease(lease: JobLease, duration: Duration): Promise<LeaseSettlement>;
+
+    /**
+     * What `workerId`'s lease thread needs to renew its leases without this
+     * process's main thread, which a job's code may block, as plain data the
+     * thread opens with the matching `LeaseRenewer`.
+     */
+    leaseRenewalPlan(workerId: string): LeaseRenewalPlan;
 
     /**
      * Moves the job to its history in one step, or removes it when no history

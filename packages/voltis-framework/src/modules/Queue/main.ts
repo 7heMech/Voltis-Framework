@@ -13,6 +13,8 @@ export { queue } from "@voltis/modules/Queue/Helpers/queue";
 // Errors — `QueueError` is the family base; a single
 // `{ exceptions: [QueueError], handler: ... }` mapping covers every failure.
 export { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+export { InvalidJobRowError } from "@voltis/modules/Queue/Errors/InvalidJobRowError";
+export { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
 export { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
 export { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 export { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";

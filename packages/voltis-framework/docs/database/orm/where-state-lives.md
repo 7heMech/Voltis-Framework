@@ -323,7 +323,7 @@ Because the command belongs to its caller's request:
 
 A command that declares `runsInRequestScope = false` runs with no scope at all, even when called in-process. It has no unit of work: its staging verbs are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`no-scope`), and its `commit()` writes nothing, handing on only the events declared on it. It is work its caller's request runs outside its scope, so it still reads its caller's objects. A throw from it meets the console's default rendering alone ([Console exception handling](../../console/exception-handling.md)).
 
-**Await an in-process command.** A command that outlives its caller's request — a call nothing awaited — belongs to a request that has ended: its own objects refuse it, and its repositories' finders are refused with `RequestOwnedObjectError` (`request-ended`) as they read their first row, though its own scope is live. Detached work that outlives a request, run with a scope and a lifetime of its own, belongs to the Job runtime, which is *Not yet implemented*; await the command, or run the work through `runInScope()`.
+**Await an in-process command.** A command that outlives its caller's request — a call nothing awaited — belongs to a request that has ended: its own objects refuse it, and its repositories' finders are refused with `RequestOwnedObjectError` (`request-ended`) as they read their first row, though its own scope is live. Detached work that outlives a request, run with a scope and a lifetime of its own, is a job: queue it with `this.queue()`, and on a database connection a worker runs it in a request scope of its own ([The application layer — Jobs](../../core-concepts/application-layer.md#jobs)). Otherwise await the command, or run the work through `runInScope()`.
 
 ---
 
@@ -342,7 +342,7 @@ A command that declares `runsInRequestScope = false` runs with no scope at all, 
 - **A `#private` field takes what it is given as it is.** A value stored in one is not copied in, and one a method returns from it is handed out unowned. The check on another request's part held there comes at the commit's planning, which refuses it before any SQL.
 - **A `Map`'s keys and a `Set`'s members are kept as they are.** A collection finds them by identity, so they are neither copied nor checked on the way in, and come back as they were given: a plain object held as one is handed out as the caller's own, unowned, and another request's row or entity added as one is not refused. `copyOf()` keeps them as they are too.
 - **Class instances the framework does not own are shared.** A value object, a datetime primitive or any other class instance an object holds is handed out and stored as it is, taken as immutable. Keep value objects immutable, and keep a collection's keys and members to primitives, entities and immutable values.
-- **In-process work that outlives its caller** cannot read its own objects. Detached work with a lifetime of its own belongs to the Job runtime, which is *Not yet implemented*. Await what a request starts.
+- **In-process work that outlives its caller** cannot read its own objects. Detached work with a lifetime of its own is a job, which a worker runs in a request scope of its own. Await what a request starts.
 
 ---
 

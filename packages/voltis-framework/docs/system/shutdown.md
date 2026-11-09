@@ -287,7 +287,7 @@ On a timed-out run the final line becomes `✗ Shutdown timed out after 30.0s du
 
 The honest list of what the shutdown lifecycle does not cover yet:
 
-- **No per-channel drain coordination.** Queue workers are *Not yet implemented*, so there is no worker drain to coordinate.
+- **No worker step in the sequence.** A queue worker drains before the sequence starts: `queue:work` takes SIGTERM and SIGINT itself, stops taking jobs at the first and lets its running job finish, for up to `worker.drainTimeout`, stops the job at once at a second, and then returns, so the sequence runs after it as it does after any one-shot command. A further press during that sequence forces the exit, as it does for `serve`.
 - **No kernel-level hooks.** `KernelDefinition` has `boot()` but deliberately no `shutdown()` — teardown belongs to module hooks and `onShutdown` callbacks for now.
 - **No readiness-probe integration.** The framework does not expose a "draining" health endpoint for load balancers to poll; orchestrator endpoint removal and the drain run independently.
 - **Cluster / multi-worker shutdown** is out of scope until the multi-worker request model lands (post-v1).
