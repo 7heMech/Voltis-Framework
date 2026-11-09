@@ -57,6 +57,13 @@ type RunningAttempt = {
     drainTimer: ReturnType<typeof setTimeout> | null;
 };
 
+/**
+ * Whether a job's `failed()` hook ran, and so whether its failure may be
+ * recorded. `lease-lost` and `gave-up` both leave the job to the worker
+ * that reclaims it once its lease lapses.
+ */
+type FailedHookRun = "ran" | "lease-lost" | "gave-up";
+
 /** What the worker does after one job: take the next, or end with a reason. */
 type NextStep =
     | { readonly action: "take-next-job" }
@@ -128,8 +135,7 @@ export class QueueWorker
             connectionName: options.connectionName,
             plan: dependencies.driver.leaseRenewalPlan(dependencies.workerId),
             leaseMs: dependencies.settings.leaseMs,
-            renewOnMainThread: async (lease) =>
-                await dependencies.driver.renewLease(lease, Duration.ofMilliseconds(dependencies.settings.leaseMs)),
+            renewOnMainThread: async (lease) => await this.renewLease(lease),
             events: {
                 onLeaseLost: (jobId) => this.loseLease(jobId),
                 onRenewalFailed: (jobId, reason) => this.channel().warn(
@@ -544,7 +550,12 @@ export class QueueWorker
             }
             case "failed":
             {
-                await this.runFailedHookHoldingLease(request, lease, result.error);
+                const hookRun = await this.runFailedHookHoldingLease(request, lease, result.error, logContext);
+
+                if (hookRun !== "ran")
+                {
+                    return;
+                }
 
                 const settlement = await this.settleRetrying(lease, logContext, async () =>
                     await driver.fail(lease, this.failureRecordOf(JobFailureKind.Failed, result.error))
@@ -663,9 +674,10 @@ export class QueueWorker
     /**
      * A worker before this one was lost while holding the job, and the job
      * will not run again: its `failed()` hook is told why, and the job is
-     * moved to the failed jobs table. A job that never started is recorded
-     * as `failed`; any other may have done its work, so it is recorded as
-     * `outcome-unknown`.
+     * moved to the failed jobs table, both only while the job is still
+     * reserved by this worker (see {@link runFailedHookHoldingLease}). A job
+     * that never started is recorded as `failed`; any other may have done
+     * its work, so it is recorded as `outcome-unknown`.
      */
     private async failJobLeftByLostWorker(
         request: JobAttemptRequest,
@@ -692,7 +704,12 @@ export class QueueWorker
     {
         const lossError = new JobWorkerLostError(logContext.job, reason);
 
-        await this.runFailedHookHoldingLease(request, lease, lossError);
+        const hookRun = await this.runFailedHookHoldingLease(request, lease, lossError, logContext);
+
+        if (hookRun !== "ran")
+        {
+            return;
+        }
 
         const settlement = await this.settleRetrying(lease, logContext, async () =>
             await this.dependencies.driver.fail(lease, this.failureRecordOf(failureKind, lossError))
@@ -743,15 +760,60 @@ export class QueueWorker
     }
 
     /**
-     * `failed()` runs while the lease is still kept, under a deadline of its
-     * own: the job's timeout, or `DEFAULT_FAILED_HOOK_TIMEOUT_MS` when the
-     * job has none.
+     * `failed()` runs only on a job's final failure, so only while the job is
+     * still reserved by this worker. Once its lease is lost, the worker that
+     * reclaims the job decides what happens to it: under `LeaseLost.Retry`,
+     * with attempts left, that worker runs it again, and the run may finish,
+     * so running the hook here would report a failure that was never final.
+     *
+     * So the hook runs only after a fenced renewal confirms the job is still
+     * reserved by this worker, and not at all once a renewal has reported the
+     * lease lost. A lease can still be lost while the hook runs, if renewals
+     * keep failing for a whole lease, and the worker that reclaims the job
+     * then runs the hook again if it fails the job rather than running it.
+     *
+     * The hook runs under a deadline of its own: the job's timeout, or
+     * `DEFAULT_FAILED_HOOK_TIMEOUT_MS` when the job has none.
      */
-    private async runFailedHookHoldingLease(request: JobAttemptRequest, lease: JobLease, error: unknown): Promise<void>
+    private async runFailedHookHoldingLease(
+        request: JobAttemptRequest,
+        lease: JobLease,
+        error: unknown,
+        logContext: JobLogContext
+    ): Promise<FailedHookRun>
     {
+        const leaseCheck = this.leaseKeeper.isKeeping(lease)
+            ? await this.settleRetrying(lease, logContext, async () => await this.renewLease(lease))
+            : "lease-lost";
+
+        if (leaseCheck === "gave-up")
+        {
+            return "gave-up";
+        }
+
+        if (leaseCheck === "lease-lost")
+        {
+            this.channel().warn(
+                `Job '${logContext.job}' was about to be failed, but its lease had been lost, so the job is no longer ` +
+                "reserved by this worker. Its failed() hook was not run and nothing was recorded here: the worker " +
+                "that reclaims the job decides whether it runs again or fails, and runs the hook if it fails.",
+                logContext
+            );
+
+            return "lease-lost";
+        }
+
         this.leaseKeeper.replaceDeadline(lease, request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS);
 
         await this.dependencies.jobKernel.runFailedHook(request, error);
+
+        return "ran";
+    }
+
+    /** One fenced renewal: `lease-lost` when the job is no longer reserved by this worker. */
+    private async renewLease(lease: JobLease): Promise<LeaseSettlement>
+    {
+        return await this.dependencies.driver.renewLease(lease, Duration.ofMilliseconds(this.dependencies.settings.leaseMs));
     }
 
     /**

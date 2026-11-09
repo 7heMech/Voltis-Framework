@@ -90,6 +90,17 @@ export class LeaseKeeper
     }
 
     /**
+     * Whether `lease` is the lease being kept and no renewal has yet reported
+     * it lost, on the thread or on the main thread. A report waits for the
+     * main thread to be free, so `true` does not prove the job is still
+     * reserved by this worker: only a fenced statement can.
+     */
+    public isKeeping(lease: JobLease): boolean
+    {
+        return this.currentLease?.jobId === lease.jobId;
+    }
+
+    /**
      * Starts the thread and waits for it to report ready, failing with
      * `LeaseThreadStartError`, naming why, when it does not.
      */
