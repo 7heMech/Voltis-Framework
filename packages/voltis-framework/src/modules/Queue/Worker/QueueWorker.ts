@@ -415,37 +415,43 @@ export class QueueWorker
             this.reportReclaim(reservation, request, logContext);
         }
 
-        this.leaseKeeper.renew(lease, jobName, envelope.timeoutMs);
+        return await this.leaseKeeper.keepWhile(lease, jobName, envelope.timeoutMs, async () =>
+            await this.runJobHoldingLease(reservation, request, controller, logContext)
+        );
+    }
 
-        try
+    /** Runs the job and settles it, while {@link handleReservation} keeps its lease. */
+    private async runJobHoldingLease(
+        reservation: JobReservation,
+        request: JobAttemptRequest,
+        controller: AbortController,
+        logContext: JobLogContext
+    ): Promise<NextStep>
+    {
+        const { lease, envelope } = reservation;
+
+        if (envelope.runOnce && await this.claimStartOf(lease, logContext) === false)
         {
-            if (envelope.runOnce && await this.claimStartOf(lease, logContext) === false)
-            {
-                return { action: "take-next-job" };
-            }
-
-            const runningAttempt: RunningAttempt = { 
-                lease: lease, 
-                controller: controller, 
-                abortCause: null, 
-                drainTimer: null 
-            };
-
-            this.runningAttempt = runningAttempt;
-            this.beginDrainOfRunningAttempt();
-            this.channel().debug(`Job '${jobName}' started.`, logContext);
-
-            const result = await this.dependencies.jobKernel.runAttempt(request);
-
-            this.endRunningAttempt(runningAttempt);
-            await this.settleResult(reservation, request, result, runningAttempt.abortCause, logContext);
-
-            return await this.nextStepAfterJob(result, logContext);
+            return { action: "take-next-job" };
         }
-        finally
-        {
-            this.leaseKeeper.stop(lease);
-        }
+
+        const runningAttempt: RunningAttempt = {
+            lease: lease,
+            controller: controller,
+            abortCause: null,
+            drainTimer: null,
+        };
+
+        this.runningAttempt = runningAttempt;
+        this.beginDrainOfRunningAttempt();
+        this.channel().debug(`Job '${logContext.job}' started.`, logContext);
+
+        const result = await this.dependencies.jobKernel.runAttempt(request);
+
+        this.endRunningAttempt(runningAttempt);
+        await this.settleResult(reservation, request, result, runningAttempt.abortCause, logContext);
+
+        return await this.nextStepAfterJob(result, logContext);
     }
 
     /**
@@ -671,16 +677,9 @@ export class QueueWorker
     {
         const failureKind = reason === "run-once-reclaims-used" ? JobFailureKind.Failed : JobFailureKind.OutcomeUnknown;
 
-        this.leaseKeeper.renew(lease, jobName, null);
-
-        try
-        {
-            await this.failAsWorkerLost(request, lease, reason, failureKind, logContext);
-        }
-        finally
-        {
-            this.leaseKeeper.stop(lease);
-        }
+        await this.leaseKeeper.keepWhile(lease, jobName, null, async () =>
+            await this.failAsWorkerLost(request, lease, reason, failureKind, logContext)
+        );
     }
 
     private async failAsWorkerLost(
@@ -743,23 +742,25 @@ export class QueueWorker
         this.reportSettlement(settlement, `Job '${logContext.job}' was not started, because the worker is stopping.`, "debug", logContext);
     }
 
-    /** `failed()` runs while the lease is held, under its own deadline. */
+    /**
+     * `failed()` runs while the lease is still kept, under a deadline of its
+     * own: the job's timeout, or `DEFAULT_FAILED_HOOK_TIMEOUT_MS` when the
+     * job has none.
+     */
     private async runFailedHookHoldingLease(request: JobAttemptRequest, lease: JobLease, error: unknown): Promise<void>
     {
-        this.leaseKeeper.renew(
-            lease,
-            JobProtocol.jobNameOf(request.jobClassKey),
-            request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS
-        );
+        this.leaseKeeper.replaceDeadline(lease, request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS);
 
         await this.dependencies.jobKernel.runFailedHook(request, error);
     }
 
     /**
      * Settles through the driver, retrying a database failure with the
-     * outage backoff until the job's lease could have run out. Past that, it
-     * gives up: the lease lapses, and another worker reclaims the job and
-     * decides its fate.
+     * outage backoff for up to one lease, then gives up and answers
+     * `gave-up`. Another worker reclaims a job given up on, and decides its
+     * fate, once its lease lapses: at most one lease after its renewals
+     * stop, which they do when the work `LeaseKeeper.keepWhile()` runs
+     * returns.
      */
     private async settleRetrying<SettlementType>(
         lease: JobLease,

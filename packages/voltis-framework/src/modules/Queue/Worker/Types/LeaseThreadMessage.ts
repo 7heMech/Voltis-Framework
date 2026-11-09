@@ -13,6 +13,9 @@ export type LeaseThreadStart = {
  *
  * - `renew`: keep this job's lease from now on. `deadlineInMs` is the time
  *   the attempt may still run, or `null` for no limit.
+ * - `replace-deadline`: give the job whose lease is being kept a new
+ *   deadline, measured from now, as before its `failed()` hook. The thread
+ *   ignores it when it no longer keeps that job's lease.
  * - `stop`: the job has settled, so stop renewing its lease.
  * - `close`: the worker has stopped, so close the connection and end.
  */
@@ -23,6 +26,7 @@ export type LeaseThreadInstruction =
         readonly jobName: string;
         readonly deadlineInMs: number | null;
     }
+    | { readonly type: "replace-deadline"; readonly jobId: string; readonly deadlineInMs: number | null }
     | { readonly type: "stop"; readonly jobId: string }
     | { readonly type: "close" };
 

@@ -59,7 +59,9 @@ type ThreadReadiness =
 /**
  * The main thread's side of a worker's lease thread (see `LeaseThread`): it
  * starts the thread, tells it which job to keep and when the job settles, and
- * hears back when a lease is lost.
+ * hears back when a lease is lost. A lease is kept only for as long as the
+ * work passed to {@link keepWhile} runs, so stopping the renewals is never
+ * left to the caller.
  *
  * The thread is never stopped with `terminate()`, which Bun's docs mark as
  * experimental: `close()` asks it to close its connection and end, and
@@ -122,51 +124,54 @@ export class LeaseKeeper
     }
 
     /**
-     * Keeps `lease` from now until {@link stop}. `deadlineInMs` is the time
-     * the attempt may still run, after which a blocked process is killed, or
-     * `null` for no limit. Called again for the same job, it replaces the
-     * deadline, as before a job's `failed()` hook.
+     * Keeps `lease` while `work` runs, and stops keeping it once `work` has
+     * returned or thrown, so no lease is still being renewed after its job
+     * has settled. This is the only way to keep a lease. `deadlineInMs` is
+     * the time the attempt may still run, after which a blocked process is
+     * killed, or `null` for no limit.
+     *
+     * Throws before `work` runs when it already keeps a lease, since a
+     * worker runs one job at a time, or when its thread has not been
+     * started or has been closed.
      */
-    public renew(lease: JobLease, jobName: string, deadlineInMs: number | null): void
+    public async keepWhile<ResultType>(
+        lease: JobLease,
+        jobName: string,
+        deadlineInMs: number | null,
+        work: () => Promise<ResultType>
+    ): Promise<ResultType>
     {
-        this.keptLease = lease;
+        this.startKeeping(lease, jobName, deadlineInMs);
 
-        switch (this.threadState.state)
+        try
         {
-            case "running":
-                this.instruct(this.threadState.thread, {
-                    type: "renew",
-                    lease: lease,
-                    jobName: jobName,
-                    deadlineInMs: deadlineInMs,
-                });
-
-                return;
-            case "lost":
-                this.startRenewingOnMainThread();
-
-                return;
-            case "not-started":
-            case "closed":
-                throw new Error(`A lease keeper renews only while its thread runs, and it is ${this.threadState.state}.`);
+            return await work();
+        }
+        finally
+        {
+            this.stopKeeping(lease);
         }
     }
 
-    /** The job has settled, `failed()` included, so its lease needs no more renewing. */
-    public stop(lease: JobLease): void
+    /**
+     * Gives the lease being kept a new deadline, measured from now, as before
+     * a job's `failed()` hook. It does nothing unless `lease` is the one
+     * being kept, so a lease that has been lost is not kept again, and
+     * nothing once the thread has died, since only the thread enforces a
+     * deadline.
+     */
+    public replaceDeadline(lease: JobLease, deadlineInMs: number | null): void
     {
-        if (this.keptLease?.jobId !== lease.jobId)
+        if (this.keptLease?.jobId !== lease.jobId || this.threadState.state !== "running")
         {
             return;
         }
 
-        this.keptLease = null;
-        this.stopRenewingOnMainThread();
-
-        if (this.threadState.state === "running")
-        {
-            this.instruct(this.threadState.thread, { type: "stop", jobId: lease.jobId });
-        }
+        this.instruct(this.threadState.thread, {
+            type: "replace-deadline",
+            jobId: lease.jobId,
+            deadlineInMs: deadlineInMs,
+        });
     }
 
     /** Asks the thread to close its connection and end. Idempotent. */
@@ -286,6 +291,58 @@ export class LeaseKeeper
         if (this.keptLease !== null)
         {
             this.startRenewingOnMainThread();
+        }
+    }
+
+    private startKeeping(lease: JobLease, jobName: string, deadlineInMs: number | null): void
+    {
+        if (this.keptLease !== null)
+        {
+            throw new Error(
+                `A lease keeper keeps one lease at a time, and it already keeps the lease on job '${this.keptLease.jobId}'.`
+            );
+        }
+
+        switch (this.threadState.state)
+        {
+            case "running":
+                this.keptLease = lease;
+                this.instruct(this.threadState.thread, {
+                    type: "renew",
+                    lease: lease,
+                    jobName: jobName,
+                    deadlineInMs: deadlineInMs,
+                });
+
+                return;
+            case "lost":
+                this.keptLease = lease;
+                this.startRenewingOnMainThread();
+
+                return;
+            case "not-started":
+            case "closed":
+                throw new Error(`A lease keeper keeps a lease only while its thread runs, and it is ${this.threadState.state}.`);
+        }
+    }
+
+    /**
+     * Once a lease has been lost, the thread has already stopped renewing it,
+     * so there is nothing to tell it.
+     */
+    private stopKeeping(lease: JobLease): void
+    {
+        if (this.keptLease?.jobId !== lease.jobId)
+        {
+            return;
+        }
+
+        this.keptLease = null;
+        this.stopRenewingOnMainThread();
+
+        if (this.threadState.state === "running")
+        {
+            this.instruct(this.threadState.thread, { type: "stop", jobId: lease.jobId });
         }
     }
 

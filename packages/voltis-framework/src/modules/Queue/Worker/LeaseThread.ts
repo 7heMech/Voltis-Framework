@@ -151,6 +151,13 @@ export class LeaseThread
                 this.keepJob(instruction.lease, instruction.jobName, instruction.deadlineInMs);
 
                 return;
+            case "replace-deadline":
+                if (this.keptJob?.lease.jobId === instruction.jobId)
+                {
+                    this.replaceKeptJobDeadline(instruction.deadlineInMs);
+                }
+
+                return;
             case "stop":
                 if (this.keptJob?.lease.jobId === instruction.jobId)
                 {
@@ -175,10 +182,36 @@ export class LeaseThread
             lease: lease,
             jobName: jobName,
             renewalTimer: setInterval(() => void this.renewKeptJob(), renewalIntervalMs),
-            deadlineTimer: deadlineInMs === null
-                ? null
-                : setTimeout(() => this.killProcessPastDeadline(), deadlineInMs + LeaseThread.DEADLINE_GRACE_MS),
+            deadlineTimer: this.armDeadline(deadlineInMs),
         };
+    }
+
+    /** Swaps the kept job's deadline timer for a new one, leaving its renewals as they are. */
+    private replaceKeptJobDeadline(deadlineInMs: number | null): void
+    {
+        const keptJob = this.keptJob;
+
+        if (keptJob === null)
+        {
+            return;
+        }
+
+        if (keptJob.deadlineTimer !== null)
+        {
+            clearTimeout(keptJob.deadlineTimer);
+        }
+
+        this.keptJob = { ...keptJob, deadlineTimer: this.armDeadline(deadlineInMs) };
+    }
+
+    private armDeadline(deadlineInMs: number | null): ReturnType<typeof setTimeout> | null
+    {
+        if (deadlineInMs === null)
+        {
+            return null;
+        }
+
+        return setTimeout(() => this.killProcessPastDeadline(), deadlineInMs + LeaseThread.DEADLINE_GRACE_MS);
     }
 
     private releaseKeptJob(): void
