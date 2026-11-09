@@ -305,7 +305,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
     });
 
     describe("byte counter recovery", () => {
-        test("seeds bytesWrittenSinceOpen from the existing file size on construction", async () => {
+        test("seeds bytesWrittenSinceOpen from the existing file size before the first decide()", async () => {
             // Important so that size-based rotation does not over-grow when a
             // previous process left a partially-filled file behind. The
             // strategy must see the true file size from the very first

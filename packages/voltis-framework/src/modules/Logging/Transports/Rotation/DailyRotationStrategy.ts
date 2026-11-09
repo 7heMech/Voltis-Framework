@@ -10,6 +10,7 @@ import type {
     RotationStrategy,
 } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
 import { escapeRegularExpression } from "@voltis/modules/Logging/Transports/Rotation/escapeRegularExpression";
+import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
 
 const UTC_ZONE = "UTC" as IanaTimeZone;
 
@@ -104,7 +105,26 @@ export class DailyRotationStrategy implements RotationStrategy
 
         for (const archiveName of archivesToPrune)
         {
-            await unlink(joinPath(directory, archiveName));
+            await this.removeArchive(joinPath(directory, archiveName));
+        }
+    }
+
+    /**
+     * Another process sharing the log may have pruned the same archive
+     * first, which leaves nothing to remove.
+     */
+    private async removeArchive(archivePath: string): Promise<void>
+    {
+        try
+        {
+            await unlink(archivePath);
+        }
+        catch (unlinkFailure)
+        {
+            if (fileSystemErrorCodeOf(unlinkFailure) !== "ENOENT")
+            {
+                throw unlinkFailure;
+            }
         }
     }
 }

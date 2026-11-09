@@ -80,7 +80,7 @@ rotation: { strategy: 'daily', maxFiles: 14 }
 
 #### Size-based rotation
 
-Rotates when the live file crosses `maxBytes`. Archive naming uses an ISO-derived timestamp: `app.log` becomes `app-20260501T084201Z.log`. Pruning keeps the newest `maxFiles` archives.
+Rotates when the live file crosses `maxBytes`. Archive naming uses an ISO-derived timestamp, to the millisecond: `app.log` becomes `app-20260501T084201123Z.log`. Pruning keeps the newest `maxFiles` archives.
 
 ```typescript
 rotation: { strategy: 'size', maxBytes: 50 * 1024 * 1024, maxFiles: 5 }
@@ -89,6 +89,18 @@ rotation: { strategy: 'size', maxBytes: 50 * 1024 * 1024, maxFiles: 5 }
 #### When does rotation actually happen?
 
 Rotation is **lazy** — checked on each write. If a process is idle across a day boundary, the first log of the new day triggers the rotation. There is no background timer, no `fs.watch`, and no separate rotation process.
+
+#### Sharing a log file across processes
+
+A server and its queue workers, or several workers, can share one `rotating-file` path, with either strategy. Each process appends (`O_APPEND`), so none overwrites another's lines, and the processes rotate the file together:
+
+- **One rotation per crossing.** A process rotates only while it holds a lock file beside the log (`app.log.rotating`), and only after looking at the live file again under the lock, so a file another process has already rotated is left alone. A process that finds the lock held waits for the holder, for at most a quarter of a second, and then follows its rotation. Each crossing makes one archive, so `maxFiles` keeps what it says.
+- **Every process follows a rotation.** Each looks at the live file at its first write, before any rotation, and otherwise at most once a second. When the file it writes to has been renamed away, by another process or by an external `logrotate`, it reopens the live file. So a process can go on writing into a fresh archive for up to a second after another process rotates it.
+- **Sizes are the file's own.** Size rotation reads the live file's real size at each look, so every process's writes count towards `maxBytes`.
+- **Days are the file's own.** An existing, non-empty file's last modification stands for when it was opened, so a process that starts just after midnight archives yesterday's lines under yesterday's date at its first write.
+- **A lock left by a crashed process** costs each process one short wait, and is taken by the next rotation once it is 30 seconds old.
+
+To tell the processes' lines apart, the `Queue` channel's lines carry the worker's id, and everything a job logs carries the job's id as its `requestId`, while the request-id processor is on, as it is by default.
 
 ---
 
