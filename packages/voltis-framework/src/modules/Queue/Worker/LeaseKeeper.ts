@@ -77,7 +77,7 @@ export class LeaseKeeper
     public static readonly START_TIMEOUT_MS: number = 30_000;
 
     private threadState: ThreadState = { state: "not-started" };
-    private keptLease: JobLease | null = null;
+    private currentLease: JobLease | null = null;
     private mainThreadRenewalTimer: ReturnType<typeof setInterval> | null = null;
     private isRenewingOnMainThread: boolean = false;
 
@@ -162,7 +162,7 @@ export class LeaseKeeper
      */
     public replaceDeadline(lease: JobLease, deadlineInMs: number | null): void
     {
-        if (this.keptLease?.jobId !== lease.jobId || this.threadState.state !== "running")
+        if (this.currentLease?.jobId !== lease.jobId || this.threadState.state !== "running")
         {
             return;
         }
@@ -177,7 +177,7 @@ export class LeaseKeeper
     /** Asks the thread to close its connection and end. Idempotent. */
     public close(): void
     {
-        this.keptLease = null;
+        this.currentLease = null;
         this.stopRenewingOnMainThread();
 
         if (this.threadState.state === "running")
@@ -258,9 +258,9 @@ export class LeaseKeeper
         switch (report.type)
         {
             case "lease-lost":
-                if (this.keptLease?.jobId === report.jobId)
+                if (this.currentLease?.jobId === report.jobId)
                 {
-                    this.keptLease = null;
+                    this.currentLease = null;
                 }
 
                 this.options.events.onLeaseLost(report.jobId);
@@ -288,7 +288,7 @@ export class LeaseKeeper
         this.threadState = { state: "lost" };
         this.options.events.onThreadLost(reason);
 
-        if (this.keptLease !== null)
+        if (this.currentLease !== null)
         {
             this.startRenewingOnMainThread();
         }
@@ -296,17 +296,17 @@ export class LeaseKeeper
 
     private startKeeping(lease: JobLease, jobName: string, deadlineInMs: number | null): void
     {
-        if (this.keptLease !== null)
+        if (this.currentLease !== null)
         {
             throw new Error(
-                `A lease keeper keeps one lease at a time, and it already keeps the lease on job '${this.keptLease.jobId}'.`
+                `A lease keeper keeps one lease at a time, and it already keeps the lease on job '${this.currentLease.jobId}'.`
             );
         }
 
         switch (this.threadState.state)
         {
             case "running":
-                this.keptLease = lease;
+                this.currentLease = lease;
                 this.instruct(this.threadState.thread, {
                     type: "renew",
                     lease: lease,
@@ -316,7 +316,7 @@ export class LeaseKeeper
 
                 return;
             case "lost":
-                this.keptLease = lease;
+                this.currentLease = lease;
                 this.startRenewingOnMainThread();
 
                 return;
@@ -332,12 +332,12 @@ export class LeaseKeeper
      */
     private stopKeeping(lease: JobLease): void
     {
-        if (this.keptLease?.jobId !== lease.jobId)
+        if (this.currentLease?.jobId !== lease.jobId)
         {
             return;
         }
 
-        this.keptLease = null;
+        this.currentLease = null;
         this.stopRenewingOnMainThread();
 
         if (this.threadState.state === "running")
@@ -378,9 +378,9 @@ export class LeaseKeeper
     /** Never rejects: a failure is reported, and the next renewal tries again. */
     private async renewOnMainThread(): Promise<void>
     {
-        const keptLease = this.keptLease;
+        const currentLease = this.currentLease;
 
-        if (keptLease === null || this.isRenewingOnMainThread)
+        if (currentLease === null || this.isRenewingOnMainThread)
         {
             return;
         }
@@ -389,19 +389,19 @@ export class LeaseKeeper
 
         try
         {
-            const settlement = await this.options.renewOnMainThread(keptLease);
+            const settlement = await this.options.renewOnMainThread(currentLease);
 
-            if (settlement === "lease-lost" && this.keptLease === keptLease)
+            if (settlement === "lease-lost" && this.currentLease === currentLease)
             {
-                this.keptLease = null;
+                this.currentLease = null;
                 this.stopRenewingOnMainThread();
-                this.options.events.onLeaseLost(keptLease.jobId);
+                this.options.events.onLeaseLost(currentLease.jobId);
             }
         }
         catch (renewalFailure)
         {
             this.options.events.onRenewalFailed(
-                keptLease.jobId,
+                currentLease.jobId,
                 renewalFailure instanceof Error ? renewalFailure.message : String(renewalFailure)
             );
         }

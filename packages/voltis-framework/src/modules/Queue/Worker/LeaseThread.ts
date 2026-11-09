@@ -13,8 +13,11 @@ import type {
     LeaseThreadStart,
 } from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
 
-/** The job a lease thread keeps, and the timers that keep it. */
-type KeptJob = {
+/**
+ * The lease a thread is keeping from lapsing right now, the name of the job
+ * it belongs to, and the timers that keep it.
+ */
+type CurrentLease = {
     readonly lease: JobLease;
     readonly jobName: string;
     readonly renewalTimer: ReturnType<typeof setInterval>;
@@ -60,7 +63,7 @@ export class LeaseThread
     public static readonly DEADLINE_GRACE_MS: number = 30_000;
 
     private readonly renewer: LeaseRenewer;
-    private keptJob: KeptJob | null = null;
+    private currentLease: CurrentLease | null = null;
     private isRenewing: boolean = false;
 
     /** Resolves with the thread's exit code once it has finished. */
@@ -148,20 +151,20 @@ export class LeaseThread
         switch (instruction.type)
         {
             case "renew":
-                this.keepJob(instruction.lease, instruction.jobName, instruction.deadlineInMs);
+                this.startKeepingLease(instruction.lease, instruction.jobName, instruction.deadlineInMs);
 
                 return;
             case "replace-deadline":
-                if (this.keptJob?.lease.jobId === instruction.jobId)
+                if (this.currentLease?.lease.jobId === instruction.jobId)
                 {
-                    this.replaceKeptJobDeadline(instruction.deadlineInMs);
+                    this.replaceCurrentDeadline(instruction.deadlineInMs);
                 }
 
                 return;
             case "stop":
-                if (this.keptJob?.lease.jobId === instruction.jobId)
+                if (this.currentLease?.lease.jobId === instruction.jobId)
                 {
-                    this.releaseKeptJob();
+                    this.stopKeepingLease();
                 }
 
                 return;
@@ -172,36 +175,36 @@ export class LeaseThread
         }
     }
 
-    private keepJob(lease: JobLease, jobName: string, deadlineInMs: number | null): void
+    private startKeepingLease(lease: JobLease, jobName: string, deadlineInMs: number | null): void
     {
-        this.releaseKeptJob();
+        this.stopKeepingLease();
 
         const renewalIntervalMs = Math.max(1, Math.floor(this.start.leaseMs / 3));
 
-        this.keptJob = {
+        this.currentLease = {
             lease: lease,
             jobName: jobName,
-            renewalTimer: setInterval(() => void this.renewKeptJob(), renewalIntervalMs),
+            renewalTimer: setInterval(() => void this.renewCurrentLease(), renewalIntervalMs),
             deadlineTimer: this.armDeadline(deadlineInMs),
         };
     }
 
-    /** Swaps the kept job's deadline timer for a new one, leaving its renewals as they are. */
-    private replaceKeptJobDeadline(deadlineInMs: number | null): void
+    /** Swaps the current lease's deadline timer for a new one, leaving its renewals as they are. */
+    private replaceCurrentDeadline(deadlineInMs: number | null): void
     {
-        const keptJob = this.keptJob;
+        const currentLease = this.currentLease;
 
-        if (keptJob === null)
+        if (currentLease === null)
         {
             return;
         }
 
-        if (keptJob.deadlineTimer !== null)
+        if (currentLease.deadlineTimer !== null)
         {
-            clearTimeout(keptJob.deadlineTimer);
+            clearTimeout(currentLease.deadlineTimer);
         }
 
-        this.keptJob = { ...keptJob, deadlineTimer: this.armDeadline(deadlineInMs) };
+        this.currentLease = { ...currentLease, deadlineTimer: this.armDeadline(deadlineInMs) };
     }
 
     private armDeadline(deadlineInMs: number | null): ReturnType<typeof setTimeout> | null
@@ -214,23 +217,23 @@ export class LeaseThread
         return setTimeout(() => this.killProcessPastDeadline(), deadlineInMs + LeaseThread.DEADLINE_GRACE_MS);
     }
 
-    private releaseKeptJob(): void
+    private stopKeepingLease(): void
     {
-        const keptJob = this.keptJob;
+        const currentLease = this.currentLease;
 
-        if (keptJob === null)
+        if (currentLease === null)
         {
             return;
         }
 
-        clearInterval(keptJob.renewalTimer);
+        clearInterval(currentLease.renewalTimer);
 
-        if (keptJob.deadlineTimer !== null)
+        if (currentLease.deadlineTimer !== null)
         {
-            clearTimeout(keptJob.deadlineTimer);
+            clearTimeout(currentLease.deadlineTimer);
         }
 
-        this.keptJob = null;
+        this.currentLease = null;
     }
 
     /**
@@ -238,11 +241,11 @@ export class LeaseThread
      * next is due makes the next one skip. Never rejects, since a failure is
      * reported and the next renewal tries again.
      */
-    private async renewKeptJob(): Promise<void>
+    private async renewCurrentLease(): Promise<void>
     {
-        const keptJob = this.keptJob;
+        const currentLease = this.currentLease;
 
-        if (keptJob === null || this.isRenewing)
+        if (currentLease === null || this.isRenewing)
         {
             return;
         }
@@ -251,19 +254,19 @@ export class LeaseThread
 
         try
         {
-            const settlement = await this.renewer.renew(keptJob.lease);
+            const settlement = await this.renewer.renew(currentLease.lease);
 
-            if (settlement === "lease-lost" && this.keptJob === keptJob)
+            if (settlement === "lease-lost" && this.currentLease === currentLease)
             {
-                this.releaseKeptJob();
-                this.report({ type: "lease-lost", jobId: keptJob.lease.jobId });
+                this.stopKeepingLease();
+                this.report({ type: "lease-lost", jobId: currentLease.lease.jobId });
             }
         }
         catch (renewalFailure)
         {
             this.report({
                 type: "renewal-failed",
-                jobId: keptJob.lease.jobId,
+                jobId: currentLease.lease.jobId,
                 reason: LeaseThread.describeFailure(renewalFailure),
             });
         }
@@ -280,10 +283,10 @@ export class LeaseThread
      */
     private killProcessPastDeadline(): void
     {
-        const keptJob = this.keptJob;
-        const jobDescription = keptJob === null
+        const currentLease = this.currentLease;
+        const jobDescription = currentLease === null
             ? "A job"
-            : `Job '${ControlCharacterSanitiser.sanitise(keptJob.jobName)}' (${keptJob.lease.jobId})`;
+            : `Job '${ControlCharacterSanitiser.sanitise(currentLease.jobName)}' (${currentLease.lease.jobId})`;
 
         try
         {
@@ -302,7 +305,7 @@ export class LeaseThread
 
     private async closeThread(): Promise<void>
     {
-        this.releaseKeptJob();
+        this.stopKeepingLease();
 
         let closeFailure: string | null = null;
 
