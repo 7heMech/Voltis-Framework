@@ -1,0 +1,94 @@
+import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
+import type { QueueLaunchReport } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import { LaunchFailureRenderer } from "@voltis/modules/Console/ServerControl/LaunchFailureRenderer";
+import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+
+/**
+ * Turns a {@link QueueLaunchReport} into terminal output and an exit code,
+ * shared by `queue:start` and `queue:restart` so both render a start the
+ * same way. Error lines go through `io.error`, which always emits (even
+ * under `--quiet`), so a failed start is never quiet.
+ */
+export class QueueLaunchReportRenderer
+{
+    public static readonly displayName: string = "QueueLaunchReportRenderer";
+
+    private readonly failureRenderer: LaunchFailureRenderer;
+
+    public constructor(private readonly io: ConsoleIo)
+    {
+        this.failureRenderer = new LaunchFailureRenderer(io);
+    }
+
+    /** `distRequested` says whether `--dist` chose the entry, which shapes the missing-entry guidance. */
+    public render(report: QueueLaunchReport, distRequested: boolean): number
+    {
+        switch (report.outcome)
+        {
+            case "started":
+                return this.renderStarted(report);
+            case "already-running":
+                this.io.error(`Queue workers are already running from this directory (supervisor pid ${report.pid}).`);
+                this.io.commandHint(["bun voltis queue:status", "bun voltis queue:stop"], { lead: "Inspect or stop them with" });
+
+                return ExitCode.Failure;
+            case "entry-missing":
+                return this.failureRenderer.renderEntryMissing(report.attemptedPath, distRequested);
+            case "start-failed":
+                this.io.error(
+                    report.exitCode !== null
+                        ? `The queue workers could not start (the supervisor exited with code ${report.exitCode}) — ` +
+                            "nothing is left running."
+                        : "The queue workers could not start — nothing is left running."
+                );
+                this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
+
+                return ExitCode.Failure;
+            case "readiness-timed-out":
+                return this.renderReadinessTimedOut(report);
+        }
+    }
+
+    private renderStarted(report: Extract<QueueLaunchReport, { outcome: "started" }>): number
+    {
+        this.io.newline();
+        this.io.success(`Queue workers running — supervisor pid ${report.pid}, ${report.workers.length} worker(s)`);
+
+        for (const worker of report.workers)
+        {
+            this.io.comment(`Worker ${worker.slot}: pid ${worker.pid ?? "unknown"}`);
+        }
+
+        this.io.comment(`Entry: ${this.io.sanitise(report.entryRelativePath)}`);
+        this.io.comment(`Console capture: ${report.capturePath}`);
+        this.io.newline();
+        this.io.commandHint(["bun voltis queue:status", "bun voltis queue:stop"], { lead: "Manage them with" });
+
+        return ExitCode.Success;
+    }
+
+    private renderReadinessTimedOut(report: Extract<QueueLaunchReport, { outcome: "readiness-timed-out" }>): number
+    {
+        const readiness = `${report.readyWorkers} of ${report.totalWorkers} worker(s) were taking jobs`;
+
+        if (report.stoppedEverything)
+        {
+            this.io.error(
+                `The queue workers did not all become ready within ${report.waitedMs}ms (${readiness}) — ` +
+                "they were stopped again; nothing is left running."
+            );
+        }
+        else
+        {
+            this.io.error(
+                `The queue workers did not all become ready within ${report.waitedMs}ms (${readiness}), and ` +
+                "they could not be confirmed stopped — check for surviving processes."
+            );
+            this.io.commandHint("bun voltis queue:status", { lead: "See what is still running with" });
+        }
+
+        this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
+
+        return ExitCode.Failure;
+    }
+}

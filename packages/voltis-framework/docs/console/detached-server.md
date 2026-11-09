@@ -17,6 +17,8 @@ All four commands operate on the app in the **current working directory** — th
 
 `server:start` replaces that with a first-class lifecycle: the server runs in its own session (it survives the terminal closing), publishes a pid file and a status snapshot, and hands `stop` / `status` everything they need to manage it later — including the graceful-shutdown budget the server itself resolved at boot.
 
+This page is about the HTTP server. Queue workers have detached commands of their own: `queue:start`, `queue:stop`, `queue:restart` and `queue:status`. Unlike `server:start`, `queue:start` runs a supervisor that restarts a worker that crashes, so the *No supervision* limitation below describes the server only.
+
 One deliberate boundary: **under a process supervisor — systemd, Docker, Kubernetes — do not use `server:start`.** Supervisors expect to own a foreground process; give them `bun main.ts` (or the compiled bundle) directly and let them manage restarts. The detached commands are for hosts where *you* are the supervisor.
 
 ## `server:start`

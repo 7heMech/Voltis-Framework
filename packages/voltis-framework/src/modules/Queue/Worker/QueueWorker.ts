@@ -30,6 +30,7 @@ import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationR
 import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
 import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
 import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
+import type { QueueWorkerRunListeners } from "@voltis/modules/Queue/Worker/Types/QueueWorkerRunListeners";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 export type QueueWorkerDependencies = {
@@ -167,7 +168,7 @@ export class QueueWorker
      * Runs until the worker is stopped or recycles, and says which. Rejects
      * when the store cannot hold jobs, or the lease thread cannot start.
      */
-    public async run(): Promise<QueueWorkerEnding>
+    public async run(listeners: QueueWorkerRunListeners | null = null): Promise<QueueWorkerEnding>
     {
         if (this.startedAtMs !== null)
         {
@@ -191,6 +192,8 @@ export class QueueWorker
 
         try
         {
+            listeners?.onTakingJobs();
+
             return await this.takeJobsUntilDone();
         }
         finally
@@ -198,6 +201,12 @@ export class QueueWorker
             this.stopPruning();
             this.leaseKeeper.close();
         }
+    }
+
+    /** How long a stop lets the running job finish before stopping it: `worker.drainTimeout`. */
+    public get drainTimeoutMs(): number
+    {
+        return this.dependencies.settings.drainTimeoutMs;
     }
 
     /**

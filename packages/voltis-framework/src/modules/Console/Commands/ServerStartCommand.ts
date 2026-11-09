@@ -1,7 +1,7 @@
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
 import { LaunchReportRenderer } from "@voltis/modules/Console/ServerControl/LaunchReportRenderer";
-import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
+import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -15,7 +15,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * instance; any boot failure is printed loud in THIS terminal and
  * leaves nothing running.
  */
-export class ServerStartCommand extends ServerControlCommand
+export class ServerStartCommand extends DetachedControlCommand
 {
     public static override readonly displayName: string = "ServerStartCommand";
 
@@ -30,7 +30,7 @@ export class ServerStartCommand extends ServerControlCommand
         await this.assertVoltisAppRoot();
 
         const distRequested = input.option("dist");
-        const entry = this.resolveServerEntry(input.option("entry") ?? null, distRequested);
+        const entry = this.resolveEntry(input.option("entry") ?? null, distRequested);
 
         this.io.info(`Starting detached server from '${this.io.sanitise(entry.relativePath)}'...`);
 

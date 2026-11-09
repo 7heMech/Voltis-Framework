@@ -5,8 +5,12 @@ import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerate
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
 import { QueueFailedCommand } from "@voltis/modules/Console/Commands/QueueFailedCommand";
 import { QueueInstallTablesCommand } from "@voltis/modules/Console/Commands/QueueInstallTablesCommand";
+import { QueueRestartCommand } from "@voltis/modules/Console/Commands/QueueRestartCommand";
 import { QueueRetryCommand } from "@voltis/modules/Console/Commands/QueueRetryCommand";
+import { QueueStartCommand } from "@voltis/modules/Console/Commands/QueueStartCommand";
 import { QueueStatsCommand } from "@voltis/modules/Console/Commands/QueueStatsCommand";
+import { QueueStatusCommand } from "@voltis/modules/Console/Commands/QueueStatusCommand";
+import { QueueStopCommand } from "@voltis/modules/Console/Commands/QueueStopCommand";
 import { QueueWorkCommand } from "@voltis/modules/Console/Commands/QueueWorkCommand";
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { ServerRestartCommand } from "@voltis/modules/Console/Commands/ServerRestartCommand";
@@ -124,6 +128,31 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Application,
                 commandClass: QueueStatsCommand,
                 create: () => new QueueStatsCommand(),
+            },
+            // The supervisor's commands are Bootless for the reasons the
+            // server:* ones are: stop and status must work when the app's
+            // current code would not boot, and the supervisor itself needs
+            // neither the config nor the env, since each worker it starts
+            // boots the app.
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueStartCommand,
+                create: () => new QueueStartCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueStopCommand,
+                create: () => new QueueStopCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueRestartCommand,
+                create: () => new QueueRestartCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueStatusCommand,
+                create: () => new QueueStatusCommand(),
             },
             // The server:* commands are Bootless by necessity, not
             // convenience: stop/status must work even when the app's

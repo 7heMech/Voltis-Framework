@@ -1,19 +1,21 @@
 import { Command } from "@voltis/modules/Console/Command";
 import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import type { ResolvedServerEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
 
 /**
- * Shared base for the `server:*` commands — the app-root assertion and
- * the input validation they all need live here once. Purely an
+ * Shared base for the commands that manage a detached process from the
+ * app root, `server:*` and the queue's `queue:start`, `queue:stop`,
+ * `queue:restart` and `queue:status`: the app-root assertion and the
+ * input validation they all need live here once. Purely an
  * implementation-sharing base: it declares no signature and is never
  * registered; each concrete command still owns its own CLI surface.
  */
-export abstract class ServerControlCommand extends Command
+export abstract class DetachedControlCommand extends Command
 {
-    public static override readonly displayName: string = "ServerControlCommand";
+    public static override readonly displayName: string = "DetachedControlCommand";
 
-    /** Every server:* command operates on the app in the current directory — fail loud anywhere else. */
+    /** Every one of these commands operates on the app in the current directory — fail loud anywhere else. */
     protected async assertVoltisAppRoot(): Promise<void>
     {
         await new TargetPathResolver(this.context.basePath).assertVoltisAppRoot();
@@ -24,7 +26,7 @@ export abstract class ServerControlCommand extends Command
      * `--dist` pair. Passing both is contradictory input and fails as
      * invalid before anything is spawned.
      */
-    protected resolveServerEntry(explicitEntryPath: string | null, distRequested: boolean): ResolvedServerEntry
+    protected resolveEntry(explicitEntryPath: string | null, distRequested: boolean): ResolvedEntry
     {
         if (explicitEntryPath !== null && distRequested === true)
         {
@@ -36,8 +38,8 @@ export abstract class ServerControlCommand extends Command
 
     /**
      * Parse the shared `--timeout` option. Absent stays `undefined` —
-     * the stop engine then derives its default from the server's own
-     * recorded shutdown budget; anything that is not a positive safe
+     * the stop engine then derives its default from the stopping
+     * process's own recorded budget; anything that is not a positive safe
      * integer of milliseconds fails as invalid input.
      */
     protected parseTimeoutOption(rawTimeout: string | undefined): number | undefined

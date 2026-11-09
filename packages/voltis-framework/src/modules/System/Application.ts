@@ -13,7 +13,9 @@ import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transf
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
 import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
+import { QueueStartCommand } from "@voltis/modules/Console/Commands/QueueStartCommand";
 import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
 import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
@@ -728,6 +730,15 @@ export class Application
             return await LeaseThread.serve();
         }
 
+        // `queue:start` spawns the queue supervisor from this entry, so a
+        // deploy that has only the bundle can run it. It runs without
+        // booting: it needs neither the config nor the env, and each worker
+        // it starts boots the app itself.
+        if (QueueStartCommand.isSupervisorInvocation(argumentVector))
+        {
+            return await this.runOnBootlessKernel(argumentVector);
+        }
+
         const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ["serve"];
 
         try
@@ -787,6 +798,20 @@ export class Application
         }
 
         return exitCode;
+    }
+
+    /**
+     * Dispatches on the bootless console kernel, with no config tree, no
+     * container and nothing booted, as `bin/voltis` dispatches a bootless
+     * command.
+     */
+    private async runOnBootlessKernel(argumentVector: readonly string[]): Promise<number>
+    {
+        return await new ConsoleKernel({
+            basePath: this.basePath,
+            frameworkCommandRegistry: FrameworkCommandRegistry.standard(),
+            consoleConfig: defaultConsoleConfig,
+        }).handle(argumentVector);
     }
 
     public async boot(): Promise<void>
@@ -963,6 +988,22 @@ export class Application
         }
 
         return this.kernel.serverPort;
+    }
+
+    /**
+     * The overall shutdown ceiling the application resolved at boot,
+     * `app.shutdown.timeoutMs` with its default applied, in milliseconds.
+     * A queue worker reports it to its supervisor, which waits that long,
+     * plus the worker's drain, before it force-kills the worker.
+     */
+    public get shutdownTimeoutMs(): number
+    {
+        if (this.resolvedShutdownConfig === null)
+        {
+            throw new Error("Cannot read the shutdown timeout before the application has booted.");
+        }
+
+        return this.resolvedShutdownConfig.timeoutMs;
     }
 
     /**

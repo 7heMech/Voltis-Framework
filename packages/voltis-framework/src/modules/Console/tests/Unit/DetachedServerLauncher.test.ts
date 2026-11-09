@@ -7,7 +7,7 @@ import { dirname, join as joinPath } from "node:path";
 import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 import type { DetachedSpawnOptions, SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import type { ResolvedServerEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
 import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
 import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
@@ -197,7 +197,7 @@ function createHarness(): LauncherHarness
     };
 }
 
-function writeEntryFile(): ResolvedServerEntry
+function writeEntryFile(): ResolvedEntry
 {
     const absolutePath = joinPath(tempRoot, "main.ts");
 
@@ -244,7 +244,7 @@ describe("DetachedServerLauncher", () => {
     describe("pre-flight refusals", () => {
         test("a missing entry file reports entry-missing with the attempted absolute path and never invokes the spawner", async () => {
             const harness = createHarness();
-            const missingEntry: ResolvedServerEntry = {
+            const missingEntry: ResolvedEntry = {
                 absolutePath: joinPath(tempRoot, "dist", "main.compiled.js"),
                 relativePath: "dist/main.compiled.js",
             };

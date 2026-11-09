@@ -1,12 +1,13 @@
 import { Command } from "@voltis/modules/Console/Command";
 import type { Input } from "@voltis/modules/Console/Input/Input";
+import { QueueWorkerOptionParser } from "@voltis/modules/Console/QueueControl/QueueWorkerOptionParser";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
+import { WorkerReporter } from "@voltis/modules/Queue/Supervisor/WorkerReporter";
+import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
 
 /**
  * Implements `voltis queue:work`: one queue worker in the foreground, taking
@@ -18,6 +19,10 @@ import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection"
  * second press stops the running job at once. `handle()` then returns, and
  * the command line's normal shutdown follows, so a press during it forces
  * the exit.
+ *
+ * Under the supervisor (`--detached`, with an IPC channel back to it), the
+ * worker reports when it is taking jobs, and how long its stop may take,
+ * and stops itself if the supervisor goes.
  *
  * However the worker stops, recycles included, the command exits with code
  * 0, so a supervisor starts a fresh worker with no crash backoff. A worker
@@ -61,14 +66,18 @@ export class QueueWorkCommand extends Command
             this.fail("queue:work needs a booted Voltis application — run it from inside a Voltis project directory.");
         }
 
+        const options = new QueueWorkerOptionParser(
+            (message) => this.fail(message, Command.INVALID),
+            (text) => this.io.sanitise(text)
+        );
         const queues = await application.container.resolve(QueueManager);
         const connectionName = input.option("connection") ?? queues.defaultConnection().connectionName;
-        const maxSeconds = this.parsePositiveWholeNumber("max-seconds", input.option("max-seconds"));
+        const maxSeconds = options.maxSeconds(input.option("max-seconds"));
         const worker = await queues.createWorker({
             connectionName: connectionName,
-            selection: this.parseQueueSelection(input.option("queue")),
-            maxJobs: this.parsePositiveWholeNumber("max-jobs", input.option("max-jobs")),
-            maxRuntimeMs: maxSeconds === null ? null : this.boundedRuntimeMs(maxSeconds),
+            selection: options.queueSelection(input.option("queue")),
+            maxJobs: options.positiveWholeNumber("max-jobs", input.option("max-jobs")),
+            maxRuntimeMs: maxSeconds === null ? null : maxSeconds * 1000,
         });
 
         application.onTerminationSignal((press) =>
@@ -83,97 +92,37 @@ export class QueueWorkCommand extends Command
             }
         });
 
+        const reporter = WorkerReporter.forCurrentProcess();
+
+        reporter.onSupervisorGone(() =>
+        {
+            log().channel("Queue").warn("The queue worker's supervisor has gone, so the worker stops.");
+            worker.stop();
+        });
+        const stopBudgetMs = WorkerStopBudget.of(worker.drainTimeoutMs, application.shutdownTimeoutMs);
+
         // Jobs run from here on, so every global slot's write surface is
         // sealed, as it is once the HTTP server accepts requests: a bind or
         // reset now would swap a service under a running job. The shutdown
         // that follows this command reopens it.
         GlobalServiceSlot.sealBinds();
 
-        const ending = await worker.run();
+        try
+        {
+            const ending = await worker.run({
+                onTakingJobs: () => reporter.reportReady(stopBudgetMs),
+            });
 
-        log().channel("Queue").info("The queue worker stopped.", {
-            connection: connectionName,
-            reason: ending.reason,
-        });
+            log().channel("Queue").info("The queue worker stopped.", {
+                connection: connectionName,
+                reason: ending.reason,
+            });
+        }
+        finally
+        {
+            reporter.stopListening();
+        }
 
         return ExitCode.Success;
-    }
-
-    /**
-     * Every queue, oldest job first, when no list is given; otherwise the
-     * named queues, in the order given, each a valid queue name and named
-     * once.
-     */
-    private parseQueueSelection(rawQueues: string | undefined): QueueSelection
-    {
-        if (rawQueues === undefined)
-        {
-            return { kind: "every-queue" };
-        }
-
-        const queueNames = rawQueues.split(",").map((queueName) => queueName.trim());
-
-        for (const queueName of queueNames)
-        {
-            if (QueueValueDomain.QUEUE_NAME.accepts(queueName) === false)
-            {
-                this.fail(
-                    `--queue takes queue names separated by commas, and '${this.io.sanitise(queueName)}' ` +
-                    `${QueueValueDomain.QUEUE_NAME.requirement}`,
-                    Command.INVALID
-                );
-            }
-        }
-
-        if (new Set(queueNames).size !== queueNames.length)
-        {
-            this.fail(
-                `--queue names a queue more than once: '${this.io.sanitise(rawQueues)}'.`,
-                Command.INVALID
-            );
-        }
-
-        return { kind: "named", queues: queueNames };
-    }
-
-    /**
-     * `null` when the option is absent; otherwise digits only, from 1 to
-     * the largest safe integer.
-     */
-    private parsePositiveWholeNumber(optionName: string, rawValue: string | undefined): number | null
-    {
-        if (rawValue === undefined)
-        {
-            return null;
-        }
-
-        const parsedValue = /^[1-9]\d*$/u.test(rawValue) ? Number(rawValue) : Number.NaN;
-
-        if (Number.isSafeInteger(parsedValue) === false)
-        {
-            this.fail(
-                `--${optionName} must be a whole number of at least 1, got '${this.io.sanitise(rawValue)}'.`,
-                Command.INVALID
-            );
-        }
-
-        return parsedValue;
-    }
-
-    /** Bounded at what a timer can arm, as every time a worker counts down to is. */
-    private boundedRuntimeMs(maxSeconds: number): number
-    {
-        const maxRuntimeMs = maxSeconds * 1000;
-
-        if (maxRuntimeMs > QueueValueDomain.MAXIMUM_TIMER_WINDOW_MS)
-        {
-            this.fail(
-                `--max-seconds can be at most ${Math.floor(QueueValueDomain.MAXIMUM_TIMER_WINDOW_MS / 1000)} ` +
-                `(about 24 days), the longest a timer can arm, got ${maxSeconds}.`,
-                Command.INVALID
-            );
-        }
-
-        return maxRuntimeMs;
     }
 }

@@ -7,7 +7,7 @@ import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolv
  * EntryResolver is pure path maths: it decides what file `server:start`
  * spawns from the `--entry` / `--dist` pair. Entry existence is the
  * launcher's pre-flight concern, and the contradictory both-flags input
- * never reaches this class — `ServerControlCommand.resolveServerEntry`
+ * never reaches this class — `DetachedControlCommand.resolveEntry`
  * fails with "Pass either --entry or --dist, not both." before
  * constructing the resolver, so the explicit-and-dist combination is
  * unreachable here and is deliberately not tested as a resolver contract.

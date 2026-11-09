@@ -1,0 +1,102 @@
+import { existsSync } from "node:fs";
+
+import type { Input } from "@voltis/modules/Console/Input/Input";
+import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import { QueueLaunchCommand } from "@voltis/modules/Console/QueueControl/QueueLaunchCommand";
+import { QueueLaunchReportRenderer } from "@voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
+import { QueueStopReportRenderer } from "@voltis/modules/Console/QueueControl/QueueStopReportRenderer";
+import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+
+/**
+ * Implements `voltis queue:restart`: stop the running queue workers, then
+ * start them again, as after a deploy. A restart starts what was running:
+ * the worker count, connection, queues, recycle limits and entry the
+ * running supervisor recorded, each one replaced by any option given here.
+ * With nothing running, it starts fresh from the options given.
+ *
+ * Composes the stop and start engines directly rather than invoking the
+ * sibling commands, so it owns one coherent narrative. Every option and
+ * the entry file are judged BEFORE the stop half, so a restart never stops
+ * running workers and then refuses to start again, and a stop that cannot
+ * confirm every worker gone aborts the restart.
+ */
+export class QueueRestartCommand extends QueueLaunchCommand
+{
+    public static override readonly displayName: string = "QueueRestartCommand";
+
+    public static readonly signature = defineSignature("queue:restart")
+        .option("workers", { description: "How many queue workers to keep running (default: as before, else 1)" })
+        .option("connection", { description: "The queue connection the workers take jobs from (default: as before)" })
+        .option("queue", { description: "The queues the workers take jobs from, as a comma list in priority order (default: as before)" })
+        .option("max-jobs", { description: "Recycle each worker once it has taken this many jobs (default: as before)" })
+        .option("max-seconds", { description: "Recycle each worker once it has run this many seconds (default: as before)" })
+        .option("entry", { description: "Entry file to run, relative to the app root (default: as before, else main.ts)." })
+        .flag("dist", { description: "Run the compiled bundle at dist/main.compiled.js instead of main.ts." })
+        .option("timeout", {
+            description: "Maximum milliseconds to wait for the running workers to stop before escalating to SIGKILL.",
+        });
+
+    public static readonly description = "Restart the queue workers — stop the running ones, then start them again.";
+
+    public static override readonly runsInRequestScope: boolean = false;
+
+    public async handle(input: Input<typeof QueueRestartCommand.signature>): Promise<number>
+    {
+        await this.assertVoltisAppRoot();
+
+        const runningSnapshot = new QueueStatusFile(this.context.basePath).read();
+        const startOptions = this.readStartOptions({
+            workers: input.option("workers"),
+            connection: input.option("connection"),
+            queue: input.option("queue"),
+            maxJobs: input.option("max-jobs"),
+            maxSeconds: input.option("max-seconds"),
+        }, runningSnapshot?.startOptions ?? null);
+        const distRequested = input.option("dist");
+        const entry = this.resolveRestartEntry(input.option("entry") ?? null, distRequested, runningSnapshot);
+        const timeoutOverrideMs = this.parseTimeoutOption(input.option("timeout"));
+
+        if (existsSync(entry.absolutePath) === false)
+        {
+            return new QueueLaunchReportRenderer(this.io).render(
+                { outcome: "entry-missing", attemptedPath: entry.absolutePath },
+                distRequested
+            );
+        }
+
+        const stopReport = await new DetachedQueueStopper({ basePath: this.context.basePath }).stop({
+            ...(timeoutOverrideMs !== undefined ? { timeoutOverrideMs: timeoutOverrideMs } : {}),
+        });
+
+        new QueueStopReportRenderer(this.io).render(stopReport);
+
+        if (DetachedQueueStopper.isFullyStopped(stopReport) === false)
+        {
+            this.fail("Restart aborted: the running queue workers could not all be confirmed stopped, so none were started.");
+        }
+
+        return await this.launchWorkers(entry, startOptions, distRequested);
+    }
+
+    /**
+     * `--entry` or `--dist` when given; otherwise the entry the running
+     * supervisor recorded, so a restart runs what was running; otherwise
+     * `main.ts`.
+     */
+    private resolveRestartEntry(
+        explicitEntryPath: string | null,
+        distRequested: boolean,
+        runningSnapshot: QueueStatusSnapshot | null
+    ): ResolvedEntry
+    {
+        if (explicitEntryPath !== null || distRequested || runningSnapshot === null)
+        {
+            return this.resolveEntry(explicitEntryPath, distRequested);
+        }
+
+        return this.resolveEntry(runningSnapshot.entry, false);
+    }
+}
