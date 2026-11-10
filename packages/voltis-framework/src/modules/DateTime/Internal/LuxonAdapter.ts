@@ -233,11 +233,6 @@ export class LuxonAdapter
         return { year: result.year, month: result.month, day: result.day };
     }
 
-    public static daysInMonth(year: number, month: number): number
-    {
-        return LuxonAdapter.localDateFromYmd(year, month, 1).daysInMonth ?? 0;
-    }
-
     /**
      * Formats a local date / time / datetime using a Voltis format
      * token string. The token surface is owned by
@@ -749,12 +744,28 @@ export class LuxonAdapter
         return luxon;
     }
 
+    /**
+     * Luxon marks a date-time invalid for an unknown zone, and also for a
+     * time whose wall-clock reading in the zone lies outside the range of a
+     * JavaScript date, as the latest Instant's does in a zone ahead of UTC.
+     * Only the first is the zone's fault.
+     */
     private static assertValidLuxon(luxon: DateTime, zone: string): void
     {
-        if (!luxon.isValid)
+        if (luxon.isValid)
+        {
+            return;
+        }
+
+        if (luxon.invalidReason === "unsupported zone")
         {
             throw new InvalidZoneError(zone, { cause: luxon.invalidExplanation });
         }
+
+        throw new RangeError(
+            `This time cannot be read in the zone '${zone}': its wall-clock time there lies outside the range ` +
+            "of a JavaScript date (-271821-04-20T00:00:00Z to +275760-09-13T00:00:00Z, read in UTC)."
+        );
     }
 
     private static wallClockMatches(luxon: DateTime, fields: CalendarDateTimeFields): boolean

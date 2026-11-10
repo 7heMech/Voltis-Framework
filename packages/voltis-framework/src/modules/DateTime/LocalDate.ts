@@ -6,6 +6,7 @@ import { resolveDefaultLocale, resolveWeekStart } from "@voltis/modules/DateTime
 import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import type { CalendarDateFields } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
@@ -21,6 +22,17 @@ import { Result } from "@voltis/modules/Utilities/Result/Result";
  * map Luxon's 1–7 weekday integer to the framework's string enum
  * without a per-call switch statement.
  */
+/**
+ * The earliest and latest dates a `LocalDate` holds: the dates, in UTC, of
+ * `Instant.EARLIEST` and `Instant.LATEST`, as `year * 10_000 + month * 100
+ * + day`, which orders dates as the calendar does, negative years included.
+ */
+const EARLIEST_DATE_KEY = -271_821 * 10_000 + 4 * 100 + 20;
+const LATEST_DATE_KEY = 275_760 * 10_000 + 9 * 100 + 13;
+
+/** The range, as messages name it. */
+const RANGE_TEXT = "-271821-04-20 to +275760-09-13";
+
 const WEEKDAY_BY_ISO_INDEX: readonly Weekday[] = [
     Weekday.Monday,
     Weekday.Tuesday,
@@ -46,29 +58,32 @@ export class LocalDate
     public static readonly displayName: string = "LocalDate";
 
     /**
-     * `0001-01-01`: the first date of the years `toIso()` writes as four
-     * unsigned digits. It is not the earliest date a `LocalDate` holds:
-     * `LocalDate.of()` also takes earlier years, written with a minus sign
-     * (`-0005-01-01`), back to May of the year -271821, before which it
-     * throws `RangeError`.
+     * The earliest date a `LocalDate` holds, `-271821-04-20`: the date of
+     * `Instant.EARLIEST`. Building an earlier one throws `RangeError`.
      */
-    public static readonly MIN: LocalDate = new LocalDate(1, 1, 1);
+    public static readonly MIN: LocalDate = new LocalDate(-271_821, 4, 20);
 
     /**
-     * `9999-12-31`: the last date of the years `toIso()` writes as four
-     * digits. It is not the latest date a `LocalDate` holds:
-     * `LocalDate.of()` also takes later years, written with five or more
-     * digits (`10000-01-01`), up to the end of September 275760, after
-     * which it throws `RangeError`.
+     * The latest date a `LocalDate` holds, `275760-09-13`: the date of
+     * `Instant.LATEST`. Building a later one throws `RangeError`.
      */
-    public static readonly MAX: LocalDate = new LocalDate(9999, 12, 31);
+    public static readonly MAX: LocalDate = new LocalDate(275_760, 9, 13);
 
     private readonly yearField: number;
     private readonly monthField: number;
     private readonly dayField: number;
 
+    /** Every date is built here, so none lies outside the range. */
     private constructor(year: number, month: number, day: number)
     {
+        if (LocalDate.isWithinRange(year, month, day) === false)
+        {
+            throw new RangeError(
+                `A LocalDate must lie within ${RANGE_TEXT}, the dates of the earliest and latest Instant; ` +
+                `received ${year}-${month}-${day}.`
+            );
+        }
+
         this.yearField = year;
         this.monthField = month;
         this.dayField = day;
@@ -86,7 +101,7 @@ export class LocalDate
             throw new RangeError(`LocalDate.of: month must be between 1 and 12; received ${month}.`);
         }
 
-        const lastDayOfMonth = LuxonAdapter.daysInMonth(year, month);
+        const lastDayOfMonth = IsoParser.daysInMonth(year, month);
 
         if (day < 1 || day > lastDayOfMonth)
         {
@@ -252,19 +267,19 @@ export class LocalDate
     public plusDays(days: number): LocalDate
     {
         const result = LuxonAdapter.addDaysToYmd(this.yearField, this.monthField, this.dayField, days);
-        return new LocalDate(result.year, result.month, result.day);
+        return this.landingOf(result, `plusDays(${days})`);
     }
 
     public plusMonths(months: number): LocalDate
     {
         const result = LuxonAdapter.addMonthsToYmd(this.yearField, this.monthField, this.dayField, months);
-        return new LocalDate(result.year, result.month, result.day);
+        return this.landingOf(result, `plusMonths(${months})`);
     }
 
     public plusYears(years: number): LocalDate
     {
         const result = LuxonAdapter.addYearsToYmd(this.yearField, this.monthField, this.dayField, years);
-        return new LocalDate(result.year, result.month, result.day);
+        return this.landingOf(result, `plusYears(${years})`);
     }
 
     public plusWeeks(weeks: number): LocalDate
@@ -333,7 +348,7 @@ export class LocalDate
 
     public endOfMonth(): LocalDate
     {
-        const lastDay = LuxonAdapter.daysInMonth(this.yearField, this.monthField);
+        const lastDay = IsoParser.daysInMonth(this.yearField, this.monthField);
         return new LocalDate(this.yearField, this.monthField, lastDay);
     }
 
@@ -557,6 +572,34 @@ export class LocalDate
             || duration.minutes !== 0
             || duration.seconds !== 0
             || duration.milliseconds !== 0;
+    }
+
+    /**
+     * Whether the fields name a date within the range. Luxon answers
+     * arithmetic that left the range of a JavaScript date with `NaN`
+     * fields, whose key compares false with both ends, so names none.
+     */
+    private static isWithinRange(year: number, month: number, day: number): boolean
+    {
+        const dateKey = year * 10_000 + month * 100 + day;
+
+        return dateKey >= EARLIEST_DATE_KEY && dateKey <= LATEST_DATE_KEY;
+    }
+
+    /**
+     * The date arithmetic landed on, refused, naming the arithmetic, when
+     * it lies outside the range.
+     */
+    private landingOf(result: CalendarDateFields, operation: string): LocalDate
+    {
+        if (LocalDate.isWithinRange(result.year, result.month, result.day) === false)
+        {
+            throw new RangeError(
+                `LocalDate.${operation} from ${this.toIso()} lands outside the range a LocalDate holds, ${RANGE_TEXT}.`
+            );
+        }
+
+        return new LocalDate(result.year, result.month, result.day);
     }
 
     private static padNumber(value: number, width: number): string

@@ -355,6 +355,28 @@ describe("the pinned type map over the real wire", () => {
         expect(rewritten.rows[0]?.["held_text"]).toBe("10000-01-01 00:00:00.001+00");
     });
 
+    liveTest("a stored date past the latest LocalDate fails LOUD as UnrepresentableTemporalValueError — and the connection survives", async () => {
+        // Postgres stores dates to the year 5874897; a LocalDate holds
+        // them to 275760-09-13, the latest Instant's date. Regression: the
+        // rest of September 275760 read as dates past it, and a later year
+        // failed with an error naming Luxon.
+        for (const literal of ["'275760-09-14'::date", "'300000-01-01'::date", "'275760-09-14 00:00:00'::timestamp"])
+        {
+            const rejection = await harness.adminExecute(`select ${literal} as far_off`).then(
+                () => null,
+                (reason: unknown) => reason
+            );
+
+            expect(rejection).toBeInstanceOf(UnrepresentableTemporalValueError);
+        }
+
+        const latest = await harness.adminExecute("select '275760-09-13'::date as latest_day");
+        expect((latest.rows[0]?.["latest_day"] as LocalDate).equals(LocalDate.MAX)).toBe(true);
+
+        const stillAlive = await harness.adminExecute("select 1 as still_alive");
+        expect(stillAlive.rows[0]?.["still_alive"]).toBe(1);
+    });
+
     liveTest("an Instant before the year 1 is refused by the server, loudly, and the connection survives", async () => {
         const rejection = await harness.adminExecute("select $1::timestamptz as too_early", [Instant.EARLIEST]).then(
             () => null,

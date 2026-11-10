@@ -310,7 +310,14 @@ export class IsoParser
         return true;
     }
 
-    private static daysInMonth(year: number, month: number): number
+    /**
+     * The days in a month of the proleptic Gregorian calendar, counted
+     * rather than read off a Luxon date. `LocalDate` counts with it too,
+     * since no Luxon date can be built for the first of April in the year
+     * -271821, though later days of that month are dates a `LocalDate`
+     * holds.
+     */
+    public static daysInMonth(year: number, month: number): number
     {
         if (month === 2)
         {
