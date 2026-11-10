@@ -48,10 +48,11 @@ export type QueueStopReport = {
  *
  * Whether the workers need stopping at all is decided once the supervisor
  * has gone, by whether its status file is still there. A supervisor that
- * stopped by itself has stopped its workers and removed that file, so its
+ * stopped by itself and stopped every worker removed that file, so its
  * workers are left alone. One that was killed, or had already died, may
- * have left workers running: each one recorded and still alive is stopped,
- * all at once, so no worker is left running unreported.
+ * have left workers running, and one that could not stop a worker even
+ * with SIGKILL kept the file: each worker recorded and still alive is
+ * stopped, all at once, so no worker is left running unreported.
  */
 export class DetachedQueueStopper
 {
@@ -96,7 +97,8 @@ export class DetachedQueueStopper
         return hasSupervisorGone && report.workers.every((worker) => DetachedQueueStopper.hasGone(worker.termination));
     }
 
-    private static hasGone(termination: TerminationOutcome): boolean
+    /** Whether a process it signalled is no longer running, whether or not it had to be forced. */
+    public static hasGone(termination: TerminationOutcome): boolean
     {
         return termination.outcome === "already-gone" || termination.outcome === "exited";
     }
@@ -136,7 +138,8 @@ export class DetachedQueueStopper
         }
 
         // A supervisor that ran its own stop removed its status file once
-        // its workers had gone. One still there means it was killed first.
+        // its workers had gone. One still there means it was killed first,
+        // or kept the file for a worker it could not stop.
         const stoppedItsOwnWorkers = this.statusFile.read() === null;
         const report: QueueStopReport = {
             supervisorPid: supervisorPid,

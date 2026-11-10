@@ -1,8 +1,14 @@
-import { closeSync, linkSync, openSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, linkSync, lstatSync, openSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 
 import { Clock } from "voltis/datetime";
 
 import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
+
+/** A file told apart from any other on the same machine. */
+type FileIdentity = {
+    readonly device: number;
+    readonly inode: number;
+};
 
 /**
  * One process's claim on rotating a log file that several processes share:
@@ -17,6 +23,14 @@ import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotati
  * back, two processes hold the lock at once. The re-check of the live file
  * that every holder makes before it renames is what then keeps the second
  * holder from rotating again, unless both re-check before either renames.
+ *
+ * Releasing removes the lock file only while it is still the one this
+ * process created, told apart by its device and inode, so a holder whose
+ * lock was moved aside in that race never removes the other holder's. The
+ * file stays open until then, so its inode cannot be given to another
+ * file while it is compared. Between the comparison and the removal
+ * another holder's lock can still take the path, but only if, in that
+ * instant, one process sets this lock aside and another creates its own.
  */
 export class RotationLock
 {
@@ -24,7 +38,8 @@ export class RotationLock
 
     private constructor(
         private readonly lockPath: string,
-        private readonly lockDescriptor: number
+        private readonly lockDescriptor: number,
+        private readonly lockIdentity: FileIdentity
     ) {}
 
     /** The lock, or `null` when another process holds it. */
@@ -67,24 +82,61 @@ export class RotationLock
         }
     }
 
-    /** Lets the next rotation, by any process, take the lock. */
+    /**
+     * Lets the next rotation, by any process, take the lock. A lock file
+     * that is no longer this one, because another process set this one
+     * aside and created its own, is left for its holder.
+     */
     public release(): void
     {
-        closeSync(this.lockDescriptor);
-
         try
         {
-            unlinkSync(this.lockPath);
+            if (this.isStillThisLock())
+            {
+                unlinkSync(this.lockPath);
+            }
         }
         catch (unlinkFailure)
         {
-            // A holder judged stale had its lock set aside by another
-            // process, which removed it: there is nothing left to release.
+            // Set aside and removed by another process between the check
+            // and the removal: there is nothing left to release.
             if (fileSystemErrorCodeOf(unlinkFailure) !== "ENOENT")
             {
                 throw unlinkFailure;
             }
         }
+        finally
+        {
+            closeSync(this.lockDescriptor);
+        }
+    }
+
+    /**
+     * Whether the file at the lock's path is the one this process created.
+     * False once another process has set it aside, whether or not a lock
+     * of its own has taken the path since.
+     */
+    private isStillThisLock(): boolean
+    {
+        let fileAtPath: FileIdentity;
+
+        try
+        {
+            const stats = lstatSync(this.lockPath);
+
+            fileAtPath = { device: stats.dev, inode: stats.ino };
+        }
+        catch (statFailure)
+        {
+            if (fileSystemErrorCodeOf(statFailure) === "ENOENT")
+            {
+                return false;
+            }
+
+            throw statFailure;
+        }
+
+        return fileAtPath.device === this.lockIdentity.device && fileAtPath.inode === this.lockIdentity.inode;
     }
 
     private static tryCreate(lockPath: string): RotationLock | null
@@ -105,7 +157,23 @@ export class RotationLock
             throw createFailure;
         }
 
-        const lock = new RotationLock(lockPath, lockDescriptor);
+        let lock: RotationLock;
+
+        try
+        {
+            const stats = fstatSync(lockDescriptor);
+
+            lock = new RotationLock(lockPath, lockDescriptor, { device: stats.dev, inode: stats.ino });
+        }
+        catch (identityFailure)
+        {
+            // Without its identity the lock could never tell itself from
+            // another's, so it is not used. Its file stays behind, as a
+            // crashed holder's would, and is set aside once it is stale.
+            closeSync(lockDescriptor);
+
+            throw identityFailure;
+        }
 
         try
         {

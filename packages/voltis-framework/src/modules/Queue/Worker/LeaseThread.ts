@@ -13,17 +13,33 @@ import type {
     LeaseThreadReport,
     LeaseThreadStart,
 } from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import type { DeadlinePhase, ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
+
+/** The job a deadline belongs to, which the line written before a kill names. */
+type DeadlineSubject = {
+    readonly jobId: string;
+    readonly jobName: string;
+};
+
+/** A deadline being enforced, and what the main thread is doing under it. */
+type ArmedDeadline = {
+    readonly phase: DeadlinePhase;
+    readonly timer: DeadlineTimer;
+};
 
 /**
  * The lease a thread is keeping from lapsing right now, the name of the job
- * it belongs to, and the timers that keep it.
+ * it belongs to, the timer that renews it, and its deadline, if it has one.
  */
 type CurrentLease = {
     readonly lease: JobLease;
     readonly jobName: string;
     readonly renewalTimer: ReturnType<typeof setInterval>;
-    readonly deadlineTimer: DeadlineTimer | null;
+    readonly deadline: ArmedDeadline | null;
 };
+
+/** A deadline enforced while no lease is kept, and the job it belongs to. */
+type LeaseFreeDeadline = DeadlineSubject & ArmedDeadline;
 
 /**
  * The thread side of a queue worker's lease thread: one small thread for the
@@ -40,10 +56,15 @@ type CurrentLease = {
  * `LeaseThreadBootRefusedError`, so the worker fails at once rather than
  * running a second copy of the app inside the thread.
  *
- * Past a job's timeout plus {@link DEADLINE_GRACE_MS}, the main thread has
- * not settled the job, which it does as soon as it is free, so it is blocked:
- * this thread then kills its own process, and the job's lease lapses for
- * another worker to reclaim. A job with no timeout has no deadline.
+ * The worker gives each stretch of a job a deadline: its attempt the job's
+ * timeout, its `failed()` hook the hook's limit, settling it one lease,
+ * and the wait for code that kept running after its attempt ended a grace
+ * period of its own. A free main thread moves on from each before its
+ * deadline, and gives the next stretch its own. Past a deadline plus
+ * {@link DEADLINE_GRACE_MS}, the main thread is taken to be blocked (or
+ * stuck on a statement that has hung): this thread then kills its own
+ * process, and the job's lease lapses for another worker to reclaim. An
+ * attempt with no timeout has no deadline.
  *
  * Nothing in the thread boots the app, so it writes nothing to the logs: it
  * reports to the main thread, which logs, and writes to stderr only the line
@@ -57,14 +78,19 @@ export class LeaseThread
     public static readonly WORKER_DATA_KIND = "voltis.queue.lease-thread" as const;
 
     /**
-     * How far past a job's timeout the thread waits for the main thread to
-     * settle it before killing the process: long enough for a free main
-     * thread to settle any job, however slow its database.
+     * How far past a deadline the thread waits before killing the process.
+     * A free main thread moves on from a stretch by its deadline: the
+     * timeout, the hook's limit and the wait each end on a timer of the main
+     * thread's own, and a settlement gives up between its tries. So a main
+     * thread still in the stretch at the end of this is blocked, or waiting
+     * on a database statement that has hung, and either way the process is
+     * killed.
      */
     public static readonly DEADLINE_GRACE_MS: number = 30_000;
 
     private readonly renewer: LeaseRenewer;
     private currentLease: CurrentLease | null = null;
+    private leaseFreeDeadline: LeaseFreeDeadline | null = null;
     private isRenewing: boolean = false;
 
     /** Resolves with the thread's exit code once it has finished. */
@@ -152,13 +178,13 @@ export class LeaseThread
         switch (instruction.type)
         {
             case "renew":
-                this.startKeepingLease(instruction.lease, instruction.jobName, instruction.deadlineInMs);
+                this.startKeepingLease(instruction.lease, instruction.jobName, instruction.deadline);
 
                 return;
             case "replace-deadline":
                 if (this.currentLease?.lease.jobId === instruction.jobId)
                 {
-                    this.replaceCurrentDeadline(instruction.deadlineInMs);
+                    this.replaceCurrentDeadline(instruction.deadline);
                 }
 
                 return;
@@ -169,6 +195,20 @@ export class LeaseThread
                 }
 
                 return;
+            case "arm-deadline":
+                this.armLeaseFreeDeadline(
+                    { jobId: instruction.jobId, jobName: instruction.jobName },
+                    instruction.deadline
+                );
+
+                return;
+            case "cancel-deadline":
+                if (this.leaseFreeDeadline?.jobId === instruction.jobId)
+                {
+                    this.cancelLeaseFreeDeadline();
+                }
+
+                return;
             case "close":
                 void this.closeThread();
 
@@ -176,7 +216,7 @@ export class LeaseThread
         }
     }
 
-    private startKeepingLease(lease: JobLease, jobName: string, deadlineInMs: number | null): void
+    private startKeepingLease(lease: JobLease, jobName: string, deadline: ThreadDeadline | null): void
     {
         this.stopKeepingLease();
 
@@ -186,12 +226,12 @@ export class LeaseThread
             lease: lease,
             jobName: jobName,
             renewalTimer: setInterval(() => void this.renewCurrentLease(), renewalIntervalMs),
-            deadlineTimer: this.armDeadline(deadlineInMs),
+            deadline: this.armDeadline({ jobId: lease.jobId, jobName: jobName }, deadline),
         };
     }
 
-    /** Swaps the current lease's deadline timer for a new one, leaving its renewals as they are. */
-    private replaceCurrentDeadline(deadlineInMs: number | null): void
+    /** Swaps the current lease's deadline for a new one, leaving its renewals as they are. */
+    private replaceCurrentDeadline(deadline: ThreadDeadline | null): void
     {
         const currentLease = this.currentLease;
 
@@ -200,9 +240,28 @@ export class LeaseThread
             return;
         }
 
-        currentLease.deadlineTimer?.cancel();
+        currentLease.deadline?.timer.cancel();
 
-        this.currentLease = { ...currentLease, deadlineTimer: this.armDeadline(deadlineInMs) };
+        this.currentLease = {
+            ...currentLease,
+            deadline: this.armDeadline({ jobId: currentLease.lease.jobId, jobName: currentLease.jobName }, deadline),
+        };
+    }
+
+    /** Replaces any deadline armed while no lease is kept. */
+    private armLeaseFreeDeadline(subject: DeadlineSubject, deadline: ThreadDeadline): void
+    {
+        this.cancelLeaseFreeDeadline();
+
+        const armedDeadline = this.armDeadline(subject, deadline);
+
+        this.leaseFreeDeadline = armedDeadline === null ? null : { ...subject, ...armedDeadline };
+    }
+
+    private cancelLeaseFreeDeadline(): void
+    {
+        this.leaseFreeDeadline?.timer.cancel();
+        this.leaseFreeDeadline = null;
     }
 
     /**
@@ -210,14 +269,20 @@ export class LeaseThread
      * arm, so the deadline, which adds the grace period to it, can be
      * longer: {@link DeadlineTimer} arms it in steps.
      */
-    private armDeadline(deadlineInMs: number | null): DeadlineTimer | null
+    private armDeadline(subject: DeadlineSubject, deadline: ThreadDeadline | null): ArmedDeadline | null
     {
-        if (deadlineInMs === null)
+        if (deadline === null)
         {
             return null;
         }
 
-        return DeadlineTimer.start(deadlineInMs + LeaseThread.DEADLINE_GRACE_MS, () => this.killProcessPastDeadline());
+        return {
+            phase: deadline.phase,
+            timer: DeadlineTimer.start(
+                deadline.inMs + LeaseThread.DEADLINE_GRACE_MS,
+                () => this.killProcessPastDeadline(subject, deadline.phase)
+            ),
+        };
     }
 
     private stopKeepingLease(): void
@@ -230,7 +295,7 @@ export class LeaseThread
         }
 
         clearInterval(currentLease.renewalTimer);
-        currentLease.deadlineTimer?.cancel();
+        currentLease.deadline?.timer.cancel();
 
         this.currentLease = null;
     }
@@ -276,25 +341,43 @@ export class LeaseThread
     }
 
     /**
+     * What the main thread did not finish, for the line written before a
+     * kill, and what becomes of the job.
+     */
+    private static describeMissedDeadline(subject: DeadlineSubject, phase: DeadlinePhase): string
+    {
+        const job = `Job '${ControlCharacterSanitiser.sanitise(subject.jobName)}' (${subject.jobId})`;
+        const grace = `${LeaseThread.DEADLINE_GRACE_MS}ms`;
+        const lapse = "The job's lease will lapse, and another worker will reclaim it.";
+
+        switch (phase)
+        {
+            case "attempt":
+                return `${job} is still running ${grace} past its timeout, and the worker's main thread is not ` +
+                    `responding, so the worker process is being killed. ${lapse}`;
+            case "failed-hook":
+                return `The failed() hook of ${job} is still running ${grace} past its time limit, and the worker's ` +
+                    `main thread is not responding, so the worker process is being killed. ${lapse}`;
+            case "settlement":
+                return `${job} has still not been settled ${grace} after the worker should have given up on it, ` +
+                    `and the worker's main thread is not responding, so the worker process is being killed. ${lapse}`;
+            case "unsettled-work":
+                return `The worker's main thread is not responding ${grace} after it should have stopped waiting ` +
+                    `for the code of ${job}, which kept running after its attempt ended, so the worker process is ` +
+                    "being killed. The job itself was already settled.";
+        }
+    }
+
+    /**
      * The main thread is blocked, so it can neither stop the job nor log, and
      * only killing the process frees the job for another worker. The one line
      * goes straight to stderr, which needs no other thread to write it.
      */
-    private killProcessPastDeadline(): void
+    private killProcessPastDeadline(subject: DeadlineSubject, phase: DeadlinePhase): void
     {
-        const currentLease = this.currentLease;
-        const jobDescription = currentLease === null
-            ? "A job"
-            : `Job '${ControlCharacterSanitiser.sanitise(currentLease.jobName)}' (${currentLease.lease.jobId})`;
-
         try
         {
-            writeSync(
-                2,
-                `[Voltis][Queue] ${jobDescription} is still running ${LeaseThread.DEADLINE_GRACE_MS}ms past its ` +
-                "timeout and the worker's main thread is not responding, so the worker process is being killed. " +
-                "The job's lease will lapse, and another worker will reclaim it.\n"
-            );
+            writeSync(2, `[Voltis][Queue] ${LeaseThread.describeMissedDeadline(subject, phase)}\n`);
         }
         finally
         {
@@ -305,6 +388,7 @@ export class LeaseThread
     private async closeThread(): Promise<void>
     {
         this.stopKeepingLease();
+        this.cancelLeaseFreeDeadline();
 
         let closeFailure: string | null = null;
 

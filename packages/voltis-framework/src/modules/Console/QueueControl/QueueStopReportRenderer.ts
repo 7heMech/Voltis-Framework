@@ -7,6 +7,8 @@ import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
  * Turns a {@link QueueStopReport} into terminal output, shared by
  * `queue:stop` and `queue:restart`. Every pid, and every worker that
  * outlived its supervisor, is named, so nothing is left running unreported.
+ * A stop that leaves a worker running fails: it says so before it names
+ * the worker, never after a line saying the workers stopped.
  */
 export class QueueStopReportRenderer
 {
@@ -17,7 +19,18 @@ export class QueueStopReportRenderer
     /** Renders the report, and returns 0 once nothing it names is left running, else 1. */
     public render(report: QueueStopReport): number
     {
-        this.renderSupervisor(report);
+        const survivingWorkerCount = report.workers.filter((worker) =>
+            DetachedQueueStopper.hasGone(worker.termination) === false
+        ).length;
+
+        if (survivingWorkerCount > 0)
+        {
+            this.renderSupervisorBesideSurvivors(report, survivingWorkerCount);
+        }
+        else
+        {
+            this.renderSupervisor(report);
+        }
 
         for (const worker of report.workers)
         {
@@ -25,6 +38,23 @@ export class QueueStopReportRenderer
         }
 
         return DetachedQueueStopper.isFullyStopped(report) ? ExitCode.Success : ExitCode.Failure;
+    }
+
+    /**
+     * Workers survive only once their supervisor has gone, so the
+     * supervisor line says it has gone and that the stop did not finish:
+     * the workers' own lines follow.
+     */
+    private renderSupervisorBesideSurvivors(report: QueueStopReport, survivingWorkerCount: number): void
+    {
+        const supervisorPart = report.supervisor.outcome === "not-running"
+            ? "The queue supervisor is not running"
+            : `The queue supervisor (pid ${report.supervisorPid}) has stopped`;
+
+        this.io.error(
+            `${supervisorPart}, but ${survivingWorkerCount} of the workers it started could not be stopped, so ` +
+            "the queue is not fully stopped. The instance files were kept, so 'queue:status' still shows those workers."
+        );
     }
 
     private renderSupervisor(report: QueueStopReport): void

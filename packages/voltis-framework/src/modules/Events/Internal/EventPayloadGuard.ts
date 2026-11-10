@@ -18,14 +18,14 @@ type PendingValue = {
  * check, so looking for it never throws, from any request.
  *
  * The walk reads the event's own data properties, and goes on through
- * arrays, plain objects, class instances, and the keys, values and
- * members of `Map`s and `Set`s, once per object. It reads data
- * descriptors only, so no getter runs. It does not go into an
- * `ArrayBuffer` or a typed array, which hold bytes, nor into an `Error`,
- * and it skips functions. So a row held in an error's `cause`, or in a
- * field of an error, is not found. It goes depth first, in the
- * order the fields are declared, so of several such objects it names the
- * one in the first field that holds one.
+ * arrays, plain objects, class instances, errors, and the keys, values and
+ * members of `Map`s and `Set`s, once per object. An error is walked as any
+ * other object, so a row held in its `cause`, in an `AggregateError`'s
+ * `errors`, or in a field of its own, is found. It reads data descriptors
+ * only, so no getter runs. It does not go into an `ArrayBuffer` or a typed
+ * array, which hold bytes, and it skips functions. It goes depth first, in
+ * the order the fields are declared, so of several such objects it names
+ * the one in the first field that holds one.
  *
  * It runs on the dispatch path, so it stops after
  * `MAXIMUM_VISITED_OBJECTS` objects and answers `limit-reached`: an event
@@ -94,9 +94,7 @@ export class EventPayloadGuard
 
     private static contentsOf(value: object, path: string): readonly PendingValue[]
     {
-        if (value instanceof ArrayBuffer
-            || ArrayBuffer.isView(value)
-            || value instanceof Error)
+        if (value instanceof ArrayBuffer || ArrayBuffer.isView(value))
         {
             return [];
         }

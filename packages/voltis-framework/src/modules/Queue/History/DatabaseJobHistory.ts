@@ -7,6 +7,7 @@ import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables"
 import type { DeclaredQueueTables } from "@voltis/modules/Queue/Drivers/Database/Types/DeclaredQueueTables";
 import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { FailedJobRow, JobRetryReport } from "@voltis/modules/Queue/Types/FailedJobRow";
 import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "@voltis/modules/Queue/Types/QueueStatsSnapshot";
 import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRunRecord";
@@ -28,9 +29,6 @@ export class DatabaseJobHistory
 
     /** How many finished jobs one statement of a prune removes. */
     public static readonly PRUNE_BATCH_SIZE: number = 5000;
-
-    /** The furthest from 1970 a JavaScript date can hold, in milliseconds either way. */
-    private static readonly MAXIMUM_DATE_EPOCH_MS: number = 8_640_000_000_000_000;
 
     /** A malformed id is one that holds no job, not a failed statement. */
     private static readonly UUID_PATTERN: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -211,7 +209,7 @@ export class DatabaseJobHistory
         const epochMilliseconds = lastRunDueAtMs === null ? Number.NaN : Number(lastRunDueAtMs);
 
         if (Number.isSafeInteger(epochMilliseconds) === false
-            || Math.abs(epochMilliseconds) > DatabaseJobHistory.MAXIMUM_DATE_EPOCH_MS)
+            || Math.abs(epochMilliseconds) > QueueValueDomain.MAXIMUM_EPOCH_MS)
         {
             return { state: "unreadable" };
         }

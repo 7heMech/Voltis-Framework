@@ -3,6 +3,7 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
+import { LeaseRenewalUnconfirmedError } from "@voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
 import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
@@ -12,7 +13,9 @@ import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/Lease
  * outside the app's pools, running the one statement the database driver
  * compiled for it. It reads the time from the system, since nothing in the
  * thread binds a clock, and a connection it finds dead is replaced at the
- * next renewal.
+ * next renewal. A renewal whose changed rows the database did not count is
+ * refused with `LeaseRenewalUnconfirmedError`, which the thread reports as a
+ * failed renewal, never as a lost lease.
  */
 export class DatabaseLeaseRenewer implements LeaseRenewer
 {
@@ -38,6 +41,11 @@ export class DatabaseLeaseRenewer implements LeaseRenewer
             text: this.plan.statementText,
             parameters: this.parametersFor(lease),
         });
+
+        if (changedCount === null)
+        {
+            throw new LeaseRenewalUnconfirmedError(lease.jobId);
+        }
 
         return changedCount === 1 ? "settled" : "lease-lost";
     }

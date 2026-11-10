@@ -26,10 +26,19 @@ export type QueueLaunchReport =
         readonly capturePath: string;
     }
     | {
-        /** The supervisor exited before every worker was ready, and stopped the ones it had started. */
+        /**
+         * The supervisor exited before every worker was ready. It stops the
+         * workers it started as it exits, unless it crashed first.
+         */
         readonly outcome: "start-failed";
         /** `null` when the supervisor's exit settled without a usable code. */
         readonly exitCode: number | null;
+        /**
+         * The pids of workers it started that are still running once the
+         * launcher has stopped what it could. Empty when every worker it
+         * recorded has gone.
+         */
+        readonly survivingWorkerPids: readonly number[];
         readonly captureTail: string;
         readonly capturePath: string;
     }
@@ -63,7 +72,14 @@ export type DetachedQueueLauncherOptions = {
  * the rest) is reported with its captured output, and one that has not
  * finished starting within {@link START_READINESS_TIMEOUT_MS} is stopped,
  * workers and all. `queue:start` either hands back running workers or
- * leaves nothing behind.
+ * stops what it started, and checks that it has: a worker the supervisor
+ * recorded that is still running is stopped, and one that cannot be is
+ * named in the report.
+ *
+ * The check covers every worker the supervisor recorded in its status
+ * file. A worker it had started but not yet recorded, when it crashed,
+ * cannot be found; such a worker stops itself once it finds its
+ * supervisor gone.
  */
 export class DetachedQueueLauncher
 {
@@ -146,6 +162,7 @@ export class DetachedQueueLauncher
                 return {
                     outcome: "start-failed",
                     exitCode: supervisorExit.code,
+                    survivingWorkerPids: await this.stopWorkersLeftBehind(supervisor.pid, lastSnapshot),
                     captureTail: this.captureLog.tailFrom(captureOffsetBeforeSpawn),
                     capturePath: this.captureLog.path,
                 };
@@ -224,6 +241,50 @@ export class DetachedQueueLauncher
         supervisor.unref();
 
         return supervisor;
+    }
+
+    /**
+     * After a supervisor exited during the start: a supervisor that stopped
+     * its workers removed its files, while one that crashed, or could not
+     * stop a worker, left them, and `queue:stop`'s engine then stops each
+     * worker they record that is still running. The pids are also checked
+     * against the last snapshot read while waiting, in case the files went
+     * while a worker it named still runs. Answers the pids still running.
+     */
+    private async stopWorkersLeftBehind(
+        supervisorPid: number,
+        lastSnapshot: QueueStatusSnapshot | null
+    ): Promise<readonly number[]>
+    {
+        const survivingWorkerPids = new Set<number>();
+
+        if (this.pidFile.read() === supervisorPid)
+        {
+            const report = await new DetachedQueueStopper({
+                basePath: this.basePath,
+                pidFile: this.pidFile,
+                statusFile: this.statusFile,
+                signaller: this.signaller,
+            }).stop();
+
+            for (const worker of report.workers)
+            {
+                if (DetachedQueueStopper.hasGone(worker.termination) === false)
+                {
+                    survivingWorkerPids.add(worker.pid);
+                }
+            }
+        }
+
+        for (const worker of lastSnapshot?.workers ?? [])
+        {
+            if (worker.pid !== null && this.signaller.isAlive(worker.pid))
+            {
+                survivingWorkerPids.add(worker.pid);
+            }
+        }
+
+        return [...survivingWorkerPids];
     }
 
     /**

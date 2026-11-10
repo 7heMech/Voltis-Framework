@@ -34,9 +34,6 @@ export class JobRowReader
      */
     public static readonly MAXIMUM_RUN_ONCE_RECLAIMS: number = 5;
 
-    /** The range of a JavaScript date, which an `Instant` holds. */
-    private static readonly MAXIMUM_EPOCH_MS: number = 8_640_000_000_000_000;
-
     /** A job's attempts count one past `maxAttempts` on a crash on the last. */
     private static readonly MAXIMUM_COUNTED_ATTEMPTS: number = QueueValueDomain.MAXIMUM_ATTEMPTS + 1;
 
@@ -235,7 +232,7 @@ export class JobRowReader
 
         const epochMilliseconds = Number(value);
 
-        return Math.abs(epochMilliseconds) <= JobRowReader.MAXIMUM_EPOCH_MS
+        return Math.abs(epochMilliseconds) <= QueueValueDomain.MAXIMUM_EPOCH_MS
             ? Instant.fromEpochMilliseconds(epochMilliseconds)
             : null;
     }

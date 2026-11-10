@@ -118,12 +118,15 @@ export class QueueSupervisor
     private consecutiveStatusWriteFailures: number = 0;
 
     /**
-     * Set as the supervisor starts removing its files, once every worker
-     * has gone. A worker's exit is still heard after that, since its exit
-     * promise settles before its exit callback runs, and writing the status
-     * then would leave a file naming a supervisor that has gone.
+     * Set once the supervisor has written its last status: as it starts
+     * removing its files, once every worker has gone, or after the write
+     * that records the workers it could not stop, whose files it keeps. A
+     * worker's exit is still heard after that, since its exit promise
+     * settles before its exit callback runs, and writing the status then
+     * would leave a file naming a supervisor that has gone, or change the
+     * one it kept.
      */
-    private hasStartedRemovingInstanceFiles: boolean = false;
+    private hasWrittenLastStatus: boolean = false;
     private hasEveryWorkerBeenReady: boolean = false;
     /** When the last signal acted on arrived, or `null` before the first. */
     private lastSignalAtMs: number | null = null;
@@ -162,12 +165,15 @@ export class QueueSupervisor
      * - keeps them running until it is stopped: the exit and message
      *   callbacks mark workers ready, replace a recycled one and restart a
      *   crashed one, while this method waits on {@link finished};
-     * - once every worker has gone, unbinds the signals, stops the
-     *   heartbeat and removes its files.
+     * - once it has stopped every worker, unbinds the signals, stops the
+     *   heartbeat and removes its files; a worker that survived even
+     *   SIGKILL keeps the files, so `queue:status` still shows it and
+     *   `queue:stop` and `queue:start` still find it.
      *
      * Resolves with the exit code: 0 once it was asked to stop and every
-     * worker has gone, 1 when a worker failed before it was ready or another
-     * supervisor already runs from this directory.
+     * worker has gone, 1 when a worker failed before it was ready, a worker
+     * could not be stopped, or another supervisor already runs from this
+     * directory.
      */
     public async run(): Promise<number>
     {
@@ -214,7 +220,23 @@ export class QueueSupervisor
 
         this.detachSignalListeners();
         this.stopHeartbeat();
-        this.hasStartedRemovingInstanceFiles = true;
+
+        const survivingWorkerPids = this.slots.flatMap((slot) => slot.worker === null ? [] : [slot.worker.pid]);
+
+        if (survivingWorkerPids.length > 0)
+        {
+            this.writeStatus();
+            this.hasWrittenLastStatus = true;
+            this.channel().error(
+                `The queue supervisor stopped, but ${survivingWorkerPids.length} worker(s) did not exit even after ` +
+                "SIGKILL. Its files are kept, so queue:status still shows them, and queue:stop tries them again.",
+                { pids: survivingWorkerPids }
+            );
+
+            return ExitCode.Failure;
+        }
+
+        this.hasWrittenLastStatus = true;
         this.removeInstanceFiles();
 
         if (ending === "start-failed")
@@ -703,7 +725,7 @@ export class QueueSupervisor
      */
     private writeStatus(): void
     {
-        if (this.hasStartedRemovingInstanceFiles)
+        if (this.hasWrittenLastStatus)
         {
             return;
         }

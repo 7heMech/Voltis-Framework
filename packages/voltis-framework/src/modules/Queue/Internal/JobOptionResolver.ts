@@ -1,3 +1,5 @@
+import { Clock } from "@voltis/modules/DateTime/Clock";
+import type { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
 import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
 import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
@@ -26,10 +28,21 @@ type RefusalSubject = {
  * on what the job does, not on who queues it. It forces one attempt and
  * `LeaseLost.Fail`, and a declaration that asks for anything else is refused
  * here, naming it, rather than quietly overruled.
+ *
+ * A wait must end by the latest time the queue can store, the end of the
+ * year 9999, judged from now: the delay, and the longest wait the backoff
+ * gives before the job's last retry, counted from the end of the delay. A
+ * wait past it could never be stored, so the job could never run, or never
+ * be retried.
  */
 export class JobOptionResolver
 {
     public static readonly displayName: string = "JobOptionResolver";
+
+    /** Why a delay is refused when it would end past the latest time the queue can store. */
+    public static readonly DELAY_PAST_STORABLE_TIME: string =
+        "is so long that it would end after the year 9999, the latest time the queue can store, so the job " +
+        "could never run.";
 
     public constructor(private readonly settings: QueueSettings) {}
 
@@ -73,6 +86,12 @@ export class JobOptionResolver
             JobOptionResolver.requireNoContradictionOfRunOnce(subject, maxAttempts, onLeaseLost);
         }
 
+        const resolvedDelayMs = delay?.toMilliseconds() ?? 0;
+        const resolvedMaxAttempts = runOnce ? 1 : maxAttempts ?? this.settings.defaultMaxAttempts;
+        const resolvedBackoff = backoff ?? this.settings.defaultBackoff;
+
+        JobOptionResolver.requireWaitsStorable(subject, resolvedDelayMs, resolvedBackoff, resolvedMaxAttempts);
+
         return {
             connection: connection ?? this.settings.defaultConnection,
             // A framework job always goes on the framework's own queue,
@@ -80,10 +99,10 @@ export class JobOptionResolver
             queue: kind === "framework"
                 ? QueueValueDomain.INTERNAL_QUEUE_NAME
                 : queue ?? this.settings.defaultQueue,
-            delayMs: delay?.toMilliseconds() ?? 0,
-            maxAttempts: runOnce ? 1 : maxAttempts ?? this.settings.defaultMaxAttempts,
+            delayMs: resolvedDelayMs,
+            maxAttempts: resolvedMaxAttempts,
             timeoutMs: timeout === undefined ? this.settings.defaultTimeoutMs : timeout?.toMilliseconds() ?? null,
-            backoff: (backoff ?? this.settings.defaultBackoff).toPlainData(),
+            backoff: resolvedBackoff.toPlainData(),
             onLeaseLost: runOnce ? LeaseLost.Fail : onLeaseLost ?? this.settings.defaultOnLeaseLost,
             runOnce: runOnce,
         };
@@ -115,6 +134,45 @@ export class JobOptionResolver
         if (value !== undefined && rule.accepts(value) === false)
         {
             throw new QueueOptionInvalidError(subject.className, subject.kind, option, rule.requirement);
+        }
+    }
+
+    /**
+     * A backoff only grows, so the wait before the last retry, after
+     * attempt `maxAttempts - 1`, is the longest it gives. A job of one
+     * attempt is never retried, so its backoff is not judged.
+     */
+    private static requireWaitsStorable(
+        subject: RefusalSubject,
+        delayMs: number,
+        backoff: Backoff,
+        maxAttempts: number
+    ): void
+    {
+        const nowMs = Clock.now().toEpochMilliseconds();
+
+        if (QueueValueDomain.endsByLatestStorableTime(nowMs, delayMs) === false)
+        {
+            throw new QueueOptionInvalidError(subject.className, subject.kind, "delay", JobOptionResolver.DELAY_PAST_STORABLE_TIME);
+        }
+
+        if (maxAttempts < 2)
+        {
+            return;
+        }
+
+        const longestRetryWaitMs = backoff.delayForAttempt(maxAttempts - 1).toMilliseconds();
+
+        if (QueueValueDomain.endsByLatestStorableTime(nowMs + delayMs, longestRetryWaitMs) === false)
+        {
+            throw new QueueOptionInvalidError(
+                subject.className,
+                subject.kind,
+                "backoff",
+                "waits so long before the job's last retry that, counted from the end of its delay, the wait would " +
+                "end after the year 9999, the latest time the queue can store. A backoff the call and the class " +
+                "do not declare is the one in queue.jobs.backoff."
+            );
         }
     }
 

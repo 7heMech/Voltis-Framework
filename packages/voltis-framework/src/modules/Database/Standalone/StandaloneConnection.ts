@@ -46,14 +46,18 @@ export class StandaloneConnection
         return this.hasDied === false;
     }
 
-    /** Runs one statement and answers how many rows it changed. */
-    public async execute(statement: CompiledStatement): Promise<number>
+    /**
+     * Runs one statement and answers how many rows it changed, or `null`
+     * when the server reported no count for it, which is not the same
+     * answer as `0`.
+     */
+    public async execute(statement: CompiledStatement): Promise<number | null>
     {
         try
         {
             const result = await this.driverConnection.execute(statement);
 
-            return result.affectedCount ?? 0;
+            return result.affectedCount;
         }
         catch (executionError)
         {

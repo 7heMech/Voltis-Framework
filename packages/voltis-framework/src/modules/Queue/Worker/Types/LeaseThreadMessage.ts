@@ -1,5 +1,6 @@
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
 
 /** What a lease thread is started with, as its `workerData`. */
 export type LeaseThreadStart = {
@@ -11,12 +12,16 @@ export type LeaseThreadStart = {
 /**
  * What a worker's main thread tells its lease thread:
  *
- * - `renew`: keep this job's lease from now on. `deadlineInMs` is the time
- *   the attempt may still run, or `null` for no limit.
+ * - `renew`: keep this job's lease from now on, under `deadline`, or under
+ *   no deadline when it is `null`.
  * - `replace-deadline`: give the job whose lease is being kept a new
- *   deadline, measured from now, as before its `failed()` hook. The thread
- *   ignores it when it no longer keeps that job's lease.
+ *   deadline, as the worker moves from one stretch of a job to the next
+ *   (its attempt, its `failed()` hook, settling it). The thread ignores it
+ *   when it no longer keeps that job's lease.
  * - `stop`: the job has settled, so stop renewing its lease.
+ * - `arm-deadline`: enforce a deadline while no lease is kept, as while
+ *   the worker waits for a settled job's leftover code to stop.
+ * - `cancel-deadline`: that wait is over.
  * - `close`: the worker has stopped, so close the connection and end.
  */
 export type LeaseThreadInstruction =
@@ -24,10 +29,17 @@ export type LeaseThreadInstruction =
         readonly type: "renew";
         readonly lease: JobLease;
         readonly jobName: string;
-        readonly deadlineInMs: number | null;
+        readonly deadline: ThreadDeadline | null;
     }
-    | { readonly type: "replace-deadline"; readonly jobId: string; readonly deadlineInMs: number | null }
+    | { readonly type: "replace-deadline"; readonly jobId: string; readonly deadline: ThreadDeadline | null }
     | { readonly type: "stop"; readonly jobId: string }
+    | {
+        readonly type: "arm-deadline";
+        readonly jobId: string;
+        readonly jobName: string;
+        readonly deadline: ThreadDeadline;
+    }
+    | { readonly type: "cancel-deadline"; readonly jobId: string }
     | { readonly type: "close" };
 
 /**

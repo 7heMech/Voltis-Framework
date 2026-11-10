@@ -15,6 +15,7 @@ export type { JobClass } from "@voltis/modules/Job/Types/JobClass";
 
 export { JobError } from "@voltis/modules/Job/Errors/JobError";
 export { InvalidBackoffError } from "@voltis/modules/Job/Errors/InvalidBackoffError";
+export { InvalidJobOutcomeError } from "@voltis/modules/Job/Errors/InvalidJobOutcomeError";
 export { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 export { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
 export { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";

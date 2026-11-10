@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 
+import { LeaseKeeperMisuseError } from "@voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
 import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
@@ -11,6 +12,7 @@ import type {
     LeaseThreadRunningReport,
     LeaseThreadStart,
 } from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
 
 /**
  * What the keeper tells its worker. Each is called on the main thread, once it
@@ -102,13 +104,14 @@ export class LeaseKeeper
 
     /**
      * Starts the thread and waits for it to report ready, failing with
-     * `LeaseThreadStartError`, naming why, when it does not.
+     * `LeaseThreadStartError`, naming why, when it does not. A second call
+     * throws `LeaseKeeperMisuseError`, since a worker has one thread.
      */
     public async start(): Promise<void>
     {
         if (this.threadState.state !== "not-started")
         {
-            throw new Error("A lease keeper starts its thread once.");
+            throw new LeaseKeeperMisuseError({ reason: "thread-started-twice" });
         }
 
         const start: LeaseThreadStart = {
@@ -137,22 +140,23 @@ export class LeaseKeeper
     /**
      * Keeps `lease` while `work` runs, and stops keeping it once `work` has
      * returned or thrown, so no lease is still being renewed after its job
-     * has settled. This is the only way to keep a lease. `deadlineInMs` is
-     * the time the attempt may still run, after which a blocked process is
-     * killed, or `null` for no limit.
+     * has settled. This is the only way to keep a lease. `deadline` bounds
+     * the first stretch of `work`, after which, plus the thread's grace
+     * period, a blocked process is killed; `null` sets no limit, and
+     * {@link replaceDeadline} bounds each stretch after it.
      *
-     * Throws before `work` runs when it already keeps a lease, since a
-     * worker runs one job at a time, or when its thread has not been
-     * started or has been closed.
+     * Throws `LeaseKeeperMisuseError` before `work` runs when it already
+     * keeps a lease, since a worker runs one job at a time, or when its
+     * thread has not been started or has been closed.
      */
     public async keepWhile<ResultType>(
         lease: JobLease,
         jobName: string,
-        deadlineInMs: number | null,
+        deadline: ThreadDeadline | null,
         work: () => Promise<ResultType>
     ): Promise<ResultType>
     {
-        this.startKeeping(lease, jobName, deadlineInMs);
+        this.startKeeping(lease, jobName, deadline);
 
         try
         {
@@ -165,13 +169,14 @@ export class LeaseKeeper
     }
 
     /**
-     * Gives the lease being kept a new deadline, measured from now, as before
-     * a job's `failed()` hook. It does nothing unless `lease` is the one
+     * Gives the lease being kept a new deadline, measured from now, as the
+     * worker moves from one stretch of a job to the next: its attempt, its
+     * `failed()` hook, settling it. It does nothing unless `lease` is the one
      * being kept, so a lease that has been lost is not kept again, and
      * nothing once the thread has died, since only the thread enforces a
      * deadline.
      */
-    public replaceDeadline(lease: JobLease, deadlineInMs: number | null): void
+    public replaceDeadline(lease: JobLease, deadline: ThreadDeadline | null): void
     {
         if (this.currentLease?.jobId !== lease.jobId || this.threadState.state !== "running")
         {
@@ -181,8 +186,56 @@ export class LeaseKeeper
         this.instruct(this.threadState.thread, {
             type: "replace-deadline",
             jobId: lease.jobId,
-            deadlineInMs: deadlineInMs,
+            deadline: deadline,
         });
+    }
+
+    /**
+     * Runs `work` under `deadline` while no lease is kept, as while the
+     * worker waits for a settled job's leftover code to stop, and cancels
+     * the deadline once `work` has returned or thrown. Past the deadline
+     * plus the thread's grace period, a blocked process is killed. Once the
+     * thread has died, nothing enforces the deadline, and `work` runs
+     * without one.
+     *
+     * Throws `LeaseKeeperMisuseError` before `work` runs when a lease is
+     * being kept, since a kept lease carries its own deadline.
+     */
+    public async runUnderDeadline<ResultType>(
+        lease: JobLease,
+        jobName: string,
+        deadline: ThreadDeadline,
+        work: () => Promise<ResultType>
+    ): Promise<ResultType>
+    {
+        if (this.currentLease !== null)
+        {
+            throw new LeaseKeeperMisuseError({
+                reason: "deadline-while-lease-kept",
+                keptJobId: this.currentLease.jobId,
+                requestedJobName: jobName,
+                requestedJobId: lease.jobId,
+            });
+        }
+
+        const thread = this.threadState.state === "running" ? this.threadState.thread : null;
+
+        if (thread !== null)
+        {
+            this.instruct(thread, { type: "arm-deadline", jobId: lease.jobId, jobName: jobName, deadline: deadline });
+        }
+
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            if (thread !== null && this.threadState.state === "running")
+            {
+                this.instruct(thread, { type: "cancel-deadline", jobId: lease.jobId });
+            }
+        }
     }
 
     /** Asks the thread to close its connection and end. Idempotent. */
@@ -305,13 +358,16 @@ export class LeaseKeeper
         }
     }
 
-    private startKeeping(lease: JobLease, jobName: string, deadlineInMs: number | null): void
+    private startKeeping(lease: JobLease, jobName: string, deadline: ThreadDeadline | null): void
     {
         if (this.currentLease !== null)
         {
-            throw new Error(
-                `A lease keeper keeps one lease at a time, and it already keeps the lease on job '${this.currentLease.jobId}'.`
-            );
+            throw new LeaseKeeperMisuseError({
+                reason: "second-lease",
+                keptJobId: this.currentLease.jobId,
+                requestedJobName: jobName,
+                requestedJobId: lease.jobId,
+            });
         }
 
         switch (this.threadState.state)
@@ -322,7 +378,7 @@ export class LeaseKeeper
                     type: "renew",
                     lease: lease,
                     jobName: jobName,
-                    deadlineInMs: deadlineInMs,
+                    deadline: deadline,
                 });
 
                 return;
@@ -333,7 +389,12 @@ export class LeaseKeeper
                 return;
             case "not-started":
             case "closed":
-                throw new Error(`A lease keeper keeps a lease only while its thread runs, and it is ${this.threadState.state}.`);
+                throw new LeaseKeeperMisuseError({
+                    reason: "thread-not-running",
+                    threadState: this.threadState.state,
+                    requestedJobName: jobName,
+                    requestedJobId: lease.jobId,
+                });
         }
     }
 

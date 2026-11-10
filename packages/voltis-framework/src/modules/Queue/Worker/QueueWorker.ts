@@ -35,6 +35,7 @@ import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
 import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
 import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
 import type { QueueWorkerRunListeners } from "@voltis/modules/Queue/Worker/Types/QueueWorkerRunListeners";
+import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 export type QueueWorkerDependencies = {
@@ -72,6 +73,14 @@ type RunningAttempt = {
  */
 type FailedHookRun = "ran" | "lease-lost" | "gave-up";
 
+/**
+ * What came of a job the worker held: it was never started, because its one
+ * start could not be claimed, or its attempt ran and was settled.
+ */
+type HeldJobRun =
+    | { readonly outcome: "not-started" }
+    | { readonly outcome: "settled"; readonly result: JobAttemptResult };
+
 /** What the worker does after one job: take the next, or end with a reason. */
 type NextStep =
     | { readonly action: "take-next-job" }
@@ -103,6 +112,14 @@ type JobLogContext = {
  * database answers. If the lease thread dies, this thread renews instead,
  * and a job blocking it can then lose its lease.
  *
+ * Each stretch of a job runs under a deadline the lease thread enforces:
+ * the attempt its timeout, the `failed()` hook its own limit, each
+ * settlement one lease (which {@link settleRetrying} gives up within), and
+ * the wait for code that outlived its attempt {@link UNSETTLED_WORK_GRACE_MS}.
+ * This thread moves the deadline on as each stretch ends, so a deadline is
+ * missed only while this thread is blocked, or waiting on a statement that
+ * has hung, and the process is then killed.
+ *
  * It also queues its share of the schedule (`ScheduleRunner`), from the
  * moment it is ready until it is told to stop, and serves the framework's
  * own queue beside the ones it was started for.
@@ -118,7 +135,9 @@ export class QueueWorker
 
     /**
      * How long a job's code may run on after its attempt ended, by a timeout
-     * or a drain, before the worker exits for recycling.
+     * or a drain, before the worker exits for recycling. The wait runs
+     * under a deadline of the same length, so code that blocks this thread
+     * meanwhile gets the process killed.
      */
     public static readonly UNSETTLED_WORK_GRACE_MS: number = 10_000;
 
@@ -458,24 +477,37 @@ export class QueueWorker
             this.reportReclaim(reservation, request, logContext);
         }
 
-        return await this.leaseKeeper.keepWhile(lease, jobName, envelope.timeoutMs, async () =>
+        // The first deadline is a settlement's, since a runOnce job claims
+        // its start through the queue before its attempt begins.
+        const heldJobRun = await this.leaseKeeper.keepWhile(lease, jobName, this.settlementDeadline(), async () =>
             await this.runJobHoldingLease(reservation, request, controller, logContext)
         );
+
+        if (heldJobRun.outcome === "not-started")
+        {
+            return { action: "take-next-job" };
+        }
+
+        return await this.nextStepAfterJob(lease, heldJobRun.result, logContext);
     }
 
-    /** Runs the job and settles it, while {@link handleReservation} keeps its lease. */
+    /**
+     * Runs the job and settles it, while {@link handleReservation} keeps its
+     * lease, moving the lease thread's deadline from the attempt's to the
+     * settlement's as the attempt ends.
+     */
     private async runJobHoldingLease(
         reservation: JobReservation,
         request: JobAttemptRequest,
         controller: AbortController,
         logContext: JobLogContext
-    ): Promise<NextStep>
+    ): Promise<HeldJobRun>
     {
         const { lease, envelope } = reservation;
 
         if (envelope.runOnce && await this.claimStartOf(lease, logContext) === false)
         {
-            return { action: "take-next-job" };
+            return { outcome: "not-started" };
         }
 
         const runningAttempt: RunningAttempt = {
@@ -487,14 +519,16 @@ export class QueueWorker
 
         this.runningAttempt = runningAttempt;
         this.beginDrainOfRunningAttempt();
+        this.leaseKeeper.replaceDeadline(lease, QueueWorker.attemptDeadlineOf(request));
         this.channel().debug(`Job '${logContext.job}' started.`, logContext);
 
         const result = await this.dependencies.jobKernel.runAttempt(request);
 
         this.endRunningAttempt(runningAttempt);
+        this.leaseKeeper.replaceDeadline(lease, this.settlementDeadline());
         await this.settleResult(reservation, request, result, runningAttempt.abortCause, logContext);
 
-        return await this.nextStepAfterJob(result, logContext);
+        return { outcome: "settled", result: result };
     }
 
     /**
@@ -568,7 +602,25 @@ export class QueueWorker
             }
             case "retry":
             {
-                const availableAt = Clock.now().plus(result.delay);
+                const now = Clock.now();
+                const retryWaitMs = result.delay.toMilliseconds();
+
+                // The backoff was judged at the push, but a handler's
+                // JobOutcome.retry() can name any wait.
+                if (QueueValueDomain.endsByLatestStorableTime(now.toEpochMilliseconds(), retryWaitMs) === false)
+                {
+                    this.channel().warn(
+                        `Job '${logContext.job}' cannot be retried: its wait of ${retryWaitMs} ms before the retry ` +
+                        "would end after the year 9999, the latest time the queue can store, so the job fails instead.",
+                        logContext
+                    );
+                    
+                    await this.failJob(request, lease, result.error, result.durationMs, logContext);
+
+                    return;
+                }
+
+                const availableAt = now.plus(result.delay);
                 const settlement = await this.settleRetrying(lease, logContext, async () =>
                     await driver.release(lease, {
                         availableAt: availableAt,
@@ -587,24 +639,7 @@ export class QueueWorker
             }
             case "failed":
             {
-                const hookRun = await this.runFailedHookHoldingLease(request, lease, result.error, logContext);
-
-                if (hookRun !== "ran")
-                {
-                    return;
-                }
-
-                const settlement = await this.settleRetrying(lease, logContext, async () =>
-                    await driver.fail(lease, this.failureRecordOf(JobFailureKind.Failed, result.error))
-                );
-
-                this.reportSettlement(
-                    settlement,
-                    `Job '${logContext.job}' failed and will not be retried. It is recorded as a failed job, which ` +
-                    "`queue:failed` lists.",
-                    "info",
-                    { ...logContext, durationMs: result.durationMs }
-                );
+                await this.failJob(request, lease, result.error, result.durationMs, logContext);
 
                 return;
             }
@@ -626,6 +661,39 @@ export class QueueWorker
                 return;
             }
         }
+    }
+
+    /**
+     * A final failure: the job's `failed()` hook, then the job moved to the
+     * failed jobs table, both only while the job is still reserved by this
+     * worker (see {@link runFailedHookHoldingLease}).
+     */
+    private async failJob(
+        request: JobAttemptRequest,
+        lease: JobLease,
+        error: unknown,
+        durationMs: number,
+        logContext: JobLogContext
+    ): Promise<void>
+    {
+        const hookRun = await this.runFailedHookHoldingLease(request, lease, error, logContext);
+
+        if (hookRun !== "ran")
+        {
+            return;
+        }
+
+        const settlement = await this.settleRetrying(lease, logContext, async () =>
+            await this.dependencies.driver.fail(lease, this.failureRecordOf(JobFailureKind.Failed, error))
+        );
+
+        this.reportSettlement(
+            settlement,
+            `Job '${logContext.job}' failed and will not be retried. It is recorded as a failed job, which ` +
+            "`queue:failed` lists.",
+            "info",
+            { ...logContext, durationMs: durationMs }
+        );
     }
 
     /**
@@ -687,14 +755,27 @@ export class QueueWorker
     /**
      * A job whose code kept running after its attempt ended may still be
      * changing things, so the worker waits a while for it and then exits
-     * rather than let it linger beside the next job.
+     * rather than let it linger beside the next job. The job has settled by
+     * then, so its lease is no longer kept, but the wait still runs under a
+     * deadline, in case that code blocks this thread.
      */
-    private async nextStepAfterJob(result: JobAttemptResult, logContext: JobLogContext): Promise<NextStep>
+    private async nextStepAfterJob(lease: JobLease, result: JobAttemptResult, logContext: JobLogContext): Promise<NextStep>
     {
         const unsettledWork = result.outcome === "finished" ? null : result.unsettledWork;
 
-        if (unsettledWork !== null
-            && await PromiseSettlement.settledWithin(unsettledWork, QueueWorker.UNSETTLED_WORK_GRACE_MS) === false)
+        if (unsettledWork === null)
+        {
+            return { action: "take-next-job" };
+        }
+
+        const hasSettled = await this.leaseKeeper.runUnderDeadline(
+            lease,
+            logContext.job,
+            { phase: "unsettled-work", inMs: QueueWorker.UNSETTLED_WORK_GRACE_MS },
+            async () => await PromiseSettlement.settledWithin(unsettledWork, QueueWorker.UNSETTLED_WORK_GRACE_MS)
+        );
+
+        if (hasSettled === false)
         {
             this.channel().warn(
                 `Job '${logContext.job}' kept running ${QueueWorker.UNSETTLED_WORK_GRACE_MS}ms after its attempt ` +
@@ -726,7 +807,7 @@ export class QueueWorker
     {
         const failureKind = reason === "run-once-reclaims-used" ? JobFailureKind.Failed : JobFailureKind.OutcomeUnknown;
 
-        await this.leaseKeeper.keepWhile(lease, jobName, null, async () =>
+        await this.leaseKeeper.keepWhile(lease, jobName, this.settlementDeadline(), async () =>
             await this.failAsWorkerLost(request, lease, reason, failureKind, logContext)
         );
     }
@@ -810,7 +891,8 @@ export class QueueWorker
      * then runs the hook again if it fails the job rather than running it.
      *
      * The hook runs under a deadline of its own: the job's timeout, or
-     * `DEFAULT_FAILED_HOOK_TIMEOUT_MS` when the job has none.
+     * `DEFAULT_FAILED_HOOK_TIMEOUT_MS` when the job has none. Once it
+     * returns, the settlement that records the failure gets its own.
      */
     private async runFailedHookHoldingLease(
         request: JobAttemptRequest,
@@ -840,11 +922,28 @@ export class QueueWorker
             return "lease-lost";
         }
 
-        this.leaseKeeper.replaceDeadline(lease, request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS);
+        this.leaseKeeper.replaceDeadline(lease, {
+            phase: "failed-hook",
+            inMs: request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS,
+        });
 
         await this.dependencies.jobKernel.runFailedHook(request, error);
 
+        this.leaseKeeper.replaceDeadline(lease, this.settlementDeadline());
+
         return "ran";
+    }
+
+    /** The attempt runs under its timeout, or under no deadline when the job has none. */
+    private static attemptDeadlineOf(request: JobAttemptRequest): ThreadDeadline | null
+    {
+        return request.timeoutMs === null ? null : { phase: "attempt", inMs: request.timeoutMs };
+    }
+
+    /** One settlement: {@link settleRetrying} gives up within one lease. */
+    private settlementDeadline(): ThreadDeadline
+    {
+        return { phase: "settlement", inMs: this.dependencies.settings.leaseMs };
     }
 
     /** One fenced renewal: `lease-lost` when the job is no longer reserved by this worker. */

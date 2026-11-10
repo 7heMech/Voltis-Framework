@@ -35,13 +35,7 @@ export class QueueLaunchReportRenderer
             case "entry-missing":
                 return this.failureRenderer.renderEntryMissing(report.attemptedPath, distRequested);
             case "start-failed":
-                this.io.error(
-                    report.exitCode !== null
-                        ? `The queue workers could not start (the supervisor exited with code ${report.exitCode}) — ` +
-                            "nothing is left running."
-                        : "The queue workers could not start — nothing is left running."
-                );
-                this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
+                this.renderStartFailed(report);
 
                 return ExitCode.Failure;
             case "readiness-timed-out":
@@ -65,6 +59,29 @@ export class QueueLaunchReportRenderer
         this.io.commandHint(["bun voltis queue:status", "bun voltis queue:stop"], { lead: "Manage them with" });
 
         return ExitCode.Success;
+    }
+
+    private renderStartFailed(report: Extract<QueueLaunchReport, { outcome: "start-failed" }>): void
+    {
+        const exitPart = report.exitCode !== null ? ` (the supervisor exited with code ${report.exitCode})` : "";
+
+        if (report.survivingWorkerPids.length === 0)
+        {
+            this.io.error(`The queue workers could not start${exitPart} — nothing is left running.`);
+        }
+        else
+        {
+            this.io.error(
+                `The queue workers could not start${exitPart}, and ${report.survivingWorkerPids.length} of the ` +
+                `workers the supervisor started could not be stopped: pid ${report.survivingWorkerPids.join(", pid ")}.`
+            );
+            this.io.commandHint(
+                report.survivingWorkerPids.map((pid) => `ps -p ${pid}`),
+                { lead: "Inspect them with" }
+            );
+        }
+
+        this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
     }
 
     private renderReadinessTimedOut(report: Extract<QueueLaunchReport, { outcome: "readiness-timed-out" }>): number

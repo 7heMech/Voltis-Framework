@@ -27,6 +27,20 @@ export class QueueValueDomain
     public static readonly MAXIMUM_TIMER_WINDOW_MS: number = PromiseSettlement.MAX_WINDOW_MS;
 
     /**
+     * The furthest from 1970 a JavaScript date can hold, in milliseconds
+     * either way. A time read back from a row is judged against it.
+     */
+    public static readonly MAXIMUM_EPOCH_MS: number = 8_640_000_000_000_000;
+
+    /**
+     * The latest time the queue can store: the last millisecond of the year
+     * 9999. A later time is written with an expanded year (`+010000-…`),
+     * which Postgres reads as a time zone offset and refuses, so no wait may
+     * end after it, under any driver.
+     */
+    public static readonly LATEST_STORABLE_EPOCH_MS: number = 253_402_300_799_999;
+
+    /**
      * The queue the framework keeps for its own jobs. Every worker serves
      * it, whatever queues it was started for, and nothing an application
      * supplies may name it.
@@ -93,6 +107,15 @@ export class QueueValueDomain
         requirement: "must be LeaseLost.Retry or LeaseLost.Fail.",
         accepts: QueueValueDomain.isOnLeaseLost,
     };
+
+    /**
+     * Whether a wait of `waitMs`, starting at `fromEpochMs`, ends by
+     * {@link LATEST_STORABLE_EPOCH_MS}, so the time it ends can be stored.
+     */
+    public static endsByLatestStorableTime(fromEpochMs: number, waitMs: number): boolean
+    {
+        return fromEpochMs + waitMs <= QueueValueDomain.LATEST_STORABLE_EPOCH_MS;
+    }
 
     /**
      * A `Duration`'s length in whole milliseconds, or `null` when `value` is
