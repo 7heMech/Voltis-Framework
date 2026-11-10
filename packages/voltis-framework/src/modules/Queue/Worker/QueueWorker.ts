@@ -113,9 +113,11 @@ type JobLogContext = {
  * and a job blocking it can then lose its lease.
  *
  * Each stretch of a job runs under a deadline the lease thread enforces:
- * the attempt its timeout, the `failed()` hook its own limit, each
- * settlement one lease (which {@link settleRetrying} gives up within), and
- * the wait for code that outlived its attempt {@link UNSETTLED_WORK_GRACE_MS}.
+ * the attempt the job's timeout; the `failed()` hook the job's timeout as
+ * well, or `JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS` (60 seconds) for a
+ * job with no timeout; each settlement one lease (which
+ * {@link settleRetrying} gives up within); and the wait for code that
+ * outlived its attempt {@link UNSETTLED_WORK_GRACE_MS}.
  * This thread moves the deadline on as each stretch ends, so a deadline is
  * missed only while this thread is blocked, or waiting on a statement that
  * has hung, and the process is then killed.

@@ -57,9 +57,10 @@ type LeaseFreeDeadline = DeadlineSubject & ArmedDeadline;
  * running a second copy of the app inside the thread.
  *
  * The worker gives each stretch of a job a deadline: its attempt the job's
- * timeout, its `failed()` hook the hook's limit, settling it one lease,
- * and the wait for code that kept running after its attempt ended a grace
- * period of its own. A free main thread moves on from each before its
+ * timeout; its `failed()` hook the job's timeout as well, or 60 seconds
+ * for a job with no timeout (`JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS`);
+ * settling it one lease; and the wait for code that kept running after its
+ * attempt ended a grace period of its own. A free main thread moves on from each before its
  * deadline, and gives the next stretch its own. Past a deadline plus
  * {@link DEADLINE_GRACE_MS}, the main thread is taken to be blocked (or
  * stuck on a statement that has hung): this thread then kills its own
@@ -80,8 +81,8 @@ export class LeaseThread
     /**
      * How far past a deadline the thread waits before killing the process.
      * A free main thread moves on from a stretch by its deadline: the
-     * timeout, the hook's limit and the wait each end on a timer of the main
-     * thread's own, and a settlement gives up between its tries. So a main
+     * attempt's timeout, the `failed()` hook's and the wait each end on a
+     * timer of the main thread's own, and a settlement gives up between its tries. So a main
      * thread still in the stretch at the end of this is blocked, or waiting
      * on a database statement that has hung, and either way the process is
      * killed.

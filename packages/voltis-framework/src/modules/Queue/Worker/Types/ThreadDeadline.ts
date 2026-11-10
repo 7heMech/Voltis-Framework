@@ -4,7 +4,9 @@
  * main thread did not finish:
  *
  * - `attempt`: the job's attempt, bounded by its timeout.
- * - `failed-hook`: the job's `failed()` hook, bounded by its own limit.
+ * - `failed-hook`: the job's `failed()` hook, bounded by the job's timeout,
+ *   or by `JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS` (60 seconds) for a job
+ *   with no timeout.
  * - `settlement`: recording the job's outcome in the queue, which the
  *   worker gives up on within one lease.
  * - `unsettled-work`: the wait for a job's code that kept running after
