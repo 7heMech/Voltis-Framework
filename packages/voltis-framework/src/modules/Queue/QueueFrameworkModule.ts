@@ -3,10 +3,12 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { Events } from "@voltis/modules/Events/Events";
+import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import { JobKernel } from "@voltis/modules/Job/JobKernel";
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
+import { PruneFinishedJobsJob } from "@voltis/modules/Queue/FrameworkJobs/PruneFinishedJobsJob";
 import { setGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
 import { QueueConfigValidator } from "@voltis/modules/Queue/Internal/QueueConfigValidator";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
@@ -30,7 +32,9 @@ const REQUIRED_QUEUE_CONFIG_KEYS: readonly string[] = [
  *                   `QueueManager`, publishes it on the `Queue` facade's slot,
  *                   registers it on the container, and connects it to the
  *                   event dispatcher, which queues each delivery to a
- *                   queued listener through it.
+ *                   queued listener through it. It also registers the
+ *                   framework's own jobs and declares their schedules: the
+ *                   prune of finished jobs, hourly.
  *
  *   - `boot()`      connects the job runtime, built with the job kernel's
  *                   exception handlers, and checks the default connection's
@@ -63,10 +67,13 @@ export class QueueFrameworkModule extends FrameworkModule
 
         // Built here, not in a field: one module instance serves every boot
         // in the process, and each boot gets a manager of its own.
-        const manager = new QueueManager(
-            QueueSettings.fromConfig(queueConfig, config.get<string>("app.environment") === "production"),
-            container
+        const settings = QueueSettings.fromConfig(
+            queueConfig,
+            config.get<string>("app.environment") === "production",
+            config.get<string>("app.timezone") ?? null
         );
+        const frameworkJobs = new FrameworkJobRegistry();
+        const manager = new QueueManager(settings, container, frameworkJobs);
 
         setGlobalQueueManager(manager);
 
@@ -78,6 +85,10 @@ export class QueueFrameworkModule extends FrameworkModule
             manager,
             "QueueManager"
         );
+
+        container.registerFrameworkSingleton(FrameworkJobRegistry, frameworkJobs, "FrameworkJobRegistry");
+
+        QueueFrameworkModule.registerPruneJob(container, frameworkJobs, manager, settings, queueConfig);
 
         // The Events module registered before this one, so its facade is
         // bound here, and every events() hook runs after this, so a queued
@@ -110,6 +121,7 @@ export class QueueFrameworkModule extends FrameworkModule
         manager.connectJobKernel(new JobKernel({
             serviceContainer: container,
             exceptionHandlers: application.jobExceptionHandlerMappings,
+            frameworkJobs: await container.resolve(FrameworkJobRegistry),
         }));
 
         await QueueFrameworkModule.requireDatabaseOfDefaultConnection(container);
@@ -125,6 +137,52 @@ export class QueueFrameworkModule extends FrameworkModule
         const manager = await container.resolve(QueueManager);
 
         manager.close();
+    }
+
+    /**
+     * The framework's own prune of finished jobs: built by its factory, found
+     * again on a worker by the key it is registered under, and scheduled
+     * hourly on each database queue connection while finished jobs are
+     * kept. It needs no payload: the connection it is queued on is the one
+     * it prunes. An hour is the same in every zone, so the entry names UTC rather
+     * than depend on the application's own.
+     */
+    private static registerPruneJob(
+        container: ServiceContainer,
+        frameworkJobs: FrameworkJobRegistry,
+        manager: QueueManager,
+        settings: QueueSettings,
+        queueConfig: QueueConfigShape
+    ): void
+    {
+        // The container only uses this class as a lookup token and never
+        // calls `new` on it; the cast bridges the strict variance on the
+        // constructor signature.
+        container.registerFrameworkTransientFactory(
+            PruneFinishedJobsJob as unknown as ServiceConstructor<PruneFinishedJobsJob>,
+            () => new PruneFinishedJobsJob(manager, settings),
+            "PruneFinishedJobsJob"
+        );
+        
+        frameworkJobs.register(container, PruneFinishedJobsJob, "PruneFinishedJobsJob");
+
+        if (settings.keepsFinishedJobs === false)
+        {
+            return;
+        }
+
+        const schedule = manager.frameworkSchedule("The Queue framework module");
+
+        for (const [connectionName, entry] of Object.entries(queueConfig.connections))
+        {
+            if (entry.driver === "database")
+            {
+                schedule
+                    .job(PruneFinishedJobsJob, null, { connection: connectionName })
+                    .hourly()
+                    .timezone("UTC");
+            }
+        }
     }
 
     /**

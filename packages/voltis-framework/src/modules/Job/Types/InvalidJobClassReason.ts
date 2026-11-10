@@ -13,6 +13,8 @@
  * - `unscanned`: it is not in a file under `modules/` or `shared/`.
  * - `unreadable-handle-parameters`: its `handle()` is inherited and takes
  *   parameters, which the container only reads off a class's own methods.
+ * - `not-a-framework-job`: framework code queued or scheduled it as one of
+ *   the framework's own jobs, and it is not registered as one.
  */
 export type InvalidJobClassReason =
     | "not-a-job"
@@ -22,4 +24,5 @@ export type InvalidJobClassReason =
     | "ambiguous"
     | "unexported"
     | "unscanned"
-    | "unreadable-handle-parameters";
+    | "unreadable-handle-parameters"
+    | "not-a-framework-job";

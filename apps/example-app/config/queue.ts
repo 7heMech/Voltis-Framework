@@ -28,6 +28,7 @@ export const queueConfig: QueueConfigShape = {
     },
 
     // The queue a job goes on when neither the call nor its class names one.
+    // Any name but 'voltis', the queue the framework keeps for its own jobs.
     defaultQueue: 'default',
 
     /**
@@ -66,7 +67,8 @@ export const queueConfig: QueueConfigShape = {
 
     /**
      * Whether a finished job leaves a row in the finished jobs table, and for
-     * how long. Workers remove older rows by themselves.
+     * how long. The framework's own job removes older rows, once an hour: any
+     * worker of the connection runs it, whatever queues it was started for.
      */
     finishedJobs: {
         enabled: true,

@@ -5,7 +5,8 @@ import type { QueueConfigShape, QueueConnectionConfig } from "@voltis/modules/Qu
 
 /**
  * The validated `queue.*` tree, with every optional setting filled from the
- * named defaults below, and whether the app runs in production. The shipped
+ * named defaults below, with whether the app runs in production and its
+ * default time zone. The shipped
  * `config/queue.ts` writes each default out, so an app sees every setting it
  * can change.
  *
@@ -41,10 +42,21 @@ export class QueueSettings
         public readonly drainTimeoutMs: number,
         public readonly keepsFinishedJobs: boolean,
         public readonly finishedJobRetentionMs: number,
-        public readonly isProductionEnvironment: boolean
+        public readonly isProductionEnvironment: boolean,
+
+        /**
+         * The application's `app.timezone`, which a schedule entry is read
+         * in when it names no zone of its own, or `null` when the
+         * application declares none.
+         */
+        public readonly appTimeZone: string | null
     ) {}
 
-    public static fromConfig(queueConfig: QueueConfigShape, isProductionEnvironment: boolean): QueueSettings
+    public static fromConfig(
+        queueConfig: QueueConfigShape,
+        isProductionEnvironment: boolean,
+        appTimeZone: string | null
+    ): QueueSettings
     {
         const configuredTimeout = queueConfig.jobs?.timeout;
         const worker = queueConfig.worker;
@@ -65,7 +77,8 @@ export class QueueSettings
             worker?.drainTimeout?.toMilliseconds() ?? QueueSettings.DEFAULT_DRAIN_TIMEOUT_MS,
             finishedJobs?.enabled ?? true,
             finishedJobs?.retention?.toMilliseconds() ?? QueueSettings.DEFAULT_FINISHED_JOB_RETENTION_MS,
-            isProductionEnvironment
+            isProductionEnvironment,
+            appTimeZone
         );
     }
 

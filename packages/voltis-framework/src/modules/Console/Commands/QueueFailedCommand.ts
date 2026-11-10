@@ -3,7 +3,6 @@ import type { Input } from "@voltis/modules/Console/Input/Input";
 import { QueueHistoryCommand } from "@voltis/modules/Console/QueueControl/QueueHistoryCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 import type { FailedJobRow } from "@voltis/modules/Queue/Types/FailedJobRow";
 
@@ -85,7 +84,7 @@ export class QueueFailedCommand extends QueueHistoryCommand
 
         return [
             this.io.sanitise(failedJob.id),
-            this.io.sanitise(JobProtocol.jobNameOf(failedJob.job)),
+            this.describeJob(failedJob.job, failedJob.kind),
             this.io.sanitise(failedJob.queue),
             failedJob.runOnce ? `${failedJob.attempts} (runs once)` : String(failedJob.attempts),
             outcome,

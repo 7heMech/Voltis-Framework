@@ -1,6 +1,6 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { Instant } from "@voltis/modules/DateTime/Instant";
 import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
 import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
@@ -9,6 +9,7 @@ import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Data
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 import type { FailedJobRow, JobRetryReport } from "@voltis/modules/Queue/Types/FailedJobRow";
 import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "@voltis/modules/Queue/Types/QueueStatsSnapshot";
+import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRunRecord";
 
 /**
  * What became of a connection's jobs, read from the write side, since an
@@ -24,6 +25,12 @@ export class DatabaseJobHistory
 
     /** How many held jobs a snapshot lists, of each kind. */
     private static readonly MAXIMUM_LISTED_HELD_JOBS: number = 100;
+
+    /** How many finished jobs one statement of a prune removes. */
+    public static readonly PRUNE_BATCH_SIZE: number = 5000;
+
+    /** The furthest from 1970 a JavaScript date can hold, in milliseconds either way. */
+    private static readonly MAXIMUM_DATE_EPOCH_MS: number = 8_640_000_000_000_000;
 
     /** A malformed id is one that holds no job, not a failed statement. */
     private static readonly UUID_PATTERN: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -48,6 +55,7 @@ export class DatabaseJobHistory
         const selected = this.connection.write.from(failed).select(
             failed.id,
             failed.queue,
+            failed.kind,
             failed.job,
             failed.attempts,
             failed.runOnce,
@@ -98,12 +106,117 @@ export class DatabaseJobHistory
         };
     }
 
-    /** Removes the history of jobs finished before `before`. */
-    public async prune(before: Instant): Promise<number>
+    /**
+     * Removes the history of jobs finished before `before`, oldest first,
+     * and answers how many it removed.
+     *
+     * It deletes in chunks of {@link PRUNE_BATCH_SIZE}, each a statement of
+     * its own outside any transaction, until a chunk comes back short. So
+     * the first prune after `finishedJobs` is turned on, or its retention
+     * shortened, never holds its locks for one very large delete, and a
+     * prune that stops partway leaves a smaller backlog for the next one,
+     * never half a transaction. When fewer rows are due than one chunk
+     * holds, that is one statement. `shouldStop` is asked between chunks.
+     */
+    public async prune(before: Instant, shouldStop: () => boolean): Promise<number>
     {
         const finished = this.tables.finished;
+        let prunedCount = 0;
 
-        return await this.connection.delete(finished).where(finished.finishedAt.lt(before)).execute();
+        while (true)
+        {
+            const dueIds = this.connection.from(finished)
+                .select(finished.id)
+                .where(finished.finishedAt.lt(before))
+                .orderBy(finished.finishedAt.asc())
+                .limit(DatabaseJobHistory.PRUNE_BATCH_SIZE)
+                .single();
+            const chunkCount = await this.connection.delete(finished).where(finished.id.in(dueIds)).execute();
+
+            prunedCount += chunkCount;
+
+            if (chunkCount < DatabaseJobHistory.PRUNE_BATCH_SIZE || shouldStop())
+            {
+                return prunedCount;
+            }
+        }
+    }
+
+    /**
+     * How long ago the oldest finished job finished, or `null` when none is
+     * kept. One read of the index on the time, and a time that is not finite
+     * is passed over, since no age can be worked out from it.
+     */
+    public async oldestFinishedJobAgeMs(): Promise<number | null>
+    {
+        const finishedTable = QueueSchemaSql.quoteIdentifier(this.names.finished);
+        const rows = await this.connection.write.select<{ ageMs: string | null }>(
+            `select round(extract(epoch from ($1::timestamptz - finished_at)) * 1000)::bigint::text as "ageMs"
+            from ${finishedTable}
+            where isfinite(finished_at)
+            order by finished_at
+            limit 1`,
+            [Clock.now()]
+        );
+        const ageMs = rows[0]?.ageMs ?? null;
+
+        // An age past what a number holds exactly is still an age: only its
+        // last digits are lost, and it is compared and shown, never stored.
+        return ageMs === null ? null : Number(ageMs);
+    }
+
+    /**
+     * What is recorded of each of `taskKeys`' runs, one answer per key: the
+     * time the last run a worker queued was due, that no worker has seen the
+     * entry yet, or that its recorded time is one no date can hold.
+     */
+    public async scheduledRunRecords(taskKeys: readonly string[]): Promise<ReadonlyMap<string, ScheduledRunRecord>>
+    {
+        const records = new Map<string, ScheduledRunRecord>(taskKeys.map((taskKey) => [taskKey, { state: "none" }]));
+
+        if (taskKeys.length === 0)
+        {
+            return records;
+        }
+
+        const schedulesTable = QueueSchemaSql.quoteIdentifier(this.names.schedules);
+        const rows = await this.connection.write.select<{ task: string; lastRunDueAtMs: string | null }>(
+            `select task,
+                case when isfinite(last_run_due_at)
+                    then round(extract(epoch from last_run_due_at) * 1000)::bigint::text
+                end as "lastRunDueAtMs"
+            from ${schedulesTable}
+            where task = any($1::text[])`,
+            [taskKeys]
+        );
+
+        for (const row of rows)
+        {
+            if (records.has(row.task))
+            {
+                records.set(row.task, DatabaseJobHistory.recordOf(row.lastRunDueAtMs));
+            }
+        }
+
+        return records;
+    }
+
+    /**
+     * A recorded time comes from a row, so it is judged: one that is not
+     * finite, or past what a date can hold, is unreadable rather than a time
+     * that would fail when it is shown.
+     */
+    private static recordOf(lastRunDueAtMs: string | null): ScheduledRunRecord
+    {
+        const epochMilliseconds = lastRunDueAtMs === null ? Number.NaN : Number(lastRunDueAtMs);
+
+        if (Number.isSafeInteger(epochMilliseconds) === false
+            || Math.abs(epochMilliseconds) > DatabaseJobHistory.MAXIMUM_DATE_EPOCH_MS)
+        {
+            return { state: "unreadable" };
+        }
+
+        return { state: "recorded", lastRunDueAt: Instant.fromEpochMilliseconds(epochMilliseconds) };
     }
 
     public async stats(): Promise<QueueStatsSnapshot>
@@ -219,12 +332,13 @@ export class DatabaseJobHistory
         const rows = await this.connection.write.select<{
             id: string;
             queue: string;
+            kind: string;
             job: string;
             attempts: number;
             reserved_by: string;
             heldForMs: string | null;
         }>(
-            `select id, queue, job, attempts, reserved_by,
+            `select id, queue, kind, job, attempts, reserved_by,
                 case when isfinite(reserved_at)
                     then round(extract(epoch from ($1::timestamptz - reserved_at)) * 1000)::bigint::text
                 end as "heldForMs"
@@ -238,6 +352,7 @@ export class DatabaseJobHistory
         return rows.map((row) => ({
             id: row.id,
             queue: row.queue,
+            kind: row.kind,
             job: row.job,
             attempts: row.attempts,
             workerId: row.reserved_by,

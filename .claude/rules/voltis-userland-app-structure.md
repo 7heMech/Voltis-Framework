@@ -54,7 +54,7 @@ shared/
     Facades/            ← app-wide slot-backed static facades (optional, create:facade --shared)
     Exceptions/         ← global userland exception handlers (optional)
       <Name>ExceptionHandler.ts
-  SharedModule.ts     ← entry point for the shared module (auto-discovered alongside feature modules); its register() binds the app-wide contracts
+  SharedModule.ts     ← entry point for the shared module (auto-discovered alongside feature modules); its register() binds the app-wide contracts, and its schedule() declares the scheduled jobs no one module owns
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
 storage/
@@ -151,6 +151,8 @@ Interface → Infrastructure             (the tier-1 path only: a table reposito
 - **An event carries ids and plain values.** An event with listeners that holds an object the ORM handed out — a row, an entity built inside a request, a document or collection read off one — is refused with `EventPayloadError`, at the dispatch, or before the commit that releases or declares it sends any SQL. An event a queued listener hears travels as plain data, so a value object, a `Map` or a `Set` in it is refused too (`JobPayloadError`)
 - **A queued listener is a `Listener` declaring `queued = true`**, registered with `events.listen()` as any listener is. Its turn queues one delivery, which a queue worker runs in a scope of its own, with the options its statics declare (`queue`, `connection`, `delay`, `maxAttempts`, `timeout`, `backoff`) over `config/queue.ts`. It hears application events only — one registered for a domain event fails the boot — and has no `failed()` hook
 - A module wires its reactions to events in its own `events()` hook, never in `config/*.ts`
+- **A module declares the jobs it runs on a timetable in its own `schedule()` hook**: `schedule.job(SyncCalendarJob).everyFiveMinutes()`, or `.dailyAt("09:00").timezone("Europe/London")`, or `.cron(...)`. `job()` takes what a `queue()` call takes, so the same job with another payload is another entry. An entry is read in the zone it names, or in `app.timezone`, and everything about it is checked at boot. A queue worker queues each run as it comes due, one worker per run however many there are, and a run that came due while no worker was running is queued once when one next starts. A schedule that belongs to no one module goes in `SharedModule`'s hook, with its job in `shared/Application/Jobs/`: the `JobKernel` file declares exception handlers, never schedules
+- **`voltis` is not a queue name an app can use.** It is the queue the framework keeps for its own jobs, such as the hourly prune of finished jobs. Every worker serves it, whatever `--queue` it was started with, and it is refused on a job, a queued listener, a call, `defaultQueue` and `--queue`
 
 ## Module entry point
 
@@ -162,7 +164,7 @@ Two locations are scanned:
 
 **A feature module's `register()` holds its explicit container registrations, and binds no contract itself.** Voltis builds a type dependency map from the TypeScript AST at boot time, and a concrete class auto-resolves from it, transient, with no registration. A module's `register()` hands its service providers to `this.registerServiceProviders(container, [...])` — each provider's `register()` binds the module's Application contracts to their Infrastructure classes, by the interface's name, since Voltis cannot pick an implementation for an interface — and registers a concrete only to give it another lifetime: a facade's backing service as `container.singleton(...)` or `container.requestScoped(...)` (`CalendarModule`). `boot()` calls `this.bootServiceProviders(container)`. The shared module, which has no provider, binds an app-wide contract in its own `register()`.
 
-Boot sequence: `register()` on ALL modules → `events()` on ALL modules → `boot()` on ALL modules → server accepts requests. Modules run each hook in the order of their file paths, by code unit, in development and in a build alike.
+Boot sequence: `register()` on ALL modules → `events()` on ALL modules → `schedule()` on ALL modules → `boot()` on ALL modules → server accepts requests. Modules run each hook in the order of their file paths, by code unit, in development and in a build alike.
 
 ## Controller pattern
 

@@ -1,6 +1,7 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import type { FragmentInterpolation } from "@voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
+import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { StandaloneConnectionTarget } from "@voltis/modules/Database/Types/StandaloneConnectionTarget";
@@ -26,8 +27,10 @@ import type {
     StartClaim,
 } from "@voltis/modules/Queue/Types/JobSettlement";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
 import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
 import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
+import type { ScheduleBeginning, ScheduledRunPush } from "@voltis/modules/Queue/Types/ScheduledRunPush";
 
 /**
  * Keeps a connection's jobs in Postgres. A push is an ordinary insert, so it
@@ -275,6 +278,84 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
         );
 
         return DatabaseQueueDriver.settlementOf(droppedCount);
+    }
+
+    public async beginSchedule(claim: ScheduledRunClaim): Promise<ScheduleBeginning>
+    {
+        const schedules = this.tables.schedules;
+        const begunCount = await this.translatingMissingTableError(async () =>
+            await this.connection.insert(schedules)
+                .values({ task: claim.taskKey, job: claim.jobKey, lastRunDueAt: claim.dueAt })
+                .onConflict(schedules.task)
+                .doNothing()
+                .execute()
+        );
+
+        return begunCount === 1 ? "begun" : "already-known";
+    }
+
+    /**
+     * One statement: the claim heads it, and the job is inserted from the
+     * row the claim hands back, so there is a job exactly when the claim
+     * succeeded. The claim is an upsert that only moves the entry's last
+     * run forwards, which is what lets one of several workers win a run,
+     * and lets none win a run older than the last one queued.
+     *
+     * The payload and the backoff are bound as JSON text and cast, since a
+     * value bound into a select list is not typed by a column as a row's
+     * value is. A job with no payload keeps SQL NULL, as a push stores it.
+     */
+    public async pushForScheduledRun(claim: ScheduledRunClaim, envelope: QueuedJobEnvelope): Promise<ScheduledRunPush>
+    {
+        const { jobs, schedules } = this.tables;
+        const payloadText = envelope.payload === null ? null : JSON.stringify(envelope.payload);
+        const claimed = this.connection.insert(schedules)
+            .values({ task: claim.taskKey, job: claim.jobKey, lastRunDueAt: claim.dueAt })
+            .onConflict(schedules.task)
+            .doUpdate({
+                set: { job: excluded(schedules.job), lastRunDueAt: excluded(schedules.lastRunDueAt) },
+                where: schedules.lastRunDueAt.lt(excluded(schedules.lastRunDueAt)),
+            })
+            .returning(schedules.task)
+            .as("claimed");
+
+        const queuedCount = await this.translatingMissingTableError(async () =>
+            await this.connection.with(claimed)
+                .insert(jobs)
+                .columns(
+                    jobs.id,
+                    jobs.queue,
+                    jobs.kind,
+                    jobs.job,
+                    jobs.payload,
+                    jobs.attempts,
+                    jobs.maxAttempts,
+                    jobs.timeoutMs,
+                    jobs.backoff,
+                    jobs.onLeaseLost,
+                    jobs.runOnce,
+                    jobs.availableAt,
+                    jobs.createdAt
+                )
+                .from(this.connection.from(claimed).select(
+                    sql<string>`${envelope.id}::uuid`.as("id"),
+                    sql<string>`${envelope.queue}::text`.as("queue"),
+                    sql<string>`${envelope.kind}::text`.as("kind"),
+                    sql<string>`${envelope.job}::text`.as("job"),
+                    sql<unknown>`${payloadText}::jsonb`.as("payload"),
+                    sql<number>`${envelope.attempts}::integer`.as("attempts"),
+                    sql<number>`${envelope.maxAttempts}::integer`.as("maxAttempts"),
+                    sql<number | null>`${envelope.timeoutMs}::integer`.as("timeoutMs"),
+                    sql<unknown>`${JSON.stringify(envelope.backoff)}::jsonb`.as("backoff"),
+                    sql<string>`${envelope.onLeaseLost}::text`.as("onLeaseLost"),
+                    sql<boolean>`${envelope.runOnce}::boolean`.as("runOnce"),
+                    sql<Instant>`${envelope.availableAt}::timestamptz`.as("availableAt"),
+                    sql<Instant>`${envelope.createdAt}::timestamptz`.as("createdAt")
+                ))
+                .execute()
+        );
+
+        return queuedCount === 1 ? "queued" : "already-queued";
     }
 
     /** A time as digits, or `null` when it is not finite. */

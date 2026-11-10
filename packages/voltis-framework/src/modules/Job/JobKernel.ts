@@ -12,6 +12,7 @@ import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClass
 import { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
 import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 import { DefaultJobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
+import type { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import { JobExceptionResolver } from "@voltis/modules/Job/ExceptionHandling/JobExceptionResolver";
 import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
@@ -34,6 +35,9 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 export type JobKernelOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly exceptionHandlers: readonly JobExceptionHandlerMapping[];
+
+    /** The framework's own jobs, found by the key a row names. */
+    readonly frameworkJobs: FrameworkJobRegistry;
 };
 
 /** How the job's own code ended, or what ended the wait for it. */
@@ -71,6 +75,10 @@ type AttemptRun = {
  * chain a job gets, apart from the job's own handler: a listener has
  * none, and no `failed()` hook.
  *
+ * One of the framework's own jobs is a job in every way but how its
+ * class is found: by the key it is registered under in the
+ * `FrameworkJobRegistry`, since the framework's classes are not scanned.
+ *
  * Each attempt is a request of its own. It runs in a `JOB` frame with no
  * parent, over a fresh store it disposes with the attempt's outcome, so
  * the attempt gets its own unit of work, its own request-scoped services,
@@ -96,6 +104,7 @@ export class JobKernel
     public static readonly DEFAULT_FAILED_HOOK_TIMEOUT_MS: number = 60_000;
 
     private readonly serviceContainer: ServiceContainer;
+    private readonly frameworkJobs: FrameworkJobRegistry;
     private readonly exceptionResolver: JobExceptionResolver;
     private readonly defaultExceptionHandler: DefaultJobExceptionHandler = new DefaultJobExceptionHandler();
     private readonly invoker: JobActionInvoker = new JobActionInvoker();
@@ -105,6 +114,7 @@ export class JobKernel
     public constructor(options: JobKernelOptions)
     {
         this.serviceContainer = options.serviceContainer;
+        this.frameworkJobs = options.frameworkJobs;
         this.exceptionResolver = new JobExceptionResolver(options.serviceContainer, options.exceptionHandlers);
         this.runInCleanContext = AsyncLocalStorage.snapshot();
     }
@@ -275,8 +285,9 @@ export class JobKernel
         switch (request.kind)
         {
             case "job":
+            case "framework":
             {
-                const jobClass = await this.loadJobClass(request.jobClassKey, context.jobName);
+                const jobClass = await this.loadJobClass(request, context.jobName);
 
                 return {
                     kind: "job",
@@ -348,7 +359,7 @@ export class JobKernel
 
         try
         {
-            const jobClass = await this.loadJobClass(request.jobClassKey, context.jobName);
+            const jobClass = await this.loadJobClass(request, context.jobName);
 
             invocation = this.buildInvocation(attemptRun, jobClass, JobPayloadCodec.decode(request.payload));
         }
@@ -550,15 +561,33 @@ export class JobKernel
     }
 
     /**
-     * Finds a class by the key a row names. The key comes from outside the
-     * process, so it is checked against the container's own classes, and
-     * the class it finds must carry the job brand before anything runs.
+     * Finds a job's class by the key a row names. The key comes from
+     * outside the process, so it is looked up among the container's own
+     * classes, or, for one of the framework's own jobs, in their registry,
+     * and the class it finds must carry the job brand before anything
+     * runs. A key this process does not know is a failed attempt like any
+     * other, since an older worker can reserve a job only newer code
+     * knows.
      */
-    private async loadJobClass(jobClassKey: string, jobName: string): Promise<JobClass>
+    private async loadJobClass(request: JobAttemptRequest, jobName: string): Promise<JobClass>
     {
-        const loadedClass = await this.loadClassByKey(jobClassKey, "job");
+        const loadedClass = request.kind === "framework"
+            ? this.findFrameworkJobClass(request.jobClassKey)
+            : await this.loadClassByKey(request.jobClassKey, "job");
 
         return JobClassGuard.requireRunnable(this.serviceContainer, loadedClass, jobName);
+    }
+
+    private findFrameworkJobClass(frameworkJobKey: string): JobClass
+    {
+        const jobClass = this.frameworkJobs.findByKey(frameworkJobKey);
+
+        if (jobClass === null)
+        {
+            throw new JobClassNotFoundError(frameworkJobKey, "job");
+        }
+
+        return jobClass;
     }
 
     /** A class by the key a row names, unchecked: its caller checks its brand. */

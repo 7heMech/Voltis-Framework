@@ -1,0 +1,18 @@
+/**
+ * Why one of the framework's own jobs could not be registered:
+ *
+ * - `not-a-job`: the class does not extend `Job`.
+ * - `invalid-name`: the name it is registered under is not a plain class
+ *   name, so its key could not be read back as one.
+ * - `duplicate-name`: another job is already registered under the name.
+ * - `duplicate-class`: the class is already registered.
+ * - `no-transient-factory`: the class has no transient framework factory
+ *   on the container, so nothing could build a fresh instance of it for
+ *   each attempt.
+ */
+export type FrameworkJobRegistrationReason =
+    | "not-a-job"
+    | "invalid-name"
+    | "duplicate-name"
+    | "duplicate-class"
+    | "no-transient-factory";

@@ -149,7 +149,7 @@ export class JobRowReader
 
     private static readKind(value: unknown): QueuedJobEnvelope["kind"] | null
     {
-        return value === "job" || value === "listener" ? value : null;
+        return value === "job" || value === "listener" || value === "framework" ? value : null;
     }
 
     private static readJobKey(value: unknown): string | null

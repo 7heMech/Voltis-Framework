@@ -9,8 +9,10 @@ import type {
     StartClaim,
 } from "@voltis/modules/Queue/Types/JobSettlement";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
 import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
 import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
+import type { ScheduleBeginning, ScheduledRunPush } from "@voltis/modules/Queue/Types/ScheduledRunPush";
 
 /**
  * What the queue needs from a place jobs can go. It deals in envelopes, which
@@ -85,4 +87,20 @@ export interface WorkableQueueDriver extends QueueDriver
 
     /** Discards the job and leaves no history of it. */
     drop(lease: JobLease): Promise<LeaseSettlement>;
+
+    /**
+     * Begins a schedule entry's record, when it has none: the run it names
+     * is recorded as already queued, and no job is queued, so an entry the
+     * store sees for the first time never runs for the past. `already-known`
+     * when the entry has a record, which is left as it is.
+     */
+    beginSchedule(claim: ScheduledRunClaim): Promise<ScheduleBeginning>;
+
+    /**
+     * Claims one run of a schedule entry and queues its job, as one step:
+     * the claim succeeds only when the run is later than the last one
+     * queued for the entry, so of any number of workers claiming a run one
+     * queues it, and a claimed run always has its job.
+     */
+    pushForScheduledRun(claim: ScheduledRunClaim, envelope: QueuedJobEnvelope): Promise<ScheduledRunPush>;
 }

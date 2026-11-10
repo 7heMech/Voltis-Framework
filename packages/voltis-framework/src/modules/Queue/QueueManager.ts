@@ -7,13 +7,14 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
+import type { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import { JobClassGuard } from "@voltis/modules/Job/JobClassGuard";
 import type { JobKernel } from "@voltis/modules/Job/JobKernel";
+import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
 import { QueuedListenerPayload } from "@voltis/modules/Job/Payload/QueuedListenerPayload";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
@@ -31,16 +32,23 @@ import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError"
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 import { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
 import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
+import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
 import { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
+import { JobEnvelopeFactory } from "@voltis/modules/Queue/Internal/JobEnvelopeFactory";
 import { JobOptionResolver } from "@voltis/modules/Queue/Internal/JobOptionResolver";
 import { JobPlacement } from "@voltis/modules/Queue/Internal/JobPlacement";
 import { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
+import { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
+import { ScheduleRegistry } from "@voltis/modules/Queue/Scheduling/ScheduleRegistry";
+import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
+import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
 import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQueueOptions";
+import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
 import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
 import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
-import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
 import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
 import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
 
@@ -53,7 +61,9 @@ import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/Queu
  * `queue()` method takes the name `queue`.
  *
  * It also queues the deliveries to queued listeners, for the event
- * dispatcher, which the Queue module connects to it at boot.
+ * dispatcher, which the Queue module connects to it at boot, and holds the
+ * schedule: the entries every module declares in its `schedule()` hook,
+ * and the framework's own.
  *
  * Drivers are built lazily from config, one per connection, so a configured
  * but unused connection costs nothing.
@@ -68,16 +78,20 @@ export class QueueManager
     private readonly drivers = new Map<string, QueueDriver>();
     private readonly optionResolver: JobOptionResolver;
     private readonly placement: JobPlacement;
+    private readonly scheduleRegistry: ScheduleRegistry;
 
     private jobKernel: JobKernel | null = null;
+    private scheduleRegistrationOpened: boolean = false;
     private isClosed: boolean = false;
 
     public constructor(
         private readonly settings: QueueSettings,
-        private readonly container: ServiceContainer
+        private readonly container: ServiceContainer,
+        private readonly frameworkJobs: FrameworkJobRegistry
     )
     {
         this.optionResolver = new JobOptionResolver(settings);
+        this.scheduleRegistry = new ScheduleRegistry(settings.appTimeZone);
         this.placement = new JobPlacement(
             async (connectionName) => await this.transactionPlacementFor(connectionName)
         );
@@ -114,12 +128,29 @@ export class QueueManager
 
         this.requireOpenAndLiveScope(jobMetadata.className, "job");
 
-        const resolvedOptions = this.optionResolver.resolve(job, jobMetadata.className, "job", options);
-        const driver = await this.driverFor(resolvedOptions.connection);
-        const encodedPayload = JobPayloadCodec.encode(payload === undefined ? null : payload);
-        const envelope = QueueManager.buildEnvelope("job", jobMetadata.classKey, encodedPayload, resolvedOptions);
+        await this.queueNow(this.jobWorkOf("job", job, jobMetadata.classKey, jobMetadata.className, payload, options));
+    }
 
-        await this.placement.place(driver, envelope);
+    /**
+     * Queues one of the framework's own jobs, for framework code alone: it is
+     * on neither the `Queue` facade, the `queue()` helper nor the bases'
+     * `queue()`. The job is found by the key it is registered under, since
+     * the framework's classes are not scanned, and always goes on the
+     * framework's own queue, which every worker serves. It is otherwise
+     * queued as any job is: checked first, and standing or falling with the
+     * transactions around the call.
+     */
+    public async pushFrameworkJob<PayloadType>(
+        job: JobClass<PayloadType>,
+        ...queueArguments: QueueArguments<PayloadType>
+    ): Promise<void>
+    {
+        const [payload, options] = queueArguments as unknown as readonly [unknown?, QueueOptions?];
+        const work = this.frameworkJobWorkOf(job, payload, options);
+
+        this.requireOpenAndLiveScope(work.className, "framework");
+
+        await this.queueNow(work);
     }
 
     /**
@@ -173,15 +204,90 @@ export class QueueManager
             "listener",
             undefined
         );
-        const driver = await this.driverFor(resolvedOptions.connection);
-        const envelope = QueueManager.buildEnvelope(
-            "listener",
-            listenerMetadata.classKey,
-            this.encodeEvent(event),
-            resolvedOptions
-        );
 
-        await this.placement.place(driver, envelope);
+        await this.queueNow({
+            kind: "listener",
+            classKey: listenerMetadata.classKey,
+            className: listenerMetadata.className,
+            encodedPayload: this.encodeEvent(event),
+            options: resolvedOptions,
+        });
+    }
+
+    /**
+     * The schedule framework code declares its own entries on, with the
+     * builder a module's `schedule()` hook gets. Each entry queues one of the
+     * framework's own jobs. `declaredBy` names the declaring module in a
+     * refusal. Entries are declared before the kernel closes registration:
+     * from a framework module's `register()` or `boot()`.
+     */
+    public frameworkSchedule(declaredBy: string): Schedule
+    {
+        return new Schedule((job, payload, options) =>
+        {
+            const work = this.checkingScheduledWork(declaredBy, job, () =>
+                this.frameworkJobWorkOf(job as JobClass, payload, options)
+            );
+
+            // Built by its factory, so graph validation has nothing to walk.
+            return this.scheduleRegistry.addDraft(work, null, declaredBy);
+        });
+    }
+
+    /**
+     * Opens schedule registration: the kernel's, called once per boot to run
+     * every module's `schedule()` hook, then close it. Closing fixes the
+     * schedule, the framework's own entries included. Refused a second time.
+     */
+    public openScheduleRegistration(): ScheduleRegistrationWindow
+    {
+        if (this.scheduleRegistrationOpened)
+        {
+            throw new QueueWiringError("schedule-registration-already-opened");
+        }
+
+        this.scheduleRegistrationOpened = true;
+
+        return new ScheduleRegistrationWindow({
+            scheduleFor: (moduleLabel) => this.moduleSchedule(moduleLabel),
+            validatedJobClasses: () => this.scheduleRegistry.validatedJobClasses(),
+            close: () => this.closeScheduleRegistration(),
+        });
+    }
+
+    /**
+     * The schedule entries that queue on `connectionName`, which its workers
+     * run. For the queue's own commands.
+     */
+    public scheduleEntriesFor(connectionName: string): readonly ScheduleEntry[]
+    {
+        const entries = this.scheduleRegistry.entries();
+
+        if (entries === null)
+        {
+            throw new QueueWiringError("schedule-registration-not-closed");
+        }
+
+        return entries.filter((entry) => entry.work.options.connection === connectionName);
+    }
+
+    /**
+     * The schedule entries on a queue connection no worker can serve, such
+     * as a sync connection, which therefore never run. For the queue's own
+     * commands.
+     */
+    public scheduleEntriesNoWorkerCanRun(): readonly ScheduleEntry[]
+    {
+        const entries = this.scheduleRegistry.entries();
+
+        if (entries === null)
+        {
+            throw new QueueWiringError("schedule-registration-not-closed");
+        }
+
+        const workableConnectionNames = new Set(this.workableConnectionNames());
+
+        return entries.filter((entry) => workableConnectionNames.has(entry.work.options.connection) === false);
     }
 
     /**
@@ -234,12 +340,19 @@ export class QueueManager
     public async createWorker(options: QueueWorkerOptions): Promise<QueueWorker>
     {
         const driver = await this.workableDriverFor(options.connectionName);
+        const workerId = QueueWorker.newWorkerId();
 
         return new QueueWorker(options, {
-            workerId: QueueWorker.newWorkerId(),
+            workerId: workerId,
             driver: driver,
             jobKernel: this.requireJobKernel(),
             history: await this.jobHistoryFor(options.connectionName),
+            scheduleRunner: new ScheduleRunner({
+                workerId: workerId,
+                entries: this.scheduleEntriesFor(options.connectionName),
+                driver: driver,
+                startTimer: ScheduleRunner.startSteppedTimer,
+            }),
             settings: this.settings,
             container: this.container,
         });
@@ -266,6 +379,27 @@ export class QueueManager
             await this.databaseConnectionFor(connectionName, entry),
             QueueTables.resolveNames(entry.tables)
         );
+    }
+
+    /**
+     * Whether finished jobs are kept, and for how long before the
+     * framework's prune job removes them. For the queue's own commands.
+     */
+    public finishedJobRetention(): { readonly keepsFinishedJobs: boolean; readonly retentionMs: number }
+    {
+        return {
+            keepsFinishedJobs: this.settings.keepsFinishedJobs,
+            retentionMs: this.settings.finishedJobRetentionMs,
+        };
+    }
+
+    /**
+     * How long an idle worker waits before it looks for a job again,
+     * `worker.pollInterval`, in milliseconds. For the queue's own commands.
+     */
+    public workerPollIntervalMs(): number
+    {
+        return this.settings.pollIntervalMs;
     }
 
     /** Refuses every later push. Jobs already stored stay for a worker. */
@@ -336,9 +470,9 @@ export class QueueManager
         if (frame !== null && frame.requestScopedInstanceStore.isDisposed)
         {
             throw new RequestScopeEndedError({
-                serviceLabel: kind === "job"
-                    ? `The push of job '${className}'`
-                    : `The push of a delivery to the queued listener '${className}'`,
+                serviceLabel: kind === "listener"
+                    ? `The push of a delivery to the queued listener '${className}'`
+                    : `The push of job '${className}'`,
             });
         }
     }
@@ -362,30 +496,123 @@ export class QueueManager
         };
     }
 
-    private static buildEnvelope(
-        kind: QueuedWorkKind,
+    /** Checked work for `job`, a scanned job class or one of the framework's own. */
+    private jobWorkOf(
+        kind: "job" | "framework",
+        job: JobClass,
         classKey: string,
-        encodedPayload: JobPayloadValue,
-        options: ResolvedJobOptions
-    ): QueuedJobEnvelope
+        className: string,
+        payload: unknown,
+        options: QueueOptions | undefined
+    ): QueueableWork
     {
-        const createdAt = Clock.now();
-
         return {
-            id: Bun.randomUUIDv7(),
-            queue: options.queue,
             kind: kind,
-            job: classKey,
-            payload: encodedPayload,
-            attempts: 0,
-            maxAttempts: options.maxAttempts,
-            timeoutMs: options.timeoutMs,
-            backoff: options.backoff,
-            onLeaseLost: options.onLeaseLost,
-            runOnce: options.runOnce,
-            availableAt: createdAt.plus(Duration.ofMilliseconds(options.delayMs)),
-            createdAt: createdAt,
+            classKey: classKey,
+            className: className,
+            options: this.optionResolver.resolve(job, className, kind, options),
+            encodedPayload: JobPayloadCodec.encode(payload === undefined ? null : payload),
         };
+    }
+
+    /**
+     * Checked work for one of the framework's own jobs. Its key and its
+     * name come from the registry it was registered in, since the
+     * container's scan knows nothing of it.
+     */
+    private frameworkJobWorkOf(job: JobClass, payload: unknown, options: QueueOptions | undefined): QueueableWork
+    {
+        const nameForDiagnostics = readConstructorName(job);
+        const jobClass = JobClassGuard.requireRunnable(this.container, job, nameForDiagnostics);
+        const frameworkJobKey = this.frameworkJobs.keyOf(jobClass);
+
+        if (frameworkJobKey === null)
+        {
+            throw new InvalidJobClassError(nameForDiagnostics, "not-a-framework-job", "job");
+        }
+
+        return this.jobWorkOf("framework", jobClass, frameworkJobKey, JobProtocol.jobNameOf(frameworkJobKey), payload, options);
+    }
+
+    /** Queues `work` now, where the transactions around the call decide its fate. */
+    private async queueNow(work: QueueableWork): Promise<void>
+    {
+        const driver = await this.driverFor(work.options.connection);
+
+        await this.placement.place(driver, JobEnvelopeFactory.envelopeFor(work));
+    }
+
+    /** The schedule one module's `schedule()` hook declares its entries on. */
+    private moduleSchedule(moduleLabel: string): Schedule
+    {
+        return new Schedule((job, payload, options) =>
+        {
+            const work = this.checkingScheduledWork(moduleLabel, job, () =>
+            {
+                const jobMetadata = this.requireQueueableJobClass(job);
+
+                return this.jobWorkOf("job", job as JobClass, jobMetadata.classKey, jobMetadata.className, payload, options);
+            });
+
+            // The checks passed, so `job` is a scanned job class, and the
+            // boot's graph validation walks what it depends on.
+            return this.scheduleRegistry.addDraft(work, job as ServiceConstructor, moduleLabel);
+        });
+    }
+
+    /**
+     * Runs the queue's checks on a scheduled job, and refuses what a push
+     * would refuse as a schedule's mistake, naming what declared it: a class
+     * a worker could not find again, an option outside its domain or naming
+     * an unknown connection, a payload the queue could not carry.
+     */
+    private checkingScheduledWork(declaredBy: string, job: unknown, check: () => QueueableWork): QueueableWork
+    {
+        try
+        {
+            const work = check();
+
+            this.connectionEntryFor(work.options.connection);
+
+            return work;
+        }
+        catch (queueRefusal)
+        {
+            throw new ScheduleDefinitionError(
+                "unqueueable-job",
+                declaredBy,
+                `the queue refused the entry of ${readConstructorName(job)}: ` +
+                (queueRefusal instanceof Error ? queueRefusal.message : String(queueRefusal)),
+                { cause: queueRefusal }
+            );
+        }
+    }
+
+    /**
+     * Closes the schedule registry, after which no entry can be added.
+     * When any entry is on a queue connection whose driver is not
+     * `database`, such as a sync connection, it then logs one info line on
+     * the `Queue` channel naming those connections. No worker can serve
+     * such a connection, so its entries never run, and this line is the only
+     * report of that at boot.
+     */
+    private closeScheduleRegistration(): void
+    {
+        this.scheduleRegistry.close(Clock.now());
+
+        const unservedEntries = this.scheduleEntriesNoWorkerCanRun();
+
+        if (unservedEntries.length > 0)
+        {
+            log().channel("Queue").info(
+                "Scheduled jobs are declared on a queue connection no worker serves, so they will not run. A " +
+                "schedule needs a database queue connection, and a worker running `queue:work` for it.",
+                {
+                    entries: unservedEntries.length,
+                    connections: [...new Set(unservedEntries.map((entry) => entry.work.options.connection))],
+                }
+            );
+        }
     }
 
     private async driverFor(connectionName: string): Promise<QueueDriver>

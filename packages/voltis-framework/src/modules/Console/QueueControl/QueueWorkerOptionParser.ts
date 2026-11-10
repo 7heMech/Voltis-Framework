@@ -20,7 +20,8 @@ export class QueueWorkerOptionParser
     /**
      * Every queue, oldest job first, when no list is given; otherwise the
      * named queues, in the order given, each a valid queue name and named
-     * once.
+     * once. The framework's own queue cannot be named: every worker serves
+     * it already.
      */
     public queueSelection(rawQueues: string | undefined): QueueSelection
     {
@@ -33,11 +34,11 @@ export class QueueWorkerOptionParser
 
         for (const queueName of queueNames)
         {
-            if (QueueValueDomain.QUEUE_NAME.accepts(queueName) === false)
+            if (QueueValueDomain.APP_QUEUE_NAME.accepts(queueName) === false)
             {
                 this.refuse(
                     `--queue takes queue names separated by commas, and '${this.sanitise(queueName)}' ` +
-                    `${QueueValueDomain.QUEUE_NAME.requirement}`
+                    `${QueueValueDomain.APP_QUEUE_NAME.requirement}`
                 );
             }
         }

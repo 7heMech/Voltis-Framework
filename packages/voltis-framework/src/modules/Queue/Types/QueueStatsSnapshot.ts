@@ -25,6 +25,10 @@ export type QueueSizeRow = {
 export type HeldJobRow = {
     readonly id: string;
     readonly queue: string;
+
+    /** What the row runs: `framework` marks one of the framework's own jobs. */
+    readonly kind: string;
+
     readonly job: string;
     readonly attempts: number;
     readonly workerId: string;

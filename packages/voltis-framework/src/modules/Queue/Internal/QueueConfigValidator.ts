@@ -34,7 +34,7 @@ export class QueueConfigValidator
     {
         QueueConfigValidator.validateConnections(queueConfig);
         QueueConfigValidator.validateDefault(queueConfig);
-        QueueConfigValidator.validateOptionalValue(queueConfig.defaultQueue, "queue.defaultQueue", QueueValueDomain.QUEUE_NAME);
+        QueueConfigValidator.validateOptionalValue(queueConfig.defaultQueue, "queue.defaultQueue", QueueValueDomain.APP_QUEUE_NAME);
         QueueConfigValidator.validateJobDefaults(queueConfig);
         QueueConfigValidator.validateWorker(queueConfig);
         QueueConfigValidator.validateFinishedJobs(queueConfig);

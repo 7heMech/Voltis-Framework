@@ -26,9 +26,31 @@ export class QueueValueDomain
     /** Past this, `setTimeout` fires at once. */
     public static readonly MAXIMUM_TIMER_WINDOW_MS: number = PromiseSettlement.MAX_WINDOW_MS;
 
+    /**
+     * The queue the framework keeps for its own jobs. Every worker serves
+     * it, whatever queues it was started for, and nothing an application
+     * supplies may name it.
+     */
+    public static readonly INTERNAL_QUEUE_NAME: string = "voltis";
+
+    /**
+     * Any queue name a row can hold, the framework's own included. An
+     * application's own names are judged by {@link APP_QUEUE_NAME}.
+     */
     public static readonly QUEUE_NAME: QueueValueRule = {
         requirement: "must be a non-empty name with no whitespace, commas or control characters.",
         accepts: QueueValueDomain.isQueueName,
+    };
+
+    /**
+     * A queue name an application supplies: on a job or a queued listener,
+     * on a call, in `config/queue.ts`, or after `--queue`.
+     */
+    public static readonly APP_QUEUE_NAME: QueueValueRule = {
+        requirement:
+            "must be a non-empty name with no whitespace, commas or control characters, and not " +
+            `'${QueueValueDomain.INTERNAL_QUEUE_NAME}', the queue the framework keeps for its own jobs.`,
+        accepts: QueueValueDomain.isAppQueueName,
     };
 
     public static readonly MAX_ATTEMPTS: QueueValueRule = {
@@ -109,6 +131,11 @@ export class QueueValueDomain
     private static isQueueName(value: unknown): boolean
     {
         return typeof value === "string" && value.isWellFormed() && /^[^\s,\p{Cc}]+$/u.test(value);
+    }
+
+    private static isAppQueueName(value: unknown): boolean
+    {
+        return QueueValueDomain.isQueueName(value) && value !== QueueValueDomain.INTERNAL_QUEUE_NAME;
     }
 
     private static isMaxAttempts(value: unknown): boolean

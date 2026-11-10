@@ -2,9 +2,9 @@ import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
 import type { QueueWiringReason } from "@voltis/modules/Queue/Types/QueueWiringReason";
 
 /**
- * The queue's wiring with the job runtime is wrong: a job was queued on a sync
- * connection before the job runtime was connected, or the one-shot connection
- * was made twice.
+ * The queue's own wiring is wrong: a job was queued on a sync connection
+ * before the job runtime was connected, a one-shot connection was made
+ * twice, or the schedule was read before the boot had fixed it.
  */
 export class QueueWiringError extends QueueError
 {
@@ -32,6 +32,13 @@ export class QueueWiringError extends QueueError
             case "job-kernel-already-connected":
                 return "The queue was connected to the job runtime twice. The Queue module connects it once per " +
                     "boot.";
+            case "schedule-registration-already-opened":
+                return "The queue's schedule registration was opened twice. The application's kernel opens it once " +
+                    "per boot, to run every module's schedule() hook; schedules are declared there and nowhere else.";
+            case "schedule-registration-not-closed":
+                return "The queue's schedule was read before every module had declared its entries. It is fixed " +
+                    "once the application's kernel has run every module's schedule() hook, so it can be read from " +
+                    "a userland module's boot() hook onwards.";
         }
     }
 }

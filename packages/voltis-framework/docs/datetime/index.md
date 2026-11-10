@@ -2,7 +2,7 @@
 
 Voltis ships a first-party DateTime module that owns every time and date primitive the framework uses. Every value you touch is a Voltis class with a stable, immutable API designed to align with Java `java.time` and TC39 Temporal — the underlying implementation is an internal detail the public surface never exposes.
 
-The module is the single source of truth for time across the framework: the validation layer's date / time / instant / duration validators, the logger's record timestamp, the times a commit or a query-builder write stamps on a table declared with the `timestamps` option, a domain event's `occurredAt`, and any application code that asks "what time is it now?". A job scheduler's recurrence rules will read it too: *Not yet implemented*. The exceptions are on [Clock and testing](./clock-and-testing.md): a time the database computes, such as a column default, and the time inside a UUIDv7 key.
+The module is the single source of truth for time across the framework: the validation layer's date / time / instant / duration validators, the logger's record timestamp, the times a commit or a query-builder write stamps on a table declared with the `timestamps` option, a domain event's `occurredAt`, and any application code that asks "what time is it now?". The queue's scheduler reads it too, as the time it judges each scheduled run against. The exceptions are on [Clock and testing](./clock-and-testing.md): a time the database computes, such as a column default, and the time inside a UUIDv7 key.
 
 ---
 

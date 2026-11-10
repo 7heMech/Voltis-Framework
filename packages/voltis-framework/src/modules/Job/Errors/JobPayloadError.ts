@@ -37,6 +37,7 @@ export class JobPayloadError extends JobError
         switch (kind)
         {
             case "job":
+            case "framework":
                 return "A job's payload";
             case "listener":
                 return "An event queued for a listener";
@@ -45,7 +46,7 @@ export class JobPayloadError extends JobError
 
     private static describe(reason: JobPayloadRefusalReason, kind: QueuedWorkKind): string
     {
-        const receiver = kind === "job" ? "the job" : "the listener";
+        const receiver = kind === "listener" ? "the listener" : "the job";
 
         switch (reason)
         {

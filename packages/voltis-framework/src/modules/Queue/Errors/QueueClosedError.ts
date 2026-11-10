@@ -37,6 +37,7 @@ export class QueueClosedError extends QueueError
         switch (kind)
         {
             case "job":
+            case "framework":
                 return `Job '${className}'`;
             case "listener":
                 return `A delivery to the queued listener '${className}'`;

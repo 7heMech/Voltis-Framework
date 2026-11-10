@@ -18,14 +18,18 @@ import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
+import { FinishedJobPruning } from "@voltis/modules/Queue/History/FinishedJobPruning";
 import { InvalidJobRowError } from "@voltis/modules/Queue/Errors/InvalidJobRowError";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import type { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
 import type { JobFailureRecord, LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
+import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
 import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
 import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
 import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
@@ -38,8 +42,11 @@ export type QueueWorkerDependencies = {
     readonly driver: WorkableQueueDriver;
     readonly jobKernel: JobKernel;
 
-    /** Prunes finished jobs' history, or `null` when none is kept. */
-    readonly history: DatabaseJobHistory | null;
+    /** Reads the age of the oldest finished job, to see that pruning keeps up. */
+    readonly history: DatabaseJobHistory;
+
+    /** Queues this worker's share of the schedule for its connection. */
+    readonly scheduleRunner: ScheduleRunner;
 
     readonly settings: QueueSettings;
 
@@ -92,6 +99,10 @@ type JobLogContext = {
  * moment it is reserved until it settles, `failed()` included, so a job that
  * blocks this thread cannot lose its lease while the process lives.
  *
+ * It also queues its share of the schedule (`ScheduleRunner`), from the
+ * moment it is ready until it is told to stop, and serves the framework's
+ * own queue beside the ones it was started for.
+ *
  * A database outage is logged and backed off, up to
  * {@link OUTAGE_BACKOFF_UP_TO_MS}, rather than ending the worker. Missing or
  * mismatched tables do end it, since only a deploy can fix them, and so does
@@ -110,19 +121,24 @@ export class QueueWorker
     public static readonly OUTAGE_BACKOFF_FROM_MS: number = 1_000;
     public static readonly OUTAGE_BACKOFF_UP_TO_MS: number = 30_000;
 
-    /** How often a worker prunes finished jobs' history, after once at start. */
-    public static readonly PRUNE_INTERVAL_MS: number = 60 * 60 * 1000;
-
     private readonly outageBackoff: Backoff = Backoff.exponential({
         from: Duration.ofMilliseconds(QueueWorker.OUTAGE_BACKOFF_FROM_MS),
         upTo: Duration.ofMilliseconds(QueueWorker.OUTAGE_BACKOFF_UP_TO_MS),
     });
 
     private readonly leaseKeeper: LeaseKeeper;
+
+    /**
+     * The queues this worker reserves from. Every worker serves the
+     * framework's own queue, so a worker started for named queues takes
+     * from that one first, then from its own in the order given. A worker
+     * of every queue already includes it, oldest job first.
+     */
+    private readonly selectionWithInternalQueue: QueueSelection;
+
     private stopRequest: "none" | "drain" | "now" = "none";
     private runningAttempt: RunningAttempt | null = null;
     private endPause: (() => void) | null = null;
-    private pruneTimer: ReturnType<typeof setInterval> | null = null;
     private consecutiveOutages: number = 0;
     private jobsTaken: number = 0;
     private startedAtMs: number | null = null;
@@ -132,6 +148,9 @@ export class QueueWorker
         private readonly dependencies: QueueWorkerDependencies
     )
     {
+        this.selectionWithInternalQueue = options.selection.kind === "every-queue"
+            ? options.selection
+            : { kind: "named", queues: [QueueValueDomain.INTERNAL_QUEUE_NAME, ...options.selection.queues] };
         this.leaseKeeper = new LeaseKeeper({
             connectionName: options.connectionName,
             plan: dependencies.driver.leaseRenewalPlan(dependencies.workerId),
@@ -183,22 +202,25 @@ export class QueueWorker
         }
 
         await this.leaseKeeper.start();
-        this.startPruning();
-        this.channel().info("The queue worker is taking jobs.", {
-            worker: this.dependencies.workerId,
-            connection: this.options.connectionName,
-            queues: this.options.selection.kind === "every-queue" ? "every queue" : this.options.selection.queues.join(", "),
-        });
+        await this.warnWhenPruningHasFallenBehind();
 
+        // The schedule starts inside the try, so its timers are cancelled
+        // however the worker ends, a failure before the first job included.
         try
         {
+            await this.dependencies.scheduleRunner.start();
+            this.channel().info("The queue worker is taking jobs.", {
+                worker: this.dependencies.workerId,
+                connection: this.options.connectionName,
+                queues: this.options.selection.kind === "every-queue" ? "every queue" : this.options.selection.queues.join(", "),
+            });
             listeners?.onTakingJobs();
 
             return await this.takeJobsUntilDone();
         }
         finally
         {
-            this.stopPruning();
+            this.dependencies.scheduleRunner.stopAllTimers();
             this.leaseKeeper.close();
         }
     }
@@ -228,6 +250,7 @@ export class QueueWorker
             worker: this.dependencies.workerId,
             drainTimeoutMs: this.dependencies.settings.drainTimeoutMs,
         });
+        this.dependencies.scheduleRunner.stopAllTimers();
         this.endPause?.();
         this.beginDrainOfRunningAttempt();
     }
@@ -254,6 +277,7 @@ export class QueueWorker
         this.channel().warn("The queue worker is stopping now: the running job is stopped without waiting.", {
             worker: this.dependencies.workerId,
         });
+        this.dependencies.scheduleRunner.stopAllTimers();
         this.endPause?.();
         this.abortRunningAttempt("drain");
     }
@@ -381,7 +405,7 @@ export class QueueWorker
         try
         {
             const reservation = await this.dependencies.driver.reserve(
-                this.options.selection,
+                this.selectionWithInternalQueue,
                 this.dependencies.workerId,
                 Duration.ofMilliseconds(this.dependencies.settings.leaseMs)
             );
@@ -1125,56 +1149,38 @@ export class QueueWorker
         return this.startedAtMs === null ? 0 : performance.now() - this.startedAtMs;
     }
 
-    /** Prunes once now, then every {@link PRUNE_INTERVAL_MS}, when finished jobs are kept. */
-    private startPruning(): void
+    /**
+     * Warns when the oldest finished job is well past `finishedJobs.retention`,
+     * which means the framework's prune job has stopped keeping up: it keeps
+     * failing, or no worker has run it. Checked once, as the worker starts, so
+     * a prune that never succeeds is not silent. Never rejects.
+     */
+    private async warnWhenPruningHasFallenBehind(): Promise<void>
     {
-        const history = this.dependencies.history;
-
-        if (history === null || this.dependencies.settings.keepsFinishedJobs === false)
+        if (this.dependencies.settings.keepsFinishedJobs === false)
         {
             return;
         }
 
-        void this.pruneFinishedJobs(history);
-        this.pruneTimer = setInterval(() => void this.pruneFinishedJobs(history), QueueWorker.PRUNE_INTERVAL_MS);
-        this.pruneTimer.unref();
-    }
-
-    private stopPruning(): void
-    {
-        if (this.pruneTimer !== null)
-        {
-            clearInterval(this.pruneTimer);
-            this.pruneTimer = null;
-        }
-    }
-
-    /** Never rejects: a failed prune is logged, and the next one tries again. */
-    private async pruneFinishedJobs(history: DatabaseJobHistory): Promise<void>
-    {
-        const before = Clock.now().minus(Duration.ofMilliseconds(this.dependencies.settings.finishedJobRetentionMs));
-
         try
         {
-            const prunedCount = await history.prune(before);
+            const overdueByMs = await FinishedJobPruning.overdueByMs(this.dependencies.history, this.dependencies.settings);
 
-            if (prunedCount > 0)
+            if (overdueByMs !== null)
             {
-                this.channel().debug(`Pruned ${prunedCount} finished job(s) from the finished jobs table.`, {
+                this.channel().warn(FinishedJobPruning.FALLEN_BEHIND_MESSAGE, {
                     worker: this.dependencies.workerId,
+                    connection: this.options.connectionName,
+                    oldestFinishedJobIsPastRetentionByMs: overdueByMs,
                 });
             }
         }
-        catch (pruneFailure)
+        catch (readFailure)
         {
-            this.channel().warn(
-                "Finished jobs older than `finishedJobs.retention` could not be pruned from the finished jobs " +
-                `table. The worker tries again at its next prune, in ${QueueWorker.PRUNE_INTERVAL_MS / 60_000} minutes.`,
-                {
-                    worker: this.dependencies.workerId,
-                    reason: QueueWorker.describeFailure(pruneFailure),
-                }
-            );
+            this.channel().debug("The age of the oldest finished job could not be read as the worker started.", {
+                worker: this.dependencies.workerId,
+                reason: QueueWorker.describeFailure(readFailure),
+            });
         }
     }
 }

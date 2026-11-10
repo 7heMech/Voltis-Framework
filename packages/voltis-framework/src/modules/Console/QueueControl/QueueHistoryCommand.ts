@@ -1,4 +1,5 @@
 import { Command } from "@voltis/modules/Console/Command";
+import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 
@@ -29,7 +30,11 @@ export abstract class QueueHistoryCommand extends Command
     protected async openHistory(
         commandName: string,
         connectionOption: string | undefined
-    ): Promise<{ readonly connectionName: string; readonly history: DatabaseJobHistory }>
+    ): Promise<{
+        readonly connectionName: string;
+        readonly history: DatabaseJobHistory;
+        readonly queues: QueueManager;
+    }>
     {
         const application = this.context.application;
 
@@ -44,7 +49,19 @@ export abstract class QueueHistoryCommand extends Command
 
         await driver.requireReady();
 
-        return { connectionName: connectionName, history: await queues.jobHistoryFor(connectionName) };
+        return { connectionName: connectionName, history: await queues.jobHistoryFor(connectionName), queues: queues };
+    }
+
+    /**
+     * A job's name for a table, from the key its row holds, sanitised, with
+     * one of the framework's own jobs marked as such, so it is not taken for
+     * one of the application's.
+     */
+    protected describeJob(jobKey: string, kind: string): string
+    {
+        const jobName = this.io.sanitise(JobProtocol.jobNameOf(jobKey));
+
+        return kind === "framework" ? `${jobName} (framework)` : jobName;
     }
 
     /** A span of time as a person reads it: `850ms`, `42s`, `3m 12s`, `5h 4m`, `2d 3h`. */

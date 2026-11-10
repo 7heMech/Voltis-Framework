@@ -42,6 +42,7 @@ export class QueueOptionInvalidError extends QueueError
         switch (kind)
         {
             case "job":
+            case "framework":
                 return `Job '${className}' cannot be queued`;
             case "listener":
                 return `Listener '${className}' cannot run on the queue`;

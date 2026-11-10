@@ -19,6 +19,8 @@ type RefusalSubject = {
  * Each value is checked to its domain wherever it came from, and the result
  * is fully concrete, so nothing downstream meets an absent value. A queued
  * listener's options merge the same way, from its class and config alone.
+ * One of the framework's own jobs always goes on the framework's queue, so
+ * it may not name one.
  *
  * `runOnce` belongs to the class alone: whether running twice is safe depends
  * on what the job does, not on who queues it. It forces one attempt and
@@ -49,7 +51,17 @@ export class JobOptionResolver
         const maxAttempts = JobOptionResolver.declared(callOptions?.maxAttempts, declaredOptions.maxAttempts);
         const onLeaseLost = JobOptionResolver.declared(callOptions?.onLeaseLost, declaredOptions.onLeaseLost);
 
-        JobOptionResolver.requireDomain(queue, subject, "queue", QueueValueDomain.QUEUE_NAME);
+        if (kind === "framework" && queue !== undefined)
+        {
+            throw new QueueOptionInvalidError(
+                className,
+                kind,
+                "queue",
+                "cannot be set on one of the framework's own jobs, which always goes on the framework's queue."
+            );
+        }
+
+        JobOptionResolver.requireDomain(queue, subject, "queue", QueueValueDomain.APP_QUEUE_NAME);
         JobOptionResolver.requireDomain(delay, subject, "delay", QueueValueDomain.FIXED_DURATION);
         JobOptionResolver.requireDomain(timeout, subject, "timeout", QueueValueDomain.TIMEOUT);
         JobOptionResolver.requireDomain(backoff, subject, "backoff", QueueValueDomain.BACKOFF);
@@ -63,7 +75,11 @@ export class JobOptionResolver
 
         return {
             connection: connection ?? this.settings.defaultConnection,
-            queue: queue ?? this.settings.defaultQueue,
+            // A framework job always goes on the framework's own queue,
+            // which every worker serves.
+            queue: kind === "framework"
+                ? QueueValueDomain.INTERNAL_QUEUE_NAME
+                : queue ?? this.settings.defaultQueue,
             delayMs: delay?.toMilliseconds() ?? 0,
             maxAttempts: runOnce ? 1 : maxAttempts ?? this.settings.defaultMaxAttempts,
             timeoutMs: timeout === undefined ? this.settings.defaultTimeoutMs : timeout?.toMilliseconds() ?? null,
