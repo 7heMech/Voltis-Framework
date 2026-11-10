@@ -4,11 +4,14 @@ import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
 import { QueueLaunchCommand } from "@voltis/modules/Console/QueueControl/QueueLaunchCommand";
 import { QueueLaunchReportRenderer } from "@voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
+import { QueueStartCheck } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
 import { QueueStopReportRenderer } from "@voltis/modules/Console/QueueControl/QueueStopReportRenderer";
 import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
 import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
 import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
 
 /**
  * Implements `voltis queue:restart`: stop the running queue workers, then
@@ -21,10 +24,16 @@ import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types
  * sibling commands, so it owns one coherent narrative. Every option and
  * the entry file are judged BEFORE the stop half, so a restart never stops
  * running workers and then refuses an option, and a stop that cannot
- * confirm every worker gone aborts the restart. One thing cannot be judged
- * first: this command boots no app, so it cannot read `config/queue.ts`,
- * and a connection name that does not exist there is found only when the
- * new workers boot, after the old ones have stopped, which fails the start.
+ * confirm every worker gone aborts the restart.
+ *
+ * This command boots no app, so it cannot read `config/queue.ts` itself.
+ * While workers are running, it first runs `queue:work --check` from the
+ * new entry with the new options (`QueueStartCheck`), which boots the app
+ * and checks a worker could start: a connection that does not exist, a sync
+ * connection, missing tables or an entry that no longer boots stop the
+ * restart before anything is stopped, so the running workers keep taking
+ * jobs. A worker can still fail as it starts for a reason the check could
+ * not see, which fails the start after the stop.
  */
 export class QueueRestartCommand extends QueueLaunchCommand
 {
@@ -70,6 +79,19 @@ export class QueueRestartCommand extends QueueLaunchCommand
             );
         }
 
+        if (this.workersMayBeRunning(runningSnapshot))
+        {
+            this.io.info("Checking that the new queue workers can start, before the running ones are stopped...");
+
+            const checkReport = await new QueueStartCheck({ basePath: this.context.basePath })
+                .check({ entry: entry, startOptions: startOptions });
+
+            if (checkReport.outcome !== "can-start")
+            {
+                return new QueueLaunchReportRenderer(this.io).renderStartCheckFailure(checkReport);
+            }
+        }
+
         const stopReport = await new DetachedQueueStopper({ basePath: this.context.basePath }).stop({
             ...(timeoutOverrideMs !== undefined ? { timeoutOverrideMs: timeoutOverrideMs } : {}),
         });
@@ -82,6 +104,19 @@ export class QueueRestartCommand extends QueueLaunchCommand
         }
 
         return await this.launchWorkers(entry, startOptions, distRequested);
+    }
+
+    /**
+     * Whether there may be workers a failed start would leave the queue
+     * without: a status file, or a supervisor lock naming a live process.
+     * With neither, a restart is a start, which stops nothing, so there is
+     * nothing to check first.
+     */
+    private workersMayBeRunning(runningSnapshot: QueueStatusSnapshot | null): boolean
+    {
+        const supervisorPid = new QueuePidFile(this.context.basePath).read();
+
+        return runningSnapshot !== null || (supervisorPid !== null && new ProcessSignaller().isAlive(supervisorPid));
     }
 
     /**

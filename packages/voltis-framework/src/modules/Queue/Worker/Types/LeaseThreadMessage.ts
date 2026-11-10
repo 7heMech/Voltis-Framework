@@ -23,6 +23,11 @@ export type LeaseThreadStart = {
  *   the worker waits for a settled job's leftover code to stop.
  * - `cancel-deadline`: that wait is over.
  * - `close`: the worker has stopped, so close the connection and end.
+ * - `close-watching-exit`: the worker has stopped while a job's code is
+ *   still running, so close the connection, then watch the process exit:
+ *   for `exitBudgetMs` plus the grace period, ask the main thread to
+ *   answer, and kill the process if it stops answering.
+ * - `pong`: the main thread's answer to a `ping`.
  */
 export type LeaseThreadInstruction =
     | {
@@ -40,7 +45,14 @@ export type LeaseThreadInstruction =
         readonly deadline: ThreadDeadline;
     }
     | { readonly type: "cancel-deadline"; readonly jobId: string }
-    | { readonly type: "close" };
+    | { readonly type: "close" }
+    | {
+        readonly type: "close-watching-exit";
+        readonly jobId: string;
+        readonly jobName: string;
+        readonly exitBudgetMs: number;
+    }
+    | { readonly type: "pong" };
 
 /**
  * What a lease thread tells its worker's main thread first, and only once:
@@ -62,13 +74,17 @@ export type LeaseThreadStartReport =
  *   for it.
  * - `renewal-failed`: a renewal could not reach the database. It tries again
  *   at the next renewal.
- * - `closed`: it has closed its connection, and is ending. `closeFailure` is
- *   why closing failed, or `null` when it did not.
+ * - `closed`: it has closed its connection, and is ending, or watching the
+ *   process exit. `closeFailure` is why closing failed, or `null` when it
+ *   did not.
+ * - `ping`: while it watches the process exit, it asks the main thread to
+ *   answer with a `pong`.
  */
 export type LeaseThreadRunningReport =
     | { readonly type: "lease-lost"; readonly jobId: string }
     | { readonly type: "renewal-failed"; readonly jobId: string; readonly reason: string }
-    | { readonly type: "closed"; readonly closeFailure: string | null };
+    | { readonly type: "closed"; readonly closeFailure: string | null }
+    | { readonly type: "ping" };
 
 /** Every report a lease thread can send its worker's main thread. */
 export type LeaseThreadReport = LeaseThreadStartReport | LeaseThreadRunningReport;

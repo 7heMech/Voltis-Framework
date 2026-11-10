@@ -1,5 +1,6 @@
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { QueueLaunchReport } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import type { QueueStartCheckReport } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
 import { LaunchFailureRenderer } from "@voltis/modules/Console/ServerControl/LaunchFailureRenderer";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 
@@ -59,6 +60,36 @@ export class QueueLaunchReportRenderer
         this.io.commandHint(["bun voltis queue:status", "bun voltis queue:stop"], { lead: "Manage them with" });
 
         return ExitCode.Success;
+    }
+
+    /**
+     * A restart whose check found the new workers could not start, and so
+     * stopped nothing. Returns 1.
+     */
+    public renderStartCheckFailure(report: Exclude<QueueStartCheckReport, { outcome: "can-start" }>): number
+    {
+        switch (report.outcome)
+        {
+            case "cannot-start":
+                this.io.error(
+                    "The new queue workers could not start" +
+                    (report.exitCode !== null ? ` (the check exited with code ${report.exitCode})` : "") +
+                    ", so the running workers were not stopped, and keep taking jobs."
+                );
+
+                break;
+            case "timed-out":
+                this.io.error(
+                    `The check that the new queue workers can start did not finish within ${report.waitedMs}ms, so ` +
+                    "it was stopped, and the running workers were not stopped, and keep taking jobs."
+                );
+
+                break;
+        }
+
+        this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
+
+        return ExitCode.Failure;
     }
 
     private renderStartFailed(report: Extract<QueueLaunchReport, { outcome: "start-failed" }>): void

@@ -120,7 +120,10 @@ type JobLogContext = {
  * outlived its attempt {@link UNSETTLED_WORK_GRACE_MS}.
  * This thread moves the deadline on as each stretch ends, so a deadline is
  * missed only while this thread is blocked, or waiting on a statement that
- * has hung, and the process is then killed.
+ * has hung, and the process is then killed. A worker that ends because a
+ * job's code outlived that wait closes the lease thread into a watch of the
+ * process exit (`LeaseKeeper.closeWatchingExit()`), since that code can
+ * still block this thread before the process exits.
  *
  * It also queues its share of the schedule (`ScheduleRunner`), from the
  * moment it is ready until it is told to stop, and serves the framework's
@@ -241,13 +244,44 @@ export class QueueWorker
             });
             listeners?.onTakingJobs();
 
-            return await this.takeJobsUntilDone();
+            const ending = await this.takeJobsUntilDone();
+
+            // That job's code may still block this thread as the process
+            // exits, after the lease thread would otherwise have closed.
+            if (ending.reason === "job-outlived-timeout")
+            {
+                this.leaseKeeper.closeWatchingExit(ending.jobId, ending.jobName, this.options.shutdownTimeoutMs);
+            }
+
+            return ending;
         }
         finally
         {
             this.dependencies.scheduleRunner.stopAllTimers();
             this.leaseKeeper.close();
         }
+    }
+
+    /**
+     * Checks that this worker could start, without taking a job: its
+     * queue's tables are ready, and its lease thread starts and reaches the
+     * database, after which the thread is closed. Rejects with the first
+     * thing that would stop the worker, at once, where {@link run} waits
+     * out a database outage. A worker checks or runs, once. For
+     * `queue:work --check`.
+     */
+    public async check(): Promise<void>
+    {
+        if (this.startedAtMs !== null)
+        {
+            throw new Error("A queue worker checks or runs once.");
+        }
+
+        this.startedAtMs = performance.now();
+
+        await this.dependencies.driver.requireReady();
+        await this.leaseKeeper.start();
+        this.leaseKeeper.close();
     }
 
     /** How long a stop lets the running job finish before stopping it: `worker.drainTimeout`. */
@@ -785,7 +819,10 @@ export class QueueWorker
                 logContext
             );
 
-            return { action: "end", ending: { reason: "job-outlived-timeout" } };
+            return {
+                action: "end",
+                ending: { reason: "job-outlived-timeout", jobId: logContext.jobId, jobName: logContext.job },
+            };
         }
 
         return { action: "take-next-job" };

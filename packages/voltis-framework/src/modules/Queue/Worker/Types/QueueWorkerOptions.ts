@@ -16,4 +16,13 @@ export type QueueWorkerOptions = {
      * no limit. A job that is running when it passes finishes first.
      */
     readonly maxRuntimeMs: number | null;
+
+    /**
+     * How long the app's shutdown may take once the worker has returned,
+     * `app.shutdown.timeoutMs`. A worker that ends while a job's code is
+     * still running has its lease thread watch for that long, plus the
+     * thread's grace period, for a main thread that stops answering as the
+     * process exits.
+     */
+    readonly shutdownTimeoutMs: number;
 };

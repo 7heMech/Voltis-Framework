@@ -42,6 +42,15 @@ type CurrentLease = {
 type LeaseFreeDeadline = DeadlineSubject & ArmedDeadline;
 
 /**
+ * What the thread does once it has closed its connection: end, or watch the
+ * process exit, because the worker stopped while a job's code was still
+ * running and that code could block the exit.
+ */
+type ThreadClosing =
+    | { readonly kind: "end" }
+    | { readonly kind: "watch-exit"; readonly subject: DeadlineSubject; readonly exitBudgetMs: number };
+
+/**
  * The thread side of a queue worker's lease thread: one small thread for the
  * worker's whole life, with a database connection of its own, which renews
  * the running job's lease while the job runs on the main thread. A job whose
@@ -67,6 +76,15 @@ type LeaseFreeDeadline = DeadlineSubject & ArmedDeadline;
  * process, and the job's lease lapses for another worker to reclaim. An
  * attempt with no timeout has no deadline.
  *
+ * A worker that stops while a job's code is still running closes the
+ * thread with `close-watching-exit`. The thread then closes its connection
+ * and, for the app's shutdown budget plus {@link DEADLINE_GRACE_MS}, pings
+ * the main thread every {@link EXIT_WATCH_PING_INTERVAL_MS}: a main thread
+ * that has not answered for the grace period is blocked, so the thread kills
+ * the process, which would otherwise never exit. A main thread that keeps
+ * answering, such as one that runs the worker in-process and carries on, is
+ * left alone, and the thread ends once the watch is over.
+ *
  * Nothing in the thread boots the app, so it writes nothing to the logs: it
  * reports to the main thread, which logs, and writes to stderr only the line
  * that comes just before it kills the process.
@@ -89,10 +107,16 @@ export class LeaseThread
      */
     public static readonly DEADLINE_GRACE_MS: number = 30_000;
 
+    /** How often a thread watching the process exit asks the main thread to answer. */
+    public static readonly EXIT_WATCH_PING_INTERVAL_MS: number = 1_000;
+
     private readonly renewer: LeaseRenewer;
     private currentLease: CurrentLease | null = null;
     private leaseFreeDeadline: LeaseFreeDeadline | null = null;
     private isRenewing: boolean = false;
+
+    /** When the main thread last answered a ping, while the thread watches the process exit. */
+    private lastAnswerAtMs: number = 0;
 
     /** Resolves with the thread's exit code once it has finished. */
     private readonly finished: PromiseWithResolvers<ExitCode> = Promise.withResolvers<ExitCode>();
@@ -113,10 +137,10 @@ export class LeaseThread
 
     /**
      * Runs the thread until it has finished, and resolves with its exit
-     * code: `0` once its worker has closed it, or `1` when it could not open
-     * its connection. The entry passes the code to `process.exit()`, which
-     * on a worker thread ends only the thread. The thread also ends with its
-     * process.
+     * code: `0` once its worker has closed it, and any watch of the
+     * process exit is over, or `1` when it could not open its connection.
+     * The entry passes the code to `process.exit()`, which on a worker
+     * thread ends only the thread. The thread also ends with its process.
      */
     public static async serve(): Promise<ExitCode>
     {
@@ -211,7 +235,19 @@ export class LeaseThread
 
                 return;
             case "close":
-                void this.closeThread();
+                void this.closeThread({ kind: "end" });
+
+                return;
+            case "close-watching-exit":
+                void this.closeThread({
+                    kind: "watch-exit",
+                    subject: { jobId: instruction.jobId, jobName: instruction.jobName },
+                    exitBudgetMs: instruction.exitBudgetMs,
+                });
+
+                return;
+            case "pong":
+                this.lastAnswerAtMs = performance.now();
 
                 return;
         }
@@ -386,7 +422,7 @@ export class LeaseThread
         }
     }
 
-    private async closeThread(): Promise<void>
+    private async closeThread(closing: ThreadClosing): Promise<void>
     {
         this.stopKeepingLease();
         this.cancelLeaseFreeDeadline();
@@ -403,8 +439,73 @@ export class LeaseThread
         }
 
         this.report({ type: "closed", closeFailure: closeFailure });
+
+        switch (closing.kind)
+        {
+            case "end":
+                this.endThread();
+
+                return;
+            case "watch-exit":
+                this.watchProcessExit(closing.subject, closing.exitBudgetMs);
+
+                return;
+        }
+    }
+
+    /**
+     * Pings the main thread until the process exits, which ends the thread
+     * with it, or until the app's shutdown budget plus the grace period has
+     * passed, which ends the thread. A main thread that has not answered for
+     * the grace period is blocked, so the process is killed.
+     */
+    private watchProcessExit(subject: DeadlineSubject, exitBudgetMs: number): void
+    {
+        this.lastAnswerAtMs = performance.now();
+
+        const pingTimer = setInterval(() =>
+        {
+            if (performance.now() - this.lastAnswerAtMs > LeaseThread.DEADLINE_GRACE_MS)
+            {
+                this.killProcessBlockedAtExit(subject);
+
+                return;
+            }
+
+            this.report({ type: "ping" });
+        }, LeaseThread.EXIT_WATCH_PING_INTERVAL_MS);
+
+        DeadlineTimer.start(exitBudgetMs + LeaseThread.DEADLINE_GRACE_MS, () =>
+        {
+            clearInterval(pingTimer);
+            this.endThread();
+        });
+    }
+
+    private endThread(): void
+    {
         this.port.close();
         this.finished.resolve(ExitCode.Success);
+    }
+
+    /** As {@link killProcessPastDeadline}: the main thread can neither exit nor log. */
+    private killProcessBlockedAtExit(subject: DeadlineSubject): void
+    {
+        const job = `job '${ControlCharacterSanitiser.sanitise(subject.jobName)}' (${subject.jobId})`;
+
+        try
+        {
+            writeSync(
+                2,
+                `[Voltis][Queue] The worker's main thread has not answered for ${LeaseThread.DEADLINE_GRACE_MS}ms ` +
+                `while the worker was exiting, after the code of ${job} kept running past its attempt, so the ` +
+                "worker process is being killed. The job itself was already settled.\n"
+            );
+        }
+        finally
+        {
+            process.kill(process.pid, "SIGKILL");
+        }
     }
 
     private report(report: LeaseThreadReport): void

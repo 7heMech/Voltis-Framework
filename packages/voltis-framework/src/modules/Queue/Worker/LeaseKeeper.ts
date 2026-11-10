@@ -51,6 +51,7 @@ type ThreadState =
     | { readonly state: "not-started" }
     | { readonly state: "running"; readonly thread: Worker }
     | { readonly state: "lost" }
+    | { readonly state: "watching-exit"; readonly thread: Worker }
     | { readonly state: "closed" };
 
 /** Whether a new thread could begin renewing, and why not when it could not. */
@@ -132,7 +133,7 @@ export class LeaseKeeper
 
         this.threadState = { state: "running", thread: thread };
 
-        thread.on("message", (report: LeaseThreadRunningReport) => this.hearReport(report));
+        thread.on("message", (report: LeaseThreadRunningReport) => this.hearReport(thread, report));
         thread.on("error", (threadError: Error) => this.loseThread(`it failed: ${threadError.message}`));
         thread.on("exit", (exitCode: number) => this.loseThread(`it exited with code ${exitCode}`));
     }
@@ -238,9 +239,17 @@ export class LeaseKeeper
         }
     }
 
-    /** Asks the thread to close its connection and end. Idempotent. */
+    /**
+     * Asks the thread to close its connection and end. Idempotent, and does
+     * nothing once {@link closeWatchingExit} has closed the thread.
+     */
     public close(): void
     {
+        if (this.threadState.state === "watching-exit")
+        {
+            return;
+        }
+
         this.currentLease = null;
         this.stopRenewingOnMainThread();
 
@@ -250,6 +259,36 @@ export class LeaseKeeper
         }
 
         this.threadState = { state: "closed" };
+    }
+
+    /**
+     * Closes the thread as {@link close} does, for a worker that stopped
+     * while the code of job `jobName` was still running, which could block
+     * the process as it exits. The thread closes its connection, then
+     * watches the exit for `exitBudgetMs`, the app's shutdown budget, plus
+     * its grace period: it pings this thread, which answers while it is
+     * free, and kills the process if the answers stop. Once the thread has
+     * died there is nothing to watch with, and this closes as
+     * {@link close} does.
+     */
+    public closeWatchingExit(jobId: string, jobName: string, exitBudgetMs: number): void
+    {
+        if (this.threadState.state !== "running")
+        {
+            this.close();
+
+            return;
+        }
+
+        this.currentLease = null;
+        this.stopRenewingOnMainThread();
+        this.instruct(this.threadState.thread, {
+            type: "close-watching-exit",
+            jobId: jobId,
+            jobName: jobName,
+            exitBudgetMs: exitBudgetMs,
+        });
+        this.threadState = { state: "watching-exit", thread: this.threadState.thread };
     }
 
     /**
@@ -317,10 +356,14 @@ export class LeaseKeeper
      * Hears the thread once it is ready: `start()` attaches this only after
      * `waitForReady()` has heard the one start report a thread sends.
      */
-    private hearReport(report: LeaseThreadRunningReport): void
+    private hearReport(thread: Worker, report: LeaseThreadRunningReport): void
     {
         switch (report.type)
         {
+            case "ping":
+                this.instruct(thread, { type: "pong" });
+
+                return;
             case "lease-lost":
                 if (this.currentLease?.jobId === report.jobId)
                 {
@@ -388,10 +431,12 @@ export class LeaseKeeper
 
                 return;
             case "not-started":
+            case "watching-exit":
             case "closed":
                 throw new LeaseKeeperMisuseError({
                     reason: "thread-not-running",
-                    threadState: this.threadState.state,
+                    // A thread watching the exit has already been closed.
+                    threadState: this.threadState.state === "not-started" ? "not-started" : "closed",
                     requestedJobName: jobName,
                     requestedJobId: lease.jobId,
                 });

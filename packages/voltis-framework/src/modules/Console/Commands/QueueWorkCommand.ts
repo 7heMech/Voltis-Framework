@@ -32,6 +32,12 @@ import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBud
  * 0, so a supervisor starts a fresh worker with no crash backoff. A worker
  * that cannot start, on a sync connection, without its tables or without its
  * lease thread, fails instead.
+ *
+ * `--check` boots the app and checks the worker could start, on its
+ * connection and with its tables and lease thread, then exits without
+ * taking a job: 0 when it could, 1 naming what would stop it. A database
+ * that cannot be reached fails the check at once, where a worker would
+ * wait for it. `queue:restart` runs it before it stops the running workers.
  */
 export class QueueWorkCommand extends Command
 {
@@ -52,6 +58,9 @@ export class QueueWorkCommand extends Command
         })
         .flag("detached", {
             description: "Run as a worker 'queue:start' started — terminal output is suppressed.",
+        })
+        .flag("check", {
+            description: "Check the worker could start, then exit without taking a job.",
         });
 
     public static readonly description = "Run a queue worker in the foreground, until it is stopped.";
@@ -82,7 +91,19 @@ export class QueueWorkCommand extends Command
             selection: options.queueSelection(input.option("queue")),
             maxJobs: options.positiveWholeNumber("max-jobs", input.option("max-jobs")),
             maxRuntimeMs: maxSeconds === null ? null : maxSeconds * 1000,
+            shutdownTimeoutMs: application.shutdownTimeoutMs,
         });
+
+        if (input.option("check"))
+        {
+            await worker.check();
+            this.io.success(
+                `A queue worker can start on the '${this.io.sanitise(connectionName)}' connection: its tables are ` +
+                "ready and its lease thread reached the database."
+            );
+
+            return ExitCode.Success;
+        }
 
         application.onTerminationSignal((press) =>
         {
