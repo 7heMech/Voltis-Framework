@@ -108,16 +108,18 @@ describe("LocalDate — MIN / MAX constants", () =>
 {
     test("MIN is 0001-01-01", () =>
     {
-        // The earliest representable date. Pinning the constant
-        // prevents an accidental shift to year 0 or a negative
-        // sentinel.
+        // The first date of the four-digit, unsigned years. Earlier
+        // years are dates too, written with a minus sign, so this pins
+        // the constant's value, never a limit: a shift to year 0 or a
+        // negative year would change what code reading it gets.
         expect(LocalDate.MIN.toIso()).toBe("0001-01-01");
     });
 
     test("MAX is 9999-12-31", () =>
     {
-        // Mirrored upper bound — the framework's documented range
-        // matches the canonical four-digit-year ISO 8601 form.
+        // The last date of the four-digit years. Later years are dates
+        // too (`10000-01-01`), so this pins the constant's value, never
+        // a limit.
         expect(LocalDate.MAX.toIso()).toBe("9999-12-31");
     });
 });

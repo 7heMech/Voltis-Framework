@@ -45,10 +45,22 @@ export class LocalDate
 {
     public static readonly displayName: string = "LocalDate";
 
-    /** Earliest supported calendar date — `0001-01-01`. */
+    /**
+     * `0001-01-01`: the first date of the years `toIso()` writes as four
+     * unsigned digits. It is not the earliest date a `LocalDate` holds:
+     * `LocalDate.of()` also takes earlier years, written with a minus sign
+     * (`-0005-01-01`), back to May of the year -271821, before which it
+     * throws `RangeError`.
+     */
     public static readonly MIN: LocalDate = new LocalDate(1, 1, 1);
 
-    /** Latest supported calendar date — `9999-12-31`. */
+    /**
+     * `9999-12-31`: the last date of the years `toIso()` writes as four
+     * digits. It is not the latest date a `LocalDate` holds:
+     * `LocalDate.of()` also takes later years, written with five or more
+     * digits (`10000-01-01`), up to the end of September 275760, after
+     * which it throws `RangeError`.
+     */
     public static readonly MAX: LocalDate = new LocalDate(9999, 12, 31);
 
     private readonly yearField: number;
