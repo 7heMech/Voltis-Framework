@@ -647,7 +647,8 @@ export class QueueWorker
                 {
                     this.channel().warn(
                         `Job '${logContext.job}' cannot be retried: its wait of ${retryWaitMs} ms before the retry ` +
-                        "would end after the year 9999, the latest time the queue can store, so the job fails instead.",
+                        "would end after 13 September 275760, the latest time the queue can store, so the job fails " +
+                        "instead.",
                         logContext
                     );
 

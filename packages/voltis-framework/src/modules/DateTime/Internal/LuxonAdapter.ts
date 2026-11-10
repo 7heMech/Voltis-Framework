@@ -101,12 +101,28 @@ export class LuxonAdapter
                 : flooredEpochMillis;
             const dateTime = DateTime.fromMillis(flooredEpochMillisNegativeSafe, { zone: "utc" });
 
-            return dateTime.toISO({ suppressMilliseconds: true, includeOffset: true }) ?? "";
+            return dateTime.toISO({ suppressMilliseconds: true, includeOffset: true })
+                ?? LuxonAdapter.refuseUnwritableInstant(epochMillis);
         }
 
         const dateTime = DateTime.fromMillis(epochMillis, { zone: "utc" });
 
-        return dateTime.toISO({ suppressMilliseconds: false, includeOffset: true }) ?? "";
+        return dateTime.toISO({ suppressMilliseconds: false, includeOffset: true })
+            ?? LuxonAdapter.refuseUnwritableInstant(epochMillis);
+    }
+
+    /**
+     * Luxon answers `null` for a time outside a JavaScript date's range.
+     * An `Instant` cannot hold one, so this is reached only by a caller
+     * passing such a number, and fails loud rather than writing an empty
+     * string.
+     */
+    private static refuseUnwritableInstant(epochMillis: number): never
+    {
+        throw new RangeError(
+            `${epochMillis} epoch milliseconds cannot be written as ISO 8601: it lies outside the range of a ` +
+            "JavaScript date."
+        );
     }
 
     /**

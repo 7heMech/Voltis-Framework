@@ -95,6 +95,9 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  */
 export class PgClientAdapter implements DriverConnection
 {
+    /** The `+` and the leading zeros of an expanded year, which has at least five digits. */
+    private static readonly EXPANDED_YEAR_PREFIX: RegExp = /^\+0*(?=\d{5})/u;
+
     private readonly client: Client;
     private readonly deathListeners: Array<(error: DatabaseError) => void> = [];
     private announcedDeath: DatabaseError | null = null;
@@ -348,6 +351,12 @@ export class PgClientAdapter implements DriverConnection
      * honest JSON representation). Precision is explicit
      * (milliseconds) so the wire form never varies with the
      * `datetime.iso.precision` setting.
+     *
+     * An `Instant` past the year 9999 is written in ISO 8601's expanded
+     * form (`+010000-01-01T…`), whose sign Postgres reads as a time zone
+     * offset and refuses, so it is sent as Postgres writes such a year
+     * itself, unsigned (`10000-01-01T…`). The local types already write
+     * those years unsigned.
      */
     private static serialiseBindParameters(parameters: readonly DatabaseValue[]): unknown[]
     {
@@ -356,9 +365,12 @@ export class PgClientAdapter implements DriverConnection
 
     private static serialiseBindValue(parameterValue: DatabaseValue): unknown
     {
-        if (parameterValue instanceof Instant
-            || parameterValue instanceof LocalDateTime
-            || parameterValue instanceof LocalTime)
+        if (parameterValue instanceof Instant)
+        {
+            return PgClientAdapter.unsignedExpandedYear(parameterValue.toIso({ precision: IsoPrecision.Milliseconds }));
+        }
+
+        if (parameterValue instanceof LocalDateTime || parameterValue instanceof LocalTime)
         {
             return parameterValue.toIso({ precision: IsoPrecision.Milliseconds });
         }
@@ -374,6 +386,17 @@ export class PgClientAdapter implements DriverConnection
         }
 
         return parameterValue;
+    }
+
+    /**
+     * `+010000-01-01T…` as `10000-01-01T…`: the sign and the leading zeros
+     * of an expanded year past 9999 dropped. A year before 1 keeps its
+     * minus sign, which Postgres refuses, as it refuses any year before 1
+     * written this way.
+     */
+    private static unsignedExpandedYear(isoText: string): string
+    {
+        return isoText.replace(PgClientAdapter.EXPANDED_YEAR_PREFIX, "");
     }
 
     /**

@@ -1,3 +1,4 @@
+import { Instant } from "@voltis/modules/DateTime/Instant";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
 import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
@@ -27,18 +28,12 @@ export class QueueValueDomain
     public static readonly MAXIMUM_TIMER_WINDOW_MS: number = PromiseSettlement.MAX_WINDOW_MS;
 
     /**
-     * The furthest from 1970 a JavaScript date can hold, in milliseconds
-     * either way. A time read back from a row is judged against it.
+     * The furthest from 1970 an `Instant` reaches, in milliseconds either
+     * way (13 September 275760 at the far end), and so the latest time the
+     * queue can store, since Postgres stores later ones still. A time read
+     * back from a row is judged against it, and no wait may end after it.
      */
-    public static readonly MAXIMUM_EPOCH_MS: number = 8_640_000_000_000_000;
-
-    /**
-     * The latest time the queue can store: the last millisecond of the year
-     * 9999. A later time is written with an expanded year (`+010000-…`),
-     * which Postgres reads as a time zone offset and refuses, so no wait may
-     * end after it, under any driver.
-     */
-    public static readonly LATEST_STORABLE_EPOCH_MS: number = 253_402_300_799_999;
+    public static readonly MAXIMUM_EPOCH_MS: number = Instant.LATEST.toEpochMilliseconds();
 
     /**
      * The queue the framework keeps for its own jobs. Every worker serves
@@ -110,11 +105,11 @@ export class QueueValueDomain
 
     /**
      * Whether a wait of `waitMs`, starting at `fromEpochMs`, ends by
-     * {@link LATEST_STORABLE_EPOCH_MS}, so the time it ends can be stored.
+     * {@link MAXIMUM_EPOCH_MS}, so the time it ends can be stored.
      */
     public static endsByLatestStorableTime(fromEpochMs: number, waitMs: number): boolean
     {
-        return fromEpochMs + waitMs <= QueueValueDomain.LATEST_STORABLE_EPOCH_MS;
+        return fromEpochMs + waitMs <= QueueValueDomain.MAXIMUM_EPOCH_MS;
     }
 
     /**

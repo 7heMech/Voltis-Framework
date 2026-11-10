@@ -55,6 +55,23 @@ Use `Instant` for any value that's UTC-anchored by definition — database times
 
 The Result-returning variant for parsing is `Instant.tryFromIso(s)`, which returns `Result<Instant, InvalidIsoStringError>` instead of throwing.
 
+### The range an `Instant` holds
+
+An `Instant` lies between `Instant.EARLIEST` (`-271821-04-20T00:00:00Z`) and `Instant.LATEST` (`+275760-09-13T00:00:00Z`), the range of a JavaScript `Date`, so every `Instant` can be written as ISO 8601 and handed to a `Date`. Building one outside it fails loud, wherever it is built:
+
+- `fromEpochMilliseconds()`, `fromEpochSeconds()`, `plus()` and `minus()` throw `RangeError`, naming the range;
+- `tryFromIso()` returns `InvalidIsoStringError`, and `fromIso()` throws it, for a time past either end, its offset included.
+
+```typescript
+import { Duration, Instant } from 'voltis/datetime';
+
+Instant.LATEST.toIso();                            // → '+275760-09-13T00:00:00.000Z'
+Instant.LATEST.plus(Duration.ofMilliseconds(1));   // throws RangeError
+Instant.tryFromIso('300000-01-01T00:00:00Z');      // → Result.error(InvalidIsoStringError)
+```
+
+A year past 9999 is written in ISO 8601's expanded form, with a sign and six digits (`+010000-01-01T00:00:00.000Z`), and either that form or an unsigned year (`10000-01-01T…`) parses.
+
 ---
 
 ## `LocalDate` — a calendar date with no time, no zone

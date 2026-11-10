@@ -48,11 +48,13 @@ Each `DatabaseValue` shape has one wire meaning:
 | `bigint` | the exact integer — full precision, beyond 2⁵³ included |
 | `boolean` | `true` / `false` |
 | `null` | SQL `NULL` |
-| `Instant` / `LocalDateTime` / `LocalDate` / `LocalTime` | **native temporal literals** (`2026-08-26T13:45:00.123Z`, `2026-08-26`, `13:45:00.123`) — never JSON; the driver serialises them before pg can mistake them for documents |
+| `Instant` / `LocalDateTime` / `LocalDate` / `LocalTime` | **native temporal literals** (`2026-08-26T13:45:00.123Z`, `2026-08-26`, `13:45:00.123`) — never JSON; the driver serialises them before pg can mistake them for documents. A year past 9999 is sent unsigned (`10000-01-01T…`), as Postgres writes it (see below) |
 | `Date` | the timestamp — still accepted for ecosystem interop, though no row ever carries one back |
 | `Uint8Array` | `bytea` bytes |
 | `readonly DatabaseValue[]` | **one Postgres array value** — a single bind, never expanded into an IN-list |
 | plain object | JSON (for `json` / `jsonb` columns) |
+
+**Years past 9999 round-trip, years before 1 do not.** An `Instant` writes a year past 9999 in ISO 8601's expanded form, `+010000-01-01T…`, whose sign Postgres would read as a time zone offset and refuse, so the driver sends it unsigned, `10000-01-01T…`, the form Postgres writes such a year in itself; `LocalDate` and `LocalDateTime` write those years unsigned already. Every temporal type then round-trips up to the latest `Instant`, 13 September 275760, in `timestamptz`, `timestamp` and `date` columns alike. A year before 1 is sent with its minus sign, which Postgres refuses with a data exception (SQLSTATE `22xxx`), as it refuses any year before 1 written that way; reading one back fails too, as a BC value (below).
 
 The array behaviour is worth pausing on — it pairs with `= any(...)` instead of `in (...)`:
 

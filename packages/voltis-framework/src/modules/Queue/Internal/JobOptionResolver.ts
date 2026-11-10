@@ -29,8 +29,8 @@ type RefusalSubject = {
  * `LeaseLost.Fail`, and a declaration that asks for anything else is refused
  * here, naming it, rather than quietly overruled.
  *
- * A wait must end by the latest time the queue can store, the end of the
- * year 9999, judged from now: the delay, and the longest wait the backoff
+ * A wait must end by the latest time the queue can store, 13 September
+ * 275760, the latest an `Instant` holds, judged from now: the delay, and the longest wait the backoff
  * gives before the job's last retry, counted from the end of the delay. A
  * wait past it could never be stored, so the job could never run, or never
  * be retried.
@@ -41,8 +41,8 @@ export class JobOptionResolver
 
     /** Why a delay is refused when it would end past the latest time the queue can store. */
     public static readonly DELAY_PAST_STORABLE_TIME: string =
-        "is so long that it would end after the year 9999, the latest time the queue can store, so the job " +
-        "could never run.";
+        "is so long that it would end after 13 September 275760, the latest time the queue can store, so the " +
+        "job could never run.";
 
     public constructor(private readonly settings: QueueSettings) {}
 
@@ -170,7 +170,7 @@ export class JobOptionResolver
                 subject.kind,
                 "backoff",
                 "waits so long before the job's last retry that, counted from the end of its delay, the wait would " +
-                "end after the year 9999, the latest time the queue can store. A backoff the call and the class " +
+                "end after 13 September 275760, the latest time the queue can store. A backoff the call and the class " +
                 "do not declare is the one in queue.jobs.backoff."
             );
         }
