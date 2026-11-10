@@ -616,7 +616,7 @@ export class QueueWorker
                         "would end after the year 9999, the latest time the queue can store, so the job fails instead.",
                         logContext
                     );
-                    
+
                     await this.failJob(request, lease, result.error, result.durationMs, logContext);
 
                     return;
