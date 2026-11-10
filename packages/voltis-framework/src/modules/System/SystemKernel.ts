@@ -168,6 +168,10 @@ export class SystemKernel
         const scheduledJobClasses = await this.registerSchedules(moduleRegistrar);
 
         kernelLog.debug("Validating dependency graph...");
+        // TODO (post-MVP): seed every scanned class extending Job as a root,
+        // as the scheduled ones are. A job queued only through queue() is not
+        // walked, so a wiring error below it fails its first attempt rather
+        // than the boot.
         this.serviceContainer.validateGraph({
             additionalRootConstructors: [...listenerClasses, ...scheduledJobClasses],
         });

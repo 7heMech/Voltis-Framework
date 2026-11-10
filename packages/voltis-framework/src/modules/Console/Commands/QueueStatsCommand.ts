@@ -24,11 +24,13 @@ import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRu
  * queued and its next, and how old the oldest finished job is beside how
  * long finished jobs are kept, which shows whether pruning keeps up.
  *
- * It ends with a warning, shown even under `--quiet`, for each kind of work
+ * It ends with a warning for each kind of work
  * that is waiting for a worker that is not running and so will not run
  * until one is started: ready jobs no worker is taking, scheduled runs no
  * worker has queued (`UnservedWork` describes how each is detected), and
  * scheduled jobs on a connection no worker can serve, which never run.
+ * Each warning's headline shows even under `--quiet`; the lines under it,
+ * naming the work and the command that starts a worker, do not.
  */
 export class QueueStatsCommand extends QueueHistoryCommand
 {

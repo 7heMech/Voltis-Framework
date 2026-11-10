@@ -1,1 +1,1 @@
-Placeholder: this module's queued and background work goes here, as classes extending `@shared/Application/Jobs/Job`, once the Jobs module ships.
+Placeholder: this module's background work goes here, as classes extending `@shared/Application/Jobs/Job`. Queue one with `this.queue(...)` from any of the application's base classes, or run it on a timetable from the module's `schedule()` hook. A job's own exception handlers go in `Exceptions/` beside it.

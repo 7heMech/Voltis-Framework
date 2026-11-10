@@ -20,8 +20,11 @@ import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types
  * Composes the stop and start engines directly rather than invoking the
  * sibling commands, so it owns one coherent narrative. Every option and
  * the entry file are judged BEFORE the stop half, so a restart never stops
- * running workers and then refuses to start again, and a stop that cannot
- * confirm every worker gone aborts the restart.
+ * running workers and then refuses an option, and a stop that cannot
+ * confirm every worker gone aborts the restart. One thing cannot be judged
+ * first: this command boots no app, so it cannot read `config/queue.ts`,
+ * and a connection name that does not exist there is found only when the
+ * new workers boot, after the old ones have stopped, which fails the start.
  */
 export class QueueRestartCommand extends QueueLaunchCommand
 {

@@ -10,14 +10,18 @@ import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnv
 /**
  * Puts a job where every transaction around the call can decide its fate:
  * into a transaction it can join, straight to its driver when there is none,
- * or behind a COMMIT, so a rollback, a savepoint's or a retried attempt's,
- * drops the job with the hook.
+ * or behind a COMMIT, so a rollback drops the job with the hook, including
+ * a savepoint's rollback and a retried transaction attempt's.
  *
  * The hook places the job again when it runs, so it hops to an outer
  * transaction if one is still open. A hook has no caller to throw to, so it
  * catches everything: a failed push or sync job is reported once on the
  * `Queue` channel and goes no further, so `afterCommitHookFailure` does not
  * apply to it, and one job's failure never stops another's hook.
+ *
+ * TODO (VOLT-736): a job placed behind a COMMIT is pushed once the COMMIT
+ * stands, so a process that dies between the two loses it. An outbox,
+ * written in the transaction and drained after it, would close that window.
  */
 export class JobPlacement
 {

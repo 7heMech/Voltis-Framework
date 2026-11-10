@@ -25,7 +25,10 @@ export type QueueStopReport = {
     readonly supervisorPid: number | null;
     readonly supervisor: SupervisorStopOutcome;
 
-    /** Workers that outlived their supervisor and had to be stopped one by one, and how each ended. */
+    /**
+     * Workers that outlived their supervisor and had to be stopped by this
+     * command, and how each ended.
+     */
     readonly workers: readonly WorkerStopRecord[];
 
     /** Whether files left by a supervisor that was killed or crashed were removed. */
@@ -35,18 +38,20 @@ export type QueueStopReport = {
 /**
  * The `queue:stop` engine: SIGTERM to the supervisor, which drains and
  * stops its workers, a bounded wait, then SIGKILL; then any worker that
- * outlived its supervisor, one by one; then the instance files.
+ * outlived its supervisor, all at once; then the instance files.
  *
- * Everything that decides what to signal is read before the first signal:
- * the supervisor's pid, its workers' pids, and whether the snapshot's
- * heartbeat is fresh. SIGKILL needs that fresh heartbeat beside a matching
- * pid, since pids are reused: a process it cannot vouch for gets SIGTERM
- * only, and the report says so.
+ * The pids it may signal, the supervisor's and its workers', and whether
+ * the snapshot's heartbeat is fresh, are read before the first signal.
+ * SIGKILL needs that fresh heartbeat beside a matching pid, since pids are
+ * reused: a process it cannot vouch for gets SIGTERM only, and the report
+ * says so.
  *
- * A supervisor that stopped by itself has stopped its workers and removed
- * its status file, so its workers are left alone. One that was killed, or
- * had already died, may have left workers running: each one recorded and
- * still alive is stopped in turn, so no worker is left running unreported.
+ * Whether the workers need stopping at all is decided once the supervisor
+ * has gone, by whether its status file is still there. A supervisor that
+ * stopped by itself has stopped its workers and removed that file, so its
+ * workers are left alone. One that was killed, or had already died, may
+ * have left workers running: each one recorded and still alive is stopped,
+ * all at once, so no worker is left running unreported.
  */
 export class DetachedQueueStopper
 {

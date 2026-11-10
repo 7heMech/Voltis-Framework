@@ -129,7 +129,7 @@ public override events(events: EventRegistrar): void
 // Illustrative — in a CalendarModule
 public override schedule(schedule: Schedule): void
 {
-    schedule.job(SyncCalendarJob).everyFiveMinutes();
+    schedule.job(SyncCalendarJob, { provider: 'google' }).everyFiveMinutes();
     schedule.job(SendDigestJob, { audience: 'subscribers' }).dailyAt('09:00').timezone('Europe/London');
 }
 ```

@@ -14,8 +14,10 @@ import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationR
 /**
  * Turns a reserved row into a reservation, judging every field to its domain,
  * since a row comes from outside the process, and rebuilding the result field
- * by field. A row that fails answers `invalid`, naming its columns and never
- * their values, for the worker to fail it.
+ * by field. The payload is the exception: it is passed on as it is, and the
+ * job payload codec judges it when the job runs. A row that fails answers
+ * `invalid`, naming its columns and never their values, for the worker to
+ * fail it.
  *
  * It also says what the worker does with the row, from how its last worker
  * ended.
@@ -27,7 +29,8 @@ export class JobRowReader
     /**
      * How many times a `runOnce` job that never started may be reclaimed. Each
      * one means a worker was lost between taking the job and starting it, so
-     * a job meeting this many is left for a person to look at.
+     * one reclaimed more often than this is failed without running, and left
+     * for a person to look at.
      */
     public static readonly MAXIMUM_RUN_ONCE_RECLAIMS: number = 5;
 
@@ -39,7 +42,8 @@ export class JobRowReader
 
     public static read(row: ReservedJobRow, workerId: string): Exclude<ReservationResult, { outcome: "none" }>
     {
-        // The one field not judged: a uuid primary key holds nothing else.
+        // Not judged: a uuid primary key holds nothing else. The payload is
+        // judged later, by the codec.
         const lease: JobLease = { jobId: String(row.id), workerId: workerId };
         const invalidColumns: string[] = [];
 

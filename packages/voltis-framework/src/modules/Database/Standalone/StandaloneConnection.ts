@@ -40,7 +40,7 @@ export class StandaloneConnection
         return new StandaloneConnection(await driver.connect(standaloneTarget.target));
     }
 
-    /** False once the connection is gone, for good. */
+    /** False once the connection has been lost: it is never usable again. */
     public get isUsable(): boolean
     {
         return this.hasDied === false;

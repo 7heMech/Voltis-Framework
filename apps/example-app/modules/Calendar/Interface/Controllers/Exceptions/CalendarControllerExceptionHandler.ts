@@ -1,5 +1,7 @@
 import type { Context, HttpResponse } from 'voltis/http';
-import { ControllerExceptionHandler, ExceptionReport, NotFoundException } from 'voltis/http';
+import { ControllerExceptionHandler, ExceptionReport, HttpStatus, NotFoundException } from 'voltis/http';
+
+import { CalendarProviderUnavailableException } from '@modules/Calendar/Application/Exceptions/CalendarProviderUnavailableException';
 
 export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
 {
@@ -24,6 +26,16 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
                 error: 'calendar_not_found',
                 message: error.message,
             }, 404);
+        }
+
+        // Under the sync driver a job runs inside the request that queues it,
+        // so a sync that fails on its last attempt comes back here.
+        if (error instanceof CalendarProviderUnavailableException)
+        {
+            return context.response.json({
+                error: 'calendar_provider_unavailable',
+                message: error.message,
+            }, HttpStatus.SERVICE_UNAVAILABLE);
         }
 
         return null;

@@ -6,5 +6,8 @@ import { JobKernelDefinition } from 'voltis/job';
  */
 export class JobKernel extends JobKernelDefinition
 {
-    // Declare job-channel exception handlers here, on `exceptionHandlers`.
+    // Declare job-channel exception handlers here, on `exceptionHandlers`:
+    // they run for every job and queued listener, after a job's own handler
+    // and before the framework's default, which retries until the job's
+    // attempts are used, then fails it.
 }

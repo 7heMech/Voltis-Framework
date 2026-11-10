@@ -9,7 +9,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * started, which drains its workers, so each running job may finish; a
  * wait of up to the supervisor's own recorded stop budget (`--timeout`
  * overrides it); SIGKILL only when its pid's identity is corroborated;
- * then any worker that outlived its supervisor, one by one; then the
+ * then any worker that outlived its supervisor, all at once; then the
  * instance files.
  *
  * Bootless tier by necessity: stopping must work even when the app's

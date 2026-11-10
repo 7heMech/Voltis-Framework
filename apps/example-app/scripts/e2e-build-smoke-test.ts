@@ -131,6 +131,22 @@
  *      did not register, or a broken walk fails here. Releasing domain
  *      events at commit needs a live server, and stays with the
  *      Database module's live tier.
+ *  19. Jobs and queued listeners survive minification, under the sync
+ *      driver the example-app runs by default. `POST
+ *      /api/calendar/sync/google` queues SyncCalendarJob, which runs at
+ *      once: the job resolves through its class key, its sync service
+ *      arrives through its constructor (an interface binding) and its
+ *      read model through `handle()`, and the event it dispatches reaches
+ *      a queued listener, which runs as a job of its own and records the
+ *      sync at `GET /activity`. `outlook` is dropped by the handler
+ *      `bootstrap/JobKernel.ts` maps, so it answers 202 with nothing
+ *      recorded (a lost mapping would fail the job and answer 500), and
+ *      `unavailable` fails on its one attempt and comes back to the
+ *      controller as a 503, so the exception's class survives the trip.
+ *      The bundle's output must carry the sync driver's warning that the
+ *      route's delay was not honoured, and name the job. Workers, the lease
+ *      thread and the scheduler need a database, so they are checked by
+ *      hand against the built bundle instead.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -158,6 +174,9 @@
  *   - The Database module failing to wire once bundled — a mangled
  *     `typeName` breaking a framework registration, the DB facade slot
  *     never binding, or boot()'s liveness check silently not running.
+ *   - A job or queued listener failing to resolve by its class key once
+ *     bundled, a job's injection breaking, or the job kernel's exception
+ *     mapping lost to mangling (a dropped job failing instead).
  *   - The server:* control plane breaking once bundled — the launcher never
  *     confirming readiness, the instance lock / status heartbeat not written
  *     or not swept, restart leaving the old instance alive on the port, or
@@ -169,6 +188,10 @@ import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import type { Subprocess } from "bun";
+
+// A piece of text a bundle's output must carry by the time it stops, and
+// what its absence would mean, for the failure message.
+type RequiredOutputFragment = { readonly fragment: string; readonly meaning: string };
 
 // The precise shape bootBundle spawns (stdin ignored, both output pipes
 // captured) — `ReturnType<typeof Bun.spawn>` would widen `.stdout` /
@@ -494,7 +517,8 @@ async function bootBundle(
  */
 async function stopBundleGracefully(
     stepLabel: string,
-    serverProcess: BundleProcess
+    serverProcess: BundleProcess,
+    requiredOutput: readonly RequiredOutputFragment[] = []
 ): Promise<boolean>
 {
     log(stepLabel);
@@ -577,7 +601,26 @@ async function stopBundleGracefully(
         log("  PASS — graceful SIGTERM shutdown: exit 0 + shutdown-complete line");
     }
 
-    return shutdownPassed;
+    let requiredOutputPassed = true;
+
+    for (const { fragment, meaning } of requiredOutput)
+    {
+        if (combinedOutput.includes(fragment) === false)
+        {
+            console.error(
+                `  FAIL [bundle output]: the output never carried ${JSON.stringify(fragment)}, so ${meaning}.\n` +
+                    "  stdout (tail): " + stdoutText.trim().slice(-4000)
+            );
+            requiredOutputPassed = false;
+        }
+    }
+
+    if (requiredOutput.length > 0 && requiredOutputPassed)
+    {
+        log(`  PASS — the bundle's output carried each of the ${requiredOutput.length} expected log fragments`);
+    }
+
+    return shutdownPassed && requiredOutputPassed;
 }
 
 /**
@@ -1204,6 +1247,70 @@ async function runEventDispatchCheck(port: number): Promise<boolean>
     }
 
     log("  PASS — each ping reached both listener classes, the subscriber and the base-class closure, in order");
+
+    return true;
+}
+
+/**
+ * Jobs and a queued listener under the sync driver, socket-free. Three
+ * syncs: `google` runs, and its queued listener records it at
+ * `GET /activity`; `outlook` is dropped by the job kernel's mapped handler;
+ * `unavailable` fails on its one attempt and comes back as a 503.
+ *
+ * What a failure here means: a job or listener class did not resolve
+ * through its class key, a job's injection broke, an exception lost its
+ * class, or the job kernel's mapping did not survive identifier mangling.
+ */
+async function runJobCheck(port: number): Promise<boolean>
+{
+    log("Step 3i — jobs and a queued listener under the sync driver (class keys, injection, kernel mapping, post-mangle)");
+
+    const synced = await httpRequest(port, "POST", "/api/calendar/sync/google");
+    const syncedBody = synced.body as { queued?: unknown; provider?: unknown; connection?: unknown };
+
+    if (synced.status !== 202 || syncedBody.queued !== "SyncCalendarJob" || syncedBody.connection !== "sync")
+    {
+        console.error(`  FAIL [google sync]: expected a 202 naming SyncCalendarJob on 'sync', got ${synced.status}. Body: ${JSON.stringify(synced.body)}`);
+        return false;
+    }
+
+    const dropped = await httpRequest(port, "POST", "/api/calendar/sync/outlook");
+
+    if (dropped.status !== 202)
+    {
+        console.error(
+            `  FAIL [outlook sync]: expected a 202, the job dropped by the kernel's mapped handler, got ${dropped.status} — ` +
+            `a 500 means the mapping was lost and the job failed. Body: ${JSON.stringify(dropped.body)}`
+        );
+        return false;
+    }
+
+    const unavailable = await httpRequest(port, "POST", "/api/calendar/sync/unavailable");
+    const unavailableBody = unavailable.body as { error?: unknown };
+
+    if (unavailable.status !== 503 || unavailableBody.error !== "calendar_provider_unavailable")
+    {
+        console.error(
+            `  FAIL [unavailable sync]: expected the job's failure back as a 503 calendar_provider_unavailable, got ` +
+            `${unavailable.status}. Body: ${JSON.stringify(unavailable.body)}`
+        );
+        return false;
+    }
+
+    const activity = await httpRequest(port, "GET", "/activity");
+    const entries = ((activity.body as { data?: unknown }).data ?? []) as { kind?: unknown; subject?: unknown; heardBy?: unknown }[];
+    const syncEntries = entries.filter((entry) => entry.kind === "calendar-synced");
+
+    if (syncEntries.length !== 1 || syncEntries[0]?.subject !== "google" || syncEntries[0]?.heardBy !== "RecordCalendarSync")
+    {
+        console.error(
+            "  FAIL [queued listener]: expected exactly one calendar-synced entry, for google, recorded by RecordCalendarSync. " +
+            `Entries: ${JSON.stringify(syncEntries)}`
+        );
+        return false;
+    }
+
+    log("  PASS — the google sync ran and its queued listener recorded it, outlook was dropped, unavailable came back as a 503");
 
     return true;
 }
@@ -2127,12 +2234,24 @@ const queryBuilderCompilePassed = await runCheckSafely(
 
 const eventDispatchPassed = await runCheckSafely("event dispatch", () => runEventDispatchCheck(directPort));
 
+const jobPassed = await runCheckSafely("jobs", () => runJobCheck(directPort));
+
 const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed
-    && requestScopePassed && databaseWiringPassed && queryBuilderCompilePassed && eventDispatchPassed;
+    && requestScopePassed && databaseWiringPassed && queryBuilderCompilePassed && eventDispatchPassed && jobPassed;
 
 const directShutdownPassed = await stopBundleGracefully(
     "Stopping direct server — SIGTERM must complete a graceful, exit-0 shutdown",
-    directServer
+    directServer,
+    [
+        {
+            fragment: "A job with a delay ran at once, because its connection uses the sync driver.",
+            meaning: "the sync driver did not warn that the route's one-minute delay was not honoured",
+        },
+        {
+            fragment: "SyncCalendarJob",
+            meaning: "no log line named the job, which the queue reads from its class key",
+        },
+    ]
 );
 
 if (directPassed)

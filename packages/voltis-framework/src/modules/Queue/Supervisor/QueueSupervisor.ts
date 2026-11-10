@@ -69,11 +69,12 @@ type SupervisedSlot = {
  *   abandoned. A worker its own lease thread killed past a job's deadline
  *   is a crash here.
  * - **Stopping**, on SIGTERM or SIGINT, as `queue:stop` sends: every
- *   worker gets SIGTERM, which drains it, and is waited for up to the stop
- *   budget it reported, then SIGKILLed. Copies of one signal arriving
- *   inside {@link DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS} count as one, and a
- *   later signal is passed on to the workers as their own second signal,
- *   which stops their running jobs at once.
+ *   worker gets SIGTERM, which drains it, and they are waited for up to
+ *   the longest stop budget any of them reported (a fallback budget for a
+ *   worker that has not reported one), then SIGKILLed. Copies of one
+ *   signal arriving inside {@link DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS}
+ *   count as one, and a later signal is passed on to the workers as their
+ *   own second signal, which stops their running jobs at once.
  *
  * A worker whose supervisor is killed hears its IPC channel close and
  * stops itself (see `WorkerReporter`), so no worker outlives its
@@ -117,12 +118,12 @@ export class QueueSupervisor
     private consecutiveStatusWriteFailures: number = 0;
 
     /**
-     * Set once every worker has gone and the supervisor removes its files.
-     * A worker's exit is still heard after that, since its exit promise
-     * settles before its exit callback runs, and writing the status then
-     * would leave a file naming a supervisor that has gone.
+     * Set as the supervisor starts removing its files, once every worker
+     * has gone. A worker's exit is still heard after that, since its exit
+     * promise settles before its exit callback runs, and writing the status
+     * then would leave a file naming a supervisor that has gone.
      */
-    private hasRemovedInstanceFiles: boolean = false;
+    private hasStartedRemovingInstanceFiles: boolean = false;
     private hasEveryWorkerBeenReady: boolean = false;
     /** When the last signal acted on arrived, or `null` before the first. */
     private lastSignalAtMs: number | null = null;
@@ -213,7 +214,7 @@ export class QueueSupervisor
 
         this.detachSignalListeners();
         this.stopHeartbeat();
-        this.hasRemovedInstanceFiles = true;
+        this.hasStartedRemovingInstanceFiles = true;
         this.removeInstanceFiles();
 
         if (ending === "start-failed")
@@ -702,7 +703,7 @@ export class QueueSupervisor
      */
     private writeStatus(): void
     {
-        if (this.hasRemovedInstanceFiles)
+        if (this.hasStartedRemovingInstanceFiles)
         {
             return;
         }

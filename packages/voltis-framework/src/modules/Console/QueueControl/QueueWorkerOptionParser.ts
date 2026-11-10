@@ -73,8 +73,8 @@ export class QueueWorkerOptionParser
     }
 
     /**
-     * `--max-seconds`, bounded at what a timer can arm, as every time a
-     * worker counts down to is, or `null` when it is absent.
+     * `--max-seconds`, or `null` when it is absent. It is bounded at the
+     * longest wait a timer can arm, as every wait a worker times is.
      */
     public maxSeconds(rawValue: string | undefined): number | null
     {

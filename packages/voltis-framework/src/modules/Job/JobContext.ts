@@ -48,8 +48,10 @@ export class JobContext
     public readonly queuedAt: Instant;
 
     /**
-     * Fires when this attempt should stop: it passed its timeout, or a
-     * draining worker's time ran out. Nothing on this thread can interrupt
+     * Fires when this attempt should stop: it passed its timeout, a
+     * draining worker's time ran out or its worker was told to stop at
+     * once, or its worker lost the job's lease, so another worker may run
+     * it. Nothing on this thread can interrupt
      * running code, so a long job passes this to whatever it awaits, or
      * checks it.
      */

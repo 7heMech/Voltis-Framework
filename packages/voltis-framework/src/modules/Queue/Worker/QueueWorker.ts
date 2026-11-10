@@ -91,13 +91,17 @@ type JobLogContext = {
  * One queue worker: it takes one job at a time from a workable driver, runs
  * it through the job runtime, and settles it, for as long as it is left to.
  *
- * The loop: stop requested? recycle due? reserve; nothing ready? sleep,
- * waking early to stop; run; settle. Every change to a held job is fenced by
- * its lease, so a job this worker lost is never settled by it.
+ * Each turn of its loop stops if a stop was requested, ends the worker if
+ * it is due to recycle, then reserves a job. With nothing ready it sleeps,
+ * waking early for a stop; otherwise it runs the job and settles it. Every
+ * change to a held job is fenced by its lease, so a job this worker lost is
+ * never settled by it.
  *
  * A lease thread (`LeaseKeeper`) renews the running job's lease from the
  * moment it is reserved until it settles, `failed()` included, so a job that
- * blocks this thread cannot lose its lease while the process lives.
+ * blocks this thread keeps its lease while the lease thread runs and the
+ * database answers. If the lease thread dies, this thread renews instead,
+ * and a job blocking it can then lose its lease.
  *
  * It also queues its share of the schedule (`ScheduleRunner`), from the
  * moment it is ready until it is told to stop, and serves the framework's

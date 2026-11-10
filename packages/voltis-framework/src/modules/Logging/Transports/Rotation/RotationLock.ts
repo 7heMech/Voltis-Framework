@@ -11,10 +11,12 @@ import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotati
  *
  * A holder that crashed leaves its lock behind. Once the lock is older than
  * the stale age it is set aside and taken: renamed away first, which only one
- * process can do, and put back if it turns out to be fresh after all, so a
- * live holder's lock is never taken. The re-check of the live file that
- * every holder makes before it renames is what keeps a rotation from ever
- * happening twice.
+ * process can do, and put back if it turns out to be fresh after all. That
+ * keeps a live holder's lock in nearly every case, but not all: when a fresh
+ * lock is moved aside and another process creates one before it can be put
+ * back, two processes hold the lock at once. The re-check of the live file
+ * that every holder makes before it renames is what then keeps the second
+ * holder from rotating again, unless both re-check before either renames.
  */
 export class RotationLock
 {

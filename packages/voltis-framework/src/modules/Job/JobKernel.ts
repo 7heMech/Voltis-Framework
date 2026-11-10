@@ -541,12 +541,16 @@ export class JobKernel
         catch (handlerCrash)
         {
             // The resolver reports before it renders, so a crash in render()
-            // has already written the failure's one entry; a crash in
-            // report() forfeits it, and this entry is the loud signal.
+            // has already written the failure's one entry. A crash before
+            // that, in resolving the handler or in its report(), leaves the
+            // failure unreported, so this entry carries the failure too: it
+            // is the failure's one entry, or a second one naming the crash.
             reported = true;
             log().channel("Queue").error("A job exception handler crashed, so the framework default decides.", {
                 job: context.jobName,
                 jobId: context.jobId,
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
                 handlerCrash: handlerCrash instanceof Error ? handlerCrash.message : String(handlerCrash),
                 handlerStack: handlerCrash instanceof Error ? handlerCrash.stack : undefined,
             });

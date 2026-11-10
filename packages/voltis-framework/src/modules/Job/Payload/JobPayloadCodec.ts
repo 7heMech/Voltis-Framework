@@ -25,9 +25,10 @@ type EncodingWalk = {
  *
  * `encode()` allows plain data and temporal values, and refuses, naming
  * where and why, anything a queue could not store or would change on the
- * way back. It refuses what the database would refuse or alter, such as a
- * NUL character or an own `__proto__` key, so a mistake shows under the
- * sync driver in development, never first in production.
+ * way back, with one harmless exception: `-0` comes back as `0`. It
+ * refuses what the database would refuse or alter, such as a NUL
+ * character or an own `__proto__` key, so a mistake shows under the sync
+ * driver in development, never first in production.
  *
  * The result is a value rather than JSON text, because text bound to a
  * `jsonb` column is stored as a JSON string. A temporal value travels as

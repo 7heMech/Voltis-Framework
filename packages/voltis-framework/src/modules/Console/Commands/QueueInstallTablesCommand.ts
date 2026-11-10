@@ -18,8 +18,8 @@ export class QueueInstallTablesCommand extends Command
         .option("connection", {
             description: "The queue connection to install, from config/queue.ts (default: the default connection)",
         })
-        .flag("print", { 
-            description: "Show the SQL instead of running it" 
+        .flag("print", {
+            description: "Show the SQL instead of running it"
         });
 
     public static readonly description = "Create the tables a database queue connection keeps its jobs in.";

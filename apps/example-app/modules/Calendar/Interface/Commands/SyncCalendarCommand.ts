@@ -1,5 +1,7 @@
+import { config } from 'voltis/config';
 import { defineSignature, type CommandContext, type Input } from 'voltis/console';
 
+import { SyncCalendarJob } from '@modules/Calendar/Application/Jobs/SyncCalendarJob';
 import { CalendarEventConflictChecker } from '@modules/Calendar/Domain/Services/CalendarEventConflictChecker';
 import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
 
@@ -30,7 +32,9 @@ export class SyncCalendarCommand extends ConsoleCommand
     {
         const provider = input.argument('provider');
 
-        this.io.info(`Syncing calendar events from '${provider}'...`);
+        this.io.info(`Syncing calendar events from '${this.io.sanitise(provider)}'...`);
+
+        this.io.comment(`Command '${context.commandName}' ran from ${this.io.sanitise(context.basePath)}`, { verbosity: 1 });
 
         if (input.option('dry-run'))
         {
@@ -40,12 +44,19 @@ export class SyncCalendarCommand extends ConsoleCommand
             this.io.comment(
                 `Conflict checker resolved via DI: ${this.conflictChecker instanceof CalendarEventConflictChecker}`
             );
+
+            return this.succeed(`Calendar sync for '${this.io.sanitise(provider)}' complete.`);
         }
 
-        // TODO: dispatch SyncCalendarJob (or call application handlers) once
-        // the Job runtime module lands. This is just meant to be pseudo code.
-        this.io.comment(`Command '${context.commandName}' ran from ${context.basePath}`, { verbosity: 1 });
+        // The sync runs as a job. Under the sync driver, the default, it runs
+        // here and now, and a failure comes back to this call; under the
+        // database driver a queue worker runs it, retrying a failed attempt
+        // as SyncCalendarJob declares.
+        await this.queue(SyncCalendarJob, { provider: provider });
 
-        return this.succeed(`Calendar sync for '${provider}' complete.`);
+        return this.succeed(
+            `Calendar sync for '${this.io.sanitise(provider)}' queued on the ` +
+            `'${this.io.sanitise(config.getOrFail<string>('queue.default'))}' queue connection.`
+        );
     }
 }

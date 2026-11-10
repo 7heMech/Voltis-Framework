@@ -21,8 +21,9 @@ type PendingValue = {
  * arrays, plain objects, class instances, and the keys, values and
  * members of `Map`s and `Set`s, once per object. It reads data
  * descriptors only, so no getter runs. It does not go into an
- * `ArrayBuffer`, a typed array or an `Error`, and it skips functions,
- * none of which an event holds a row inside. It goes depth first, in the
+ * `ArrayBuffer` or a typed array, which hold bytes, nor into an `Error`,
+ * and it skips functions. So a row held in an error's `cause`, or in a
+ * field of an error, is not found. It goes depth first, in the
  * order the fields are declared, so of several such objects it names the
  * one in the first field that holds one.
  *

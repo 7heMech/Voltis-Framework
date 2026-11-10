@@ -1,12 +1,15 @@
 import { Module } from 'voltis/system';
 import type { ConfigModuleContribution } from 'voltis/config';
 import type { ServiceContainer } from 'voltis/container';
+import { Weekday } from 'voltis/datetime';
 import type { EventRegistrar } from 'voltis/events';
+import type { Schedule } from 'voltis/queue';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup, Router } from 'voltis/http';
 import { CalendarServiceProvider } from '@modules/Calendar/Infrastructure/Providers/CalendarServiceProvider';
 import { CalendarEventCreated } from '@modules/Calendar/Domain/Events/CalendarEventCreated';
 import { CalendarPublisher } from '@modules/Calendar/Application/Events/CalendarPublisher';
+import { SyncCalendarJob } from '@modules/Calendar/Application/Jobs/SyncCalendarJob';
 import { LogCalendarEventCreated } from '@modules/Calendar/Application/Listeners/LogCalendarEventCreated';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
@@ -80,6 +83,23 @@ export class CalendarModule extends Module
         // events.publish(CalendarEventCreated, CalendarEventCreatedEvent),
         // registers the same publication.
         events.publish(CalendarPublisher);
+    }
+
+    public override schedule(schedule: Schedule): void
+    {
+        // The jobs the module runs on a timetable. A queue worker queues each
+        // run as it comes due, one worker per run however many are running,
+        // so these run only while a worker for the database queue connection
+        // is up; under the sync driver nothing runs them.
+
+        // On weekdays, every six hours, through a cron expression: minute,
+        // hour, day of the month, month and weekday.
+        schedule.job(SyncCalendarJob, { provider: 'google' }).cron('0 */6 * * 1-5').timezone('Europe/London');
+
+        // At weekends, once a day, at 09:00 London time.
+        schedule.job(SyncCalendarJob, { provider: 'google' })
+            .weeklyOn([Weekday.Saturday, Weekday.Sunday], '09:00')
+            .timezone('Europe/London');
     }
 
     public override async boot(container: ServiceContainer): Promise<void>

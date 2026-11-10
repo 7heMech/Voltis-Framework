@@ -57,8 +57,8 @@ import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/Queu
  * facade, the `queue()` helper and constructor injection all reach it. A job
  * describes what work should happen; this decides when and how it runs.
  *
- * Injected as `QueueManager`, name the field `queues`, because the bases' own
- * `queue()` method takes the name `queue`.
+ * A class injecting it names the field `queues`, because the bases' own
+ * `queue()` method already takes the name `queue`.
  *
  * It also queues the deliveries to queued listeners, for the event
  * dispatcher, which the Queue module connects to it at boot, and holds the

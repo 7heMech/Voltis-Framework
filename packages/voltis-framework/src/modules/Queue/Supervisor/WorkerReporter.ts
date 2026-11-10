@@ -41,11 +41,25 @@ export class WorkerReporter
         return this.sendToSupervisor !== null;
     }
 
-    /** Tells the supervisor this worker is taking jobs, and how long its stop may take. */
+    /**
+     * Tells the supervisor this worker is taking jobs, and how long its stop
+     * may take. A closed IPC channel means the supervisor has gone, whether
+     * it closed before the send or during it: that is logged here, and the
+     * listener {@link onSupervisorGone} added stops the worker and logs that
+     * it stops. A send that fails with the channel still open is a different
+     * failure, and is logged as an error.
+     */
     public reportReady(stopBudgetMs: number): void
     {
         if (this.sendToSupervisor === null)
         {
+            return;
+        }
+
+        if (WorkerReporter.isChannelOpen() === false)
+        {
+            WorkerReporter.reportSupervisorGoneBeforeReady(null);
+
             return;
         }
 
@@ -55,31 +69,37 @@ export class WorkerReporter
         }
         catch (sendError)
         {
-            // The channel closed between the check and the send: the
-            // supervisor has gone, and the disconnect listener stops this
-            // worker.
-            log().channel("Queue").warn(
-                "The queue worker could not tell its supervisor it is taking jobs, because the supervisor has gone.",
-                { reason: sendError instanceof Error ? sendError.message : String(sendError) }
+            if (WorkerReporter.isChannelOpen() === false)
+            {
+                WorkerReporter.reportSupervisorGoneBeforeReady(sendError);
+
+                return;
+            }
+
+            log().channel("Queue").error(
+                "The queue worker could not tell its supervisor it is taking jobs, though the channel to the " +
+                "supervisor is open. The supervisor keeps counting this worker as starting, as `queue:status` shows, " +
+                "so a `queue:start` waiting for it times out.",
+                { reason: WorkerReporter.describeFailure(sendError) }
             );
         }
     }
 
     /**
-     * Calls `listener` once the supervisor has gone, so the worker can stop:
+     * Calls `stopWorker` once the supervisor has gone:
      *
      * - With no supervisor, as for a plain `queue:work`, there is none to
-     *   lose, and `listener` is never called.
+     *   lose, and `stopWorker` is never called.
      * - With a supervisor that has already gone, its IPC channel closed
-     *   before this was called (while the worker booted, say), `listener`
+     *   before this was called (while the worker booted, say), `stopWorker`
      *   is called now: the channel's `disconnect` event has fired already,
      *   and will not fire again.
-     * - Otherwise `listener` is called when the channel closes, unless
+     * - Otherwise `stopWorker` is called when the channel closes, unless
      *   {@link stopListening} is called first.
      *
      * A reporter holds one listener, so a second call throws.
      */
-    public onSupervisorGone(listener: () => void): void
+    public onSupervisorGone(stopWorker: () => void): void
     {
         if (this.isSupervised === false)
         {
@@ -93,7 +113,7 @@ export class WorkerReporter
 
         if (process.connected === false)
         {
-            listener();
+            stopWorker();
 
             return;
         }
@@ -101,7 +121,7 @@ export class WorkerReporter
         const hearSupervisorGone = (): void =>
         {
             this.supervisorGoneListener = null;
-            listener();
+            stopWorker();
         };
 
         this.supervisorGoneListener = hearSupervisorGone;
@@ -118,5 +138,33 @@ export class WorkerReporter
 
         process.off("disconnect", this.supervisorGoneListener);
         this.supervisorGoneListener = null;
+    }
+
+    /**
+     * Logs that the supervisor had gone before this worker could report it
+     * is taking jobs. `sendError` is what the send threw when the channel
+     * closed during it, or `null` when it was closed before.
+     */
+    private static reportSupervisorGoneBeforeReady(sendError: unknown): void
+    {
+        log().channel("Queue").info(
+            "The queue worker did not tell its supervisor it is taking jobs, because the supervisor has gone: " +
+            "the channel to it is closed.",
+            sendError === null ? {} : { reason: WorkerReporter.describeFailure(sendError) }
+        );
+    }
+
+    /**
+     * Whether the IPC channel to the supervisor is open, read afresh each
+     * time, since a send can close it.
+     */
+    private static isChannelOpen(): boolean
+    {
+        return process.connected;
+    }
+
+    private static describeFailure(failure: unknown): string
+    {
+        return failure instanceof Error ? failure.message : String(failure);
     }
 }

@@ -441,9 +441,11 @@ export class Application
      *
      * The listeners stay bound until `shutdown()` settles, so a press during
      * the shutdown that follows the command is never left to the runtime's
-     * default, which would end the process with its logs unflushed. A first
-     * press there waits for the shutdown, which the entry exits after, and a
-     * later one forces the exit, as it does for `serve`.
+     * default, which would end the process with its logs unflushed. If no
+     * press came before the shutdown began, the first press during it waits
+     * for the shutdown, which the entry exits after. A press when one has
+     * already come, before the shutdown or during it, forces the exit, as it
+     * does for `serve`.
      *
      * Bound once per application, and never beside `run()`'s own handlers.
      */

@@ -40,7 +40,7 @@ export abstract class Module
 
     /**
      * Declares the jobs this module runs on a timetable, through
-     * `schedule`: `schedule.job(SyncCalendarJob).everyFiveMinutes()`. Runs
+     * `schedule`: `schedule.job(PruneOrdersJob).everyFiveMinutes()`. Runs
      * once at boot, after every module's `events()` and before any
      * `boot()`, and must not be async: registration closes once every
      * module's hook has returned, so the schedule never changes while the
