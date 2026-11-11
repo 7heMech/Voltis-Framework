@@ -15,6 +15,8 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import type { Application } from "@voltis/modules/System/Application";
+import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -322,6 +324,36 @@ class SecondDuplicateCommand extends Command
     public handle(): void
     {
     }
+}
+
+/**
+ * Every command name the queue's framework commands take: the job
+ * commands, which need the booted application, and the supervisor's,
+ * which run bootless.
+ */
+const QUEUE_COMMAND_NAMES: readonly string[] = [
+    "queue:install-tables",
+    "queue:work",
+    "queue:failed",
+    "queue:retry",
+    "queue:stats",
+    "queue:start",
+    "queue:stop",
+    "queue:restart",
+    "queue:status",
+];
+
+/** A userland command class declaring `commandName`, as an app's own command would. */
+function userlandCommandNamed(commandName: string): CommandClass
+{
+    return class UserlandQueueCommand extends Command
+    {
+        public static readonly signature = defineSignature(commandName);
+
+        public handle(): void
+        {
+        }
+    };
 }
 
 describe("ConsoleKernel", () => {
@@ -688,6 +720,31 @@ describe("ConsoleKernel", () => {
                 expect(duplicateError.commandName).toBe("dupe:name");
                 expect(duplicateError.message).toContain("another explicit kernel registration");
             }
+        });
+    });
+
+    describe("constructor — the queue's command names are the framework's", () =>
+    {
+        test("the framework's own command set holds each of them, so the collision check below has a name to find", () =>
+        {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(QUEUE_COMMAND_NAMES.filter((commandName) => registry.find(commandName) === null)).toEqual([]);
+        });
+
+        test.each([...QUEUE_COMMAND_NAMES])("a userland command named '%s' collides with the framework's, with DuplicateCommandNameError", (commandName) =>
+        {
+            const captured = CapturedConsoleStreams.create();
+            const collision = FailureCapture.thrown(
+                () => createKernelWith(captured.streams, { explicitCommands: [userlandCommandNamed(commandName)] }),
+                DuplicateCommandNameError
+            );
+
+            expect(collision.commandName).toBe(commandName);
+            expect(collision.message).toBe(
+                `Command name '${commandName}' is declared more than once: by 'the Voltis framework' and 'an explicit ` +
+                "kernel registration'. Every command name must be unique — rename one of them."
+            );
         });
     });
 

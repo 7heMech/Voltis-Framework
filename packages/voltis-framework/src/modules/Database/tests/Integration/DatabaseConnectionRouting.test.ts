@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -86,15 +84,7 @@ function buildRoutingHarness(databaseConfig: DatabaseConfigShape): RoutingHarnes
  */
 async function runInJobAttempt(work: () => Promise<void>): Promise<void>
 {
-    await RequestScope.run(
-        {
-            requestScopedInstanceStore: new RequestScopedInstanceStore(),
-            channel: RequestScopeChannel.JOB,
-            channelContext: {},
-            parentFrame: null,
-        },
-        work
-    );
+    await runInTestRequestScope(work, { channel: RequestScopeChannel.JOB });
 }
 
 type InterleavedOperation = "write" | "read";

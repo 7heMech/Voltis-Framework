@@ -5,18 +5,18 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
 import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { JobActionInvoker, type JobInvocation } from "@voltis/modules/Job/Invocation/JobActionInvoker";
-import { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobContext } from "@voltis/modules/Job/JobContext";
 import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
@@ -263,17 +263,7 @@ function appContainer(): ServiceContainer
 
 function attemptContext(): JobContext
 {
-    return new JobContext({
-        jobName: JOB_NAME,
-        jobId: "019a7c1e-0000-7000-8000-000000000001",
-        attempt: 1,
-        maxAttempts: 3,
-        queue: "receipts",
-        connection: "database",
-        queuedAt: Instant.fromIso("2026-11-10T09:00:00.000Z"),
-        signal: new AbortController().signal,
-        previousErrorMessage: null,
-    });
+    return TestJobContexts.of({ jobName: JOB_NAME, queue: "receipts", connection: "database" });
 }
 
 function invocationOf(

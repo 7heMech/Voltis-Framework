@@ -207,6 +207,28 @@ describe("Events module errors", () => {
             expect(new Set([registration.message, unitOfWork.message, queuedDelivery.message]).size).toBe(3);
         });
 
+        test("EventPayloadError starts with the event and the path to the field, keeps both as fields, and points at the id or copyOf()", () => {
+            const error = new EventPayloadError("OrderBookedEvent", "lines[2].product");
+
+            expect([error.eventName, error.fieldPath]).toEqual(["OrderBookedEvent", "lines[2].product"]);
+            expect(error.message).toBe(
+                "OrderBookedEvent.lines[2].product holds an object the ORM handed out, which belongs to the request that " +
+                "read it, and an event can be read outside that request: by a queued listener, or after the request has " +
+                "ended. Carry the object's id instead, or a plain copy from copyOf()."
+            );
+        });
+
+        test("QueuedDomainEventError names the domain event and the queued listener it reached, keeps both as fields, and gives the fix", () => {
+            const error = new QueuedDomainEventError("OrderPlaced", "AuditEverything");
+
+            expect([error.eventName, error.listenerName]).toEqual(["OrderPlaced", "AuditEverything"]);
+            expect(error.message).toBe(
+                "OrderPlaced is a domain event, and it reached AuditEverything, a queued listener registered for a class " +
+                "it extends. A domain event stays inside its module and is never queued. Register the queued listener " +
+                "for an application event, and publish the domain event as one."
+            );
+        });
+
         test("ListenerRegistrationError prefixes the detail with the module that made the registration", () => {
             const error = new ListenerRegistrationError("duplicate-listener", "modules/Teams/TeamsModule.ts", "SendWelcomeEmail is already registered.");
 

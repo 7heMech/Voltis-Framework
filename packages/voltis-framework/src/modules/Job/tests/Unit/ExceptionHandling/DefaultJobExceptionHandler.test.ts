@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
 import { DefaultJobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
-import { JobContext } from "@voltis/modules/Job/JobContext";
+import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+import type { JobContext } from "@voltis/modules/Job/JobContext";
 
 /**
  * The job channel's floor, which runs last and always decides: it
@@ -14,17 +14,7 @@ import { JobContext } from "@voltis/modules/Job/JobContext";
 
 function contextAt(attempt: number, maxAttempts: number): JobContext
 {
-    return new JobContext({
-        jobName: "SendReceiptJob",
-        jobId: "019a7c1e-0000-7000-8000-000000000001",
-        attempt: attempt,
-        maxAttempts: maxAttempts,
-        queue: "default",
-        connection: "database",
-        queuedAt: Instant.fromIso("2026-11-10T09:00:00.000Z"),
-        signal: new AbortController().signal,
-        previousErrorMessage: null,
-    });
+    return TestJobContexts.of({ attempt: attempt, maxAttempts: maxAttempts, connection: "database" });
 }
 
 describe("DefaultJobExceptionHandler.render — the decision", () =>

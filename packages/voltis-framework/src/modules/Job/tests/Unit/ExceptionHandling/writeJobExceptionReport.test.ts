@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
-import { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobContext } from "@voltis/modules/Job/JobContext";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import {
     type CapturingTransport,
@@ -34,15 +34,11 @@ afterEach(() =>
 
 function contextAt(attempt: number, maxAttempts: number): JobContext
 {
-    return new JobContext({
-        jobName: "SendReceiptJob",
-        jobId: "019a7c1e-0000-7000-8000-000000000001",
+    return TestJobContexts.of({
         attempt: attempt,
         maxAttempts: maxAttempts,
         queue: "receipts",
         connection: "database",
-        queuedAt: Instant.fromIso("2026-11-10T09:00:00.000Z"),
-        signal: new AbortController().signal,
         previousErrorMessage: "the attempt before failed",
     });
 }
@@ -97,16 +93,12 @@ describe("writeJobExceptionReport", () =>
 
     test("the entry names the job by the context's job name, which the kernel reads from metadata rather than a class", async () =>
     {
-        const context = new JobContext({
+        const context = TestJobContexts.of({
             jobName: "PruneFinishedJobsJob",
             jobId: "019a7c1e-0000-7000-8000-000000000002",
-            attempt: 1,
             maxAttempts: 1,
             queue: "voltis",
             connection: "database",
-            queuedAt: Instant.fromIso("2026-11-10T09:00:00.000Z"),
-            signal: new AbortController().signal,
-            previousErrorMessage: null,
         });
 
         writeJobExceptionReport(ExceptionReport.error("prune failed"), context);

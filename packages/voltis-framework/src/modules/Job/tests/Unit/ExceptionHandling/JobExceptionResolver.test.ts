@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
 import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { InvalidJobOutcomeError } from "@voltis/modules/Job/Errors/InvalidJobOutcomeError";
@@ -11,11 +10,12 @@ import type {
     JobExceptionHandlerMapping,
 } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { JobExceptionResolver } from "@voltis/modules/Job/ExceptionHandling/JobExceptionResolver";
-import { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobContext } from "@voltis/modules/Job/JobContext";
 import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
@@ -61,15 +61,11 @@ afterEach(() =>
 
 function attemptContext(): JobContext
 {
-    return new JobContext({
-        jobName: "SendReceiptJob",
-        jobId: "019a7c1e-0000-7000-8000-000000000001",
+    return TestJobContexts.of({
         attempt: 2,
         maxAttempts: 5,
         queue: "receipts",
         connection: "database",
-        queuedAt: Instant.fromIso("2026-11-10T09:00:00.000Z"),
-        signal: new AbortController().signal,
         previousErrorMessage: "mailer unreachable",
     });
 }

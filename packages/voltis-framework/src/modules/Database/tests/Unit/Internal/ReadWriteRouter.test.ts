@@ -7,8 +7,7 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { runInTestRequestScope, testRequestFrame } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
 function containerWithRequestState(): ServiceContainer
@@ -58,22 +57,6 @@ function createBarrier(): Barrier
     const reached = new Promise<void>((resolve) => { reach = (): void => resolve(); });
 
     return { reached, reach };
-}
-
-/**
- * A frame of `channel`, as its kernel opens one, over a store of its own.
- * The router reads a frame's channel and store, never its context, so the
- * channel context is an empty object. `parentFrame` links it into the
- * request of the frame it is opened in, as an in-process command's is.
- */
-function frameOf(channel: RequestScopeChannel, parentFrame: RequestScopeFrame | null = null): RequestScopeFrame
-{
-    return {
-        requestScopedInstanceStore: new RequestScopedInstanceStore(),
-        channel: channel,
-        channelContext: {},
-        parentFrame: parentFrame,
-    };
 }
 
 describe("ReadWriteRouter", () => {
@@ -279,7 +262,7 @@ describe("ReadWriteRouter", () => {
         test("a read in a job's attempt goes to the write side though the attempt has written nothing, and sets no flag", async () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
-            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB });
 
             await RequestScope.run(attemptFrame, async () =>
             {
@@ -296,7 +279,7 @@ describe("ReadWriteRouter", () => {
             const ordersRouter = buildRouter(container, { connectionName: "orders" });
             const reportsRouter = buildRouter(container, { connectionName: "reports" });
 
-            await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            await RequestScope.run(testRequestFrame({ channel: RequestScopeChannel.JOB }), async () =>
             {
                 expect(await ordersRouter.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
                 expect(await reportsRouter.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
@@ -307,7 +290,7 @@ describe("ReadWriteRouter", () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
 
-            await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            await RequestScope.run(testRequestFrame({ channel: RequestScopeChannel.JOB }), async () =>
             {
                 expect(await router.resolveSideForOperation(ConnectionSide.Read, ConnectionSide.Read)).toBe(ConnectionSide.Read);
             });
@@ -317,7 +300,7 @@ describe("ReadWriteRouter", () => {
             const container = containerWithRequestState();
             const router = buildRouter(container, { isStickyEnabled: false });
 
-            await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            await RequestScope.run(testRequestFrame({ channel: RequestScopeChannel.JOB }), async () =>
             {
                 expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
 
@@ -330,7 +313,7 @@ describe("ReadWriteRouter", () => {
         test("a write in a job's attempt still flags the attempt's state, as any write does", async () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
-            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB });
 
             await RequestScope.run(attemptFrame, async () =>
             {
@@ -350,7 +333,7 @@ describe("ReadWriteRouter", () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
 
-            await RequestScope.run(frameOf(channel), async () =>
+            await RequestScope.run(testRequestFrame({ channel: channel }), async () =>
             {
                 expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
             });
@@ -359,8 +342,8 @@ describe("ReadWriteRouter", () => {
         test("a command a job's attempt calls in-process belongs to the job's request, so its reads go to the write side too", async () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
-            const attemptFrame = frameOf(RequestScopeChannel.JOB);
-            const commandFrame = frameOf(RequestScopeChannel.CONSOLE, attemptFrame);
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB });
+            const commandFrame = testRequestFrame({ channel: RequestScopeChannel.CONSOLE, parentFrame: attemptFrame });
 
             await RequestScope.run(attemptFrame, async () => await RequestScope.run(commandFrame, async () =>
             {
@@ -372,7 +355,7 @@ describe("ReadWriteRouter", () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
 
-            await RequestScope.run(frameOf(RequestScopeChannel.HTTP), async () => await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            await RequestScope.run(testRequestFrame({ channel: RequestScopeChannel.HTTP }), async () => await RequestScope.run(testRequestFrame({ channel: RequestScopeChannel.JOB }), async () =>
             {
                 expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
             }));
@@ -383,8 +366,8 @@ describe("ReadWriteRouter", () => {
             // a frame linked to an HTTP request belongs to that request.
             const container = containerWithRequestState();
             const router = buildRouter(container);
-            const requestFrame = frameOf(RequestScopeChannel.HTTP);
-            const nestedJobFrame = frameOf(RequestScopeChannel.JOB, requestFrame);
+            const requestFrame = testRequestFrame({ channel: RequestScopeChannel.HTTP });
+            const nestedJobFrame = testRequestFrame({ channel: RequestScopeChannel.JOB, parentFrame: requestFrame });
 
             await RequestScope.run(requestFrame, async () => await RequestScope.run(nestedJobFrame, async () =>
             {
@@ -395,7 +378,7 @@ describe("ReadWriteRouter", () => {
         test("work that outlives its attempt's scope no longer takes the rung: with no live frame, its reads go to the replica", async () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
-            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB });
 
             attemptFrame.requestScopedInstanceStore.dispose({ outcome: "failed", reason: "timed-out" });
 
@@ -408,8 +391,8 @@ describe("ReadWriteRouter", () => {
         test("a command still running after the attempt that called it ended reads from the replica: its live chain stops at the ended attempt", async () => {
             const container = containerWithRequestState();
             const router = buildRouter(container);
-            const attemptFrame = frameOf(RequestScopeChannel.JOB);
-            const commandFrame = frameOf(RequestScopeChannel.CONSOLE, attemptFrame);
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB });
+            const commandFrame = testRequestFrame({ channel: RequestScopeChannel.CONSOLE, parentFrame: attemptFrame });
 
             attemptFrame.requestScopedInstanceStore.dispose({ outcome: "completed" });
 
@@ -429,7 +412,7 @@ describe("ReadWriteRouter", () => {
             const attemptRead = createBarrier();
             const requestReadFinished = createBarrier();
 
-            const attempt = RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            const attempt = RequestScope.run(testRequestFrame({ channel: RequestScopeChannel.JOB }), async () =>
             {
                 const firstRead = await router.resolveSideForOperation(ConnectionSide.Read, null);
                 attemptRead.reach();
@@ -439,7 +422,7 @@ describe("ReadWriteRouter", () => {
                 return [firstRead, await router.resolveSideForOperation(ConnectionSide.Read, null)];
             });
 
-            const request = RequestScope.run(frameOf(RequestScopeChannel.HTTP), async () =>
+            const request = RequestScope.run(testRequestFrame({ channel: RequestScopeChannel.HTTP }), async () =>
             {
                 await attemptRead.reached;
 

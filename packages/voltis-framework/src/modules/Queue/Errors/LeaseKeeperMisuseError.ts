@@ -23,9 +23,9 @@ export class LeaseKeeperMisuseError extends QueueError
 
     public readonly reason: LeaseKeeperMisuseReason;
 
-    public constructor(misuse: LeaseKeeperMisuse)
+    public constructor(misuse: LeaseKeeperMisuse, options?: { cause?: unknown })
     {
-        super(`${LeaseKeeperMisuseError.describe(misuse)} ${LeaseKeeperMisuseError.REPORT_REQUEST}`);
+        super(`${LeaseKeeperMisuseError.describe(misuse)} ${LeaseKeeperMisuseError.REPORT_REQUEST}`, options);
         this.name = "LeaseKeeperMisuseError";
         this.reason = misuse.reason;
     }

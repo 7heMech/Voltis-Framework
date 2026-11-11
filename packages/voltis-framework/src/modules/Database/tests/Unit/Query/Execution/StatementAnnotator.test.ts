@@ -6,6 +6,8 @@ import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+import { testRequestFrame } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
@@ -16,8 +18,6 @@ import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFa
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { Context } from "@voltis/modules/Http/Context";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 
 /**
  * The sqlcommenter comment every statement carries to the driver, so
@@ -87,22 +87,6 @@ function inFrame<ReturnType>(channel: RequestScopeChannel, channelContext: objec
 function consoleContext(commandName: string): object
 {
     return { commandName } as unknown as CommandContext;
-}
-
-/**
- * The job channel context as the annotator reads it, as the console one
- * above is: one property, the job's name, which the job kernel takes from
- * the class key on the job's row, before the class is loaded.
- */
-function jobContext(jobName: string): object
-{
-    return { jobName } as unknown as JobContext;
-}
-
-/** A frame opened as part of the request `parentFrame` belongs to, as an in-process command's is. */
-function frameIn(parentFrame: RequestScopeFrame | null, channel: RequestScopeChannel, channelContext: object): RequestScopeFrame
-{
-    return { requestScopedInstanceStore: new RequestScopedInstanceStore(), channel, channelContext, parentFrame };
 }
 
 let capturedLogs: CapturingTransport;
@@ -196,7 +180,7 @@ describe("StatementAnnotator", () => {
         });
 
         test("a job's frame names the JOB", () => {
-            const annotation = inFrame(RequestScopeChannel.JOB, jobContext("SyncCalendarJob"), () => annotate());
+            const annotation = inFrame(RequestScopeChannel.JOB, TestJobContexts.of({ jobName: "SyncCalendarJob" }), () => annotate());
 
             expect(annotation).toContain("job='SyncCalendarJob'");
             expect(annotation).not.toContain("command=");
@@ -207,7 +191,7 @@ describe("StatementAnnotator", () => {
             // request id, so a statement traces to the job and its run.
             const annotation = inFrame(
                 RequestScopeChannel.JOB,
-                jobContext("SyncCalendarJob"),
+                TestJobContexts.of({ jobName: "SyncCalendarJob" }),
                 () => log().runWithRequestId("0193f1c2", () => annotate())
             );
 
@@ -217,8 +201,8 @@ describe("StatementAnnotator", () => {
         });
 
         test("the frame the statement runs in names its origin, never the request it belongs to: a command a job calls in-process names the command", () => {
-            const attemptFrame = frameIn(null, RequestScopeChannel.JOB, jobContext("SyncCalendarJob"));
-            const commandFrame = frameIn(attemptFrame, RequestScopeChannel.CONSOLE, consoleContext("calendar:sync"));
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB, channelContext: TestJobContexts.of({ jobName: "SyncCalendarJob" }) });
+            const commandFrame = testRequestFrame({ channel: RequestScopeChannel.CONSOLE, channelContext: consoleContext("calendar:sync"), parentFrame: attemptFrame });
 
             const annotation = RequestScope.run(attemptFrame, () => RequestScope.run(commandFrame, () => annotate()));
 
@@ -227,8 +211,8 @@ describe("StatementAnnotator", () => {
         });
 
         test("a job's frame opened as part of an HTTP request names the job, not the request's route", () => {
-            const requestFrame = frameIn(null, RequestScopeChannel.HTTP, httpContextWithRoute("users.show"));
-            const attemptFrame = frameIn(requestFrame, RequestScopeChannel.JOB, jobContext("SyncCalendarJob"));
+            const requestFrame = testRequestFrame({ channel: RequestScopeChannel.HTTP, channelContext: httpContextWithRoute("users.show") });
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB, channelContext: TestJobContexts.of({ jobName: "SyncCalendarJob" }), parentFrame: requestFrame });
 
             const annotation = RequestScope.run(requestFrame, () => RequestScope.run(attemptFrame, () => annotate()));
 
@@ -286,7 +270,7 @@ describe("StatementAnnotator", () => {
             const hostileJobName = "SyncCalendarJob'*/; drop table jobs; --";
             const annotated = inFrame(
                 RequestScopeChannel.JOB,
-                jobContext(hostileJobName),
+                TestJobContexts.of({ jobName: hostileJobName }),
                 () => enabledAnnotator().annotate(STATEMENT).text
             );
 
@@ -325,7 +309,7 @@ describe("StatementAnnotator", () => {
             const overlongJobName = "J".repeat(StatementAnnotator.MAX_SERIALISED_VALUE_LENGTH + 1);
             const annotation = inFrame(
                 RequestScopeChannel.JOB,
-                jobContext(overlongJobName),
+                TestJobContexts.of({ jobName: overlongJobName }),
                 () => log().runWithRequestId("0193f1c2", () => annotate())
             );
 

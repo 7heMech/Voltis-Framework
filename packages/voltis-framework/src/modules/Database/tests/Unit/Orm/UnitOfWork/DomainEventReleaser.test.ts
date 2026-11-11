@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { RequestOwnedObjectMarker } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedObjectMarker";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
 import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
+import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -30,7 +32,9 @@ import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent
 
 /**
  * The releaser on its own, with the commit's verdicts handed to it: what
- * a commit captures when it is planned, what it takes once its writes
+ * a commit captures when it is planned, and the held domain event it
+ * refuses there, one with listeners holding an object the ORM handed
+ * out; what it takes once its writes
  * stand — from each root it wrote or tracks and whose id is assigned,
  * the captured events the root still holds, matched by identity, each
  * stamped with the root's id — and the hooks it hands back, the releases ahead of the
@@ -112,6 +116,15 @@ function renamedLabelsOf(events: readonly DomainEvent[]): readonly string[]
 /** Every commit took and wrote what it was given. */
 const WRITTEN_OR_TRACKED = (): boolean => true;
 
+/**
+ * Stands in for an object the ORM handed out: it answers the marker
+ * every such object answers, which is all the event guard reads.
+ */
+function standInForARow(): object
+{
+    return { [RequestOwnedObjectMarker.KEY]: true };
+}
+
 describe("DomainEventReleaser", () => {
     describe("capture() — what a commit captures as it is planned", () => {
         test("each aggregate root it takes, with the very events it holds now, oldest first; a root holding none is left out", () => {
@@ -165,6 +178,34 @@ describe("DomainEventReleaser", () => {
 
             expect(arrayCapture.declaredEvents).toHaveLength(1);
             expect(releaser.capture(planTaking([]), declaredFunction).declaredEvents).toBe(declaredFunction);
+        });
+
+        test("a held domain event with listeners that holds an object the ORM handed out is refused with EventPayloadError, whichever root and event holds it", () => {
+            const { releaser } = recordingReleaser();
+            const cleanRoot = Basket.reconstitute(1, "weekly", []);
+            const holdingRoot = Basket.reconstitute(2, "spare", []);
+
+            cleanRoot.rename("clean");
+            holdingRoot.rename("clean too");
+            Object.assign(holdingRoot.rename("holding a row"), { requestedBy: standInForARow() });
+
+            const refusal = FailureCapture.thrown(() => releaser.capture(planTaking([cleanRoot, holdingRoot]), undefined), EventPayloadError);
+
+            expect([refusal.eventName, refusal.fieldPath]).toEqual(["BasketRenamed", "requestedBy"]);
+            expect(refusal.message).toStartWith("BasketRenamed.requestedBy holds an object the ORM handed out");
+        });
+
+        test("a held domain event of a class nothing listens to is not looked at, so capture() takes it though it holds such an object", () => {
+            const releaserWithoutListeners = TestEventDispatcher.releaserFor(createTestServiceContainer());
+            const basket = Basket.reconstitute(1, "weekly", []);
+            const renamed = basket.rename("holding a row");
+
+            Object.assign(renamed, { requestedBy: standInForARow() });
+
+            const capture = releaserWithoutListeners.capture(planTaking([basket]), undefined);
+
+            expect(capture.capturedRoots).toHaveLength(1);
+            expect(capture.capturedRoots[0]!.events[0]).toBe(renamed);
         });
     });
 

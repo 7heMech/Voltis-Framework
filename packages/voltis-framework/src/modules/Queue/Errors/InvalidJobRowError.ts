@@ -17,9 +17,9 @@ export class InvalidJobRowError extends QueueError
     public readonly jobId: string;
     public readonly problem: string;
 
-    public constructor(connectionName: string, jobId: string, problem: string)
+    public constructor(connectionName: string, jobId: string, problem: string, options?: { cause?: unknown })
     {
-        super(`Job '${jobId}' on queue connection '${connectionName}' cannot run. ${problem}`);
+        super(`Job '${jobId}' on queue connection '${connectionName}' cannot run. ${problem}`, options);
         this.name = "InvalidJobRowError";
         this.connectionName = connectionName;
         this.jobId = jobId;
