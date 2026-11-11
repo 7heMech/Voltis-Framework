@@ -132,14 +132,11 @@ export class EventPayloadGuard
 
         for (const key of Reflect.ownKeys(value))
         {
-            const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+            // Read off the descriptor, so a getter never runs: an accessor's
+            // descriptor holds no value, and is skipped with the primitives.
+            const fieldValue: unknown = Reflect.getOwnPropertyDescriptor(value, key)?.value;
 
-            if (descriptor === undefined || Object.hasOwn(descriptor, "value") === false)
-            {
-                continue;
-            }
-
-            EventPayloadGuard.collectObject(properties, descriptor.value, EventPayloadGuard.pathOf(path, key, isArray));
+            EventPayloadGuard.collectObject(properties, fieldValue, EventPayloadGuard.pathOf(path, key, isArray));
         }
 
         return properties;

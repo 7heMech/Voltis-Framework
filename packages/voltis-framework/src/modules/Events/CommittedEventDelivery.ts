@@ -55,10 +55,12 @@ export class CommittedEventDelivery
     }
 
     /**
-     * Refuses, before the commit that would release it sends any SQL, a
-     * domain event holding an object the ORM handed out
-     * (`EventPayloadError`). An event of a class nothing listens to is
-     * not looked at.
+     * Refuses, before the commit that would release it sends any SQL, what
+     * its release would refuse once the commit stood: a domain event
+     * holding an object the ORM handed out (`EventPayloadError`), and one
+     * that reaches a queued listener, through a listener registered for an
+     * ancestor class such as `DispatchableEvent` (`QueuedDomainEventError`).
+     * An event of a class nothing listens to is not looked at.
      */
     public requireReleasable(event: DispatchableEvent): void
     {

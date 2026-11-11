@@ -25,13 +25,22 @@ export class EventPayloadError extends EventsError
     public constructor(eventName: string, fieldPath: string, options?: { cause?: unknown })
     {
         super(
-            `${eventName}.${fieldPath} holds an object the ORM handed out, which belongs to the request that read it, ` +
-            "and an event can be read outside that request: by a queued listener, or after the request has ended. " +
-            "Carry the object's id instead, or a plain copy from copyOf().",
+            `${EventPayloadError.describeField(eventName, fieldPath)} holds an object the ORM handed out, which belongs ` +
+            "to the request that read it, and an event can be read outside that request: by a queued listener, or " +
+            "after the request has ended. Carry the object's id instead, or a plain copy from copyOf().",
             options
         );
         this.name = "EventPayloadError";
         this.eventName = eventName;
         this.fieldPath = fieldPath;
+    }
+
+    /**
+     * The field as the event's code would name it: `OrderBookedEvent.order`,
+     * or `NoteEvent[<symbol key>]` for a path that starts with a bracket.
+     */
+    private static describeField(eventName: string, fieldPath: string): string
+    {
+        return fieldPath.startsWith("[") ? `${eventName}${fieldPath}` : `${eventName}.${fieldPath}`;
     }
 }

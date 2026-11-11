@@ -898,14 +898,29 @@ export class TransactionSession
 
     public queueAfterCommitHook(hook: TransactionHook): void
     {
-        this.assertNotSettledForRegistration();
-        this.afterCommitHooks.push(this.registeredInCallerScope(hook, "hook"));
+        this.queueAfterCommitHookAs(hook, "hook");
+    }
+
+    /**
+     * Queues a queue push that `TransactionPlacement` placed behind the
+     * COMMIT, as `queueAfterCommitHook()` queues a hook, so a refusal of
+     * it names a queued job rather than a hook its caller never wrote.
+     */
+    public queuePushAfterCommit(hook: TransactionHook): void
+    {
+        this.queueAfterCommitHookAs(hook, "queue push");
     }
 
     public queueAfterRollbackHook(hook: TransactionHook): void
     {
         this.assertNotSettledForRegistration();
         this.afterRollbackHooks.push(this.registeredInCallerScope(hook, "hook"));
+    }
+
+    private queueAfterCommitHookAs(hook: TransactionHook, work: "hook" | "queue push"): void
+    {
+        this.assertNotSettledForRegistration();
+        this.afterCommitHooks.push(this.registeredInCallerScope(hook, work));
     }
 
     /** Hand the queue to the settler and clear it — hooks run at most once. */

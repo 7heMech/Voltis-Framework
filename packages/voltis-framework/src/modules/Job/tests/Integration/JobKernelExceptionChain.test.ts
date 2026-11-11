@@ -251,6 +251,78 @@ describe("a failure is reported once, however many layers it passes", () =>
     });
 });
 
+/**
+ * A sync job runs inside the attempt that queued it, so its failure can
+ * reach that attempt as the error its code threw, already reported by
+ * the sync job's own chain. The request says which failures those are,
+ * and none of them is reported a second time.
+ */
+describe("a failure a job queued inside the attempt has already reported", () =>
+{
+    test("is reported by no layer, while the layers still decide: the job's own handler and the kernel's skip their report()", async () =>
+    {
+        const failure = new ReportFailure("the nested report could not render");
+        const ownHandlerReports = new StepCounter();
+        const mappedHandlerReports = new StepCounter();
+        const mappedHandlerRenders = new StepCounter();
+
+        FixtureBehaviour.ownHandlerBehaves({
+            report: () =>
+            {
+                ownHandlerReports.countCall();
+
+                return ExceptionReport.error("the job's own handler reported it");
+            },
+            render: () => null,
+        });
+        FixtureBehaviour.mappedHandlerBehaves({
+            report: () =>
+            {
+                mappedHandlerReports.countCall();
+
+                return ExceptionReport.error("the kernel's handler reported it");
+            },
+            render: () =>
+            {
+                mappedHandlerRenders.countCall();
+
+                return JobOutcome.fail();
+            },
+        });
+
+        const result = await runFailingAttempt("SelfHandledJob", failure, {
+            isFailureReportedWithin: (reportedFailure) => reportedFailure === failure,
+        });
+
+        // The default would retry attempt 1 of 3, so a failure here is the kernel's handler's decision.
+        expect(result.outcome).toBe("failed");
+        expect(mappedHandlerRenders.count).toBe(1);
+        expect(ownHandlerReports.count).toBe(0);
+        expect(mappedHandlerReports.count).toBe(0);
+        expect(await queueEntries()).toEqual([]);
+    });
+
+    test("left to the default, it is decided without a report: the attempt retries, and no warning is written", async () =>
+    {
+        const failure = new UnmappedFailure("the nested job's disk was full");
+
+        const result = await runFailingAttempt("ProbeJob", failure, { isFailureReportedWithin: () => true });
+
+        expect(result.outcome).toBe("retry");
+        expect(await queueEntries()).toEqual([]);
+    });
+
+    test("a failure the request does not name as reported is reported as usual: the answer is read, not the record's presence", async () =>
+    {
+        const failure = new UnmappedFailure("the job's own disk was full");
+
+        const result = await runFailingAttempt("ProbeJob", failure, { isFailureReportedWithin: () => false });
+
+        expect(result.outcome).toBe("retry");
+        expect(await queueEntries()).toEqual([["WARN", "the job's own disk was full"]]);
+    });
+});
+
 describe("a kernel handler that crashes leaves the failure reported, and the default decides", () =>
 {
     test("one whose resolution throws leaves one entry, carrying the original failure's message and stack beside the crash", async () =>

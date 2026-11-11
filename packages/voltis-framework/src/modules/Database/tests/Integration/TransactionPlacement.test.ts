@@ -276,28 +276,6 @@ describe("joinable: the connection asked about holds the only live transaction, 
         expect(placements).toEqual(["after-commit", "joinable"]);
     });
 
-    test("a transaction that settled while work it left running carries on is not counted as live, so that work's own transaction on another connection is joinable", async () =>
-    {
-        const harness = buildHarness();
-        const primaryReturned = Promise.withResolvers<void>();
-        const leftOverWork: Promise<TransactionPlacementOutcome>[] = [];
-
-        await harness.primary.transaction(async () =>
-        {
-            leftOverWork.push((async () =>
-            {
-                await primaryReturned.promise;
-
-                // The settled primary session is still in this work's map,
-                // entered before the archive transaction.
-                return await harness.archive.transaction(async () => await harness.placementFor("archive"));
-            })());
-        });
-
-        primaryReturned.resolve();
-
-        expect(await leftOverWork[0]).toEqual({ outcome: "joinable" });
-    });
 });
 
 describe("after-commit: another live transaction runs around the call, or the connection's own cannot take the write", () =>
@@ -567,7 +545,7 @@ describe("after-commit: another live transaction runs around the call, or the co
     });
 });
 
-describe("settled: the innermost transaction around the calling code has settled", () =>
+describe("settled: a transaction the calling code was left running by has settled", () =>
 {
     test.each(["committed", "rolled back"] as const)("work a transaction that %s left running is answered settled, naming the connection and the outcome", async (settledOutcome) =>
     {
@@ -595,6 +573,39 @@ describe("settled: the innermost transaction around the calling code has settled
         transactionReturned.resolve();
 
         expect(await leftOverWork[0]).toEqual({ outcome: "settled", connectionName: "primary", settledOutcome: settledOutcome });
+    });
+
+    // Regression: such work's own transaction on another connection was
+    // joinable, so its job stood with that one even after the settled one
+    // rolled back, while a job that waited for that COMMIT met the settled
+    // one when its hook ran, and was dropped there.
+    test.each([
+        ["on another connection, asking about that connection, which it could otherwise join", "archive", "archive"],
+        ["on another connection, asking about the settled one's, which would otherwise wait for its COMMIT", "archive", "primary"],
+        ["on the same connection, whose new session takes the settled one's place in the map", "primary", "primary"],
+    ] as const)("work a transaction left running is answered settled inside a transaction of its own %s", async (_, ownConnection, askedAbout) =>
+    {
+        const harness = buildHarness();
+        const primaryReturned = Promise.withResolvers<void>();
+        const leftOverWork: Promise<TransactionPlacementOutcome>[] = [];
+
+        await expect(harness.primary.transaction(async () =>
+        {
+            leftOverWork.push((async () =>
+            {
+                await primaryReturned.promise;
+
+                const ownTransaction = ownConnection === "primary" ? harness.primary : harness.archive;
+
+                return await ownTransaction.transaction(async () => await harness.placementFor(askedAbout));
+            })());
+
+            throw new Error("the work failed");
+        })).rejects.toThrow("the work failed");
+
+        primaryReturned.resolve();
+
+        expect(await leftOverWork[0]).toEqual({ outcome: "settled", connectionName: "primary", settledOutcome: "rolled back" });
     });
 
     test("a transaction whose COMMIT is still in flight has already settled: settlement starts before the server answers", async () =>

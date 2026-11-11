@@ -18,8 +18,9 @@ import type { TransactionSettledWork } from "@voltis/modules/Database/Types/Tran
  * transaction started and did not await: they were read inside it, so
  * they show what it changed, which a rollback undoes, and tracked they
  * would be handed out and written back. Or as a job queued (`queue push`)
- * by work the transaction started and did not await: the push came too
- * late to stand or fall with the transaction.
+ * by work the transaction started and did not await, even inside a
+ * transaction that work opened itself: the push came too late to stand
+ * or fall with the transaction.
  *
  * Thrown by the handle or the unit of work, never translated from the
  * server.
@@ -84,7 +85,8 @@ export class TransactionSettledError extends DatabaseError
                 return `A job was queued by work the transaction on connection '${connectionName}' started and did ` +
                     `not await, after that transaction had settled — it ${settledOutcome}. A job exists only if ` +
                     `every transaction around the call stands, and this one was over before the job could stand or ` +
-                    `fall with it. Await everything the transaction's work starts before the work returns.`;
+                    `fall with it, so that work cannot queue one, even inside a transaction it opens itself. Await ` +
+                    `everything the transaction's work starts before the work returns.`;
             default:
                 return TransactionSettledError.unknownWork(work);
         }

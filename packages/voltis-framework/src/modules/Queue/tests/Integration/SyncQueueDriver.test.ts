@@ -184,7 +184,7 @@ function recordEveryRun(afterRecording: (run: SyncJobRun) => Promise<void> | voi
             ...run,
             frame: RequestScope.currentFrame(),
             liveFrameCount: RequestScope.liveFrameChain().length,
-            chain: [...SyncJobChain.current()],
+            chain: [...SyncJobChain.current().jobNames],
         });
 
         await afterRecording(run);
@@ -279,7 +279,7 @@ function queueNestedChainOf(manager: QueueManager, totalJobs: number): (readonly
 
     SyncJobSteps.whenHandled(async (run) =>
     {
-        chainsSeen.push([...SyncJobChain.current()]);
+        chainsSeen.push([...SyncJobChain.current().jobNames]);
 
         if (chainsSeen.length < totalJobs)
         {
@@ -476,7 +476,7 @@ describe("SyncQueueDriver: a job runs as a worker runs it", () =>
         {
             await manager.push(RecordingJob, null);
 
-            return { value: callerStorage.getStore(), chain: [...SyncJobChain.current()] };
+            return { value: callerStorage.getStore(), chain: [...SyncJobChain.current().jobNames] };
         });
 
         expect(callerValuesInJob).toEqual([undefined]);
@@ -872,15 +872,18 @@ describe("SyncQueueDriver: the depth guard on nested sync jobs", () =>
         expect(failure.message).toContain("passed 100 levels, which is almost always a cycle");
         expect(failure.message).toContain(`The most recent jobs, oldest first: ${expectedRecentJobs.join(" → ")}. Break the cycle.`);
 
-        // Every job in the chain failed with that one error, each running
-        // failed() and reporting it once, and the caller hears it as itself.
+        // Every job in the chain failed with that one error and ran
+        // failed(), and the caller hears it as itself.
         expect(hookErrors).toHaveLength(100);
         expect(hookErrors.every((hookError) => hookError === failure)).toBe(true);
 
-        const reports = await queueChannelRecords();
+        // It is reported once, by the hundredth job, whose push was refused:
+        // each job further out fails on an error a job it queued reported.
+        const report = await onlyQueueChannelRecord();
 
-        expect(reports).toHaveLength(100);
-        expect(reports.every((record) => record.level === LogLevel.ERROR && record.message === failure.message)).toBe(true);
+        expect(report.level).toBe(LogLevel.ERROR);
+        expect(report.message).toBe(failure.message);
+        expect(report.context["job"]).toBe("PingJob");
     });
 
     test("the chain is not left behind by a refused cycle: the next job queued from outside starts a chain of one", async () =>
@@ -895,7 +898,7 @@ describe("SyncQueueDriver: the depth guard on nested sync jobs", () =>
         await manager.push(PongJob);
 
         expect(onlyRunOf(observedRuns).chain).toEqual(["PongJob"]);
-        expect(SyncJobChain.current()).toEqual([]);
+        expect(SyncJobChain.current().jobNames).toEqual([]);
     });
 
     test("the guard counts nesting, not jobs: one job queueing more jobs than the limit, one after another, runs them all", async () =>
@@ -916,13 +919,166 @@ describe("SyncQueueDriver: the depth guard on nested sync jobs", () =>
                 return;
             }
 
-            siblingChains.push([...SyncJobChain.current()]);
+            siblingChains.push([...SyncJobChain.current().jobNames]);
         });
 
         await manager.push(RecordingJob, null);
 
         expect(siblingChains).toHaveLength(siblingCount);
         expect(siblingChains.every((chain) => chain.length === 2 && chain[0] === "RecordingJob" && chain[1] === "PingJob")).toBe(true);
+    });
+});
+
+/**
+ * A sync job's failure reaches the job that queued it as the error its
+ * code threw, and that job usually fails on it too. The sync job's chain
+ * has reported it, so the queuing job's chain does not report it again,
+ * while each job still runs its failed() hook.
+ */
+describe("SyncQueueDriver: a failure reported once across nested jobs", () =>
+{
+    test("a failure that passes out through the job that queued it is reported once, by the job that threw it, and both jobs run failed()", async () =>
+    {
+        const manager = syncQueueOver();
+        const failure = new LedgerFailure("the nested ledger was locked");
+
+        SyncJobSteps.whenHandled(async (run) =>
+        {
+            if (run.jobName === "RecordingJob")
+            {
+                await manager.push(PingJob);
+
+                return;
+            }
+
+            throw failure;
+        });
+
+        const hookErrors = recordEveryFailedHook();
+
+        expect(await FailureCapture.rejection(async () => await manager.push(RecordingJob, null))).toBe(failure);
+        expect(hookErrors).toEqual([failure, failure]);
+
+        const report = await onlyQueueChannelRecord();
+
+        expect(report.message).toBe("the nested ledger was locked");
+        expect(report.context["job"]).toBe("PingJob");
+    });
+
+    test("a job that catches its sync job's failure and fails with an error of its own reports its own: each failure is reported once", async () =>
+    {
+        const manager = syncQueueOver();
+
+        SyncJobSteps.whenHandled(async (run) =>
+        {
+            if (run.jobName === "RecordingJob")
+            {
+                try
+                {
+                    await manager.push(PingJob);
+                }
+                catch
+                {
+                    throw new LedgerFailure("the outer ledger gave up");
+                }
+
+                return;
+            }
+
+            throw new LedgerFailure("the nested ledger was locked");
+        });
+
+        await FailureCapture.rejection(async () => await manager.push(RecordingJob, null), LedgerFailure);
+
+        expect((await queueChannelRecords()).map((record) => [record.context["job"], record.message])).toEqual([
+            ["PingJob", "the nested ledger was locked"],
+            ["RecordingJob", "the outer ledger gave up"],
+        ]);
+    });
+
+    test("the record is each job's own: one error object thrown by two sync jobs a job queues in turn is reported by each of them", async () =>
+    {
+        const manager = syncQueueOver();
+        const sharedFailure = new LedgerFailure("the shared ledger was locked");
+
+        SyncJobSteps.whenHandled(async (run) =>
+        {
+            if (run.jobName !== "RecordingJob")
+            {
+                throw sharedFailure;
+            }
+
+            for (const nestedJob of [PingJob, PongJob])
+            {
+                await FailureCapture.rejection(async () => await manager.push(nestedJob), LedgerFailure);
+            }
+        });
+
+        await manager.push(RecordingJob, null);
+
+        expect((await queueChannelRecords()).map((record) => record.context["job"])).toEqual(["PingJob", "PongJob"]);
+    });
+
+    test("a thrown value that is not an object cannot be recognised later, so each job it passes out through reports it", async () =>
+    {
+        const manager = syncQueueOver();
+
+        SyncJobSteps.whenHandled(async (run) =>
+        {
+            if (run.jobName === "RecordingJob")
+            {
+                await manager.push(PingJob);
+
+                return;
+            }
+
+            throw "the nested ledger threw a string";
+        });
+
+        expect(await FailureCapture.rejection(async () => await manager.push(RecordingJob, null))).toBe("the nested ledger threw a string");
+        expect((await queueChannelRecords()).map((record) => [record.context["job"], record.message])).toEqual([
+            ["PingJob", "the nested ledger threw a string"],
+            ["RecordingJob", "the nested ledger threw a string"],
+        ]);
+    });
+
+    test("the queuing job's own exception handler still decides on such a failure, without reporting it again", async () =>
+    {
+        const manager = syncQueueOver();
+        const failure = new LedgerFailure("the nested ledger was locked");
+        const handlerCalls: string[] = [];
+
+        SyncJobSteps.whenHandled(async (run) =>
+        {
+            if (run.jobName === "SelfHandledJob")
+            {
+                await manager.push(PingJob);
+
+                return;
+            }
+
+            throw failure;
+        });
+        SyncJobSteps.handlerBehaves({
+            report: () =>
+            {
+                handlerCalls.push("report");
+
+                return ExceptionReport.error("the self-handled job's handler reported it");
+            },
+            render: (error) =>
+            {
+                handlerCalls.push(error === failure ? "render the nested failure" : "render something else");
+
+                return JobOutcome.drop();
+            },
+        });
+
+        // Dropped by its handler, so the job's failure is not the caller's.
+        await manager.push(SelfHandledJob, null);
+
+        expect(handlerCalls).toEqual(["render the nested failure"]);
+        expect((await onlyQueueChannelRecord()).context["job"]).toBe("PingJob");
     });
 });
 

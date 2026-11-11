@@ -469,7 +469,11 @@ describe("JobPlacement.place(): the refusals", () =>
         const refusal = await stragglerPush[0];
 
         expect(refusal).toMatchObject({ connectionName: "primary", conflict: "scope-ended" });
-        expect((refusal as Error).message).toContain("A hook was registered on connection 'primary' from savepoint");
+        expect((refusal as Error).message).toContain(
+            "A job, or a delivery to a queued listener, was queued inside the transaction on connection 'primary' from " +
+            "savepoint 'voltis_savepoint_1', which has already rolled back."
+        );
+        expect((refusal as Error).message).not.toContain("hook");
         expect(idsHeldBy(driver)).toEqual([]);
     });
 });
@@ -745,6 +749,45 @@ describe("QueueManager.push() on a database connection: the job's INSERT stands 
 
         expect(await leftOverPush[0]).toMatchObject({ work: "queue push", settledOutcome: "committed" });
         expect(statementsOn(database, "primary")).toEqual(["begin", "commit"]);
+    });
+
+    // Regression: inside a transaction of its own on the queue's connection
+    // such a push joined it and stood, even after the transaction that left
+    // the work running rolled back, while inside one on another connection
+    // it waited for that COMMIT and was dropped there, logged.
+    test.each([
+        ["on the queue's connection, which it would otherwise join", "primary", ["begin", "rollback", "begin", "commit"], []],
+        ["on another connection, whose COMMIT it would otherwise wait for", "archive", ["begin", "rollback"], ["begin", "commit"]],
+    ] as const)("a push from work a rolled-back transaction left running is refused at the call inside a transaction of its own %s", async (_, ownConnection, primaryStatements, archiveStatements) =>
+    {
+        const database = buildDatabase();
+        const manager = queueManagerOver(database);
+        const transactionReturned = Promise.withResolvers<void>();
+        const leftOverPush: Promise<TransactionSettledError>[] = [];
+
+        await FailureCapture.rejection(async () => await database.manager.connection("primary").transaction(async () =>
+        {
+            leftOverPush.push((async () =>
+            {
+                await transactionReturned.promise;
+
+                return await database.manager.connection(ownConnection).transaction(async () =>
+                    await FailureCapture.rejection(
+                        async () => await manager.push(RecordShipmentJob, { label: "too late", fails: false }),
+                        TransactionSettledError
+                    )
+                );
+            })());
+
+            throw new Error("the work failed");
+        }));
+
+        transactionReturned.resolve();
+
+        expect(await leftOverPush[0]).toMatchObject({ work: "queue push", connectionName: "primary", settledOutcome: "rolled back" });
+        expect(statementsOn(database, "primary")).toEqual(primaryStatements);
+        expect(statementsOn(database, "archive")).toEqual(archiveStatements);
+        expect(await recordsCapturedOnChannel(logTransport, "Queue")).toEqual([]);
     });
 });
 

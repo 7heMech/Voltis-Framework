@@ -19,6 +19,11 @@ import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types
  * read-only transaction or an open stream cannot take the write, so it waits
  * too.
  *
+ * Work a settled transaction left running is answered `settled`, whatever it
+ * has done since: inside a transaction it opened itself, its work would
+ * otherwise stand with that one even after the settled one rolled back, or
+ * wait for its COMMIT only to find the settled one around it there.
+ *
  * Handles are tracked per request, so outside any request scope an open
  * handle cannot be seen.
  */
@@ -41,20 +46,22 @@ export class TransactionPlacement
             return { outcome: "manual-handle-open" };
         }
 
+        const settledSession = TransactionScope.settledSessionLeftRunningBy();
+
+        if (settledSession !== null && settledSession.settledOutcome !== null)
+        {
+            return {
+                outcome: "settled",
+                connectionName: settledSession.connectionName,
+                settledOutcome: settledSession.settledOutcome,
+            };
+        }
+
         const innermostSession = TransactionScope.innermostSession();
 
         if (innermostSession === null)
         {
             return { outcome: "none" };
-        }
-
-        if (innermostSession.settledOutcome !== null)
-        {
-            return {
-                outcome: "settled",
-                connectionName: innermostSession.connectionName,
-                settledOutcome: innermostSession.settledOutcome,
-            };
         }
 
         if (TransactionPlacement.canJoin(innermostSession, connectionName))
@@ -77,9 +84,9 @@ export class TransactionPlacement
             return false;
         }
 
-        const liveSessions = [...TransactionScope.currentMap().values()].filter((session) => session.isSettled === false);
-
-        return liveSessions.length === 1;
+        // No session around the call has settled, or it would have been
+        // answered settled, so every one the map holds is live.
+        return TransactionScope.currentMap().size === 1;
     }
 
     private static queueHookOn(session: TransactionSession, hook: TransactionHook): void
@@ -89,7 +96,7 @@ export class TransactionPlacement
             throw new TransactionSettledError(session.connectionName, session.settledOutcome, "queue push");
         }
 
-        session.queueAfterCommitHook(hook);
+        session.queuePushAfterCommit(hook);
     }
 
     private static async hasOpenManualHandleInRequest(container: ServiceContainer): Promise<boolean>

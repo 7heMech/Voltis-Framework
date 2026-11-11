@@ -1029,8 +1029,9 @@ describe("Database module errors", () => {
             expect(error.message).toBe(
                 "A job was queued by work the transaction on connection 'primary' started and did not await, after " +
                 "that transaction had settled — it rolled back. A job exists only if every transaction around the " +
-                "call stands, and this one was over before the job could stand or fall with it. Await everything " +
-                "the transaction's work starts before the work returns."
+                "call stands, and this one was over before the job could stand or fall with it, so that work cannot " +
+                "queue one, even inside a transaction it opens itself. Await everything the transaction's work " +
+                "starts before the work returns."
             );
             expect(error.message).not.toContain("handle");
         });

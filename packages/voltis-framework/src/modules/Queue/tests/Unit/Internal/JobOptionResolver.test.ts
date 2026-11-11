@@ -253,6 +253,17 @@ const OUT_OF_DOMAIN: readonly (readonly [string, keyof QueueOptions, unknown, st
     ["an onLeaseLost that is not a LeaseLost value", "onLeaseLost", "Retry", QueueValueDomain.ON_LEASE_LOST.requirement],
 ];
 
+/** A value in its domain for each option the table refuses, for a call overriding the class's. */
+const IN_DOMAIN: Readonly<Record<keyof QueueOptions, unknown>> = {
+    queue: "reports",
+    connection: "database",
+    delay: Duration.ofSeconds(5),
+    timeout: Duration.ofSeconds(30),
+    backoff: Backoff.fixed(Duration.ofSeconds(10)),
+    maxAttempts: 3,
+    onLeaseLost: LeaseLost.Fail,
+};
+
 beforeEach(() =>
 {
     Clock.bind(new FrozenClock(NOW));
@@ -364,11 +375,31 @@ describe("every value is judged to its domain, from the call and from the class"
         expectJobRefusal(refusal, option, requirement);
     });
 
-    test.each(OUT_OF_DOMAIN)("%s, from the class, is refused naming the option and its requirement", (_, option, value, requirement) =>
+    test.each(OUT_OF_DOMAIN)("%s, from the class, is refused naming the option, that its class declares it, and its requirement", (_, option, value, requirement) =>
     {
         const refusal = refusalOf(() => resolveJob({ [option]: value } as DeclaredQueueOptions));
 
-        expectJobRefusal(refusal, option, requirement);
+        expectJobRefusal(refusal, option, `${JobOptionResolver.DECLARED_ON_CLASS}${requirement}`);
+        expect(refusal.message).toContain(`its '${option}' option (declared on its class) must`);
+    });
+
+    // Regression: only the merged value was judged, so a class declaring
+    // maxAttempts = 0 queued fine through every call that passed its own.
+    test.each(OUT_OF_DOMAIN)("%s, from the class, is refused even when the call passes a value of its own that is in its domain", (_, option, value, requirement) =>
+    {
+        const refusal = refusalOf(() => resolveJob(
+            { [option]: value } as DeclaredQueueOptions,
+            { [option]: IN_DOMAIN[option] } as QueueOptions
+        ));
+
+        expectJobRefusal(refusal, option, `${JobOptionResolver.DECLARED_ON_CLASS}${requirement}`);
+    });
+
+    test("when the call's value and the class's are both outside their domain, the call's is refused first, worded as the call's", () =>
+    {
+        const refusal = refusalOf(() => resolveJob({ maxAttempts: 0 }, { maxAttempts: -1 }));
+
+        expectJobRefusal(refusal, "maxAttempts", QueueValueDomain.MAX_ATTEMPTS.requirement);
     });
 
     test("a value at the edge of its domain is accepted: the most attempts an integer column allows, the longest timer", () =>
@@ -388,7 +419,8 @@ describe("every value is judged to its domain, from the call and from the class"
         const refusal = refusalOf(() => resolverOver().resolve({ delay: Duration.ofMonths(1) }, LISTENER_NAME, "listener", undefined));
 
         expect(refusal.message).toBe(
-            `Listener '${LISTENER_NAME}' cannot run on the queue: its 'delay' option ${QueueValueDomain.FIXED_DURATION.requirement}`
+            `Listener '${LISTENER_NAME}' cannot run on the queue: its 'delay' option ${JobOptionResolver.DECLARED_ON_CLASS}` +
+            QueueValueDomain.FIXED_DURATION.requirement
         );
         expect(refusal.kind).toBe("listener");
     });
@@ -408,7 +440,7 @@ describe("the framework's own queue", () =>
     {
         const refusal = refusalOf(() => resolveJob({ queue: "voltis" }));
 
-        expectJobRefusal(refusal, "queue", QueueValueDomain.APP_QUEUE_NAME.requirement);
+        expectJobRefusal(refusal, "queue", `${JobOptionResolver.DECLARED_ON_CLASS}${QueueValueDomain.APP_QUEUE_NAME.requirement}`);
     });
 
     test("'voltis' as a queued listener's queue static is refused, worded for the listener", () =>
@@ -416,7 +448,8 @@ describe("the framework's own queue", () =>
         const refusal = refusalOf(() => resolverOver().resolve({ queue: "voltis" }, LISTENER_NAME, "listener", undefined));
 
         expect(refusal.message).toBe(
-            `Listener '${LISTENER_NAME}' cannot run on the queue: its 'queue' option ${QueueValueDomain.APP_QUEUE_NAME.requirement}`
+            `Listener '${LISTENER_NAME}' cannot run on the queue: its 'queue' option ${JobOptionResolver.DECLARED_ON_CLASS}` +
+            QueueValueDomain.APP_QUEUE_NAME.requirement
         );
     });
 
@@ -482,23 +515,25 @@ describe("runOnce — declared on the class alone", () =>
     });
 
     test.each([
-        ["the class", { runOnce: true, maxAttempts: 2 }, undefined],
-        ["the call", { runOnce: true }, { maxAttempts: 3 }],
-    ] as const)("more than one attempt from %s contradicts runOnce, and is refused naming it rather than overruled", (_, declaredOptions, callOptions) =>
+        ["the class", { runOnce: true, maxAttempts: 2 }, undefined, JobOptionResolver.DECLARED_ON_CLASS],
+        ["the class, though the call passes one attempt", { runOnce: true, maxAttempts: 2 }, { maxAttempts: 1 }, JobOptionResolver.DECLARED_ON_CLASS],
+        ["the call", { runOnce: true }, { maxAttempts: 3 }, ""],
+    ] as const)("more than one attempt from %s contradicts runOnce, and is refused naming it rather than overruled", (_, declaredOptions, callOptions, originNote) =>
     {
         const refusal = refusalOf(() => resolveJob(declaredOptions, callOptions));
 
-        expectJobRefusal(refusal, "maxAttempts", "contradicts runOnce, which allows one attempt. Remove one of them.");
+        expectJobRefusal(refusal, "maxAttempts", `${originNote}contradicts runOnce, which allows one attempt. Remove one of them.`);
     });
 
     test.each([
-        ["the class", { runOnce: true, onLeaseLost: LeaseLost.Retry }, undefined],
-        ["the call", { runOnce: true }, { onLeaseLost: LeaseLost.Retry }],
-    ] as const)("LeaseLost.Retry from %s contradicts runOnce, and is refused naming it", (_, declaredOptions, callOptions) =>
+        ["the class", { runOnce: true, onLeaseLost: LeaseLost.Retry }, undefined, JobOptionResolver.DECLARED_ON_CLASS],
+        ["the class, though the call passes LeaseLost.Fail", { runOnce: true, onLeaseLost: LeaseLost.Retry }, { onLeaseLost: LeaseLost.Fail }, JobOptionResolver.DECLARED_ON_CLASS],
+        ["the call", { runOnce: true }, { onLeaseLost: LeaseLost.Retry }, ""],
+    ] as const)("LeaseLost.Retry from %s contradicts runOnce, and is refused naming it", (_, declaredOptions, callOptions, originNote) =>
     {
         const refusal = refusalOf(() => resolveJob(declaredOptions, callOptions));
 
-        expectJobRefusal(refusal, "onLeaseLost", "contradicts runOnce, which never runs the job again. Remove one of them.");
+        expectJobRefusal(refusal, "onLeaseLost", `${originNote}contradicts runOnce, which never runs the job again. Remove one of them.`);
     });
 
     test("config's attempts and LeaseLost never contradict runOnce, since a job declaring runOnce did not ask for them", () =>
@@ -513,7 +548,7 @@ describe("runOnce — declared on the class alone", () =>
     {
         const refusal = refusalOf(() => resolveJob({ runOnce: true, maxAttempts: 0 }));
 
-        expectJobRefusal(refusal, "maxAttempts", QueueValueDomain.MAX_ATTEMPTS.requirement);
+        expectJobRefusal(refusal, "maxAttempts", `${JobOptionResolver.DECLARED_ON_CLASS}${QueueValueDomain.MAX_ATTEMPTS.requirement}`);
     });
 
     test.each([

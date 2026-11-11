@@ -174,7 +174,7 @@ A chain of nested event dispatches passed 100 levels, which is almost always a c
 | | |
 |---|---|
 | `code` | `"events-payload-request-owned"` |
-| Fields | `eventName: string`, `fieldPath: string` — where in the event, such as `order` or `lines[2].product`, never a value |
+| Fields | `eventName: string`, `fieldPath: string` — where in the event, such as `order` or `lines[2].product`, never a value; a field the path cannot name, such as a symbol key, is written `[<symbol key>]` or `[<key>]`, and the message joins it to the event with no dot (`NoteEvent[<symbol key>]`) |
 | Fires when | An event with listeners holds an object the ORM handed out: a row, an entity built inside a request, or a document or collection read off one. Refused at `dispatch()`, for an event declared on a commit or a transaction before the commit sends any SQL, and for a domain event its aggregate holds as the commit is planned |
 
 ```
@@ -189,7 +189,7 @@ OrderBookedEvent.order holds an object the ORM handed out, which belongs to the 
 |---|---|
 | `code` | `"events-queued-domain-event"` |
 | Fields | `eventName: string`, `listenerName: string` |
-| Fires when | A domain event reaches a [queued listener](./events-and-listeners.md#queued-listeners) registered for a class it extends, such as `DispatchableEvent`. Refused before any of the event's listeners runs |
+| Fires when | A domain event reaches a [queued listener](./events-and-listeners.md#queued-listeners) registered for a class it extends, such as `DispatchableEvent`. Refused as the commit that would release the event is planned, before it sends any SQL, so the commit writes nothing; and, for an event released some other way, before any of the event's listeners runs |
 
 ```
 OrderPlaced is a domain event, and it reached AuditEverything, a queued listener registered for a class it extends. A domain event stays inside its module and is never queued. Register the queued listener for an application event, and publish the domain event as one.

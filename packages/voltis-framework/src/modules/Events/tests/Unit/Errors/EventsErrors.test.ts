@@ -218,6 +218,17 @@ describe("Events module errors", () => {
             );
         });
 
+        test("EventPayloadError joins a path that starts with a bracket straight onto the event, with no dot between them", () => {
+            for (const fieldPath of ["[<symbol key>]", "[<key>]", "[<key>].author"])
+            {
+                const error = new EventPayloadError("NoteEvent", fieldPath);
+
+                expect(error.fieldPath).toBe(fieldPath);
+                expect(error.message).toStartWith(`NoteEvent${fieldPath} holds an object the ORM handed out`);
+                expect(error.message).not.toContain("NoteEvent.[");
+            }
+        });
+
         test("QueuedDomainEventError names the domain event and the queued listener it reached, keeps both as fields, and gives the fix", () => {
             const error = new QueuedDomainEventError("OrderPlaced", "AuditEverything");
 

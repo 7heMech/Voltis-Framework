@@ -218,6 +218,11 @@ const WIRING_MESSAGES: readonly (readonly [QueueWiringReason, string])[] = [
         "The queue was connected to the job runtime twice. The Queue module connects it once per boot.",
     ],
     [
+        "framework-jobs-already-connected",
+        "The queue was asked twice for the handle that queues and schedules the framework's own jobs. The Queue " +
+        "module takes it once per boot, so nothing an application runs can queue one of them.",
+    ],
+    [
         "schedule-registration-already-opened",
         "The queue's schedule registration was opened twice. The application's kernel opens it once per boot, to " +
         "run every module's schedule() hook; schedules are declared there and nowhere else.",
@@ -489,6 +494,7 @@ describe("Queue module errors", () =>
             const everyReason: Record<QueueWiringReason, true> = {
                 "job-kernel-not-connected": true,
                 "job-kernel-already-connected": true,
+                "framework-jobs-already-connected": true,
                 "schedule-registration-already-opened": true,
                 "schedule-registration-not-closed": true,
             };

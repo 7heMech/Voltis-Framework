@@ -317,7 +317,7 @@ describe("registering a queued listener, as a module's events() hook does at boo
         expect(refusal.reason).toBe("unqueueable-listener");
         expect(queueRefusal).toBeInstanceOf(QueueOptionInvalidError);
         expect([queueRefusal.className, queueRefusal.kind, queueRefusal.option]).toEqual(["CalendarDelayedListener", "listener", "delay"]);
-        expect(refusal.message).toContain("its 'delay' option must be a Duration of a fixed length, so not months or years");
+        expect(refusal.message).toContain("its 'delay' option (declared on its class) must be a Duration of a fixed length, so not months or years");
     });
 
     test("a queued listener naming a connection the app does not declare fails the boot as unqueueable-listener, its cause listing the connections it does", () =>
@@ -687,5 +687,56 @@ describe("the domain events a commit would release are checked before it sends a
         expect(database.statements()).toHaveLength(statementsBeforeTheCommit);
         expect(database.writeStatements()).toEqual([]);
         expect(heardRenames).toEqual([]);
+    });
+
+    // Regression: the check at capture ran the payload guard alone, so the
+    // commit's write stood, and the domain event was refused at its release,
+    // after the COMMIT, where the default afterCommitHookFailure only logs.
+    test("a commit staging an aggregate whose domain event reaches a queued listener registered for an ancestor is refused with QueuedDomainEventError at capture, and writes nothing", async () =>
+    {
+        const heardRenames: string[] = [];
+        const database = bindUnitOfWorkOver(connectedDispatcher((events) =>
+        {
+            events.listen(BasketRenamed, (event) =>
+            {
+                heardRenames.push(event.label);
+            });
+            events.listen(DispatchableEvent, AuditEveryEvent);
+        }));
+        let statementsBeforeTheCommit = -1;
+
+        const refusal = await FailureCapture.rejection(async () => await runInTestRequestScope(async () =>
+        {
+            const baskets = new BasketRepository();
+            const basket = await baskets.findOrFail(1);
+
+            basket.rename("monthly");
+            baskets.stage(basket);
+            statementsBeforeTheCommit = database.statements().length;
+            await UnitOfWorkGateway.commit();
+        }), QueuedDomainEventError);
+
+        expect([refusal.eventName, refusal.listenerName]).toEqual(["BasketRenamed", "AuditEveryEvent"]);
+        expect(database.statements()).toHaveLength(statementsBeforeTheCommit);
+        expect(database.writeStatements()).toEqual([]);
+        expect(heardRenames).toEqual([]);
+        expect(DeliveryJournal.listenerNames()).toEqual([]);
+    });
+
+    test("a domain event no listener hears is not looked at as its commit is planned, so a commit holding one is never refused for it", async () =>
+    {
+        const database = bindUnitOfWorkOver(connectedDispatcher(() => {}));
+
+        await runInTestRequestScope(async () =>
+        {
+            const baskets = new BasketRepository();
+            const basket = await baskets.findOrFail(1);
+
+            Object.assign(basket.rename("monthly"), { requestedBy: new AuditNoteRepository().make({ body: "requester" }) });
+            baskets.stage(basket);
+            await UnitOfWorkGateway.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
     });
 });

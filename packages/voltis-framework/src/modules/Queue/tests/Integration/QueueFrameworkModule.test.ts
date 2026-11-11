@@ -15,6 +15,7 @@ import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClass
 import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
 import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
+import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
 import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
@@ -444,19 +445,35 @@ describe("boot(): the job runtime", () =>
         expect(failure.message).toBe("The card issuer declined refund rf-2.");
     });
 
-    test("the runtime finds the framework's own jobs in the registry this boot registered them in", async () =>
+    test("register() takes the handle for the framework's own jobs and registers it under the framework's name, so the manager hands it out to nothing later", async () =>
     {
         const container = bootContainer();
 
         installQueueConfig(SYNC_ONLY_CONFIG);
 
         const manager = await registerAndBoot(container);
+        const frameworkJobQueue = await container.resolve(FrameworkJobQueue);
+
+        expect(frameworkJobQueue).toBeInstanceOf(FrameworkJobQueue);
+        expect(await container.resolve(FrameworkJobQueue)).toBe(frameworkJobQueue);
+        expect(FailureCapture.thrown(() => manager.connectFrameworkJobs(), QueueWiringError).reason).toBe("framework-jobs-already-connected");
+    });
+
+    test("the runtime finds the framework's own jobs in the registry this boot registered them in", async () =>
+    {
+        const container = bootContainer();
+
+        installQueueConfig(SYNC_ONLY_CONFIG);
+
+        await registerAndBoot(container);
+
         const frameworkJobs = await container.resolve(FrameworkJobRegistry);
+        const frameworkJobQueue = await container.resolve(FrameworkJobQueue);
 
         container.registerFrameworkTransientFactory(PurgeExportsJob, () => new PurgeExportsJob(), "PurgeExportsJob");
         frameworkJobs.register(container, PurgeExportsJob, "PurgeExportsJob");
 
-        await manager.pushFrameworkJob(PurgeExportsJob);
+        await frameworkJobQueue.push(PurgeExportsJob);
 
         expect(QueuedWorkLog.runs.map((run) => [run.workName, run.context?.queue])).toEqual([["PurgeExportsJob", "voltis"]]);
     });

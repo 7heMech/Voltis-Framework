@@ -66,24 +66,33 @@ export class JobActionInvoker
      * A job's own handler gets the first chance at its failure. A crashing
      * handler must never replace the original failure, which always goes
      * on to the next layer: when `report()` had already run, the crash
-     * leaves it marked reported, so no second log entry is written.
+     * leaves it marked reported, so no second log entry is written. A
+     * failure `alreadyReported` is rendered without being reported again.
      */
-    public async runPerJobExceptionHandler(error: unknown, invocation: JobInvocation): Promise<PerJobHandlerResolution>
+    public async runPerJobExceptionHandler(
+        error: unknown,
+        invocation: JobInvocation,
+        alreadyReported: boolean
+    ): Promise<PerJobHandlerResolution>
     {
         const HandlerClass = invocation.jobClass.exceptionHandler ?? null;
 
         if (HandlerClass === null)
         {
-            return { outcome: null, reported: false };
+            return { outcome: null, reported: alreadyReported };
         }
 
-        let reported = false;
+        let reported = alreadyReported;
 
         try
         {
             const handler = await invocation.serviceContainer.resolve(HandlerClass, invocation.requestScopedInstanceStore);
 
-            writeJobExceptionReport(handler.report(error, invocation.context), invocation.context);
+            if (alreadyReported === false)
+            {
+                writeJobExceptionReport(handler.report(error, invocation.context), invocation.context);
+            }
+
             reported = true;
 
             return { outcome: await handler.render(error, invocation.context), reported: true };

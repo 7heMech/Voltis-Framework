@@ -33,6 +33,7 @@ import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError"
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 import { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
 import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
+import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
 import { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
 import { JobEnvelopeFactory } from "@voltis/modules/Queue/Internal/JobEnvelopeFactory";
@@ -82,6 +83,7 @@ export class QueueManager
     private readonly scheduleRegistry: ScheduleRegistry;
 
     private jobKernel: JobKernel | null = null;
+    private frameworkJobsConnected: boolean = false;
     private scheduleRegistrationOpened: boolean = false;
     private isClosed: boolean = false;
 
@@ -137,25 +139,24 @@ export class QueueManager
     }
 
     /**
-     * Queues one of the framework's own jobs, for framework code alone: it is
-     * on neither the `Queue` facade, the `queue()` helper nor the bases'
-     * `queue()`. The job is found by the key it is registered under, since
-     * the framework's classes are not scanned, and always goes on the
-     * framework's own queue, which every worker serves. It is otherwise
-     * queued as any job is: checked first, and standing or falling with the
-     * transactions around the call.
+     * Hands out the one way to queue and schedule the framework's own jobs:
+     * the Queue module's, called once per boot from its `register()`,
+     * before any application code runs. Refused a second time, so code that
+     * runs later, an application's included, cannot obtain it.
      */
-    public async pushFrameworkJob<PayloadType>(
-        job: JobClass<PayloadType>,
-        ...queueArguments: QueueArguments<PayloadType>
-    ): Promise<void>
+    public connectFrameworkJobs(): FrameworkJobQueue
     {
-        const [payload, options] = queueArguments as unknown as readonly [unknown?, QueueOptions?];
-        const work = this.frameworkJobWorkOf(job, payload, options);
+        if (this.frameworkJobsConnected)
+        {
+            throw new QueueWiringError("framework-jobs-already-connected");
+        }
 
-        this.requireOpenAndLiveScope(work.className, "framework");
+        this.frameworkJobsConnected = true;
 
-        await this.queueNow(work);
+        return new FrameworkJobQueue({
+            push: async (job, payload, options) => await this.queueFrameworkJob(job, payload, options),
+            schedule: (declaredBy) => this.frameworkScheduleFor(declaredBy),
+        });
     }
 
     /**
@@ -227,13 +228,24 @@ export class QueueManager
     }
 
     /**
-     * The schedule framework code declares its own entries on, with the
-     * builder a module's `schedule()` hook gets. Each entry queues one of the
-     * framework's own jobs. `declaredBy` names the declaring module in a
-     * refusal. Entries are declared before the kernel closes registration:
-     * from a framework module's `register()` or `boot()`.
+     * Queues one of the framework's own jobs, found by the key it is
+     * registered under, on the framework's own queue. Reached only through
+     * the `FrameworkJobQueue` this hands out.
      */
-    public frameworkSchedule(declaredBy: string): Schedule
+    private async queueFrameworkJob(job: JobClass, payload: unknown, options: QueueOptions | undefined): Promise<void>
+    {
+        const work = this.frameworkJobWorkOf(job, payload, options);
+
+        this.requireOpenAndLiveScope(work.className, "framework");
+
+        await this.queueNow(work);
+    }
+
+    /**
+     * The schedule the framework declares its own entries on. Reached only
+     * through the `FrameworkJobQueue` this hands out.
+     */
+    private frameworkScheduleFor(declaredBy: string): Schedule
     {
         return new Schedule((job, payload, options) =>
         {

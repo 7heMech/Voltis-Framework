@@ -47,7 +47,9 @@ export class QueueValueDomain
      * application's own names are judged by {@link APP_QUEUE_NAME}.
      */
     public static readonly QUEUE_NAME: QueueValueRule = {
-        requirement: "must be a non-empty name with no whitespace, commas or control characters.",
+        requirement:
+            "must be a non-empty name with no whitespace, commas, control characters or invisible formatting " +
+            "characters, such as a zero-width space or a right-to-left override.",
         accepts: QueueValueDomain.isQueueName,
     };
 
@@ -57,7 +59,8 @@ export class QueueValueDomain
      */
     public static readonly APP_QUEUE_NAME: QueueValueRule = {
         requirement:
-            "must be a non-empty name with no whitespace, commas or control characters, and not " +
+            "must be a non-empty name with no whitespace, commas, control characters or invisible formatting " +
+            "characters, such as a zero-width space or a right-to-left override, and not " +
             `'${QueueValueDomain.INTERNAL_QUEUE_NAME}', the queue the framework keeps for its own jobs.`,
         accepts: QueueValueDomain.isAppQueueName,
     };
@@ -144,11 +147,13 @@ export class QueueValueDomain
     /**
      * A queue name travels in `--queue=documents,default` and in terminal
      * output, and is stored as text, so whitespace, commas, control characters
-     * and lone surrogates are all out.
+     * and lone surrogates are all out. So are format characters (`\p{Cf}`),
+     * which a terminal does not show or which reorder the text around them,
+     * so two names that look the same could name two queues.
      */
     private static isQueueName(value: unknown): boolean
     {
-        return typeof value === "string" && value.isWellFormed() && /^[^\s,\p{Cc}]+$/u.test(value);
+        return typeof value === "string" && value.isWellFormed() && /^[^\s,\p{Cc}\p{Cf}]+$/u.test(value);
     }
 
     private static isAppQueueName(value: unknown): boolean

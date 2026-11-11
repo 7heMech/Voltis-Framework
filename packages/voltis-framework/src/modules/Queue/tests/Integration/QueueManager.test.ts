@@ -25,6 +25,7 @@ import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfi
 import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
 import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
 import { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
+import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
@@ -54,8 +55,8 @@ import { LedgerClient } from "../fixtures/queue-manager-app/modules/Billing/Infr
 
 /**
  * `QueueManager`, the one place work is queued from: `push()` for a job,
- * `pushListener()` for a delivery to a queued listener, and
- * `pushFrameworkJob()` for one of the framework's own jobs.
+ * `pushListener()` for a delivery to a queued listener, and, through the
+ * `FrameworkJobQueue` it hands out once, the framework's own jobs.
  *
  * Every push checks everything before anything is stored or run.
  * `push()` and `pushListener()` check in an order that names the most
@@ -64,7 +65,7 @@ import { LedgerClient } from "../fixtures/queue-manager-app/modules/Billing/Infr
  * the call still live; then the options, the payload and the
  * connection; and only then does a driver receive the envelope, placed
  * where the transactions around the call decide its fate.
- * `pushFrameworkJob()` checks its job whole, options and payload
+ * `FrameworkJobQueue.push()` checks its job whole, options and payload
  * included, before the queue's state.
  *
  * The fixture is a committed userland tree the container scans: jobs
@@ -142,6 +143,9 @@ type FixtureQueue = {
     readonly manager: QueueManager;
     readonly container: ServiceContainer;
     readonly frameworkJobs: FrameworkJobRegistry;
+
+    /** The handle the manager hands out for the framework's own jobs, as the Queue module takes it. */
+    readonly frameworkJobQueue: FrameworkJobQueue;
 };
 
 type FixtureQueueOptions = {
@@ -179,7 +183,12 @@ function fixtureQueue(options: FixtureQueueOptions = {}): FixtureQueue
         manager.connectJobKernel(JobKernelHarness.kernelOver(container, { frameworkJobs: frameworkJobs }));
     }
 
-    return { manager: manager, container: container, frameworkJobs: frameworkJobs };
+    return {
+        manager: manager,
+        container: container,
+        frameworkJobs: frameworkJobs,
+        frameworkJobQueue: manager.connectFrameworkJobs(),
+    };
 }
 
 /** A fixture queue whose container also holds a Database module's manager, over the fake database. */
@@ -934,14 +943,14 @@ describe("pushListener(): one delivery to a queued listener", () =>
     });
 });
 
-describe("pushFrameworkJob(): one of the framework's own jobs", () =>
+describe("FrameworkJobQueue.push(): one of the framework's own jobs", () =>
 {
     test("it goes on the framework's own queue, under the key it is registered by, as framework work", async () =>
     {
         const queue = fixtureQueueOverFakeDatabase();
         const registeredKey = registerPurgeExportsJob(queue);
 
-        await queue.manager.pushFrameworkJob(PurgeExportsJob, { olderThanDays: 30 }, { connection: "database" });
+        await queue.frameworkJobQueue.push(PurgeExportsJob, { olderThanDays: 30 }, { connection: "database" });
 
         expect(registeredKey).toBe("voltis#PurgeExportsJob");
         expect(onlyStoredJobRow(queue.fakeDatabase)).toMatchObject({
@@ -959,7 +968,7 @@ describe("pushFrameworkJob(): one of the framework's own jobs", () =>
     ])("%s is refused as not one of the framework's jobs", async (_description, jobClass) =>
     {
         const failure = await FailureCapture.rejection(
-            async () => await fixtureQueue().manager.pushFrameworkJob(jobClass as unknown as typeof RebuildLedgerJob),
+            async () => await fixtureQueue().frameworkJobQueue.push(jobClass as unknown as typeof RebuildLedgerJob),
             InvalidJobClassError
         );
 
@@ -970,7 +979,7 @@ describe("pushFrameworkJob(): one of the framework's own jobs", () =>
     test("a class with no job brand is refused as not a job, before the registry is asked", async () =>
     {
         const failure = await FailureCapture.rejection(
-            async () => await fixtureQueue().manager.pushFrameworkJob(LedgerClient as unknown as typeof RebuildLedgerJob),
+            async () => await fixtureQueue().frameworkJobQueue.push(LedgerClient as unknown as typeof RebuildLedgerJob),
             InvalidJobClassError
         );
 
@@ -987,7 +996,7 @@ describe("pushFrameworkJob(): one of the framework's own jobs", () =>
         registerPurgeExportsJob(queue);
 
         const failure = await FailureCapture.rejection(
-            async () => await queue.manager.pushFrameworkJob(PurgeExportsJob, { olderThanDays: 30 }, { queue: queueName }),
+            async () => await queue.frameworkJobQueue.push(PurgeExportsJob, { olderThanDays: 30 }, { queue: queueName }),
             QueueOptionInvalidError
         );
 
@@ -1004,7 +1013,7 @@ describe("pushFrameworkJob(): one of the framework's own jobs", () =>
         queue.manager.close();
 
         const closedFailure = await FailureCapture.rejection(
-            async () => await queue.manager.pushFrameworkJob(PurgeExportsJob, { olderThanDays: 30 }),
+            async () => await queue.frameworkJobQueue.push(PurgeExportsJob, { olderThanDays: 30 }),
             QueueClosedError
         );
 
@@ -1012,7 +1021,7 @@ describe("pushFrameworkJob(): one of the framework's own jobs", () =>
         expect(closedFailure.message).toStartWith("Job 'PurgeExportsJob' cannot be queued: the application has shut down its queue.");
 
         await FailureCapture.rejection(
-            async () => await queue.manager.pushFrameworkJob(PurgeExportsJob, { olderThanDays: 30 }, { queue: "exports" }),
+            async () => await queue.frameworkJobQueue.push(PurgeExportsJob, { olderThanDays: 30 }, { queue: "exports" }),
             QueueOptionInvalidError
         );
     });
@@ -1024,7 +1033,7 @@ describe("pushFrameworkJob(): one of the framework's own jobs", () =>
         registerPurgeExportsJob(queue);
 
         const failure = await rejectionOfPushAfterRequestEnded(async () =>
-            await queue.manager.pushFrameworkJob(PurgeExportsJob, { olderThanDays: 30 })
+            await queue.frameworkJobQueue.push(PurgeExportsJob, { olderThanDays: 30 })
         );
 
         expect(failure).toBeInstanceOf(RequestScopeEndedError);
@@ -1047,12 +1056,40 @@ describe("pushFrameworkJob(): one of the framework's own jobs", () =>
         expect(QueuedWorkLog.runs).toEqual([]);
     });
 
-    test("neither the Queue facade nor the bases' gateway offers it: they push userland jobs only", () =>
+    // Regression: the manager itself offered pushFrameworkJob(), so the
+    // queue() helper, Queue.current() and an injected QueueManager all
+    // handed it to an application.
+    test("nothing an application reaches the queue through offers it: the Queue facade, the bases' gateway, or the manager the helper returns and the container injects", () =>
     {
-        expect(Object.hasOwn(Queue, "pushFrameworkJob")).toBe(false);
-        expect("pushFrameworkJob" in Queue).toBe(false);
-        expect("pushFrameworkJob" in QueueGateway).toBe(false);
+        const { manager } = fixtureQueue();
+
+        for (const surface of [Queue, QueueGateway, manager, QueueManager.prototype])
+        {
+            expect("pushFrameworkJob" in surface).toBe(false);
+            expect("frameworkSchedule" in surface).toBe(false);
+        }
+
         expect(Object.getOwnPropertyNames(Queue).filter((name) => name.startsWith("push"))).toEqual(["push"]);
         expect(Object.getOwnPropertyNames(QueueGateway).filter((name) => name.startsWith("push"))).toEqual(["push"]);
+    });
+
+    test("the handle is handed out once per manager: the Queue module takes it at register(), so a later request, an application's included, is refused", () =>
+    {
+        const { manager } = fixtureQueue();
+        const failure = FailureCapture.thrown(() => manager.connectFrameworkJobs(), QueueWiringError);
+
+        expect(failure.reason).toBe("framework-jobs-already-connected");
+        expect(failure.message).toBe(
+            "The queue was asked twice for the handle that queues and schedules the framework's own jobs. The Queue " +
+            "module takes it once per boot, so nothing an application runs can queue one of them."
+        );
+    });
+
+    test("the manager's public type has no way to queue one: a call to the old method does not compile", () =>
+    {
+        const { manager } = fixtureQueue();
+
+        // @ts-expect-error -- the framework's own jobs are queued through FrameworkJobQueue, never the manager.
+        expect(manager.pushFrameworkJob).toBeUndefined();
     });
 });

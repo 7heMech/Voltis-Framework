@@ -10,8 +10,9 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  * - `after-commit`: another live transaction runs around the call, or the
  *   connection's own cannot take a write. `queueHook()` queues the work on
  *   the innermost one, so its rollback drops the work with it.
- * - `settled`: the innermost transaction the calling code runs in has
- *   settled, so this is work that transaction left running.
+ * - `settled`: a transaction the calling code runs in has settled, so this
+ *   is work that transaction left running, even when it has since opened a
+ *   transaction of its own.
  * - `manual-handle-open`: a `beginTransaction()` handle is open somewhere in
  *   the request. A handle is not ambient, so nothing can tell whether the
  *   calling code is part of it.

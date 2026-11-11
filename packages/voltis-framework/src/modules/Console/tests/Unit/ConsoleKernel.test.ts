@@ -166,6 +166,33 @@ function createManifestWithUnloadableCommand(): CommandManifest
     });
 }
 
+/** A manifest holding one scanned command, `ScannedCommand`, named `commandName`. */
+function manifestWithScannedCommandNamed(commandName: string): CommandManifest
+{
+    return new CommandManifest({
+        schemaVersion: 1,
+        basePath: "/tmp/fake-app",
+        entries: [
+            {
+                fileRelativePath: "modules/Ops/Interface/Commands/ScannedCommand.ts",
+                sha256Hash: "0".repeat(64),
+                commands: [
+                    {
+                        commandName: commandName,
+                        description: null,
+                        classKey: "modules/Ops/Interface/Commands/ScannedCommand.ts#ScannedCommand",
+                        className: "ScannedCommand",
+                        exportKind: ClassExportKind.NAMED,
+                        registryNamedExportIdentifier: "ScannedCommand",
+                        promptForMissingInput: false,
+                        signature: { arguments: [], options: [] },
+                    },
+                ],
+            },
+        ],
+    });
+}
+
 // ── Exception-chain probes ───────────────────────────────────────────
 // Run counters let the precedence tests assert which layer fired AND
 // which layers never ran. Reset in the owning describe's beforeEach.
@@ -745,6 +772,49 @@ describe("ConsoleKernel", () => {
                 `Command name '${commandName}' is declared more than once: by 'the Voltis framework' and 'an explicit ` +
                 "kernel registration'. Every command name must be unique — rename one of them."
             );
+        });
+    });
+
+    // Regression: only an explicit registration was checked, so a scanned
+    // command named like one of the framework's lost to it silently, and
+    // never ran.
+    describe("constructor — a scanned command fails loud on a name the framework answers itself", () =>
+    {
+        test.each(["queue:work", "serve", "build", "list"])("a scanned command named '%s' collides with the framework's, naming its class and file", (commandName) =>
+        {
+            const captured = CapturedConsoleStreams.create();
+            const collision = FailureCapture.thrown(
+                () => createKernelWith(captured.streams, { commandManifest: manifestWithScannedCommandNamed(commandName) }),
+                DuplicateCommandNameError
+            );
+
+            expect(collision.commandName).toBe(commandName);
+            expect(collision.message).toBe(
+                `Command name '${commandName}' is declared more than once: by 'the Voltis framework' and ` +
+                "'ScannedCommand (modules/Ops/Interface/Commands/ScannedCommand.ts)'. Every command name must be unique " +
+                "— rename one of them."
+            );
+        });
+
+        test("a scanned command with a name of its own, even one in the framework's queue: namespace, builds the kernel", () =>
+        {
+            const captured = CapturedConsoleStreams.create();
+
+            for (const commandName of ["report:stats", "queue:digest"])
+            {
+                expect(() => createKernelWith(captured.streams, { commandManifest: manifestWithScannedCommandNamed(commandName) })).not.toThrow();
+            }
+        });
+
+        test("an explicit registration named 'list', which the kernel answers itself, collides as a framework command does", () =>
+        {
+            const captured = CapturedConsoleStreams.create();
+            const collision = FailureCapture.thrown(
+                () => createKernelWith(captured.streams, { explicitCommands: [userlandCommandNamed("list")] }),
+                DuplicateCommandNameError
+            );
+
+            expect(collision.message).toContain("by 'the Voltis framework' and 'an explicit kernel registration'");
         });
     });
 

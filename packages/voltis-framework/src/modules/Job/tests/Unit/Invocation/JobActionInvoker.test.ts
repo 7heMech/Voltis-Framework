@@ -619,7 +619,7 @@ describe("JobActionInvoker.runPerJobExceptionHandler — the job's own handler, 
 
         for (const jobClass of [HandlerlessJob, ExplicitlyHandlerlessJob])
         {
-            expect(await invoker.runPerJobExceptionHandler(new Error("x"), invocationOf(asJobClass(jobClass), serviceContainer)))
+            expect(await invoker.runPerJobExceptionHandler(new Error("x"), invocationOf(asJobClass(jobClass), serviceContainer), false))
                 .toEqual({ outcome: null, reported: false });
         }
 
@@ -664,7 +664,7 @@ describe("JobActionInvoker.runPerJobExceptionHandler — the job's own handler, 
         const failure = new Error("mailer unreachable");
         const invocation = invocationOf(asJobClass(HandledJob), createTestServiceContainer());
 
-        const resolution = await new JobActionInvoker().runPerJobExceptionHandler(failure, invocation);
+        const resolution = await new JobActionInvoker().runPerJobExceptionHandler(failure, invocation, false);
 
         expect(resolution.outcome).toBe(claimedOutcome);
         expect(resolution.reported).toBe(true);
@@ -704,7 +704,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — the job's own handler, 
 
         const resolution = await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("x"),
-            invocationOf(asJobClass(AuditedJob), createTestServiceContainer())
+            invocationOf(asJobClass(AuditedJob), createTestServiceContainer()),
+            false
         );
 
         expect(resolution).toEqual({ outcome: null, reported: true });
@@ -733,7 +734,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — the job's own handler, 
 
         const resolution = await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("x"),
-            invocationOf(asJobClass(QuietJob), createTestServiceContainer())
+            invocationOf(asJobClass(QuietJob), createTestServiceContainer()),
+            false
         );
 
         expect(resolution).toEqual({ outcome: null, reported: true });
@@ -769,7 +771,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — the job's own handler, 
 
         const resolution = await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("x"),
-            invocationOf(asJobClass(DerivedReceiptJob), createTestServiceContainer())
+            invocationOf(asJobClass(DerivedReceiptJob), createTestServiceContainer()),
+            false
         );
 
         expect(resolution.outcome?.kind).toBe("drop");
@@ -808,7 +811,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — the job's own handler, 
 
         await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("x"),
-            invocationOf(asJobClass(ScopedJob), serviceContainer, { store: store })
+            invocationOf(asJobClass(ScopedJob), serviceContainer, { store: store }),
+            false
         );
 
         expect(instancesThatRan).toEqual([attemptsHandler]);
@@ -858,7 +862,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — a handler that crashes 
 
         const resolution = await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("mailer unreachable"),
-            invocationOf(jobHandledBy(UnwirableHandler), serviceContainer)
+            invocationOf(jobHandledBy(UnwirableHandler), serviceContainer),
+            false
         );
 
         expect(resolution).toEqual({ outcome: null, reported: false });
@@ -888,7 +893,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — a handler that crashes 
 
         const resolution = await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("mailer unreachable"),
-            invocationOf(jobHandledBy(BrokenReportHandler), createTestServiceContainer())
+            invocationOf(jobHandledBy(BrokenReportHandler), createTestServiceContainer()),
+            false
         );
 
         // The crash ended the handler before render() could claim the decision.
@@ -918,7 +924,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — a handler that crashes 
 
         const resolution = await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("mailer unreachable"),
-            invocationOf(jobHandledBy(BrokenRenderHandler), createTestServiceContainer())
+            invocationOf(jobHandledBy(BrokenRenderHandler), createTestServiceContainer()),
+            false
         );
 
         expect(resolution).toEqual({ outcome: null, reported: true });
@@ -944,7 +951,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — a handler that crashes 
 
         const resolution = await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("mailer unreachable"),
-            invocationOf(jobHandledBy(MonthlyRetryHandler), createTestServiceContainer())
+            invocationOf(jobHandledBy(MonthlyRetryHandler), createTestServiceContainer()),
+            false
         );
 
         expect(resolution).toEqual({ outcome: null, reported: true });
@@ -973,7 +981,8 @@ describe("JobActionInvoker.runPerJobExceptionHandler — a handler that crashes 
 
         await new JobActionInvoker().runPerJobExceptionHandler(
             new Error("mailer unreachable"),
-            invocationOf(jobHandledBy(ThrowsTextHandler), createTestServiceContainer())
+            invocationOf(jobHandledBy(ThrowsTextHandler), createTestServiceContainer()),
+            false
         );
 
         const [crashEntry] = await crashEntries();

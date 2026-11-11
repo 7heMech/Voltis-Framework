@@ -1081,6 +1081,36 @@ describe("TransactionSession", () => {
             expect(harness.session.drainAfterCommitHooks()).toHaveLength(1);
         });
 
+        test("a queue push placed behind the COMMIT from a scope that rolled back is refused as a queued job, not a hook its caller never wrote", () => {
+            const harness = buildSessionHarness();
+            const failedScope = harness.session.openSavepointScope();
+
+            harness.session.closeSavepointScope(failedScope, "rolled back");
+
+            const pushRefusal = expectScopeConflict(() =>
+                SavepointScopeContext.run(harness.session, failedScope, () => harness.session.queuePushAfterCommit(() => undefined))
+            );
+
+            expect(pushRefusal.message).toContain(
+                "A job, or a delivery to a queued listener, was queued inside the transaction on connection 'session-unit' " +
+                "from savepoint 'voltis_savepoint_1', which has already rolled back."
+            );
+            expect(pushRefusal.message).not.toContain("hook");
+            expect(harness.session.drainAfterCommitHooks()).toEqual([]);
+        });
+
+        test("a queue push placed behind the COMMIT is queued and discarded as a hook is: it rides the COMMIT, and a scope's rollback drops it", () => {
+            const harness = buildSessionHarness();
+            const keptPush = (): void => undefined;
+            const scope = harness.session.openSavepointScope();
+
+            harness.session.queuePushAfterCommit(keptPush);
+            SavepointScopeContext.run(harness.session, scope, () => harness.session.queuePushAfterCommit(() => undefined));
+
+            expect(harness.session.discardHooksRegisteredIn(scope)).toEqual({ discardedAfterCommitCount: 1, discardedAfterRollbackCount: 0 });
+            expect(harness.session.drainAfterCommitHooks()).toEqual([keptPush]);
+        });
+
         test("a scope's rollback discards the hooks registered in it and keeps the rest, in registration order", () => {
             const harness = buildSessionHarness();
             const keptBefore = (): void => undefined;

@@ -6,6 +6,7 @@ import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequ
 import { SyncJobDepthExceededError } from "@voltis/modules/Queue/Errors/SyncJobDepthExceededError";
 import { SyncJobChain } from "@voltis/modules/Queue/Internal/SyncJobChain";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { SyncJobChainLink } from "@voltis/modules/Queue/Types/SyncJobChainLink";
 
 /**
  * Runs a sync connection's job through the job runtime, and answers as a call
@@ -13,6 +14,14 @@ import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnv
  * and throws to the code that queued it. Its error comes wrapped as already
  * reported, since the chain has logged it. A job a handler dropped is not a
  * failure to the caller.
+ *
+ * When the code that queued it is itself a sync job, the failure is recorded
+ * for that job too, so its own chain, failing on the same error, does not
+ * report it again: a chain of sync jobs failing on one error, a refused cycle
+ * among them, writes one entry, from the job where it was first reported.
+ * Every job in the chain still runs its `failed()` hook, since each of them
+ * failed. A thrown value that is not an object cannot be recorded, so it is
+ * reported by each job it reaches.
  */
 export class SyncJobRunner
 {
@@ -26,17 +35,21 @@ export class SyncJobRunner
     public async run(connectionName: string, envelope: QueuedJobEnvelope): Promise<void>
     {
         // Read here, because the attempt's clean async context clears it.
-        const chain = SyncJobChain.current();
+        const queuingLink = SyncJobChain.current();
 
-        if (chain.length >= SyncJobChain.MAXIMUM_SYNC_JOB_DEPTH)
+        if (queuingLink.jobNames.length >= SyncJobChain.MAXIMUM_SYNC_JOB_DEPTH)
         {
             throw new SyncJobDepthExceededError(
                 SyncJobChain.MAXIMUM_SYNC_JOB_DEPTH,
-                chain.slice(-SyncJobRunner.DEPTH_ERROR_JOB_COUNT)
+                queuingLink.jobNames.slice(-SyncJobRunner.DEPTH_ERROR_JOB_COUNT)
             );
         }
 
-        const chainWithThisJob = [...chain, JobProtocol.jobNameOf(envelope.job)];
+        const failuresReportedToThisJob = new WeakSet<object>();
+        const linkOfThisJob: SyncJobChainLink = {
+            jobNames: [...queuingLink.jobNames, JobProtocol.jobNameOf(envelope.job)],
+            failuresReportedToInnermostJob: failuresReportedToThisJob,
+        };
         const request: JobAttemptRequest = {
             jobId: envelope.id,
             kind: envelope.kind,
@@ -51,7 +64,8 @@ export class SyncJobRunner
             backoff: Backoff.fromPlainData(envelope.backoff),
             previousErrorMessage: null,
             abortSignal: null,
-            enterAttemptContext: async (work) => await SyncJobChain.run(chainWithThisJob, work),
+            enterAttemptContext: async (work) => await SyncJobChain.run(linkOfThisJob, work),
+            isFailureReportedWithin: (failure) => SyncJobRunner.isRecordable(failure) && failuresReportedToThisJob.has(failure),
         };
 
         const result = await this.jobKernel.runAttempt(request);
@@ -60,9 +74,20 @@ export class SyncJobRunner
         // kernel treats a retry past the last attempt as a failure.
         if (result.outcome === "failed")
         {
+            if (queuingLink.failuresReportedToInnermostJob !== null && SyncJobRunner.isRecordable(result.error))
+            {
+                queuingLink.failuresReportedToInnermostJob.add(result.error);
+            }
+
             await this.jobKernel.runFailedHook(request, result.error);
 
             throw new AlreadyReportedError(result.error);
         }
+    }
+
+    /** Whether a thrown value can be held in a `WeakSet`, so recognised later. */
+    private static isRecordable(failure: unknown): failure is object
+    {
+        return (typeof failure === "object" && failure !== null) || typeof failure === "function";
     }
 }

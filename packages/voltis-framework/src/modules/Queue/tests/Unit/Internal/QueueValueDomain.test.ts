@@ -154,6 +154,26 @@ describe("queue names — QUEUE_NAME and APP_QUEUE_NAME", () =>
     });
 
     test.each([
+        ["a zero-width space", "a\u200Bb"],
+        ["a zero-width joiner", "a\u200Db"],
+        ["a zero-width non-joiner", "a\u200Cb"],
+        ["a word joiner", "a\u2060b"],
+        ["a soft hyphen", "a\u00ADb"],
+        ["a left-to-right mark", "a\u200Eb"],
+        ["a right-to-left override, which shows the text after it reversed", "a\u202Eb"],
+        ["a right-to-left isolate", "a\u2067b"],
+        ["a tag character, outside the basic plane", "a\u{E0041}b"],
+        ["a zero-width space alone, a name that shows as nothing", "\u200B"],
+    ])("%s is refused: a format character that a terminal does not show, or that reorders the text, could make two queues look like one", (_, name) =>
+    {
+        // None of these is `\s` or a control character: only the format
+        // class refuses them.
+        expect(/\s|\p{Cc}/u.test(name)).toBe(false);
+        expect(QueueValueDomain.QUEUE_NAME.accepts(name)).toBe(false);
+        expect(QueueValueDomain.APP_QUEUE_NAME.accepts(name)).toBe(false);
+    });
+
+    test.each([
         ["null", null],
         ["undefined", undefined],
         ["a number", 7],
@@ -183,11 +203,14 @@ describe("queue names — QUEUE_NAME and APP_QUEUE_NAME", () =>
 
     test("each rule states its requirement, the application's naming the framework's queue and why it is out", () =>
     {
-        expect(QueueValueDomain.QUEUE_NAME.requirement)
-            .toBe("must be a non-empty name with no whitespace, commas or control characters.");
+        expect(QueueValueDomain.QUEUE_NAME.requirement).toBe(
+            "must be a non-empty name with no whitespace, commas, control characters or invisible formatting " +
+            "characters, such as a zero-width space or a right-to-left override."
+        );
         expect(QueueValueDomain.APP_QUEUE_NAME.requirement).toBe(
-            "must be a non-empty name with no whitespace, commas or control characters, and not 'voltis', the " +
-            "queue the framework keeps for its own jobs."
+            "must be a non-empty name with no whitespace, commas, control characters or invisible formatting " +
+            "characters, such as a zero-width space or a right-to-left override, and not 'voltis', the queue the " +
+            "framework keeps for its own jobs."
         );
     });
 });

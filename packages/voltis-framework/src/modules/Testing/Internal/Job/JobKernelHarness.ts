@@ -86,6 +86,7 @@ export class JobKernelHarness
             previousErrorMessage: null,
             abortSignal: null,
             enterAttemptContext: null,
+            isFailureReportedWithin: null,
             ...overrides,
         };
     }

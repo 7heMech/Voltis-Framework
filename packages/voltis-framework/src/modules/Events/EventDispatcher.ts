@@ -169,7 +169,7 @@ export class EventDispatcher
             },
             requireReleasable: (event) =>
             {
-                this.requireNoRequestOwnedField(event, this.registry.listenersFor(event.constructor as EventConstructor));
+                this.requireDeliverable(event, this.registry.listenersFor(event.constructor as EventConstructor));
             },
             releaseDomainEvent: async (event) => await this.releaseDomainEvent(event),
             deliverDeclared: async (event) => await this.deliverDeclaredEvent(event),
@@ -394,7 +394,12 @@ export class EventDispatcher
      */
     private requireDeliverable(event: DispatchableEvent, registrations: readonly ListenerRegistration[]): void
     {
-        this.requireNoRequestOwnedField(event, registrations);
+        if (registrations.length === 0)
+        {
+            return;
+        }
+
+        this.requireNoRequestOwnedField(event);
 
         const queuedRegistration = registrations.find(
             (registration): registration is QueuedListenerRegistration => registration.kind === "queued-listener"
@@ -414,20 +419,15 @@ export class EventDispatcher
     }
 
     /**
-     * Refuses an event with listeners that holds an object the ORM handed
-     * out. An event too large for the guard to walk whole passes: it is
-     * checked only as far as the guard's limit, never failed for its size,
-     * and that is logged at debug on the `Events` channel, so a check that
-     * stopped short can be seen. With no logger bound, as in a unit test,
-     * nothing is logged.
+     * Refuses an event that holds an object the ORM handed out. An event
+     * too large for the guard to walk whole passes: it is checked only as
+     * far as the guard's limit, never failed for its size, and that is
+     * logged at debug on the `Events` channel, so a check that stopped
+     * short can be seen. With no logger bound, as in a unit test, nothing
+     * is logged.
      */
-    private requireNoRequestOwnedField(event: DispatchableEvent, registrations: readonly ListenerRegistration[]): void
+    private requireNoRequestOwnedField(event: DispatchableEvent): void
     {
-        if (registrations.length === 0)
-        {
-            return;
-        }
-
         const inspection = EventPayloadGuard.inspect(event);
 
         switch (inspection.outcome)

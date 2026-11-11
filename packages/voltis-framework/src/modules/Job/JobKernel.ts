@@ -620,18 +620,19 @@ export class JobKernel
      * The chain: the job's own handler, then the kernel's, then the
      * framework's default, which always decides. A handler that crashes
      * never replaces the original failure, and however many layers it
-     * passes through, it is reported once. `work` is `null` when the
-     * attempt failed before its work was prepared; the job's own handler
-     * runs only for a job that was.
+     * passes through, it is reported once, and not at all when a sync job
+     * the attempt queued has already reported it. `work` is `null` when
+     * the attempt failed before its work was prepared; the job's own
+     * handler runs only for a job that was.
      */
     private async decideOutcome(attemptRun: AttemptRun, error: unknown, work: PreparedWork | null): Promise<JobOutcome>
     {
-        const { context, frame } = attemptRun;
-        let reported = false;
+        const { context, frame, request } = attemptRun;
+        let reported = request.isFailureReportedWithin !== null && request.isFailureReportedWithin(error);
 
         if (work !== null && work.kind === "job")
         {
-            const perJobResolution = await this.invoker.runPerJobExceptionHandler(error, work.invocation);
+            const perJobResolution = await this.invoker.runPerJobExceptionHandler(error, work.invocation, reported);
 
             if (perJobResolution.outcome !== null)
             {

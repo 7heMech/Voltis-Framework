@@ -16,10 +16,16 @@ type RefusalSubject = {
     readonly kind: QueuedWorkKind;
 };
 
+/** Where an option's value came from: the call that queued the job, or its class. */
+type OptionOrigin = "call" | "class";
+
 /**
  * Merges a job's options: the call, then its class, then `config/queue.ts`.
- * Each value is checked to its domain wherever it came from, and the result
- * is fully concrete, so nothing downstream meets an absent value. A queued
+ * Each value is checked to its domain where it came from, the call's and the
+ * class's alike, so a class declaring a value outside its domain is refused
+ * on every push, a push whose call overrides that value included, and the
+ * refusal says when the value is the class's. The result is fully concrete,
+ * so nothing downstream meets an absent value. A queued
  * listener's options merge the same way, from its class and config alone.
  * One of the framework's own jobs always goes on the framework's queue, so
  * it may not name one.
@@ -44,6 +50,12 @@ export class JobOptionResolver
         "is so long that it would end after 13 September 275760, the latest time the queue can store, so the " +
         "job could never run.";
 
+    /**
+     * Begins a refusal of a value the class declares, as opposed to one the
+     * call passes.
+     */
+    public static readonly DECLARED_ON_CLASS: string = "(declared on its class) ";
+
     public constructor(private readonly settings: QueueSettings) {}
 
     /** `className` and `kind` name the job or the listener in a refusal. */
@@ -56,6 +68,7 @@ export class JobOptionResolver
     {
         const subject: RefusalSubject = { className: className, kind: kind };
         const runOnce = JobOptionResolver.resolveRunOnce(declaredOptions, subject);
+
         const queue = JobOptionResolver.declared(callOptions?.queue, declaredOptions.queue);
         const connection = JobOptionResolver.declared(callOptions?.connection, declaredOptions.connection);
         const delay = JobOptionResolver.declared(callOptions?.delay, declaredOptions.delay);
@@ -74,17 +87,12 @@ export class JobOptionResolver
             );
         }
 
-        JobOptionResolver.requireDomain(queue, subject, "queue", QueueValueDomain.APP_QUEUE_NAME);
-        JobOptionResolver.requireDomain(delay, subject, "delay", QueueValueDomain.FIXED_DURATION);
-        JobOptionResolver.requireDomain(timeout, subject, "timeout", QueueValueDomain.TIMEOUT);
-        JobOptionResolver.requireDomain(backoff, subject, "backoff", QueueValueDomain.BACKOFF);
-        JobOptionResolver.requireDomain(maxAttempts, subject, "maxAttempts", QueueValueDomain.MAX_ATTEMPTS);
-        JobOptionResolver.requireDomain(onLeaseLost, subject, "onLeaseLost", QueueValueDomain.ON_LEASE_LOST);
-
-        if (runOnce)
+        if (callOptions !== undefined)
         {
-            JobOptionResolver.requireNoContradictionOfRunOnce(subject, maxAttempts, onLeaseLost);
+            JobOptionResolver.requireValuesInDomain(callOptions, subject, "call", runOnce);
         }
+
+        JobOptionResolver.requireValuesInDomain(declaredOptions, subject, "class", runOnce);
 
         const resolvedDelayMs = delay?.toMilliseconds() ?? 0;
         const resolvedMaxAttempts = runOnce ? 1 : maxAttempts ?? this.settings.defaultMaxAttempts;
@@ -129,11 +137,62 @@ export class JobOptionResolver
         return runOnce === true;
     }
 
-    private static requireDomain(value: unknown, subject: RefusalSubject, option: string, rule: QueueValueRule): void
+    /**
+     * Judges the values one source declares: the call's, or the class's.
+     * `runOnce` is the class's, and a value from either source that
+     * contradicts it is refused.
+     */
+    private static requireValuesInDomain(
+        values: QueueOptions | DeclaredQueueOptions,
+        subject: RefusalSubject,
+        origin: OptionOrigin,
+        runOnce: boolean
+    ): void
+    {
+        JobOptionResolver.requireDomain(values.queue, subject, origin, "queue", QueueValueDomain.APP_QUEUE_NAME);
+        JobOptionResolver.requireDomain(values.delay, subject, origin, "delay", QueueValueDomain.FIXED_DURATION);
+        JobOptionResolver.requireDomain(values.timeout, subject, origin, "timeout", QueueValueDomain.TIMEOUT);
+        JobOptionResolver.requireDomain(values.backoff, subject, origin, "backoff", QueueValueDomain.BACKOFF);
+        JobOptionResolver.requireDomain(values.maxAttempts, subject, origin, "maxAttempts", QueueValueDomain.MAX_ATTEMPTS);
+        JobOptionResolver.requireDomain(values.onLeaseLost, subject, origin, "onLeaseLost", QueueValueDomain.ON_LEASE_LOST);
+
+        if (runOnce)
+        {
+            JobOptionResolver.requireNoContradictionOfRunOnce(subject, origin, values.maxAttempts, values.onLeaseLost);
+        }
+    }
+
+    private static requireDomain(
+        value: unknown,
+        subject: RefusalSubject,
+        origin: OptionOrigin,
+        option: string,
+        rule: QueueValueRule
+    ): void
     {
         if (value !== undefined && rule.accepts(value) === false)
         {
-            throw new QueueOptionInvalidError(subject.className, subject.kind, option, rule.requirement);
+            throw new QueueOptionInvalidError(
+                subject.className,
+                subject.kind,
+                option,
+                `${JobOptionResolver.originNote(origin)}${rule.requirement}`
+            );
+        }
+    }
+
+    /**
+     * Says that a refused value is the class's, which the call may have
+     * overridden, so a reader never looks for it in the call.
+     */
+    private static originNote(origin: OptionOrigin): string
+    {
+        switch (origin)
+        {
+            case "call":
+                return "";
+            case "class":
+                return JobOptionResolver.DECLARED_ON_CLASS;
         }
     }
 
@@ -178,6 +237,7 @@ export class JobOptionResolver
 
     private static requireNoContradictionOfRunOnce(
         subject: RefusalSubject,
+        origin: OptionOrigin,
         maxAttempts: number | undefined,
         onLeaseLost: LeaseLost | undefined
     ): void
@@ -188,7 +248,7 @@ export class JobOptionResolver
                 subject.className,
                 subject.kind,
                 "maxAttempts",
-                "contradicts runOnce, which allows one attempt. Remove one of them."
+                `${JobOptionResolver.originNote(origin)}contradicts runOnce, which allows one attempt. Remove one of them.`
             );
         }
 
@@ -198,7 +258,8 @@ export class JobOptionResolver
                 subject.className,
                 subject.kind,
                 "onLeaseLost",
-                "contradicts runOnce, which never runs the job again. Remove one of them."
+                `${JobOptionResolver.originNote(origin)}contradicts runOnce, which never runs the job again. Remove one ` +
+                "of them."
             );
         }
     }

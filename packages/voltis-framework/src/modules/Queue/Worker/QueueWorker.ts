@@ -1138,6 +1138,8 @@ export class QueueWorker
             previousErrorMessage: reservation.lastError,
             abortSignal: abortSignal,
             enterAttemptContext: null,
+            // A job on a worker was queued, not called, so no job runs inside it.
+            isFailureReportedWithin: null,
         };
     }
 

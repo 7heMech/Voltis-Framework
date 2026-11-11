@@ -8,6 +8,7 @@ import { JobKernel } from "@voltis/modules/Job/JobKernel";
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
+import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 import { PruneFinishedJobsJob } from "@voltis/modules/Queue/FrameworkJobs/PruneFinishedJobsJob";
 import { setGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
 import { QueueConfigValidator } from "@voltis/modules/Queue/Internal/QueueConfigValidator";
@@ -32,9 +33,11 @@ const REQUIRED_QUEUE_CONFIG_KEYS: readonly string[] = [
  *                   `QueueManager`, publishes it on the `Queue` facade's slot,
  *                   registers it on the container, and connects it to the
  *                   event dispatcher, which queues each delivery to a
- *                   queued listener through it. It also registers the
- *                   framework's own jobs and declares their schedules: the
- *                   prune of finished jobs, hourly.
+ *                   queued listener through it. It also takes the handle
+ *                   for the framework's own jobs (`FrameworkJobQueue`),
+ *                   registers it on the container, registers those jobs and
+ *                   declares their schedules: the prune of finished jobs,
+ *                   hourly.
  *
  *   - `boot()`      connects the job runtime, built with the job kernel's
  *                   exception handlers, and checks the default connection's
@@ -88,7 +91,13 @@ export class QueueFrameworkModule extends FrameworkModule
 
         container.registerFrameworkSingleton(FrameworkJobRegistry, frameworkJobs, "FrameworkJobRegistry");
 
-        QueueFrameworkModule.registerPruneJob(container, frameworkJobs, manager, settings, queueConfig);
+        // Taken here, before any application code runs, so only framework
+        // code can queue or schedule one of the framework's own jobs.
+        const frameworkJobQueue = manager.connectFrameworkJobs();
+
+        container.registerFrameworkSingleton(FrameworkJobQueue, frameworkJobQueue, "FrameworkJobQueue");
+
+        QueueFrameworkModule.registerPruneJob(container, frameworkJobs, frameworkJobQueue, manager, settings, queueConfig);
 
         // The Events module registered before this one, so its facade is
         // bound here, and every events() hook runs after this, so a queued
@@ -150,6 +159,7 @@ export class QueueFrameworkModule extends FrameworkModule
     private static registerPruneJob(
         container: ServiceContainer,
         frameworkJobs: FrameworkJobRegistry,
+        frameworkJobQueue: FrameworkJobQueue,
         manager: QueueManager,
         settings: QueueSettings,
         queueConfig: QueueConfigShape
@@ -163,7 +173,7 @@ export class QueueFrameworkModule extends FrameworkModule
             () => new PruneFinishedJobsJob(manager, settings),
             "PruneFinishedJobsJob"
         );
-        
+
         frameworkJobs.register(container, PruneFinishedJobsJob, "PruneFinishedJobsJob");
 
         if (settings.keepsFinishedJobs === false)
@@ -171,7 +181,7 @@ export class QueueFrameworkModule extends FrameworkModule
             return;
         }
 
-        const schedule = manager.frameworkSchedule("The Queue framework module");
+        const schedule = frameworkJobQueue.schedule("The Queue framework module");
 
         for (const [connectionName, entry] of Object.entries(queueConfig.connections))
         {

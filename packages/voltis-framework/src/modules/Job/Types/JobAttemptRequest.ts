@@ -52,4 +52,14 @@ export type JobAttemptRequest = {
      * carries its depth. `null` when there is nothing to carry.
      */
     readonly enterAttemptContext: (<ResultType>(work: () => Promise<ResultType>) => Promise<ResultType>) | null;
+
+    /**
+     * Says whether a failure has already been reported by a job this
+     * attempt queued on a sync connection, which runs inside the attempt:
+     * that job's failure reaches the attempt as the error its code threw,
+     * and is not reported a second time, so a chain of sync jobs failing on
+     * one error writes one entry. `null` when no job can run inside the
+     * attempt, as on a worker.
+     */
+    readonly isFailureReportedWithin: ((failure: unknown) => boolean) | null;
 };
