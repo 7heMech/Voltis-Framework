@@ -124,7 +124,10 @@ export class Backoff
 
     private static millisecondsOf(duration: Duration, label: string): number
     {
-        if (typeof duration?.hasCalendarUnits !== "function")
+        // Judged by its shape, not its class, so a Duration from another
+        // copy of the framework is one, and an object with only part of the
+        // shape is refused here rather than failing as a TypeError below.
+        if (typeof duration?.hasCalendarUnits !== "function" || typeof duration.toMilliseconds !== "function")
         {
             throw new InvalidBackoffError(`${label} must be a Duration.`);
         }

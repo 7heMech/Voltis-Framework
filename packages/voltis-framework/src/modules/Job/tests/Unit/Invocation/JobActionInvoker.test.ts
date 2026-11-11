@@ -279,11 +279,16 @@ function attemptContext(): JobContext
 function invocationOf(
     jobClass: JobClass,
     serviceContainer: ServiceContainer,
-    overrides: { readonly payload?: unknown; readonly store?: RequestScopedInstanceStore } = {}
+    overrides: {
+        readonly payload?: unknown;
+        readonly store?: RequestScopedInstanceStore;
+        readonly isFrameworkJob?: boolean;
+    } = {}
 ): JobInvocation
 {
     return {
         jobClass: jobClass,
+        isFrameworkJob: overrides.isFrameworkJob ?? false,
         // A `null` payload is a job's real payload, so only a missing key takes the default.
         payload: Object.hasOwn(overrides, "payload") ? overrides.payload : { orderId: "order-77" },
         context: attemptContext(),
@@ -485,14 +490,16 @@ describe("JobActionInvoker.invokeHandle — a handle() the container recorded no
             "PruneProbeJob"
         );
 
-        await new JobActionInvoker().invokeHandle(invocationOf(asJobClass(PruneProbeJob), serviceContainer, { payload: null }));
+        await new JobActionInvoker().invokeHandle(
+            invocationOf(asJobClass(PruneProbeJob), serviceContainer, { payload: null, isFrameworkJob: true })
+        );
 
         expect(onlyObservation().constructorAuditTrail).toBe(factoryAuditTrail);
         expect(onlyObservation().handleArguments).toEqual([]);
         expect(onlyObservation().payload).toBeNull();
     });
 
-    test("a framework job declaring handle() parameters is refused, since method injection needs metadata a framework class has none of", async () =>
+    test("a framework job declaring handle() parameters is refused with advice for a framework job: dependencies through its constructor, since nothing can inject them", async () =>
     {
         class ParameterisedFrameworkJob extends Job
         {
@@ -513,11 +520,17 @@ describe("JobActionInvoker.invokeHandle — a handle() the container recorded no
         );
 
         const rejection = await FailureCapture.rejection(
-            () => new JobActionInvoker().invokeHandle(invocationOf(asJobClass(ParameterisedFrameworkJob), serviceContainer)),
+            () => new JobActionInvoker().invokeHandle(
+                invocationOf(asJobClass(ParameterisedFrameworkJob), serviceContainer, { isFrameworkJob: true })
+            ),
             InvalidJobClassError
         );
 
-        expect(rejection.reason).toBe("unreadable-handle-parameters");
+        // Regression: a framework job was told it inherits handle(), and to
+        // declare handle() on the class itself, which it already does.
+        expect(rejection.reason).toBe("framework-handle-parameters");
+        expect(rejection.message).toContain("Take its dependencies through its constructor");
+        expect(rejection.message).not.toContain("inherits");
         expect(ParameterisedFrameworkJob.handleRuns).toBe(0);
     });
 });

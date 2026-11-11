@@ -1,4 +1,5 @@
 import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Renders the big-letter framework banner shown on bare `voltis` /
@@ -47,7 +48,7 @@ export class VoltisBanner
         {
             // The library loaded but the render itself failed (e.g. the
             // font asset is missing) — surface why, then skip the banner.
-            const reason = renderError instanceof Error ? renderError.message : String(renderError);
+            const reason = ThrownValueDescriber.messageOf(renderError);
             this.writeWarning(`The 'figlet' banner failed to render — skipping it. Reason: ${reason}`);
 
             return null;

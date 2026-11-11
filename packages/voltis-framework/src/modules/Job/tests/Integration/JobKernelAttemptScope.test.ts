@@ -485,7 +485,12 @@ describe("how the attempt's scope ends", () =>
         jobReleased.resolve();
         await JobKernelHarness.unsettledWorkOf(result);
 
-        expect(disposals.disposedOutcomes).toEqual([{ outcome: "failed", reason: "timed-out" }]);
+        // The attempt's scope ends first, at its timeout, while the job's
+        // code still runs; the exception chain's own scope ends after it.
+        expect(disposals.disposedOutcomes).toEqual([
+            { outcome: "failed", reason: "timed-out" },
+            { outcome: "completed" },
+        ]);
     });
 
     test("an attempt stopped from outside ends its scope failed, as cut off by a shutdown, before its work starts or while it runs", async () =>

@@ -9,6 +9,7 @@ import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import type { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
@@ -625,7 +626,7 @@ export class QueueManager
                 "unqueueable-job",
                 declaredBy,
                 `the queue refused the entry of ${readConstructorName(job)}: ` +
-                (queueRefusal instanceof Error ? queueRefusal.message : String(queueRefusal)),
+                (ThrownValueDescriber.messageOf(queueRefusal)),
                 { cause: queueRefusal }
             );
         }

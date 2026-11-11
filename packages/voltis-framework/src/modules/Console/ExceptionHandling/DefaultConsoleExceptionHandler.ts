@@ -6,6 +6,7 @@ import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCance
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
@@ -56,12 +57,14 @@ export class DefaultConsoleExceptionHandler
             return ExceptionReport.suppress();
         }
 
-        const message = error instanceof Error ? error.message : String(error);
+        const message = ThrownValueDescriber.messageOf(error);
         const reportContext: Record<string, unknown> = { error: message };
 
-        if (error instanceof Error && error.stack !== undefined)
+        const stack = ThrownValueDescriber.stackOf(error);
+
+        if (stack !== undefined)
         {
-            reportContext.stack = error.stack;
+            reportContext.stack = stack;
         }
 
         return ExceptionReport.error(message, reportContext);
@@ -142,7 +145,7 @@ export class DefaultConsoleExceptionHandler
         }
         else
         {
-            context.io.error(ControlCharacterSanitiser.sanitiseMultiline(String(error)));
+            context.io.error(ControlCharacterSanitiser.sanitiseMultiline(ThrownValueDescriber.textOf(error)));
         }
 
         return ExitCode.Failure;

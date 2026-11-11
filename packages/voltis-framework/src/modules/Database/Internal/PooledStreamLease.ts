@@ -3,6 +3,7 @@ import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -129,7 +130,7 @@ export class PooledStreamLease implements StreamConnectionLease
                 `Releasing the '${this.connectionName}' stream connection after a failed acquire also failed — its pool heals independently.`,
                 {
                     connection: this.connectionName,
-                    error: releaseFailure instanceof Error ? releaseFailure.message : String(releaseFailure),
+                    error: ThrownValueDescriber.messageOf(releaseFailure),
                 }
             );
         }

@@ -263,6 +263,27 @@ describe("FrameworkJobRegistry — the refusals, each a bug in the framework's o
         }
     });
 
+    test("a job bound transient by a userland binding, with no framework factory, is refused as no-transient-factory", () =>
+    {
+        // Regression: the check asked for any transient registration, so a
+        // userland binding stood in for the framework's own factory, the
+        // one thing that can build an unscanned framework class.
+        const registrations: readonly ((serviceContainer: ServiceContainer) => void)[] = [
+            (serviceContainer) => serviceContainer.bind(asToken(PruneProbeJob), asToken(PruneProbeJob)),
+            (serviceContainer) => serviceContainer.transient(asToken(PruneProbeJob), asToken(PruneProbeJob)),
+            (serviceContainer) => serviceContainer.bindFactory(asToken(PruneProbeJob), () => new PruneProbeJob()),
+        ];
+
+        for (const register of registrations)
+        {
+            const serviceContainer = createTestServiceContainer();
+
+            register(serviceContainer);
+
+            refusalOf(() => new FrameworkJobRegistry().register(serviceContainer, PruneProbeJob, "PruneProbeJob"), "no-transient-factory");
+        }
+    });
+
     test("a refused registration leaves nothing behind, so the same job registers cleanly once its factory is given", () =>
     {
         const serviceContainer = createTestServiceContainer();

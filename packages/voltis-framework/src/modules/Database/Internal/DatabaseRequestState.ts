@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { OpenManualTransaction } from "@voltis/modules/Database/Types/OpenManualTransaction";
 import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
@@ -212,7 +213,7 @@ export class DatabaseRequestState
                 `gone, and its pool heals independently.`,
                 {
                     connection: stream.connectionName,
-                    error: sweepFailure instanceof Error ? sweepFailure.message : String(sweepFailure),
+                    error: ThrownValueDescriber.messageOf(sweepFailure),
                 }
             );
         }
@@ -297,7 +298,7 @@ export class DatabaseRequestState
                 `the connection is likely already gone, and its pool heals independently.`,
                 {
                     connection: handle.connectionName,
-                    error: sweepFailure instanceof Error ? sweepFailure.message : String(sweepFailure),
+                    error: ThrownValueDescriber.messageOf(sweepFailure),
                 }
             );
         }

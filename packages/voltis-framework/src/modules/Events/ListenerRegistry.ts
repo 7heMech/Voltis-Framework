@@ -10,6 +10,7 @@ import type { PublishableEventClass } from "@voltis/modules/Events/Types/Publish
 import type { QueuedListenerQueue } from "@voltis/modules/Events/Types/QueuedListenerQueue";
 import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
 import type { SubscriptionHandler } from "@voltis/modules/Events/Types/SubscriptionHandler";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
@@ -441,7 +442,7 @@ export class ListenerRegistry
                 "unqueueable-listener",
                 origin.moduleLabel,
                 `${readConstructorName(listenerClass)} is a queued listener the queue refused: ` +
-                (queueRefusal instanceof Error ? queueRefusal.message : String(queueRefusal)),
+                (ThrownValueDescriber.messageOf(queueRefusal)),
                 { cause: queueRefusal }
             );
         }

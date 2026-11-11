@@ -8,6 +8,7 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
 import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
 import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
@@ -85,7 +86,14 @@ type AttemptRun = {
  * and the request-end report and leak sweep that hang off the store. A
  * frame opened by hand disposes nothing by itself, so that is this
  * class's to do. `container.runInScope()` is not used, because it opens
- * an `OUT_OF_BAND` frame with an empty context.
+ * an `OUT_OF_BAND` frame with an empty context. An attempt that passes
+ * its timeout has its scope ended at once, since its code may still be
+ * running, and its exception chain decides in a scope of its own, over
+ * the attempt's context.
+ *
+ * An attempt asked to stop before its work starts is interrupted, never
+ * failed, even when its class or data could not be read, and a
+ * `failed()` hook asked to stop before it starts is not run.
  *
  * It also runs in a clean async context, captured when it is constructed
  * at boot, outside every async store. Under the sync driver a job runs
@@ -173,7 +181,11 @@ export class JobKernel
         }
         finally
         {
-            attemptRun.frame.requestScopedInstanceStore.dispose(attemptRun.scopeOutcomeRecorder.outcome);
+            // A timed-out attempt's scope has already ended, at its timeout.
+            if (attemptRun.frame.requestScopedInstanceStore.isDisposed === false)
+            {
+                this.endAttemptScope(attemptRun);
+            }
         }
     }
 
@@ -232,23 +244,29 @@ export class JobKernel
         // A class or data this process cannot read counts as a failed
         // attempt like any other: during a rolling deploy an older worker
         // can reserve work only newer code knows, and a newer one will
-        // pick it up on a later attempt.
+        // pick it up on a later attempt. An attempt asked to stop before
+        // its work started never ran, whether its preparation failed or
+        // not, so it is interrupted, never failed: the job goes back as it
+        // was.
         try
         {
             work = await this.prepareWork(attemptRun);
         }
         catch (preparationFailure)
         {
+            if (JobKernel.isStopRequested(request))
+            {
+                return this.interruptedBeforeStart(attemptRun);
+            }
+
             scopeOutcomeRecorder.recordFailure("threw");
 
             return await this.resultOfFailure(attemptRun, preparationFailure, null, null);
         }
 
-        if (request.abortSignal?.aborted === true)
+        if (JobKernel.isStopRequested(request))
         {
-            scopeOutcomeRecorder.recordFailure("shutdown");
-
-            return { outcome: "interrupted", durationMs: this.elapsedMs(attemptRun), unsettledWork: null };
+            return this.interruptedBeforeStart(attemptRun);
         }
 
         const raced = await this.raceWork(this.runPreparedWork(work), request.timeoutMs, request.abortSignal);
@@ -268,13 +286,89 @@ export class JobKernel
                 scopeOutcomeRecorder.recordFailure("timed-out");
                 attemptRun.timeoutController.abort(timedOutError);
 
-                return await this.resultOfFailure(attemptRun, timedOutError, work, raced.unsettledWork);
+                // The job's code may still be running, and nothing it does
+                // from here may stand: its scope ends now, so its unit of
+                // work refuses a late commit, and the exception chain runs
+                // in a scope of its own while it decides.
+                this.endAttemptScope(attemptRun);
+
+                return await this.inExceptionChainScope(attemptRun, async (chainRun) =>
+                    await this.resultOfFailure(chainRun, timedOutError, JobKernel.rebindWork(work, chainRun), raced.unsettledWork)
+                );
             }
             case "interrupted":
                 scopeOutcomeRecorder.recordFailure("shutdown");
 
                 return { outcome: "interrupted", durationMs: this.elapsedMs(attemptRun), unsettledWork: raced.unsettledWork };
         }
+    }
+
+    /**
+     * A method rather than an inline check, so the compiler does not treat
+     * one reading of the signal as true for the rest of the method: a stop
+     * can come while the work is being prepared, between two readings.
+     */
+    private static isStopRequested(request: JobAttemptRequest): boolean
+    {
+        return request.abortSignal?.aborted === true;
+    }
+
+    private interruptedBeforeStart(attemptRun: AttemptRun): JobAttemptResult
+    {
+        attemptRun.scopeOutcomeRecorder.recordFailure("shutdown");
+
+        return { outcome: "interrupted", durationMs: this.elapsedMs(attemptRun), unsettledWork: null };
+    }
+
+    /** Ends the attempt's scope, disposing its store with the outcome recorded so far. */
+    private endAttemptScope(attemptRun: AttemptRun): void
+    {
+        attemptRun.frame.requestScopedInstanceStore.dispose(attemptRun.scopeOutcomeRecorder.outcome);
+    }
+
+    /**
+     * Runs a timed-out attempt's exception chain in a `JOB` frame of its
+     * own, with the attempt's context (its state map included) over a
+     * fresh store, disposed once the chain has decided. The handlers it
+     * resolves are built from that store, never the attempt's, which has
+     * ended.
+     */
+    private async inExceptionChainScope<ResultType>(
+        attemptRun: AttemptRun,
+        work: (chainRun: AttemptRun) => Promise<ResultType>
+    ): Promise<ResultType>
+    {
+        const chainRun: AttemptRun = {
+            ...attemptRun,
+            frame: {
+                ...attemptRun.frame,
+                requestScopedInstanceStore: this.serviceContainer.createRequestScopedInstanceStore(),
+            },
+            scopeOutcomeRecorder: new ScopeOutcomeRecorder(),
+        };
+
+        try
+        {
+            return await RequestScope.run(chainRun.frame, async () => await work(chainRun));
+        }
+        catch (chainFailure)
+        {
+            chainRun.scopeOutcomeRecorder.recordFailure("threw");
+
+            throw chainFailure;
+        }
+        finally
+        {
+            chainRun.frame.requestScopedInstanceStore.dispose(chainRun.scopeOutcomeRecorder.outcome);
+        }
+    }
+
+    /** The same work, its handlers to be resolved from `chainRun`'s store. */
+    private static rebindWork(work: PreparedWork, chainRun: AttemptRun): PreparedWork
+    {
+        return work.kind === "job"
+            ? { kind: "job", invocation: { ...work.invocation, requestScopedInstanceStore: chainRun.frame.requestScopedInstanceStore } }
+            : work;
     }
 
     /** Loads what the attempt names by key, and decodes its data. */
@@ -365,11 +459,25 @@ export class JobKernel
         }
         catch (preparationFailure)
         {
+            if (JobKernel.isStopRequested(request))
+            {
+                this.skipFailedHookAskedToStop(attemptRun, logContext);
+
+                return;
+            }
+
             scopeOutcomeRecorder.recordFailure("threw");
             channel.warn("A failed job's failed() hook was skipped: its class or payload could not be read.", {
                 ...logContext,
-                error: preparationFailure instanceof Error ? preparationFailure.message : String(preparationFailure),
+                error: ThrownValueDescriber.messageOf(preparationFailure),
             });
+
+            return;
+        }
+
+        if (JobKernel.isStopRequested(request))
+        {
+            this.skipFailedHookAskedToStop(attemptRun, logContext);
 
             return;
         }
@@ -382,8 +490,8 @@ export class JobKernel
             scopeOutcomeRecorder.recordFailure("threw");
             channel.error("A failed job's failed() hook threw. The job's failure stands.", {
                 ...logContext,
-                error: raced.ending.error instanceof Error ? raced.ending.error.message : String(raced.ending.error),
-                stack: raced.ending.error instanceof Error ? raced.ending.error.stack : undefined,
+                error: ThrownValueDescriber.messageOf(raced.ending.error),
+                stack: ThrownValueDescriber.stackOf(raced.ending.error),
             });
         }
         else if (raced.ending.kind === "timed-out")
@@ -399,13 +507,24 @@ export class JobKernel
         }
     }
 
+    /** A hook asked to stop before it started is not started: its failure stands without it. */
+    private skipFailedHookAskedToStop(attemptRun: AttemptRun, logContext: Readonly<Record<string, unknown>>): void
+    {
+        attemptRun.scopeOutcomeRecorder.recordFailure("shutdown");
+        log().channel("Queue").warn(
+            "A failed job's failed() hook was not run: it was asked to stop before it started. The job's failure stands.",
+            logContext
+        );
+    }
+
     /**
      * Waits for `work`, its timeout or `abortSignal`, whichever comes
-     * first. Nothing on this thread can stop code running on it, so when
-     * the wait ends first the work carries on, unless it honours the
-     * signal: the ended scope refuses its ORM work, it comes back as
-     * `unsettledWork`, and a late rejection is logged once and goes no
-     * further.
+     * first. Its callers check the signal just before they start `work`,
+     * since an `abort` listener added after the signal fired never runs.
+     * Nothing on this thread can stop code running on it, so when the wait
+     * ends first the work carries on, unless it honours the signal: the
+     * ended scope refuses its ORM work, it comes back as `unsettledWork`,
+     * and a late rejection is logged once and goes no further.
      */
     private async raceWork(
         work: Promise<void>,
@@ -430,7 +549,7 @@ export class JobKernel
                 if (waitEnded)
                 {
                     log().channel("Queue").warn("A job's code failed after its attempt had already ended.", {
-                        error: error instanceof Error ? error.message : String(error),
+                        error: ThrownValueDescriber.messageOf(error),
                     });
                 }
 
@@ -549,10 +668,10 @@ export class JobKernel
             log().channel("Queue").error("A job exception handler crashed, so the framework default decides.", {
                 job: context.jobName,
                 jobId: context.jobId,
-                error: error instanceof Error ? error.message : String(error),
-                stack: error instanceof Error ? error.stack : undefined,
-                handlerCrash: handlerCrash instanceof Error ? handlerCrash.message : String(handlerCrash),
-                handlerStack: handlerCrash instanceof Error ? handlerCrash.stack : undefined,
+                error: ThrownValueDescriber.messageOf(error),
+                stack: ThrownValueDescriber.stackOf(error),
+                handlerCrash: ThrownValueDescriber.messageOf(handlerCrash),
+                handlerStack: ThrownValueDescriber.stackOf(handlerCrash),
             });
         }
 
@@ -623,6 +742,7 @@ export class JobKernel
     {
         return {
             jobClass: jobClass,
+            isFrameworkJob: attemptRun.request.kind === "framework",
             payload: payload,
             context: attemptRun.context,
             serviceContainer: this.serviceContainer,

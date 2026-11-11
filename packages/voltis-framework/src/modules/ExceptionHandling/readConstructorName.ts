@@ -33,8 +33,18 @@ export function readConstructorName(constructor: unknown): string
 
     const obj = constructor as { displayName?: string; name?: string };
 
-    const hasOwnDisplayName = (typeof constructor === "function" || typeof constructor === "object")
-        && Object.hasOwn(constructor, "displayName");
+    try
+    {
+        const hasOwnDisplayName = (typeof constructor === "function" || typeof constructor === "object")
+            && Object.hasOwn(constructor, "displayName");
 
-    return (hasOwnDisplayName ? obj.displayName : undefined) ?? obj.name ?? "<anonymous>";
+        return (hasOwnDisplayName ? obj.displayName : undefined) ?? obj.name ?? "<anonymous>";
+    }
+    catch
+    {
+        // A diagnostic name must never become a failure of its own: a
+        // `displayName` or `name` getter, or a revoked proxy, can throw
+        // here, and the code asking is usually handling another failure.
+        return "<anonymous>";
+    }
 }

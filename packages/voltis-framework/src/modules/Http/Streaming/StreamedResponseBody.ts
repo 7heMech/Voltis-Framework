@@ -1,6 +1,7 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ScopeFailureReason, ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
@@ -363,7 +364,7 @@ export class StreamedResponseBody
                 "Ending a response stream for shutdown found its controller already terminal — nothing further to tear down.",
                 {
                     ...this.describeRequestForLog(),
-                    error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                    error: ThrownValueDescriber.messageOf(controllerError),
                 }
             );
         }
@@ -407,7 +408,7 @@ export class StreamedResponseBody
                     "Erroring a response stream after a failed heartbeat found its controller already terminal — nothing further to tear down.",
                     {
                         ...this.describeRequestForLog(),
-                        error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                        error: ThrownValueDescriber.messageOf(controllerError),
                     }
                 );
             }
@@ -537,8 +538,8 @@ export class StreamedResponseBody
                 "The client sees a truncated body; the committed status cannot be changed.",
                 {
                     ...this.describeRequestForLog(),
-                    error: producerError instanceof Error ? producerError.message : String(producerError),
-                    stack: producerError instanceof Error ? producerError.stack : undefined,
+                    error: ThrownValueDescriber.messageOf(producerError),
+                    stack: ThrownValueDescriber.stackOf(producerError),
                 }
             );
         }
@@ -556,7 +557,7 @@ export class StreamedResponseBody
                 "Erroring a response stream after its producer failed found its controller already terminal — nothing further to tear down.",
                 {
                     ...this.describeRequestForLog(),
-                    error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                    error: ThrownValueDescriber.messageOf(controllerError),
                 }
             );
         }
@@ -697,7 +698,7 @@ export class StreamedResponseBody
             "Cancelling a relayed upstream source failed — the response stream has ended either way.",
             {
                 ...this.describeRequestForLog(),
-                error: cancelError instanceof Error ? cancelError.message : String(cancelError),
+                error: ThrownValueDescriber.messageOf(cancelError),
             }
         );
     }

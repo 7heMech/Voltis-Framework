@@ -714,6 +714,59 @@ describe("JobPayloadCodec.decode() — what a worker reads back", () =>
         expect(JobPayloadCodec.decode(stored)).toEqual(stored);
     });
 
+    test("an own __proto__ key in stored data is refused, at any depth, rather than setting the decoded object's prototype", () =>
+    {
+        // Regression: data parsed without the prototype-safe parser keeps
+        // an own __proto__ key, and decoding assigned it, so the decoded
+        // object took the stored object as its prototype.
+        const parsed: unknown = JSON.parse('{"__proto__": {"isAdmin": true}, "name": "receipt"}');
+        const nested: unknown = JSON.parse('{"order": {"lines": [{"__proto__": {"isAdmin": true}}]}}');
+
+        expectJobRefusal(() => JobPayloadCodec.decode(parsed), {
+            path: "payload",
+            reason: "dangerous-key",
+            phrase: "it has a prototype-polluting key, an own __proto__ or a constructor.prototype.",
+        });
+        expectJobRefusal(() => JobPayloadCodec.decode(nested), {
+            path: "payload.order.lines[0]",
+            reason: "dangerous-key",
+            phrase: "an own __proto__",
+        });
+    });
+
+    test("a constructor.prototype shape in stored data is refused, as encode() refuses it", () =>
+    {
+        expectJobRefusal(() => JobPayloadCodec.decode({ options: { constructor: { prototype: { polluted: true } } } }), {
+            path: "payload.options",
+            reason: "dangerous-key",
+            phrase: "a constructor.prototype",
+        });
+    });
+
+    test("an event's stored fields are held to the same rule, in a listener's words", () =>
+    {
+        expectListenerRefusal(() => JobPayloadCodec.decodeFields(JSON.parse('{"__proto__": {"isAdmin": true}}'), "UserRegisteredEvent"), {
+            path: "UserRegisteredEvent",
+            reason: "dangerous-key",
+            phrase: "an own __proto__",
+        });
+    });
+
+    test("decoded objects are plain, keyed as stored, and a constructor key that is data comes back as data", () =>
+    {
+        const decoded = JobPayloadCodec.decode({ constructor: "Receipt", toString: "printed", hasOwnProperty: 3 }) as Record<string, unknown>;
+
+        expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype);
+        expect(decoded["constructor"]).toBe("Receipt");
+        expect(Object.getOwnPropertyDescriptor(decoded, "toString")).toEqual({
+            value: "printed",
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+        expect(Object.keys(decoded)).toEqual(["constructor", "toString", "hasOwnProperty"]);
+    });
+
     test("a tag this code does not know is refused, since a newer process may have queued it", () =>
     {
         for (const tag of ["zoned-date-time", "INSTANT", 7, null])

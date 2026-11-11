@@ -1,5 +1,6 @@
 import { Clock } from "voltis/datetime";
 
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
 import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
 import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
@@ -162,7 +163,7 @@ export class ServerInstanceRecorder
                 log().channel("Server").warn(
                     "Removing the instance lock after a failed status write also failed — " +
                     "stale detection will reclaim it on the next start.",
-                    { error: removalError instanceof Error ? removalError.message : String(removalError) }
+                    { error: ThrownValueDescriber.messageOf(removalError) }
                 );
             }
 
@@ -212,7 +213,7 @@ export class ServerInstanceRecorder
         {
             log().channel("Server").warn(
                 "Removing the server instance files failed — stale detection will reclaim them on the next start.",
-                { error: removalError instanceof Error ? removalError.message : String(removalError) }
+                { error: ThrownValueDescriber.messageOf(removalError) }
             );
         }
     }
@@ -231,7 +232,7 @@ export class ServerInstanceRecorder
             // five seconds. The stale heartbeat itself stays visible —
             // `server:status` annotates the snapshot's age.
             const errorDetail = {
-                error: heartbeatError instanceof Error ? heartbeatError.message : String(heartbeatError),
+                error: ThrownValueDescriber.messageOf(heartbeatError),
             };
 
             if (this.heartbeatFailureLogged === false)

@@ -4,6 +4,7 @@ import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOu
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { Context } from "@voltis/modules/Http/Context";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
@@ -396,12 +397,8 @@ export class HttpKernel
                 log().channel("HTTP").error(
                     "Exception handler crashed — falling back to a negotiated 500.",
                     {
-                        error: handlerCrashError instanceof Error
-                            ? handlerCrashError.message
-                            : String(handlerCrashError),
-                        stack: handlerCrashError instanceof Error
-                            ? handlerCrashError.stack
-                            : undefined,
+                        error: ThrownValueDescriber.messageOf(handlerCrashError),
+                        stack: ThrownValueDescriber.stackOf(handlerCrashError),
                     }
                 );
 
@@ -838,8 +835,8 @@ export class HttpKernel
             log().channel("HTTP").error(
                 "Cookie flush failed during response finalisation — emitting a 500.",
                 {
-                    error: error instanceof Error ? error.message : String(error),
-                    stack: error instanceof Error ? error.stack : undefined,
+                    error: ThrownValueDescriber.messageOf(error),
+                    stack: ThrownValueDescriber.stackOf(error),
                 }
             );
 

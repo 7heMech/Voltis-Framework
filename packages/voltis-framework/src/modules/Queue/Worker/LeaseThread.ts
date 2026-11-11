@@ -4,6 +4,7 @@ import type { MessagePort } from "node:worker_threads";
 
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { DatabaseLeaseRenewer } from "@voltis/modules/Queue/Drivers/Database/DatabaseLeaseRenewer";
 import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
@@ -176,7 +177,7 @@ export class LeaseThread
 
     private static describeFailure(failure: unknown): string
     {
-        return failure instanceof Error ? failure.message : String(failure);
+        return ThrownValueDescriber.messageOf(failure);
     }
 
     private async begin(): Promise<void>

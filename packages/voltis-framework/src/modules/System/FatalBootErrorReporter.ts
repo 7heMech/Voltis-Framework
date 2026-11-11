@@ -1,3 +1,5 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+
 /**
  * Reports fatal errors that occur during application boot or run with a clear,
  * developer-friendly banner, then terminates the process.
@@ -83,11 +85,6 @@ export class FatalBootErrorReporter
 
     private extractStackTrace(error: unknown): string | null
     {
-        if (error instanceof Error && typeof error.stack === "string")
-        {
-            return error.stack;
-        }
-
-        return null;
+        return ThrownValueDescriber.stackOf(error) ?? null;
     }
 }

@@ -2,6 +2,7 @@ import type { Job } from "@voltis/modules/Application/Job";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
 import type { JobContext } from "@voltis/modules/Job/JobContext";
@@ -11,6 +12,13 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type JobInvocation = {
     readonly jobClass: JobClass;
+
+    /**
+     * Whether it is one of the framework's own jobs, whose class the
+     * container never scanned, so no parameters can be read off it.
+     */
+    readonly isFrameworkJob: boolean;
+
     readonly payload: unknown;
     readonly context: JobContext;
     readonly serviceContainer: ServiceContainer;
@@ -82,11 +90,16 @@ export class JobActionInvoker
         }
         catch (handlerCrash)
         {
+            // The original failure rides beside the crash, as it does when a
+            // kernel handler crashes, so the entry says what the handler was
+            // handling. When report() had not run, the next layer reports it.
             log().channel("Queue").error("A job's exception handler crashed, so the next layer decides.", {
                 job: invocation.context.jobName,
                 jobId: invocation.context.jobId,
-                handlerCrash: handlerCrash instanceof Error ? handlerCrash.message : String(handlerCrash),
-                handlerStack: handlerCrash instanceof Error ? handlerCrash.stack : undefined,
+                error: ThrownValueDescriber.messageOf(error),
+                stack: ThrownValueDescriber.stackOf(error),
+                handlerCrash: ThrownValueDescriber.messageOf(handlerCrash),
+                handlerStack: ThrownValueDescriber.stackOf(handlerCrash),
             });
 
             return { outcome: null, reported: reported };
@@ -141,16 +154,21 @@ export class JobActionInvoker
     }
 
     /**
-     * The container has no parameters recorded for this `handle()`, as for
-     * one inherited from a base class. With none declared, there is nothing
-     * to get wrong; with some, passing nothing would fail deep inside the
-     * job, so it is refused here, naming the class.
+     * The container has no parameters recorded for this `handle()`: one
+     * inherited from a base class, or one on a class it never scanned, a
+     * framework job's. With none declared, there is nothing to get wrong;
+     * with some, passing nothing would fail deep inside the job, so it is
+     * refused here, naming the class, with the advice that fits.
      */
     private argumentsForUnreadableHandle(invocation: JobInvocation): readonly unknown[]
     {
         if (invocation.jobClass.prototype.handle.length > 0)
         {
-            throw new InvalidJobClassError(invocation.context.jobName, "unreadable-handle-parameters", "job");
+            throw new InvalidJobClassError(
+                invocation.context.jobName,
+                invocation.isFrameworkJob ? "framework-handle-parameters" : "unreadable-handle-parameters",
+                "job"
+            );
         }
 
         return [];

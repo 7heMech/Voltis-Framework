@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
 
 export type PortInUseErrorOptions = {
@@ -27,9 +28,7 @@ export class PortInUseError extends ServerError
 
     public constructor(options: PortInUseErrorOptions)
     {
-        const nativeErrorMessage = options.cause instanceof Error
-            ? options.cause.message
-            : String(options.cause);
+        const nativeErrorMessage = ThrownValueDescriber.messageOf(options.cause);
 
         super(
             `Cannot bind the HTTP server to ${options.hostname}:${options.port} — the address is already ` +

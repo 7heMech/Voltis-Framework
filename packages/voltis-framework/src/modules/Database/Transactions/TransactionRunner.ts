@@ -16,6 +16,7 @@ import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import { TransactionSettler } from "@voltis/modules/Database/Transactions/TransactionSettler";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AttemptContext } from "@voltis/modules/Database/Transactions/TransactionSettler";
 import type { SavepointScopeFrame } from "@voltis/modules/Database/Transactions/SavepointScopeFrame";
@@ -748,7 +749,7 @@ export class TransactionRunner
                     connection: this.connectionName,
                     savepoint: savepointName,
                     failedStatement: isUndoneAtServer ? "RELEASE SAVEPOINT" : "ROLLBACK TO SAVEPOINT",
-                    error: recoveryFailure instanceof Error ? recoveryFailure.message : String(recoveryFailure),
+                    error: ThrownValueDescriber.messageOf(recoveryFailure),
                 }
             );
         }
@@ -1071,7 +1072,7 @@ export class TransactionRunner
                 connection: this.connectionName,
                 attempt: attemptContext.attemptNumber,
                 abandonedRetryOf: lastRetryableFailure.name,
-                error: newFailure instanceof Error ? newFailure.message : String(newFailure),
+                error: ThrownValueDescriber.messageOf(newFailure),
             }
         );
     }

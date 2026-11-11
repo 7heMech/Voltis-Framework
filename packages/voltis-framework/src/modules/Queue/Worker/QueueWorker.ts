@@ -5,6 +5,7 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
@@ -351,11 +352,6 @@ export class QueueWorker
         return failure instanceof QueueTablesMissingError || failure instanceof QueueTableMismatchError;
     }
 
-    private static describeFailure(failure: unknown): string
-    {
-        return failure instanceof Error ? failure.message : String(failure);
-    }
-
     /**
      * Failures that waiting cannot fix end the worker: tables only a deploy
      * can create or reshape, and a database the app has already closed.
@@ -661,7 +657,7 @@ export class QueueWorker
                 const settlement = await this.settleRetrying(lease, logContext, async () =>
                     await driver.release(lease, {
                         availableAt: availableAt,
-                        lastError: QueueWorker.describeFailure(result.error),
+                        lastError: ThrownValueDescriber.messageOf(result.error),
                         countAttempt: true,
                     })
                 );
@@ -967,7 +963,10 @@ export class QueueWorker
             inMs: request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS,
         });
 
-        await this.dependencies.jobKernel.runFailedHook(request, error);
+        // A drain never cuts a running failed() hook short, so the hook is
+        // given no stop signal: the attempt's may have fired already, and
+        // the kernel does not start a hook whose signal has.
+        await this.dependencies.jobKernel.runFailedHook({ ...request, abortSignal: null }, error);
 
         this.leaseKeeper.replaceDeadline(lease, this.settlementDeadline());
 
@@ -1033,7 +1032,7 @@ export class QueueWorker
                     this.channel().error(
                         `The worker could not update a job it holds in the queue within ${leaseMs} ms, so it gives ` +
                         "up on the job. Another worker will reclaim it once its lease lapses.",
-                        { ...logContext, jobId: lease.jobId, reason: QueueWorker.describeFailure(settlementFailure) }
+                        { ...logContext, jobId: lease.jobId, reason: ThrownValueDescriber.messageOf(settlementFailure) }
                     );
 
                     return "gave-up";
@@ -1046,7 +1045,7 @@ export class QueueWorker
                         ...logContext,
                         jobId: lease.jobId,
                         retryInMs: backoffMs,
-                        reason: QueueWorker.describeFailure(settlementFailure),
+                        reason: ThrownValueDescriber.messageOf(settlementFailure),
                     }
                 );
                 await Bun.sleep(backoffMs);
@@ -1084,15 +1083,16 @@ export class QueueWorker
         return {
             kind: kind,
             errorClass: this.errorClassOf(error),
-            errorMessage: QueueWorker.describeFailure(error),
-            errorStack: error instanceof Error ? error.stack ?? null : null,
+            errorMessage: ThrownValueDescriber.messageOf(error),
+            errorStack: ThrownValueDescriber.stackOf(error) ?? null,
         };
     }
 
     /**
      * The class an error was declared as, through the container's metadata
      * first, so the name survives a minified build; then its `displayName`,
-     * or its runtime name.
+     * or its runtime name. A thrown value with no class to name, a
+     * primitive or a prototype-less object, is named by its `typeof`.
      */
     private errorClassOf(error: unknown): string
     {
@@ -1101,21 +1101,20 @@ export class QueueWorker
             return typeof error;
         }
 
-        const errorConstructor: unknown = error.constructor;
+        // Read without trusting the value: a getter, or a revoked proxy,
+        // can throw here, and a prototype-less object has no constructor.
+        const errorConstructor = ThrownValueDescriber.constructorOf(error);
 
-        if (typeof errorConstructor === "function")
+        if (typeof errorConstructor !== "function")
         {
-            const metadata = this.dependencies.container.findClassMetadataByConstructor(
-                errorConstructor as ServiceConstructor
-            );
-
-            if (metadata !== null)
-            {
-                return metadata.className;
-            }
+            return typeof error;
         }
 
-        return readConstructorName(errorConstructor);
+        const metadata = this.dependencies.container.findClassMetadataByConstructor(
+            errorConstructor as ServiceConstructor
+        );
+
+        return metadata !== null ? metadata.className : readConstructorName(errorConstructor);
     }
 
     private attemptRequestOf(reservation: JobReservation, abortSignal: AbortSignal): JobAttemptRequest
@@ -1240,7 +1239,7 @@ export class QueueWorker
                 connection: this.options.connectionName,
                 consecutiveFailures: this.consecutiveOutages,
                 retryInMs: backoffMs,
-                reason: QueueWorker.describeFailure(failure),
+                reason: ThrownValueDescriber.messageOf(failure),
             }
         );
         await this.pause(backoffMs);
@@ -1322,7 +1321,7 @@ export class QueueWorker
         {
             this.channel().debug("The age of the oldest finished job could not be read as the worker started.", {
                 worker: this.dependencies.workerId,
-                reason: QueueWorker.describeFailure(readFailure),
+                reason: ThrownValueDescriber.messageOf(readFailure),
             });
         }
     }

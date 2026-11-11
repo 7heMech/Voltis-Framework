@@ -418,5 +418,40 @@ describe("DefaultConsoleExceptionHandler", () => {
             expect(report.message).toBe("boom");
             expect("stack" in report.context).toBe(false);
         });
+
+        test("a thrown value String(...) cannot convert is reported and rendered by its built-in description, never throwing", () => {
+            // Regression: report() and render() called String() on it, so the
+            // handler that should have answered the failure threw instead.
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext();
+
+            const report = handler.report(Object.create(null), captured.context);
+            const exitCode = handler.render(Object.create(null), captured.context);
+
+            expect(report.message).toBe("[object Object] (its own text could not be read)");
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(captured.stderr()).toBe("[object Object] (its own text could not be read)\n");
+        });
+
+        test("an Error whose message and stack getters throw is reported by its built-in description, with no stack, never throwing", () => {
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext();
+            const error = new Error("unreadable");
+
+            for (const field of ["message", "stack"])
+            {
+                Object.defineProperty(error, field, {
+                    get: function(): string
+                    {
+                        throw new Error(`${field} getter refused`);
+                    },
+                });
+            }
+
+            const report = handler.report(error, captured.context);
+
+            expect(report.message).toBe("[object Error] (its own text could not be read)");
+            expect("stack" in report.context).toBe(false);
+        });
     });
 });

@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { LeaseKeeperMisuseError } from "@voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
 import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
@@ -519,7 +520,7 @@ export class LeaseKeeper
         {
             this.options.events.onRenewalFailed(
                 currentLease.jobId,
-                renewalFailure instanceof Error ? renewalFailure.message : String(renewalFailure)
+                ThrownValueDescriber.messageOf(renewalFailure)
             );
         }
         finally

@@ -1,4 +1,5 @@
 import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { EnumSite } from "@voltis/modules/Database/Schema/Registry/Types/EnumSite";
 import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
@@ -298,6 +299,6 @@ export class SchemaValidator
 
     private static describeError(error: unknown): string
     {
-        return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        return error instanceof Error ? `${error.name}: ${error.message}` : ThrownValueDescriber.textOf(error);
     }
 }

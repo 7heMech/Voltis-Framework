@@ -391,6 +391,19 @@ export class ServiceContainer
         return this.bindingRegistry.findByToken(token)?.lifetime ?? null;
     }
 
+    /**
+     * The lifetime of the framework factory registered for `constructor`
+     * (`registerFrameworkSingletonFactory()` and its siblings), or `null`
+     * when none is. A userland binding of the same class is never read
+     * here, unlike {@link findRegisteredLifetime}, so framework code can
+     * check that its own registration exists, which no app can stand in
+     * for.
+     */
+    public findFrameworkFactoryLifetime(constructor: ServiceConstructor): Lifetime | null
+    {
+        return this.frameworkFactoryRegistrationBook.findByConstructor(constructor)?.lifetime ?? null;
+    }
+
     public async resolve<InstanceType>(
         token: ServiceToken<InstanceType>,
         requestScopedInstanceStore?: RequestScopedInstanceStore

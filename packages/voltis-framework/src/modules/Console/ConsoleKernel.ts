@@ -38,6 +38,7 @@ import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/Requ
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { Application } from "@voltis/modules/System/Application";
 
 export type ConsoleKernelOptions = {
@@ -694,9 +695,7 @@ export class ConsoleKernel
             {
                 // A crashing global handler must not replace the original
                 // error — surface the crash, keep escalating the original.
-                const crashSummary = resolverCrashError instanceof Error
-                    ? resolverCrashError.message
-                    : String(resolverCrashError);
+                const crashSummary = ThrownValueDescriber.messageOf(resolverCrashError);
 
                 // The crash gets its own ERROR log entry (mirroring the
                 // HTTP kernel) — without it the failure would be
@@ -704,7 +703,7 @@ export class ConsoleKernel
                 writeConsoleExceptionReport(
                     ExceptionReport.error("Console exception handler crashed — using the framework default.", {
                         error: crashSummary,
-                        stack: resolverCrashError instanceof Error ? resolverCrashError.stack : undefined,
+                        stack: ThrownValueDescriber.stackOf(resolverCrashError),
                     }),
                     context
                 );

@@ -304,6 +304,66 @@ describe("a job's failed() hook", () =>
         expect(disposals.disposedOutcomes).toEqual([{ outcome: "failed", reason: "shutdown" }]);
     });
 
+    test("given a signal that has already stopped is not run, and says so: a stop the hook could not hear is never ignored", async () =>
+    {
+        const container = fixtureTree.createContainer();
+        const disposals = new StoreDisposalRecorder(container);
+        const observed = observeHooks();
+        const outside = new AbortController();
+
+        outside.abort();
+        await JobKernelHarness.kernelOver(container).runFailedHook(
+            probeJobRequest({ jobId: "job-hook-stopped-before", abortSignal: outside.signal }),
+            new ReportFailure("the ledger was unreachable")
+        );
+
+        // Regression: an `abort` listener added to a signal that has already
+        // fired never runs, so the hook ran to its own limit regardless.
+        expect(observed).toEqual([]);
+        expect((await recordsCapturedOnChannel(logTransport, "Queue")).map((record) => [record.levelName, record.message, record.context])).toEqual([
+            ["WARN", "A failed job's failed() hook was not run: it was asked to stop before it started. The job's failure stands.", {
+                job: "ProbeJob",
+                jobId: "job-hook-stopped-before",
+            }],
+        ]);
+        expect(disposals.disposedOutcomes).toEqual([{ outcome: "failed", reason: "shutdown" }]);
+    });
+
+    test("given a stopped signal and a class this process does not know is reported as not run because of the stop, not skipped for its class", async () =>
+    {
+        const outside = new AbortController();
+
+        outside.abort();
+        await JobKernelHarness.kernelOver(fixtureTree.createContainer()).runFailedHook(
+            JobKernelHarness.attemptAt("modules/Reports/Application/Jobs/RenamedJob.ts#RenamedJob", { abortSignal: outside.signal }),
+            new ReportFailure("the ledger was unreachable")
+        );
+
+        expect((await recordsCapturedOnChannel(logTransport, "Queue")).map((record) => record.message)).toEqual([
+            "A failed job's failed() hook was not run: it was asked to stop before it started. The job's failure stands.",
+        ]);
+    });
+
+    test("stopped while it is being prepared is not run either, and its job is never built", async () =>
+    {
+        const observed = observeHooks();
+        const outside = new AbortController();
+        const pendingHook = JobKernelHarness.kernelOver(fixtureTree.createContainer()).runFailedHook(
+            probeJobRequest({ jobId: "job-hook-stopped-preparing", abortSignal: outside.signal }),
+            new ReportFailure("the ledger was unreachable")
+        );
+
+        // The kernel loads the job's class asynchronously, so this stop
+        // lands while the hook is being prepared, after the first check.
+        outside.abort();
+        await pendingHook;
+
+        expect(observed).toEqual([]);
+        expect((await recordsCapturedOnChannel(logTransport, "Queue")).map((record) => record.message)).toEqual([
+            "A failed job's failed() hook was not run: it was asked to stop before it started. The job's failure stands.",
+        ]);
+    });
+
     test("is skipped when its payload cannot be decoded, since there is nothing true to give it, and the skip is logged naming the job", async () =>
     {
         const container = fixtureTree.createContainer();

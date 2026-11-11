@@ -1,4 +1,5 @@
 import type { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /** How a process asked to stop ended, or why it could not be stopped. */
 export type TerminationOutcome =
@@ -108,6 +109,6 @@ export class ProcessTerminator
 
     private static describeFailure(failure: unknown): string
     {
-        return failure instanceof Error ? failure.message : String(failure);
+        return ThrownValueDescriber.messageOf(failure);
     }
 }

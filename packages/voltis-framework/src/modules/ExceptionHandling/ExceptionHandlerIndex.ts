@@ -1,6 +1,7 @@
 import type { ExceptionConstructor } from "@voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
 import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * One entry in an `ExceptionHandlerIndex`. Maps one or more exception
@@ -68,7 +69,9 @@ export class ExceptionHandlerIndex<HandlerConstructor>
             return null;
         }
 
-        let currentClass: unknown = (error as { constructor?: unknown }).constructor;
+        // Read without trusting the value: a `constructor` getter, or a
+        // revoked proxy, can throw, and dispatch must never fail on it.
+        let currentClass: unknown = ThrownValueDescriber.constructorOf(error);
 
         while (currentClass !== null && currentClass !== undefined)
         {

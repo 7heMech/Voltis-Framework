@@ -10,6 +10,7 @@ import { TransactionSettledError } from "@voltis/modules/Database/Errors/Transac
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { StreamSlot } from "@voltis/modules/Database/Transactions/StreamSlot";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -573,7 +574,7 @@ export class TransactionSession
             `rather than returned with a live cursor on it.`,
             {
                 connection: this.connectionName,
-                error: closeFailure instanceof Error ? closeFailure.message : String(closeFailure),
+                error: ThrownValueDescriber.messageOf(closeFailure),
             }
         );
     }
@@ -693,9 +694,7 @@ export class TransactionSession
                             `own cause still propagates.`,
                             {
                                 connection: this.connectionName,
-                                error: terminalFailure instanceof Error
-                                    ? terminalFailure.message
-                                    : String(terminalFailure),
+                                error: ThrownValueDescriber.messageOf(terminalFailure),
                             }
                         );
                         
@@ -1060,7 +1059,7 @@ export class TransactionSession
                     {
                         connection: this.connectionName,
                         outcome: outcome,
-                        error: listenerFailure instanceof Error ? listenerFailure.message : String(listenerFailure),
+                        error: ThrownValueDescriber.messageOf(listenerFailure),
                     }
                 );
             }
@@ -1379,7 +1378,7 @@ export class TransactionSession
                     {
                         connection: this.connectionName,
                         rolledBackScope,
-                        error: listenerFailure instanceof Error ? listenerFailure.message : String(listenerFailure),
+                        error: ThrownValueDescriber.messageOf(listenerFailure),
                     }
                 );
             }
@@ -1398,7 +1397,7 @@ export class TransactionSession
         // eviction must happen regardless of what was thrown.
         const deathError = failure instanceof DatabaseError
             ? failure
-            : new ConnectionLostError(`the '${this.connectionName}' transaction session`, String(failure));
+            : new ConnectionLostError(`the '${this.connectionName}' transaction session`, ThrownValueDescriber.textOf(failure));
 
         this.pooledConnection.markDead(deathError);
     }

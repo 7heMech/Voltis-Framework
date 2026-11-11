@@ -432,7 +432,7 @@ describe("one of the framework's own jobs", () =>
         const result = await JobKernelHarness.kernelOver(container, { frameworkJobs: frameworkJobs }).runAttempt(JobKernelHarness.attemptAt(key, { kind: "framework" }));
         const refusal = JobKernelHarness.errorOf(result, InvalidJobClassError);
 
-        expect([refusal.reason, refusal.className]).toEqual(["unreadable-handle-parameters", "ParameterisedFrameworkJob"]);
+        expect([refusal.reason, refusal.className]).toEqual(["framework-handle-parameters", "ParameterisedFrameworkJob"]);
     });
 
     test("a framework key this process has not registered is JobClassNotFoundError, a failed attempt that retries, as a rolling deploy needs", async () =>

@@ -180,6 +180,31 @@ describe("ServiceContainer integration", () => {
 
             expect(container.findRegisteredLifetime("ShadowedToken")).toBe(Lifetime.SINGLETON);
         });
+
+        test("findFrameworkFactoryLifetime() reports only a framework factory's lifetime, and null for a class a userland binding or a framework instance holds", () => {
+            // Framework code checks its own registration through this, so a
+            // userland binding of the same class must never answer for it.
+            const container = createTestServiceContainer();
+            container.registerFrameworkTransientFactory(
+                TransientFactoryExample,
+                () => new TransientFactoryExample(),
+                "TransientFactoryExample"
+            );
+            container.registerFrameworkRequestScopedFactory(
+                RequestScopedFactoryExample,
+                () => new RequestScopedFactoryExample(),
+                "RequestScopedFactoryExample"
+            );
+            container.transient(ServiceExample, ServiceExample);
+            container.registerFrameworkSingleton(FrameworkSingletonExample, new FrameworkSingletonExample());
+
+            expect(container.findFrameworkFactoryLifetime(TransientFactoryExample)).toBe(Lifetime.TRANSIENT);
+            expect(container.findFrameworkFactoryLifetime(RequestScopedFactoryExample)).toBe(Lifetime.REQUEST_SCOPED);
+            expect(container.findRegisteredLifetime(ServiceExample)).toBe(Lifetime.TRANSIENT);
+            expect(container.findFrameworkFactoryLifetime(ServiceExample)).toBeNull();
+            expect(container.findFrameworkFactoryLifetime(FrameworkSingletonExample)).toBeNull();
+            expect(container.findFrameworkFactoryLifetime(SingletonFactoryExample)).toBeNull();
+        });
     });
 
     describe("request-scoped instance store factory", () => {

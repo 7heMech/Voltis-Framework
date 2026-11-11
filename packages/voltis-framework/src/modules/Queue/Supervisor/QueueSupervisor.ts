@@ -4,6 +4,7 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
@@ -275,7 +276,7 @@ export class QueueSupervisor
 
     private static describeFailure(failure: unknown): string
     {
-        return failure instanceof Error ? failure.message : String(failure);
+        return ThrownValueDescriber.messageOf(failure);
     }
 
     /**

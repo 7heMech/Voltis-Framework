@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { WorkerMessageProtocol } from "@voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
 import type { WorkerMessage } from "@voltis/modules/Queue/Supervisor/Types/WorkerMessage";
@@ -165,6 +166,6 @@ export class WorkerReporter
 
     private static describeFailure(failure: unknown): string
     {
-        return failure instanceof Error ? failure.message : String(failure);
+        return ThrownValueDescriber.messageOf(failure);
     }
 }

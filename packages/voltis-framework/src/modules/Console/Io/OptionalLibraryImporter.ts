@@ -1,3 +1,5 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+
 /**
  * The one lazy-import gate for the console UX libraries (`ora`,
  * `cli-progress`, `listr2`, `@clack/prompts`, `figlet`). Every site
@@ -45,7 +47,7 @@ export class OptionalLibraryImporter
             {
                 OptionalLibraryImporter.reportedBrokenPackages.add(packageName);
 
-                const reason = importError instanceof Error ? importError.message : String(importError);
+                const reason = ThrownValueDescriber.messageOf(importError);
                 writeWarning(
                     `The '${packageName}' package is installed but failed to load — falling back to ` +
                     `plain output. Reason: ${reason}`

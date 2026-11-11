@@ -8,7 +8,8 @@
  * - `duplicate-class`: the class is already registered.
  * - `no-transient-factory`: the class has no transient framework factory
  *   on the container, so nothing could build a fresh instance of it for
- *   each attempt.
+ *   each attempt. A userland binding of the class does not count: a
+ *   framework class is not scanned, so only its factory can build it.
  */
 export type FrameworkJobRegistrationReason =
     | "not-a-job"

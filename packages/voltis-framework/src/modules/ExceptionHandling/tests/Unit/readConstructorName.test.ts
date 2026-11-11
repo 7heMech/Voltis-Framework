@@ -101,5 +101,24 @@ describe("readConstructorName", () => {
                 expect(typeof readConstructorName(input)).toBe("string");
             }
         });
+
+        test("returns '<anonymous>' rather than throwing when reading a name throws: a name getter, or a revoked proxy", () => {
+            // Regression: the name is read while another failure is being
+            // handled, and a getter that threw here became a second failure.
+            class NameGetterThrows
+            {
+                public static get displayName(): string
+                {
+                    throw new Error("displayName getter refused");
+                }
+            }
+
+            const { proxy, revoke } = Proxy.revocable(function revoked() {}, {});
+
+            revoke();
+
+            expect(readConstructorName(NameGetterThrows)).toBe("<anonymous>");
+            expect(readConstructorName(proxy)).toBe("<anonymous>");
+        });
     });
 });

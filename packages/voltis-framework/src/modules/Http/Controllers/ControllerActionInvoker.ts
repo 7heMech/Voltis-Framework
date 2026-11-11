@@ -8,6 +8,7 @@ import type { ControllerActionReference } from "@voltis/modules/Http/Controllers
 import type { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http/Controllers/Controller";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
 import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
@@ -245,14 +246,10 @@ export class ControllerActionInvoker
                     "Per-controller exception handler crashed — escalating the original exception.",
                     {
                         handler: readConstructorName(HandlerClass),
-                        originalError: error instanceof Error ? error.message : String(error),
-                        originalStack: error instanceof Error ? error.stack : undefined,
-                        handlerCrash: handlerCrashError instanceof Error
-                            ? handlerCrashError.message
-                            : String(handlerCrashError),
-                        handlerStack: handlerCrashError instanceof Error
-                            ? handlerCrashError.stack
-                            : undefined,
+                        originalError: ThrownValueDescriber.messageOf(error),
+                        originalStack: ThrownValueDescriber.stackOf(error),
+                        handlerCrash: ThrownValueDescriber.messageOf(handlerCrashError),
+                        handlerStack: ThrownValueDescriber.stackOf(handlerCrashError),
                     }
                 );
 

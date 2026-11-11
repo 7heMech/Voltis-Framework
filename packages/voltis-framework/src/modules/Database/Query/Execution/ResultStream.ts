@@ -1,5 +1,6 @@
 import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
@@ -399,7 +400,7 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
                 `Releasing the idle stream's connection on '${this.connectionName}' failed — its pool heals independently.`,
                 {
                     connection: this.connectionName,
-                    error: releaseFailure instanceof Error ? releaseFailure.message : String(releaseFailure),
+                    error: ThrownValueDescriber.messageOf(releaseFailure),
                 }
             );
         }

@@ -1,4 +1,5 @@
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Channel-agnostic abstract base for userland exception handlers.
@@ -51,12 +52,14 @@ export abstract class ExceptionHandler<ContextType>
      */
     public report(error: unknown, _context: ContextType): ExceptionReport
     {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = ThrownValueDescriber.messageOf(error);
         const reportContext: Record<string, unknown> = { error: message };
 
-        if (error instanceof Error && error.stack !== undefined)
+        const stack = ThrownValueDescriber.stackOf(error);
+
+        if (stack !== undefined)
         {
-            reportContext.stack = error.stack;
+            reportContext.stack = stack;
         }
 
         return ExceptionReport.error(message, reportContext);

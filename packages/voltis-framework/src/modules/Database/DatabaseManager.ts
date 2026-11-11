@@ -20,6 +20,7 @@ import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompile
 import { TransactionPlacement } from "@voltis/modules/Database/Transactions/TransactionPlacement";
 import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
@@ -454,9 +455,7 @@ export class DatabaseManager
                     {
                         connection: connectionName,
                         side,
-                        error: maintenanceFailure instanceof Error
-                            ? maintenanceFailure.message
-                            : String(maintenanceFailure),
+                        error: ThrownValueDescriber.messageOf(maintenanceFailure),
                     }
                 );
             }

@@ -63,7 +63,10 @@ export class FrameworkJobRegistry
             throw new FrameworkJobRegistrationError(jobName, "duplicate-class");
         }
 
-        if (container.findRegisteredLifetime(jobClass) !== Lifetime.TRANSIENT)
+        // The framework's own registration, never a userland binding of the
+        // class: a framework class is not scanned, so only its factory can
+        // build it, whatever else binds it.
+        if (container.findFrameworkFactoryLifetime(jobClass) !== Lifetime.TRANSIENT)
         {
             throw new FrameworkJobRegistrationError(jobName, "no-transient-factory");
         }

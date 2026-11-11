@@ -67,6 +67,12 @@ export class InvalidJobClassError extends JobError
                     `${refusal}: it inherits a handle() that takes parameters, and the container reads parameters ` +
                     "only off a class's own methods. Declare handle() on the class itself."
                 );
+            case "framework-handle-parameters":
+                return (
+                    `${refusal}: it is one of the framework's own jobs, whose class the container does not scan, so ` +
+                    "no parameters can be injected into its handle(). Take its dependencies through its constructor, " +
+                    "from the factory it is registered with, and declare handle() with no parameters."
+                );
             case "not-a-framework-job":
                 return (
                     `${refusal}: it was queued as one of the framework's own jobs, and it is not registered as ` +

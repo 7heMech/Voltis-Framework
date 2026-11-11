@@ -10,6 +10,7 @@ import type {
     ShutdownStepName,
     ShutdownStepRecord,
 } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
 import { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
 import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
@@ -227,7 +228,7 @@ export class ShutdownCoordinator
             {
                 this.logger.channel("Application").error(
                     `Shutdown step '${step}' failed — continuing with the remaining steps.`,
-                    { error: error instanceof Error ? error.message : String(error) }
+                    { error: ThrownValueDescriber.messageOf(error) }
                 );
             }
         }
@@ -283,7 +284,7 @@ export class ShutdownCoordinator
             {
                 this.logger.channel("Application").error(
                     `Shutdown ${callbackLabel} failed — continuing with the remaining callbacks.`,
-                    { error: error instanceof Error ? error.message : String(error) }
+                    { error: ThrownValueDescriber.messageOf(error) }
                 );
 
                 if (firstCallbackFailure === null)
@@ -344,7 +345,7 @@ export class ShutdownCoordinator
         {
             this.logger.channel("Application").error(
                 `${tier} module shutdown hook '${failure.moduleName}' failed — its teardown may be incomplete.`,
-                { error: failure.error instanceof Error ? failure.error.message : String(failure.error) }
+                { error: ThrownValueDescriber.messageOf(failure.error) }
             );
         }
 
@@ -474,7 +475,7 @@ export class ShutdownCoordinator
                     // The logger is the thing that failed, so stderr is the
                     // only channel left to report it on.
                     process.stderr.write(
-                        `The logger failed to close during a timed-out shutdown: ${String(loggerCloseError)}\n`
+                        `The logger failed to close during a timed-out shutdown: ${ThrownValueDescriber.textOf(loggerCloseError)}\n`
                     );
                 }),
                 new Promise<void>((resolve) =>
@@ -529,7 +530,7 @@ export class ShutdownCoordinator
                 // Surface the failure on stderr directly: by the
                 // logger-close step the logger cannot be relied on.
                 process.stderr.write(
-                    `A shutdown observer failed while being notified: ${String(observerError)}\n`
+                    `A shutdown observer failed while being notified: ${ThrownValueDescriber.textOf(observerError)}\n`
                 );
             }
         }

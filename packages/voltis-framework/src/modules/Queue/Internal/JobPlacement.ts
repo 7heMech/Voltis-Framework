@@ -1,6 +1,7 @@
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { QueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
@@ -85,7 +86,7 @@ export class JobPlacement
                     kind: envelope.kind,
                     job: JobProtocol.jobNameOf(envelope.job),
                     jobId: envelope.id,
-                    error: failure instanceof Error ? failure.message : String(failure),
+                    error: ThrownValueDescriber.messageOf(failure),
                 }
             );
         }

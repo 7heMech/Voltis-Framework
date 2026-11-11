@@ -7,6 +7,7 @@ import type { Input } from "@voltis/modules/Console/Input/Input";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
 
 /**
@@ -99,7 +100,7 @@ export class KeyRotateCommand extends Command
         {
             this.fail(
                 "APP_KEY is malformed " +
-                `(${parseError instanceof Error ? parseError.message : String(parseError)}) — ` +
+                `(${ThrownValueDescriber.messageOf(parseError)}) — ` +
                 "fix it, or run 'voltis key:generate --force' to replace it."
             );
         }

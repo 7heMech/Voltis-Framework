@@ -388,7 +388,8 @@ describe("a job's own handler that crashes hands the failure on to the next laye
             },
         });
 
-        const result = await runFailingAttempt("SelfHandledJob", new UnmappedFailure("the disk was full"), { jobId: "job-own-crash" });
+        const failure = new UnmappedFailure("the disk was full");
+        const result = await runFailingAttempt("SelfHandledJob", failure, { jobId: "job-own-crash" });
         const records = await recordsCapturedOnChannel(logTransport, "Queue");
 
         expect(result.outcome).toBe("retry");
@@ -396,9 +397,13 @@ describe("a job's own handler that crashes hands the failure on to the next laye
             ["ERROR", OWN_HANDLER_CRASH_MESSAGE],
             ["WARN", "the disk was full"],
         ]);
+        // The crash entry names the failure the handler was handling, as a
+        // kernel handler's crash entry does, so it reads on its own.
         expect(records[0]?.context).toEqual({
             job: "SelfHandledJob",
             jobId: "job-own-crash",
+            error: "the disk was full",
+            stack: failure.stack,
             handlerCrash: "the own handler's dependency could not be built",
             handlerStack: crash.stack,
         });

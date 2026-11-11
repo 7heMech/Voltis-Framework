@@ -6,6 +6,7 @@ import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError
 import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { PoolDrainResult } from "@voltis/modules/Database/Types/PoolDrainResult";
@@ -247,7 +248,7 @@ export class ConnectionPool
         }
         catch (resetFailure)
         {
-            const failureDetail = resetFailure instanceof Error ? resetFailure.message : String(resetFailure);
+            const failureDetail = ThrownValueDescriber.messageOf(resetFailure);
 
             connectionToRelease.markDead(
                 resetFailure instanceof DatabaseError

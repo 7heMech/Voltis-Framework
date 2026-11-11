@@ -14,6 +14,7 @@ import type { GlobalFlagSet } from "@voltis/modules/Console/Parsing/GlobalFlagEx
 import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
 import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 
 export type ConsoleBootstrapOptions = {
@@ -117,7 +118,7 @@ export class ConsoleBootstrap
                     const io = this.createIo(extraction.flags);
 
                     io.error(ControlCharacterSanitiser.sanitiseMultiline(
-                        manifestError instanceof Error ? manifestError.message : String(manifestError)
+                        ThrownValueDescriber.messageOf(manifestError)
                     ));
 
                     return ExitCode.Failure;
@@ -192,7 +193,7 @@ export class ConsoleBootstrap
 
             io.error(ControlCharacterSanitiser.sanitiseMultiline(
                 `Failed to load '${appBootstrapPath}': ` +
-                (importError instanceof Error ? importError.message : String(importError))
+                (ThrownValueDescriber.messageOf(importError))
             ));
 
             return ExitCode.Failure;
@@ -228,7 +229,7 @@ export class ConsoleBootstrap
             const io = this.createIo(flags);
 
             io.error(ControlCharacterSanitiser.sanitiseMultiline(
-                dispatchSetupError instanceof Error ? dispatchSetupError.message : String(dispatchSetupError)
+                ThrownValueDescriber.messageOf(dispatchSetupError)
             ));
 
             exitCode = ExitCode.Failure;
@@ -256,7 +257,7 @@ export class ConsoleBootstrap
             const io = this.createIo(flags);
 
             io.error(ControlCharacterSanitiser.sanitiseMultiline(
-                shutdownError instanceof Error ? shutdownError.message : String(shutdownError)
+                ThrownValueDescriber.messageOf(shutdownError)
             ));
 
             return ExitCode.Failure;

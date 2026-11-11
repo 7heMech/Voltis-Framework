@@ -2,6 +2,7 @@ import { ConfigBootstrapper } from "@voltis/modules/Config/ConfigBootstrapper";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { CorsConfigMissingError } from "@voltis/modules/Http/Cors/CorsConfigMissingError";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
@@ -757,7 +758,7 @@ export class Application
             if (this.fatalBootErrorReporter.hasReported(bootError) === false)
             {
                 console.error(ControlCharacterSanitiser.sanitiseMultiline(
-                    bootError instanceof Error ? bootError.message : String(bootError)
+                    ThrownValueDescriber.messageOf(bootError)
                 ));
             }
 
@@ -776,7 +777,7 @@ export class Application
             // FatalBootErrorReporter: the message must reach the
             // terminal regardless of the one-shot console log floor.
             console.error(ControlCharacterSanitiser.sanitiseMultiline(
-                dispatchError instanceof Error ? dispatchError.message : String(dispatchError)
+                ThrownValueDescriber.messageOf(dispatchError)
             ));
 
             exitCode = ExitCode.Failure;
@@ -793,7 +794,7 @@ export class Application
             // operator is looking, and the run exits non-zero even when
             // the command itself succeeded.
             console.error(ControlCharacterSanitiser.sanitiseMultiline(
-                shutdownError instanceof Error ? shutdownError.message : String(shutdownError)
+                ThrownValueDescriber.messageOf(shutdownError)
             ));
 
             return ExitCode.Failure;
@@ -1387,7 +1388,7 @@ export class Application
                 // observer failure synchronously (the logger cannot be
                 // trusted this close to process.exit).
                 process.stderr.write(
-                    `A shutdown observer failed while announcing the forced exit: ${String(observerError)}\n`
+                    `A shutdown observer failed while announcing the forced exit: ${ThrownValueDescriber.textOf(observerError)}\n`
                 );
             }
         }

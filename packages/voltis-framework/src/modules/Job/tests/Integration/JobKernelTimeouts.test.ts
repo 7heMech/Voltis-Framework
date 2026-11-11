@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
 import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
@@ -14,6 +17,7 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
 import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
 import { MappedJobExceptionHandler } from "../fixtures/queued-work-app/modules/Reports/Application/Jobs/Exceptions/MappedJobExceptionHandler";
+import { OwnJobExceptionHandler } from "../fixtures/queued-work-app/modules/Reports/Application/Jobs/Exceptions/OwnJobExceptionHandler";
 import { FixtureBehaviour } from "../fixtures/queued-work-app/modules/Reports/Application/Services/FixtureBehaviour";
 
 /**
@@ -22,9 +26,9 @@ import { FixtureBehaviour } from "../fixtures/queued-work-app/modules/Reports/Ap
  * attempt ends as a failure through the job's exception chain
  * (`JobTimedOutError`), the job's signal is aborted for code that honours
  * it, and the work left running is handed back for a worker to wait on.
- * The attempt's scope ends once the chain has decided, so ORM work that
- * code attempts after the attempt has ended is refused. The timer never
- * holds the process open.
+ * The attempt's scope ends at the timeout, before the chain decides, so
+ * ORM work that code attempts after it is refused, and the chain runs in
+ * a scope of its own. The timer never holds the process open.
  *
  * Timeouts here are tens of milliseconds, so the suite never waits on a
  * real job's limit.
@@ -318,5 +322,89 @@ describe("the work a timed-out attempt leaves running", () =>
         const lateRefusal = commits.afterTimeout as UnitOfWorkUnavailableError;
 
         expect([lateRefusal.reason, lateRefusal.operation]).toEqual(["scope-ended", "commit()"]);
+    });
+
+    test("is refused a commit it attempts while the exception chain is still deciding, since its scope ends at the timeout", async () =>
+    {
+        fakeDatabase = FakeOrmDatabase.bind();
+
+        const jobReleased = Promise.withResolvers<void>();
+        const lateCommitSettled = Promise.withResolvers<unknown>();
+        const scopes: { job: RequestScopedInstanceStore | null; chain: RequestScopedInstanceStore | null } = { job: null, chain: null };
+
+        FixtureBehaviour.whenHandled(async (call) =>
+        {
+            scopes.job = RequestScope.currentFrame()?.requestScopedInstanceStore ?? null;
+            await jobReleased.promise;
+            lateCommitSettled.resolve(await call.commit().then(() => "accepted", (refusal: unknown) => refusal));
+        });
+
+        // The handler lets the job's code go on only once the chain is
+        // deciding, and waits for its commit before it decides.
+        FixtureBehaviour.mappedHandlerBehaves({
+            render: async () =>
+            {
+                scopes.chain = RequestScope.currentFrame()?.requestScopedInstanceStore ?? null;
+                jobReleased.resolve();
+                await lateCommitSettled.promise;
+
+                return JobOutcome.fail();
+            },
+        });
+
+        const result = await runProbeJob(
+            { timeoutMs: SHORT_TIMEOUT_MS },
+            [{ exceptions: [JobTimedOutError], handler: MappedJobExceptionHandler }]
+        );
+
+        await JobKernelHarness.unsettledWorkOf(result);
+
+        // Regression: the attempt's scope ended only once the chain had
+        // decided, so a commit made while a handler was still deciding was
+        // accepted, for a job whose attempt had already failed.
+        const lateCommit = await lateCommitSettled.promise;
+
+        expect(lateCommit).toBeInstanceOf(UnitOfWorkUnavailableError);
+        expect((lateCommit as UnitOfWorkUnavailableError).reason).toBe("scope-ended");
+        expect(result.outcome).toBe("failed");
+
+        // The chain ran in a scope of its own, live while it decided.
+        expect(scopes.chain).not.toBeNull();
+        expect(scopes.chain).not.toBe(scopes.job);
+        expect(scopes.job?.isDisposed).toBe(true);
+        expect(scopes.chain?.isDisposed).toBe(true);
+    });
+
+    test("leaves the job's own handler to be built from the chain's live scope, never the attempt's ended one", async () =>
+    {
+        const container = fixtureTree.createContainer();
+        const resolveContainer = container.resolve.bind(container);
+        const handlerBuiltFrom: { storeWasDisposed: boolean | null } = { storeWasDisposed: null };
+        const job = holdTheJobUntilReleased();
+
+        container.resolve = async function<InstanceType>(
+            token: ServiceToken<InstanceType>,
+            store?: RequestScopedInstanceStore
+        ): Promise<InstanceType>
+        {
+            if ((token as unknown) === OwnJobExceptionHandler)
+            {
+                handlerBuiltFrom.storeWasDisposed = store?.isDisposed ?? null;
+            }
+
+            return await resolveContainer(token, store);
+        };
+
+        FixtureBehaviour.ownHandlerBehaves({ render: () => JobOutcome.drop() });
+
+        const result = await JobKernelHarness.kernelOver(container).runAttempt(
+            JobKernelHarness.attemptAt(fixtureTree.classKeyOf("SelfHandledJob"), { timeoutMs: SHORT_TIMEOUT_MS })
+        );
+
+        job.release();
+        await JobKernelHarness.unsettledWorkOf(result);
+
+        expect(result.outcome).toBe("dropped");
+        expect(handlerBuiltFrom.storeWasDisposed).toBe(false);
     });
 });

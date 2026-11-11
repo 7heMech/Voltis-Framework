@@ -1,6 +1,7 @@
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
 import { JobEnvelopeFactory } from "@voltis/modules/Queue/Internal/JobEnvelopeFactory";
@@ -316,6 +317,6 @@ export class ScheduleRunner
 
     private static describeFailure(failure: unknown): string
     {
-        return failure instanceof Error ? failure.message : String(failure);
+        return ThrownValueDescriber.messageOf(failure);
     }
 }

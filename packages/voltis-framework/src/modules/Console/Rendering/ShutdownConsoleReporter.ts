@@ -2,6 +2,7 @@ import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
 import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
 
@@ -98,7 +99,7 @@ export class ShutdownConsoleReporter implements ShutdownObserver
                 // ConsoleIo is the only reporting channel left; the drain
                 // keeps narrating through plain lines either way.
                 this.io.comment(
-                    `  Progress spinner unavailable — continuing with plain output. (${String(spinnerError)})`
+                    `  Progress spinner unavailable — continuing with plain output. (${ThrownValueDescriber.textOf(spinnerError)})`
                 );
             });
         }

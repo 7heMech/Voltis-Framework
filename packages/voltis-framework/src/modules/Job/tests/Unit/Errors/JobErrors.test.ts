@@ -151,6 +151,12 @@ const INVALID_CLASS_SENTENCES: readonly (readonly [InvalidJobClassReason, string
         "methods. Declare handle() on the class itself.",
     ],
     [
+        "framework-handle-parameters",
+        "it is one of the framework's own jobs, whose class the container does not scan, so no parameters can be " +
+        "injected into its handle(). Take its dependencies through its constructor, from the factory it is " +
+        "registered with, and declare handle() with no parameters.",
+    ],
+    [
         "not-a-framework-job",
         "it was queued as one of the framework's own jobs, and it is not registered as one. A framework module " +
         "registers each of its jobs with the framework job registry.",
@@ -395,6 +401,7 @@ describe("Job module errors", () =>
                 "unexported": true,
                 "unscanned": true,
                 "unreadable-handle-parameters": true,
+                "framework-handle-parameters": true,
                 "not-a-framework-job": true,
             };
             const everyRole: Record<QueuedClassRole, true> = { job: true, listener: true, event: true };

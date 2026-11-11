@@ -36,7 +36,10 @@ type EncodingWalk = {
  * the `datetime.iso.precision` setting.
  *
  * `decode()` takes parsed data, since a `jsonb` read arrives parsed, and
- * rebuilds the temporal values.
+ * rebuilds the temporal values. It refuses an own `__proto__` key and a
+ * `constructor.prototype` shape, as `encode()` does, since stored data
+ * comes from outside the process, so the plain objects it builds can never
+ * be given a prototype by the data.
  *
  * An event queued for a listener crosses the same boundary, through
  * `encodeOwnFields()` and `decodeFields()`, with its refusals naming the
@@ -278,7 +281,7 @@ export class JobPayloadCodec
 
     /**
      * The two shapes `PrototypeSafeJson` acts on: reading such a document
-     * back would strip them.
+     * back would strip them, and a merge of one could change a prototype.
      */
     private static hasDangerousKey(value: object): boolean
     {
@@ -330,8 +333,18 @@ export class JobPayloadCodec
             return JobPayloadCodec.decodeTagged(value, path, kind);
         }
 
+        // Stored data comes from outside the process, and `encode()` never
+        // writes these shapes, so data holding one was written by other
+        // code or edited by hand: it is refused, never rebuilt.
+        if (JobPayloadCodec.hasDangerousKey(value))
+        {
+            return JobPayloadCodec.refuse(path, "dangerous-key", kind);
+        }
+
         const decoded: Record<string, unknown> = {};
 
+        // No key here is `__proto__`, the one an assignment would treat
+        // as the prototype rather than as data, since it was refused above.
         for (const [key, element] of Object.entries(value))
         {
             decoded[key] = JobPayloadCodec.decodeValue(element, JobPayloadCodec.pathOfKey(path, key), kind);

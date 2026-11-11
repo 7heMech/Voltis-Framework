@@ -61,6 +61,10 @@ const NOT_DURATIONS: readonly (readonly [string, unknown])[] = [
     ["a number of milliseconds", 5_000],
     ["ISO 8601 text", "PT5M"],
     ["a plain object", {}],
+    // Regression: only hasCalendarUnits() was checked, so this reached
+    // toMilliseconds() and failed as a bare TypeError.
+    ["an object with hasCalendarUnits() and no toMilliseconds()", { hasCalendarUnits: () => false }],
+    ["an object with toMilliseconds() and no hasCalendarUnits()", { toMilliseconds: () => 1_000 }],
 ];
 
 /** Durations with a length a backoff cannot honour, each refused by the whole-milliseconds rule. */

@@ -150,6 +150,110 @@ describe("an attempt whose job throws, decided by the framework's default", () =
     });
 });
 
+describe("an attempt whose job throws a value no String() can convert", () =>
+{
+    /** Values JavaScript lets code throw, which `String()` throws on. */
+    function unconvertibleValues(): readonly (readonly [string, () => unknown])[]
+    {
+        return [
+            ["a prototype-less object", () => Object.create(null) as unknown],
+            ["an object whose toString() throws", () => ({
+                toString: function(): string
+                {
+                    throw new Error("toString() refused");
+                },
+            })],
+            ["a revoked proxy", () =>
+            {
+                const { proxy, revoke } = Proxy.revocable({}, {});
+
+                revoke();
+
+                return proxy;
+            }],
+            ["an Error whose message and stack getters throw", () =>
+            {
+                const error = new Error("unreadable");
+
+                for (const field of ["message", "stack"])
+                {
+                    Object.defineProperty(error, field, {
+                        get: function(): string
+                        {
+                            throw new Error(`${field} getter refused`);
+                        },
+                    });
+                }
+
+                return error;
+            }],
+        ];
+    }
+
+    test.each(unconvertibleValues())("ends as any failure does when it throws %s, and the kernel never rejects", async (_, thrownValue) =>
+    {
+        const thrown = thrownValue();
+
+        FixtureBehaviour.whenHandled(() =>
+        {
+            throw thrown;
+        });
+
+        // Regression: describing the failure called String() on it, so
+        // runAttempt() rejected, and a worker that reserved the job crashed,
+        // as every worker that reserved it after did.
+        const result = JobKernelHarness.requireOutcome(await runProbeJob({ attempt: 1, maxAttempts: 3 }), "retry");
+        const records = await recordsCapturedOnChannel(logTransport, "Queue");
+
+        expect(result.error).toBe(thrown);
+        expect(records.map((record) => record.levelName)).toEqual(["WARN"]);
+        expect(String(records[0]?.message)).toMatch(/could not be (read|described)/u);
+    });
+
+    test("passes a kernel handler mapped to Error by, since no class can be read off it, and the default decides", async () =>
+    {
+        let mappedHandlersBuilt = 0;
+
+        FixtureBehaviour.whenHandled(() =>
+        {
+            throw Object.create(null) as unknown;
+        });
+        FixtureBehaviour.mappedHandlerBehaves({
+            construct: () =>
+            {
+                mappedHandlersBuilt += 1;
+            },
+        });
+
+        const result = await runProbeJob({ attempt: 3, maxAttempts: 3 }, [{ exceptions: [Error], handler: MappedJobExceptionHandler }]);
+
+        expect(result.outcome).toBe("failed");
+        expect(mappedHandlersBuilt).toBe(0);
+    });
+
+    test.each(unconvertibleValues())("is reported by the job's own handler, through the base report(), when it throws %s", async (_, thrownValue) =>
+    {
+        const thrown = thrownValue();
+
+        FixtureBehaviour.whenHandled(() =>
+        {
+            throw thrown;
+        });
+        FixtureBehaviour.ownHandlerBehaves({ render: () => JobOutcome.drop() });
+
+        const result = await JobKernelHarness.kernelOver(fixtureTree.createContainer()).runAttempt(
+            JobKernelHarness.attemptAt(fixtureTree.classKeyOf("SelfHandledJob"))
+        );
+        const records = await recordsCapturedOnChannel(logTransport, "Queue");
+
+        // One entry, the handler's own report: had report() thrown, the
+        // crash entry would be here instead.
+        expect(result.outcome).toBe("dropped");
+        expect(records.map((record) => record.levelName)).toEqual(["ERROR"]);
+        expect(String(records[0]?.message)).toMatch(/could not be (read|described)/u);
+    });
+});
+
 describe("an attempt whose job throws, decided by a handler", () =>
 {
     test("a handler that drops the job ends the attempt as dropped, keeping the error, though attempts remain", async () =>
@@ -267,6 +371,63 @@ describe("an attempt stopped from outside", () =>
         expect(result.unsettledWork).toBeNull();
         expect(handleRan).toBe(false);
         expect(AttemptLedger.instancesMade).toBe(0);
+        expect(await recordsCapturedOnChannel(logTransport, "Queue")).toEqual([]);
+    });
+
+    test("before its work starts, with a class this process does not know, is interrupted, never a failed attempt that retries", async () =>
+    {
+        const outside = new AbortController();
+
+        outside.abort();
+
+        // Regression: preparation ran before the stop was read, so a class
+        // that could not be loaded made a stopped attempt a failed one,
+        // counting an attempt the job never ran.
+        const result = await JobKernelHarness.kernelOver(fixtureTree.createContainer(), { exceptionHandlers: [REPORT_FAILURE_MAPPING] }).runAttempt(
+            JobKernelHarness.attemptAt("modules/Reports/Application/Jobs/RenamedJob.ts#RenamedJob", { abortSignal: outside.signal })
+        );
+
+        expect(result.outcome).toBe("interrupted");
+        expect(await recordsCapturedOnChannel(logTransport, "Queue")).toEqual([]);
+    });
+
+    test("while its work is being prepared is interrupted, and the job is never built or run", async () =>
+    {
+        const container = fixtureTree.createContainer();
+        const outside = new AbortController();
+        let handleRan = false;
+
+        AttemptLedger.instancesMade = 0;
+        FixtureBehaviour.whenHandled(() =>
+        {
+            handleRan = true;
+        });
+
+        const pendingResult = JobKernelHarness.kernelOver(container).runAttempt(
+            JobKernelHarness.attemptAt(fixtureTree.classKeyOf("ProbeJob"), { abortSignal: outside.signal })
+        );
+
+        // The kernel loads the job's class asynchronously, so this stop
+        // lands while the work is being prepared, after the first check.
+        outside.abort();
+
+        const result = JobKernelHarness.requireOutcome(await pendingResult, "interrupted");
+
+        expect(result.unsettledWork).toBeNull();
+        expect(handleRan).toBe(false);
+        expect(AttemptLedger.instancesMade).toBe(0);
+    });
+
+    test("while its work is being prepared, whose class cannot be loaded, is interrupted rather than failed", async () =>
+    {
+        const outside = new AbortController();
+        const pendingResult = JobKernelHarness.kernelOver(fixtureTree.createContainer(), { exceptionHandlers: [REPORT_FAILURE_MAPPING] }).runAttempt(
+            JobKernelHarness.attemptAt("modules/Reports/Application/Jobs/RenamedJob.ts#RenamedJob", { abortSignal: outside.signal })
+        );
+
+        outside.abort();
+
+        expect((await pendingResult).outcome).toBe("interrupted");
         expect(await recordsCapturedOnChannel(logTransport, "Queue")).toEqual([]);
     });
 
