@@ -324,6 +324,23 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
             })));
         });
 
+        test("a job's attempt frame has no parent, so inside another request's async context it starts a request of its own, and a command it calls in-process belongs to the job", () => {
+            // The JOB frame's outermost position is what the Database
+            // module's routing reads to send a job's reads to the primary.
+            const requestFrame = createTestFrame(RequestScopeChannel.HTTP);
+            const attemptFrame = createTestFrame(RequestScopeChannel.JOB);
+            const commandFrame = createChildFrame(attemptFrame);
+
+            RequestScope.run(requestFrame, () => RequestScope.run(attemptFrame, () => RequestScope.run(commandFrame, () => {
+                const chain = RequestScope.liveFrameChain();
+
+                expect(chain.length).toBe(2);
+                expect(chain[0]).toBe(commandFrame);
+                expect(chain[1]).toBe(attemptFrame);
+                expect(RequestScope.outermostLiveFrame()?.channel).toBe(RequestScopeChannel.JOB);
+            })));
+        });
+
         test("a nested frame without a parent link shadows the outer frame and starts its own chain", () => {
             const outerFrame = createTestFrame();
             const unlinkedFrame = createTestFrame();

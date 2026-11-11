@@ -18,9 +18,9 @@ export class JobWorkerLostError extends JobError
 
     public readonly reason: WorkerLossReason;
 
-    public constructor(jobName: string, reason: WorkerLossReason)
+    public constructor(jobName: string, reason: WorkerLossReason, options?: { cause?: unknown })
     {
-        super(JobWorkerLostError.messageFor(jobName, reason));
+        super(JobWorkerLostError.messageFor(jobName, reason), options);
         this.name = "JobWorkerLostError";
         this.jobName = jobName;
         this.reason = reason;

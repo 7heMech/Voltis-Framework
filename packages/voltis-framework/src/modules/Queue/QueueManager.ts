@@ -126,6 +126,10 @@ export class QueueManager
         const [payload, options] = queueArguments as unknown as readonly [unknown?, QueueOptions?];
         const jobMetadata = this.requireQueueableJobClass(job);
 
+        // TODO(VOLT-760): remove once placementOf() matches classes by identity in
+        // development as it does in a build.
+        await this.requireKeyLoadsClass(job, jobMetadata, "job");
+
         this.requireOpenAndLiveScope(jobMetadata.className, "job");
 
         await this.queueNow(this.jobWorkOf("job", job, jobMetadata.classKey, jobMetadata.className, payload, options));
@@ -195,6 +199,13 @@ export class QueueManager
     public async pushListener(listenerClass: ListenerConstructor, event: DispatchableEvent): Promise<void>
     {
         const listenerMetadata = this.requirePlaced(listenerClass, "listener");
+        const eventClass = event.constructor as ServiceConstructor;
+        const eventMetadata = this.requirePlaced(eventClass, "event");
+
+        // TODO(VOLT-760): remove once placementOf() matches classes by identity in
+        // development as it does in a build.
+        await this.requireKeyLoadsClass(listenerClass, listenerMetadata, "listener");
+        await this.requireKeyLoadsClass(eventClass, eventMetadata, "event");
 
         this.requireOpenAndLiveScope(listenerMetadata.className, "listener");
 
@@ -444,6 +455,30 @@ export class QueueManager
     }
 
     /**
+     * Refuses a class whose key loads another class. In development
+     * `placementOf()` finds a class by its name, so a class the container
+     * never scanned, declared in `bootstrap/` or a test file say, that
+     * shares its name with exactly one scanned class is placed under that
+     * other class's key, and a worker would run the other class. Loading
+     * the key and comparing the class it gives with the one queued refuses
+     * that as unscanned, as a build does. In a build the key came from the
+     * class itself, so the two are always the same class there.
+     */
+    private async requireKeyLoadsClass(
+        constructor: ServiceConstructor,
+        metadata: ClassMetadata,
+        role: QueuedClassRole
+    ): Promise<void>
+    {
+        const loadedConstructor = await this.container.loadConstructorByClassKey(metadata.classKey);
+
+        if (loadedConstructor !== constructor)
+        {
+            throw new InvalidJobClassError(readConstructorName(constructor), "unscanned", role);
+        }
+    }
+
+    /**
      * An event as a queued listener's delivery carries it, checked by the
      * rules a job's payload follows.
      */
@@ -549,6 +584,14 @@ export class QueueManager
         {
             const work = this.checkingScheduledWork(moduleLabel, job, () =>
             {
+                // TODO(VOLT-760): in development this places the class by its
+                // name, so a job class declared outside modules/ and shared/
+                // that shares its name with one scanned job is scheduled under
+                // that job's key, and its runs run the scanned job. A push
+                // checks the key loads the class it was given
+                // (requireKeyLoadsClass()), but this hook is synchronous, so a
+                // schedule entry cannot, until placementOf() matches classes by
+                // identity in development as it does in a build.
                 const jobMetadata = this.requireQueueableJobClass(job);
 
                 return this.jobWorkOf("job", job as JobClass, jobMetadata.classKey, jobMetadata.className, payload, options);

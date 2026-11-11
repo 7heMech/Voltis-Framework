@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { Application } from "@voltis/modules/System/Application";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
+import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 /**
@@ -74,6 +76,43 @@ describe("LiveApp", () => {
             expect(await readFile(joinPath(composedRoot, "config/app.ts"), "utf-8")).toBe(
                 await readFile(joinPath(LIVE_APP_ROOT_PATH, "overrides/app-production.ts"), "utf-8")
             );
+        });
+    });
+
+    describe("composeFrom()", () => {
+        // A base of its own: one module's fixtures, in a directory the
+        // default composer does not read from.
+        const QUEUE_BASE_ROOT_PATH = fileURLToPath(new URL("../../../Queue/tests/fixtures/queue-live-app", import.meta.url));
+
+        test("composes another module's base, its generated config/database.ts headed with that base's name", async () => {
+            const composedRoot = await LiveApp.composeFrom(QueueLiveApp.BASE, GENERATED_CONFIG);
+            const generatedSource = await readFile(joinPath(composedRoot, "config/database.ts"), "utf-8");
+
+            expect(generatedSource.split("\n")[0]).toBe(
+                "// Composed over `queue-live-app` as `config/database.ts` (generated from the live harness coordinates)."
+            );
+            expect(await importedDatabaseConfig(composedRoot)).toEqual(GENERATED_CONFIG);
+            expect(await readFile(joinPath(composedRoot, "config/queue.ts"), "utf-8")).toBe(
+                await readFile(joinPath(QUEUE_BASE_ROOT_PATH, "config/queue.ts"), "utf-8")
+            );
+        });
+
+        test("composes each base from its own directory, so live-app's files never reach another base's app", async () => {
+            const queueRoot = await LiveApp.composeFrom(QueueLiveApp.BASE, null);
+            const databaseRoot = await LiveApp.compose(null);
+
+            expect(existsSync(joinPath(queueRoot, "modules/Probe/Application/Jobs/NoteJob.ts"))).toBe(true);
+            expect(existsSync(joinPath(queueRoot, "modules/Probe/Interface/Commands/DatabaseProbeCommand.ts"))).toBe(false);
+            expect(existsSync(joinPath(databaseRoot, "modules/Probe/Interface/Commands/DatabaseProbeCommand.ts"))).toBe(true);
+            expect(existsSync(joinPath(databaseRoot, "modules/Probe/Application/Jobs/NoteJob.ts"))).toBe(false);
+        });
+
+        test("names an override's path under the base it is given, and under live-app without one", () => {
+            expect(LiveApp.overridePath("config/app.ts", QueueLiveApp.BASE)).toBe(joinPath(QUEUE_BASE_ROOT_PATH, "overrides", "config/app.ts"));
+            expect(LiveApp.overridePath("config/app.ts")).toBe(joinPath(LIVE_APP_ROOT_PATH, "overrides", "config/app.ts"));
+            expect(LiveApp.overridesAtTheirPaths(["config/app.ts"], QueueLiveApp.BASE)).toEqual({
+                "config/app.ts": { copyFrom: joinPath(QUEUE_BASE_ROOT_PATH, "overrides", "config/app.ts") },
+            });
         });
     });
 

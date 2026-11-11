@@ -2,11 +2,26 @@ import { afterEach } from "bun:test";
 import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
-/** The signals the shutdown feature tests deliver to a spawned app. */
+/** The signals a test delivers to a spawned app. */
 export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGKILL";
+
+/**
+ * What `start()` waits for before it resolves:
+ *
+ * - `http-server`: the framework's "HTTP server started on <host>:<port>"
+ *   line, which also gives `baseUrl` the port the OS assigned.
+ * - `output`: `fragment` in the app's stdout, such as a command's own line
+ *   or a log line saying a worker is taking jobs.
+ * - `spawned`: nothing; `start()` resolves once the process is spawned, for
+ *   an app the test expects to fail, or one whose exit is all it asserts.
+ */
+export type SubprocessReadiness =
+    | { readonly kind: "http-server" }
+    | { readonly kind: "output"; readonly fragment: string }
+    | { readonly kind: "spawned" };
 
 /**
  * How a spawned app's process ended. Both halves matter: `exitCode` is the
@@ -20,20 +35,34 @@ export type SubprocessExit = {
 };
 
 export type SubprocessAppOptions = {
-    /** Extra environment for the child, layered over the inherited env. */
+    /** Extra environment for the child, layered over the minimal environment it inherits. */
     readonly env?: Readonly<Record<string, string>>;
-    /** How long the readiness line may take to appear before `start()` fails. */
+
+    /**
+     * The arguments after `main.ts`, as a command line gives them: none (the
+     * default) serves the app, and `["queue:work", "--queue=documents"]`
+     * runs that command.
+     */
+    readonly arguments?: readonly string[];
+
+    /** What `start()` waits for; the HTTP server line by default. */
+    readonly readiness?: SubprocessReadiness;
+
+    /** How long the readiness may take to appear before `start()` fails. */
     readonly readyTimeoutMs?: number;
 };
 
 /**
- * A feature-test application running in its own OS process.
+ * A fixture application running in its own OS process, shared by every tier
+ * that needs one: the feature tier's signal and server-control suites, and
+ * the queue's worker and supervisor suites.
  *
- * The in-process {@link FeatureApp} cannot reach process-level behaviour —
- * signal delivery, exit codes, and the diagnostics the framework writes
- * straight to stderr moments before `process.exit`. This harness spawns a
- * fixture's own `main.ts` instead and drives it exactly as an operator (or an
- * orchestrator) would: real signals in, real exit code out.
+ * An app booted in-process cannot reach process-level behaviour — signal
+ * delivery, exit codes, and the diagnostics the framework writes straight to
+ * stderr moments before `process.exit`. This harness spawns a fixture's own
+ * `main.ts` instead, with the command line a test gives it, and drives it
+ * exactly as an operator (or an orchestrator) would: real signals in, real
+ * exit code out.
  *
  * Two deliberate choices shape it:
  *
@@ -63,6 +92,8 @@ export class SubprocessApp
     // After a SIGKILL nothing legitimate is slow — only pipe draining
     // remains, so the teardown wait is far tighter.
     private static readonly TERMINATE_WAIT_TIMEOUT_MS: number = 5_000;
+
+    private static readonly DEFAULT_READINESS: SubprocessReadiness = { kind: "http-server" };
 
     // The framework's own startup line, which also carries the OS-assigned
     // port the fixture bound (its configured `app.port` is 0). Anchored to
@@ -95,12 +126,12 @@ export class SubprocessApp
 
     /**
      * Spawn the app at `applicationRoot` — the absolute path a
-     * `FeatureFixtureComposer.compose(...)` call returns — and resolve once
-     * it is genuinely serving, detected by the framework's own "HTTP server
-     * started on <host>:<port>" line, which also carries the OS-assigned
-     * port. A child that never reaches that line fails loud with everything
-     * it wrote, so a broken app surfaces as a readable error rather than a
-     * mystery timeout.
+     * `FixtureComposer.compose(...)` call returns — and resolve once its
+     * readiness is seen: by default the framework's own
+     * "HTTP server started on <host>:<port>" line, which also carries the
+     * OS-assigned port. A child that never becomes ready fails loud with
+     * everything it wrote, so a broken app surfaces as a readable error
+     * rather than a mystery timeout.
      */
     public static async start(applicationRoot: string, options: SubprocessAppOptions = {}): Promise<SubprocessApp>
     {
@@ -111,12 +142,12 @@ export class SubprocessApp
         {
             throw new Error(
                 `SubprocessApp.start() needs an absolute application root, got "${applicationRoot}". ` +
-                `Compose one with FeatureFixtureComposer.compose(...).`
+                `Compose one with FixtureComposer.compose(...).`
             );
         }
 
         const childProcess = Bun.spawn({
-            cmd: ["bun", "main.ts"],
+            cmd: ["bun", "main.ts", ...(options.arguments ?? [])],
             cwd: applicationRoot,
             env: { ...SubprocessApp.minimalSpawnEnvironment(), ...(options.env ?? {}) },
             stdin: "ignore",
@@ -132,19 +163,35 @@ export class SubprocessApp
         // must still be torn down by the afterEach rather than orphaned.
         SubprocessApp.activeSubprocessApps.add(subprocessApp);
 
-        await subprocessApp.awaitServerReady(options.readyTimeoutMs ?? SubprocessApp.DEFAULT_READY_TIMEOUT_MS);
+        await subprocessApp.awaitReadiness(
+            options.readiness ?? SubprocessApp.DEFAULT_READINESS,
+            options.readyTimeoutMs ?? SubprocessApp.DEFAULT_READY_TIMEOUT_MS
+        );
 
         return subprocessApp;
     }
 
+    /**
+     * The address the app serves on, known only when `start()` waited for
+     * the HTTP server line.
+     */
     public get baseUrl(): string
     {
         if (this.servedBaseUrl === null)
         {
-            throw new Error("This SubprocessApp is not serving yet — SubprocessApp.start() resolves once it is.");
+            throw new Error(
+                "This SubprocessApp has no address: only an app started with the http-server readiness " +
+                "(the default) reports the port it bound."
+            );
         }
 
         return this.servedBaseUrl;
+    }
+
+    /** The spawned process's id, for a test that signals it alone or checks whether it is still running. */
+    public get pid(): number
+    {
+        return this.childProcess.pid;
     }
 
     /** Everything the app has written to stdout so far (INFO and below). */
@@ -277,17 +324,18 @@ export class SubprocessApp
      * block. Call once at the top of the block — a leaked child process must
      * never survive its test.
      *
-     * Composed fixture roots are removed here too, strictly after this
-     * hook's own children are terminated: a subprocess-only suite
-     * deliberately skips `FeatureTestHarness.installIsolation()` — nothing
-     * boots in-process — so this teardown is its only cleanup hook.
+     * Composed fixture roots are removed here too, every composer's, strictly
+     * after this hook's own children are terminated: a subprocess-only suite
+     * boots nothing in-process, so it installs no other cleanup hook (the
+     * feature tier's `FeatureTestHarness.installIsolation()`, say), and this
+     * teardown is its only one.
      *
-     * In a suite that ALSO installs `installIsolation()`, registration
-     * order is load-bearing: Bun runs afterEach hooks in registration
-     * order, and the isolation hook sweeps composed roots — so install
-     * THIS hook first, or a still-serving child has the root removed from
-     * under it before the SIGKILL arrives. Root removal is idempotent, so
-     * the isolation hook running afterwards never double-removes.
+     * In a suite that ALSO installs a hook that removes composed roots,
+     * registration order is load-bearing: Bun runs afterEach hooks in
+     * registration order, so install THIS hook first, or a still-serving
+     * child has the root removed from under it before the SIGKILL arrives.
+     * Root removal is idempotent, so the other hook running afterwards never
+     * double-removes.
      */
     public static installTeardown(): void
     {
@@ -298,7 +346,7 @@ export class SubprocessApp
             }
             finally
             {
-                await FeatureFixtureComposer.removeAll();
+                await FixtureComposer.removeAll();
             }
         });
     }
@@ -364,6 +412,30 @@ export class SubprocessApp
         }
     }
 
+    private async awaitReadiness(readiness: SubprocessReadiness, readyTimeoutMs: number): Promise<void>
+    {
+        switch (readiness.kind)
+        {
+            case "http-server":
+                await this.awaitServerReady(readyTimeoutMs);
+                return;
+
+            case "output":
+                await this.awaitOutputReady(readiness.fragment, readyTimeoutMs);
+                return;
+
+            case "spawned":
+                return;
+
+            default:
+            {
+                const unhandledReadiness: never = readiness;
+
+                throw new Error(`SubprocessApp has no readiness '${JSON.stringify(unhandledReadiness)}'.`);
+            }
+        }
+    }
+
     private async awaitServerReady(readyTimeoutMs: number): Promise<void>
     {
         const deadline = performance.now() + readyTimeoutMs;
@@ -387,6 +459,30 @@ export class SubprocessApp
         }
 
         throw new Error(this.describeStartFailure("never reported a bound HTTP server", readyTimeoutMs));
+    }
+
+    private async awaitOutputReady(fragment: string, readyTimeoutMs: number): Promise<void>
+    {
+        const deadline = performance.now() + readyTimeoutMs;
+
+        while (performance.now() < deadline)
+        {
+            if (this.capturedStandardOutput.includes(fragment))
+            {
+                return;
+            }
+
+            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            {
+                throw new Error(
+                    this.describeStartFailure(`exited before it wrote ${JSON.stringify(fragment)}`, readyTimeoutMs)
+                );
+            }
+
+            await Bun.sleep(SubprocessApp.READY_POLL_INTERVAL_MS);
+        }
+
+        throw new Error(this.describeStartFailure(`never wrote ${JSON.stringify(fragment)}`, readyTimeoutMs));
     }
 
     private describeStartFailure(reason: string, readyTimeoutMs: number): string

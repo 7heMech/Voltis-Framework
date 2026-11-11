@@ -15,6 +15,7 @@ import {
 } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 
 /**
  * Ensure a default Logger is published to the global slot, idempotently.
@@ -148,6 +149,35 @@ export async function warningsCapturedBy(transport: CapturingTransport): Promise
 export async function errorsCapturedBy(transport: CapturingTransport): Promise<readonly CapturedLogEntry[]>
 {
     return await capturedAtLevel(transport, LogLevel.ERROR);
+}
+
+/**
+ * Gives the global logger a request id processor, as the
+ * `logging.processors.requestId` setting does by default in a booted
+ * app, so `log().runWithRequestId()` scopes a request id and every
+ * record logged inside it carries that id as `extra.requestId`. The
+ * capturing logger has none until this is called. Returns the processor.
+ */
+export function enableRequestIdsOnTestLogger(): RequestIdProcessor
+{
+    const processor = new RequestIdProcessor();
+
+    getGlobalLogger().setRequestIdProcessor(processor).setProcessors([processor]);
+
+    return processor;
+}
+
+/**
+ * Every record `transport` has captured on the channel named
+ * `channelName`, at any level, once the logger flushes, in the order
+ * they were logged: for a suite that pins how many entries a channel
+ * wrote, at which levels, and what each carries.
+ */
+export async function recordsCapturedOnChannel(transport: CapturingTransport, channelName: string): Promise<readonly LogRecord[]>
+{
+    await flushTestLogger();
+
+    return transport.records().filter((record) => record.channel === channelName);
 }
 
 async function capturedAtLevel(transport: CapturingTransport, level: LogLevel): Promise<readonly CapturedLogEntry[]>

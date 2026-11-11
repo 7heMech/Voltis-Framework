@@ -16,9 +16,9 @@ export class JobTimedOutError extends JobError
 
     public readonly timeoutMs: number;
 
-    public constructor(jobName: string, timeoutMs: number)
+    public constructor(jobName: string, timeoutMs: number, options?: { cause?: unknown })
     {
-        super(`Job '${jobName}' passed its timeout of ${timeoutMs}ms.`);
+        super(`Job '${jobName}' passed its timeout of ${timeoutMs}ms.`, options);
         this.name = "JobTimedOutError";
         this.jobName = jobName;
         this.timeoutMs = timeoutMs;

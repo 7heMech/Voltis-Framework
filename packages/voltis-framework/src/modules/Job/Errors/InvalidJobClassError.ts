@@ -20,9 +20,9 @@ export class InvalidJobClassError extends JobError
     /** The part the class was to play: a job, a queued listener, or an event queued for one. */
     public readonly role: QueuedClassRole;
 
-    public constructor(className: string, reason: InvalidJobClassReason, role: QueuedClassRole)
+    public constructor(className: string, reason: InvalidJobClassReason, role: QueuedClassRole, options?: { cause?: unknown })
     {
-        super(InvalidJobClassError.composeMessage(className, reason, role));
+        super(InvalidJobClassError.composeMessage(className, reason, role), options);
         this.name = "InvalidJobClassError";
         this.className = className;
         this.reason = reason;

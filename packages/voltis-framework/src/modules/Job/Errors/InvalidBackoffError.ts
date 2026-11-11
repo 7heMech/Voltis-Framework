@@ -10,9 +10,9 @@ export class InvalidBackoffError extends JobError
 
     public override readonly code = "job-backoff-invalid" as const;
 
-    public constructor(detail: string)
+    public constructor(detail: string, options?: { cause?: unknown })
     {
-        super(`Invalid backoff: ${detail}`);
+        super(`Invalid backoff: ${detail}`, options);
         this.name = "InvalidBackoffError";
     }
 }

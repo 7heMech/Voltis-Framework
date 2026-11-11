@@ -18,9 +18,11 @@ import { join } from "node:path";
  *
  * Scope: the classes that execute a USER's statement. The module's
  * own plumbing — the boot probe, the adapter's ping and session
- * reset, the driver's `search_path` establishment — runs frameless
- * and unannotated by design: those statements have no route, command
- * or request to name, and annotating them would put a comment on
+ * reset, the driver's `search_path` establishment, and a
+ * `StandaloneConnection`, which a queue worker's lease thread renews
+ * its job's lease through, outside the pools — runs frameless and
+ * unannotated by design: those statements have no route, command,
+ * job or request to name, and annotating them would put a comment on
  * traffic nobody traces. They are outside the scan's scope, not
  * exempted from it, which is why the scan names its files rather than
  * sweeping the module and carrying a list of exceptions.

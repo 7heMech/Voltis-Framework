@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 
@@ -15,7 +16,7 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
  * file.
  */
 
-const LIVE_TESTS_DIRECTORY = fileURLToPath(new URL("../../../Database/tests/Live/", import.meta.url));
+const MODULES_DIRECTORY = fileURLToPath(new URL("../../../", import.meta.url));
 const HARNESS_CONSTRUCTION = /new LiveDatabaseHarness\(\{ fileTag: "([^"]*)"/g;
 
 function captureFailure(work: () => unknown): Error
@@ -35,6 +36,22 @@ function captureFailure(work: () => unknown): Error
     }
 
     throw new Error("expected the call to throw, but it returned");
+}
+
+/**
+ * Every module's live files, by their path from the modules directory: the
+ * Database module's and the Queue module's tiers share `voltis_test`, and a
+ * file's schema is named by its tag alone, so a tag must be unique across
+ * every tier, not only within one.
+ */
+function liveTestFiles(): readonly string[]
+{
+    return readdirSync(MODULES_DIRECTORY)
+        .map((moduleName) => joinPath(moduleName, "tests", "Live"))
+        .filter((liveDirectory) => existsSync(joinPath(MODULES_DIRECTORY, liveDirectory)))
+        .flatMap((liveDirectory) => readdirSync(joinPath(MODULES_DIRECTORY, liveDirectory))
+            .filter((fileName) => fileName.endsWith(".test.ts"))
+            .map((fileName) => joinPath(liveDirectory, fileName)));
 }
 
 describe("LiveDatabaseHarness — the wrong-database guard", () => {
@@ -173,18 +190,19 @@ describe("LiveDatabaseHarness — lifecycle without a start", () => {
     });
 });
 
-describe("the live tier's file tags", () => {
-    test("every live file builds its harness with a tag, and no two harnesses in the tier share one", () => {
-        const liveFiles = readdirSync(LIVE_TESTS_DIRECTORY).filter((fileName) => fileName.endsWith(".test.ts"));
-        const tagsByFile = liveFiles.map((fileName) => ({
-            fileName: fileName,
-            tags: [...readFileSync(`${LIVE_TESTS_DIRECTORY}${fileName}`, "utf-8").matchAll(HARNESS_CONSTRUCTION)].map((match) => match[1]),
+describe("the live tiers' file tags", () => {
+    test("every live file in every module builds its harness with a tag, and no two harnesses across the tiers share one", () => {
+        const liveFiles = liveTestFiles();
+        const tagsByFile = liveFiles.map((filePath) => ({
+            filePath: filePath,
+            tags: [...readFileSync(joinPath(MODULES_DIRECTORY, filePath), "utf-8").matchAll(HARNESS_CONSTRUCTION)].map((match) => match[1]),
         }));
         const everyTag = tagsByFile.flatMap((file) => file.tags);
 
-        // Anti-vacuous: the scan reaches the tier and finds its harnesses.
-        expect(liveFiles.length).toBeGreaterThan(20);
-        expect(tagsByFile.filter((file) => file.tags.length === 0).map((file) => file.fileName)).toEqual([]);
+        // Anti-vacuous: the scan reaches both tiers and finds their harnesses.
+        expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Database", "tests", "Live"))).length).toBeGreaterThan(20);
+        expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Queue", "tests", "Live"))).length).toBeGreaterThan(0);
+        expect(tagsByFile.filter((file) => file.tags.length === 0).map((file) => file.filePath)).toEqual([]);
         expect(everyTag.filter((tag, position) => everyTag.indexOf(tag) !== position)).toEqual([]);
     });
 });

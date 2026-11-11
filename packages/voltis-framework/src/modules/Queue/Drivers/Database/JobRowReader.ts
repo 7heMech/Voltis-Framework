@@ -116,10 +116,12 @@ export class JobRowReader
     }
 
     /**
-     * A `runOnce` job is judged by whether it started, which its attempts
-     * cannot say: a worker lost before the start never ran it.
+     * What a worker does with a job it just reserved. A `runOnce` job is
+     * judged by whether it started, which its attempts cannot say: a worker
+     * lost before the start never ran it. The rule belongs to no one store,
+     * so any driver that reserves jobs answers with it.
      */
-    private static dispositionOf(envelope: QueuedJobEnvelope, wasReclaimed: boolean, hasStarted: boolean): JobDisposition
+    public static dispositionOf(envelope: QueuedJobEnvelope, wasReclaimed: boolean, hasStarted: boolean): JobDisposition
     {
         if (envelope.runOnce)
         {

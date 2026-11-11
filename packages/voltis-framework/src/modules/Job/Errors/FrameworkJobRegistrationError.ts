@@ -26,11 +26,12 @@ export class FrameworkJobRegistrationError extends JobError
 
     public readonly reason: FrameworkJobRegistrationReason;
 
-    public constructor(jobName: string, reason: FrameworkJobRegistrationReason)
+    public constructor(jobName: string, reason: FrameworkJobRegistrationReason, options?: { cause?: unknown })
     {
         super(
             `The framework job '${jobName}' cannot be registered: ${FrameworkJobRegistrationError.describe(reason)} ` +
-            FrameworkJobRegistrationError.REPORT_REQUEST
+            FrameworkJobRegistrationError.REPORT_REQUEST,
+            options
         );
         this.name = "FrameworkJobRegistrationError";
         this.jobName = jobName;

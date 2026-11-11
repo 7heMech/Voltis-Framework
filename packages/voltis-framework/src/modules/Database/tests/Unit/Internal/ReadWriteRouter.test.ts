@@ -4,8 +4,11 @@ import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
 function containerWithRequestState(): ServiceContainer
@@ -55,6 +58,22 @@ function createBarrier(): Barrier
     const reached = new Promise<void>((resolve) => { reach = (): void => resolve(); });
 
     return { reached, reach };
+}
+
+/**
+ * A frame of `channel`, as its kernel opens one, over a store of its own.
+ * The router reads a frame's channel and store, never its context, so the
+ * channel context is an empty object. `parentFrame` links it into the
+ * request of the frame it is opened in, as an in-process command's is.
+ */
+function frameOf(channel: RequestScopeChannel, parentFrame: RequestScopeFrame | null = null): RequestScopeFrame
+{
+    return {
+        requestScopedInstanceStore: new RequestScopedInstanceStore(),
+        channel: channel,
+        channelContext: {},
+        parentFrame: parentFrame,
+    };
 }
 
 describe("ReadWriteRouter", () => {
@@ -248,6 +267,192 @@ describe("ReadWriteRouter", () => {
                 const requestState = await container.resolve(DatabaseRequestState, frameStore);
                 expect(requestState.hasStickyWrite("primary")).toBe(false);
             }, { store: frameStore });
+        });
+    });
+
+    describe("a job's attempt reads from the write side from its start", () => {
+        // A job is usually queued because of a write, and a replica may
+        // not have caught up with it by the time a worker runs the job,
+        // so a request whose outermost live frame is a JOB frame takes
+        // the sticky rung on every connection, with no write of its own.
+
+        test("a read in a job's attempt goes to the write side though the attempt has written nothing, and sets no flag", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+
+            await RequestScope.run(attemptFrame, async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
+
+                // The rung is the frame's channel, never a recorded write.
+                const requestState = await container.resolve(DatabaseRequestState, attemptFrame.requestScopedInstanceStore);
+                expect(requestState.hasStickyWrite("primary")).toBe(false);
+            });
+        });
+
+        test("the rung holds on every connection, not only one the attempt has written to", async () => {
+            const container = containerWithRequestState();
+            const ordersRouter = buildRouter(container, { connectionName: "orders" });
+            const reportsRouter = buildRouter(container, { connectionName: "reports" });
+
+            await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            {
+                expect(await ordersRouter.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
+                expect(await reportsRouter.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
+            });
+        });
+
+        test("an explicit read pin still wins: a pinned read in a job's attempt goes to the replica", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+
+            await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, ConnectionSide.Read)).toBe(ConnectionSide.Read);
+            });
+        });
+
+        test("sticky: false opts the connection out: a job's reads go to the replica, before a write and after one", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container, { isStickyEnabled: false });
+
+            await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
+
+                await router.resolveSideForOperation(ConnectionSide.Write, null);
+
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
+            });
+        });
+
+        test("a write in a job's attempt still flags the attempt's state, as any write does", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+
+            await RequestScope.run(attemptFrame, async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Write, null)).toBe(ConnectionSide.Write);
+
+                const requestState = await container.resolve(DatabaseRequestState, attemptFrame.requestScopedInstanceStore);
+                expect(requestState.hasStickyWrite("primary")).toBe(true);
+            });
+        });
+
+        test.each([
+            ["an HTTP request", RequestScopeChannel.HTTP],
+            ["a console command", RequestScopeChannel.CONSOLE],
+            ["out-of-band work", RequestScopeChannel.OUT_OF_BAND],
+            ["a test frame", RequestScopeChannel.TEST],
+        ])("a read in %s that has written nothing goes to the replica: only a job's attempt takes the rung unflagged", async (_label, channel) => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+
+            await RequestScope.run(frameOf(channel), async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
+            });
+        });
+
+        test("a command a job's attempt calls in-process belongs to the job's request, so its reads go to the write side too", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+            const commandFrame = frameOf(RequestScopeChannel.CONSOLE, attemptFrame);
+
+            await RequestScope.run(attemptFrame, async () => await RequestScope.run(commandFrame, async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
+            }));
+        });
+
+        test("a job's attempt opened inside an HTTP request's async context, with no parent link, starts a request of its own and takes the rung though the request has written nothing", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+
+            await RequestScope.run(frameOf(RequestScopeChannel.HTTP), async () => await RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Write);
+            }));
+        });
+
+        test("a JOB frame opened inside an HTTP request, as part of it, is not the request's outermost frame, so the request's reads stay on the replica", async () => {
+            // The rung reads the OUTERMOST live frame, never the current one:
+            // a frame linked to an HTTP request belongs to that request.
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+            const requestFrame = frameOf(RequestScopeChannel.HTTP);
+            const nestedJobFrame = frameOf(RequestScopeChannel.JOB, requestFrame);
+
+            await RequestScope.run(requestFrame, async () => await RequestScope.run(nestedJobFrame, async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
+            }));
+        });
+
+        test("work that outlives its attempt's scope no longer takes the rung: with no live frame, its reads go to the replica", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+
+            attemptFrame.requestScopedInstanceStore.dispose({ outcome: "failed", reason: "timed-out" });
+
+            await RequestScope.run(attemptFrame, async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
+            });
+        });
+
+        test("a command still running after the attempt that called it ended reads from the replica: its live chain stops at the ended attempt", async () => {
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+            const attemptFrame = frameOf(RequestScopeChannel.JOB);
+            const commandFrame = frameOf(RequestScopeChannel.CONSOLE, attemptFrame);
+
+            attemptFrame.requestScopedInstanceStore.dispose({ outcome: "completed" });
+
+            await RequestScope.run(commandFrame, async () =>
+            {
+                expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
+            });
+        });
+
+        test("a job's attempt running beside an HTTP request leaves the request's reads on the replica", async () => {
+            // The router is process-wide: the rung must come from each
+            // read's own async context, never from anything the router
+            // keeps between calls.
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+
+            const attemptRead = createBarrier();
+            const requestReadFinished = createBarrier();
+
+            const attempt = RequestScope.run(frameOf(RequestScopeChannel.JOB), async () =>
+            {
+                const firstRead = await router.resolveSideForOperation(ConnectionSide.Read, null);
+                attemptRead.reach();
+
+                await requestReadFinished.reached;
+
+                return [firstRead, await router.resolveSideForOperation(ConnectionSide.Read, null)];
+            });
+
+            const request = RequestScope.run(frameOf(RequestScopeChannel.HTTP), async () =>
+            {
+                await attemptRead.reached;
+
+                const readSide = await router.resolveSideForOperation(ConnectionSide.Read, null);
+                requestReadFinished.reach();
+
+                return readSide;
+            });
+
+            const [attemptReads, requestReadSide] = await Promise.all([attempt, request]);
+
+            expect(attemptReads).toEqual([ConnectionSide.Write, ConnectionSide.Write]);
+            expect(requestReadSide).toBe(ConnectionSide.Read);
         });
     });
 

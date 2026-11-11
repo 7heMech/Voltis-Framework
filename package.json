@@ -27,6 +27,8 @@
         "test:database": "cd packages/voltis-framework && bun test ./src/modules/Database/tests",
         "test:database:live": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true bun test ./src/modules/Database/tests/Live",
         "test:database:live:keep": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test ./src/modules/Database/tests/Live",
+        "test:queue:live": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true bun test ./src/modules/Queue/tests/Live",
+        "test:queue:live:keep": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test ./src/modules/Queue/tests/Live",
         "test:domain": "cd packages/voltis-framework && bun test ./src/modules/Domain/tests",
         "test:application": "cd packages/voltis-framework && bun test ./src/modules/Application/tests",
         "test:events": "cd packages/voltis-framework && bun test ./src/modules/Events/tests",

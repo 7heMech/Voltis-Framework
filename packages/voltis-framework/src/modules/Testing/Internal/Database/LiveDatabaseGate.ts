@@ -1,15 +1,17 @@
 /**
- * Opt-in gates for the LIVE database test tier — the cases under
- * `Database/tests/Live/` that talk to a real PostgreSQL server (the
- * suite-owned `voltis_test` database) instead of the fake driver.
+ * Opt-in gates for the LIVE database test tiers — the cases under
+ * `Database/tests/Live/` and `Queue/tests/Live/` that talk to a real
+ * PostgreSQL server (the suite-owned `voltis_test` database) instead of
+ * the fake driver.
  *
- * The live tier is deliberately OUTSIDE the default suites: it is not
- * part of `test:all`, it never rides the `VOLTIS_TEST_SLOW` gate, and
- * it does not run in CI (a CI Postgres service is a recorded
- * follow-up). It runs when a developer opens the gate explicitly:
+ * The live tiers are deliberately OUTSIDE the default suites: they are
+ * not part of `test:all`, they never ride the `VOLTIS_TEST_SLOW` gate,
+ * and they do not run in CI (a CI Postgres service is a recorded
+ * follow-up). They run when a developer opens the gate explicitly:
  *
  *     bun run test:database:live         # gate open, cleanup on
  *     bun run test:database:live:keep    # gate open, leftovers kept
+ *     bun run test:queue:live            # the Queue module's tier, the same gate
  *
  * `keepLiveDatabaseState()` reads the keep flag: when true, the
  * harness skips its end-of-run cleanup so the schema each file used

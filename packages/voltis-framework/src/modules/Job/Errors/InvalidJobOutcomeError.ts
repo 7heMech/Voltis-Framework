@@ -12,9 +12,9 @@ export class InvalidJobOutcomeError extends JobError
 
     public override readonly code = "job-outcome-invalid" as const;
 
-    public constructor(detail: string)
+    public constructor(detail: string, options?: { cause?: unknown })
     {
-        super(`Invalid job outcome: ${detail}`);
+        super(`Invalid job outcome: ${detail}`, options);
         this.name = "InvalidJobOutcomeError";
     }
 }

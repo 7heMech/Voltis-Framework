@@ -12,11 +12,23 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
 import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /**
- * The live tier's whole application: the Database module's `live-app`
- * fixture composed into a temp root, with a `config/database.ts`
- * generated from the configuration a case builds out of the harness's
- * coordinates, then booted in-process and, when the case needs a
- * socket, served on the fixture's ephemeral port.
+ * A committed fixture app a live case composes over: the directory that
+ * holds it, and its folder's name there. Each module's live tier owns its
+ * own, such as the Database module's `live-app` and the Queue module's
+ * `queue-live-app`.
+ */
+export type LiveAppBase = {
+    readonly fixturesRootPath: string;
+    readonly fixtureName: string;
+};
+
+/**
+ * The live tier's whole application: a committed fixture app (the
+ * Database module's `live-app` unless a case names another base)
+ * composed into a temp root, with a `config/database.ts` generated from
+ * the configuration a case builds out of the harness's coordinates,
+ * then booted in-process and, when the case needs a socket, served on
+ * the fixture's ephemeral port.
  *
  *     const composedRoot = await LiveApp.compose({
  *         default: "primary",
@@ -38,16 +50,14 @@ export class LiveApp
 {
     public static readonly displayName: string = "LiveApp";
 
-    private static readonly FIXTURES_ROOT_PATH: string = fileURLToPath(
-        new URL("../../../Database/tests/fixtures", import.meta.url)
-    );
+    /** The Database module's `live-app`, the base `compose()` uses. */
+    public static readonly DATABASE_BASE: LiveAppBase = {
+        fixturesRootPath: fileURLToPath(new URL("../../../Database/tests/fixtures", import.meta.url)),
+        fixtureName: "live-app",
+    };
 
-    private static readonly BASE_FIXTURE_NAME: string = "live-app";
-
-    private static readonly composer: FixtureComposer = new FixtureComposer({
-        fixturesRootPath: LiveApp.FIXTURES_ROOT_PATH,
-        temporaryDirectoryPrefix: "voltis-database-live-app-",
-    });
+    /** One composer per directory of fixtures, made the first time a base there is composed. */
+    private static readonly composersByFixturesRoot = new Map<string, FixtureComposer>();
 
     private static readonly applicationsAwaitingTeardown = new Set<Application>();
 
@@ -59,30 +69,45 @@ export class LiveApp
      */
     public static compose(databaseConfig: DatabaseConfigShape | null, overrides: FixtureOverrides = {}): Promise<string>
     {
-        return LiveApp.composer.compose(LiveApp.BASE_FIXTURE_NAME, {
+        return LiveApp.composeFrom(LiveApp.DATABASE_BASE, databaseConfig, overrides);
+    }
+
+    /**
+     * Composes `base` as `compose()` composes `live-app`: its
+     * `config/database.ts` generated from `databaseConfig`, or kept for
+     * `null`, then the scenario's own overrides.
+     */
+    public static composeFrom(
+        base: LiveAppBase,
+        databaseConfig: DatabaseConfigShape | null,
+        overrides: FixtureOverrides = {}
+    ): Promise<string>
+    {
+        return LiveApp.composerFor(base).compose(base.fixtureName, {
             ...(databaseConfig === null
                 ? {}
-                : { "config/database.ts": { inlineSource: LiveApp.databaseConfigSource(databaseConfig) } }),
+                : { "config/database.ts": { inlineSource: LiveApp.databaseConfigSource(base, databaseConfig) } }),
             ...overrides,
         });
     }
 
-    /** Absolute path of a committed override file: `live-app/overrides/<relativePath>`. */
-    public static overridePath(relativePath: string): string
+    /** Absolute path of a committed override file: `<base>/overrides/<relativePath>`, `live-app`'s by default. */
+    public static overridePath(relativePath: string, base: LiveAppBase = LiveApp.DATABASE_BASE): string
     {
-        return joinPath(LiveApp.FIXTURES_ROOT_PATH, LiveApp.BASE_FIXTURE_NAME, "overrides", relativePath);
+        return joinPath(base.fixturesRootPath, base.fixtureName, "overrides", relativePath);
     }
 
     /**
-     * Overrides that copy each committed file under `live-app/overrides/`
-     * to the same path in the composed app — how a module committed
-     * there, tree and all, is composed in.
+     * Overrides that copy each committed file under the base's
+     * `overrides/` (`live-app`'s by default) to the same path in the
+     * composed app — how a module committed there, tree and all, is
+     * composed in.
      */
-    public static overridesAtTheirPaths(relativePaths: readonly string[]): FixtureOverrides
+    public static overridesAtTheirPaths(relativePaths: readonly string[], base: LiveAppBase = LiveApp.DATABASE_BASE): FixtureOverrides
     {
         return Object.fromEntries(relativePaths.map((relativePath) => [
             relativePath,
-            { copyFrom: LiveApp.overridePath(relativePath) },
+            { copyFrom: LiveApp.overridePath(relativePath, base) },
         ]));
     }
 
@@ -203,9 +228,28 @@ export class LiveApp
         });
     }
 
-    private static databaseConfigSource(databaseConfig: DatabaseConfigShape): string
+    private static composerFor(base: LiveAppBase): FixtureComposer
     {
-        return "// Composed over `live-app` as `config/database.ts` (generated from the live harness coordinates).\n"
+        const existingComposer = LiveApp.composersByFixturesRoot.get(base.fixturesRootPath);
+
+        if (existingComposer !== undefined)
+        {
+            return existingComposer;
+        }
+
+        const composer = new FixtureComposer({
+            fixturesRootPath: base.fixturesRootPath,
+            temporaryDirectoryPrefix: `voltis-${base.fixtureName}-`,
+        });
+
+        LiveApp.composersByFixturesRoot.set(base.fixturesRootPath, composer);
+
+        return composer;
+    }
+
+    private static databaseConfigSource(base: LiveAppBase, databaseConfig: DatabaseConfigShape): string
+    {
+        return `// Composed over \`${base.fixtureName}\` as \`config/database.ts\` (generated from the live harness coordinates).\n`
             + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
             + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
     }

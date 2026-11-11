@@ -18,7 +18,7 @@ import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
-import { SubprocessApp } from "../Support/SubprocessApp";
+import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 // The two full serve round-trips (start → ready → live traffic → stop)
 // each pay a fixture compose plus a real detached child boot and land

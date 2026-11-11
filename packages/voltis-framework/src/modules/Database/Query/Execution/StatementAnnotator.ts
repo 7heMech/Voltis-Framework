@@ -51,8 +51,10 @@ type StatementOrigin = {
  * `voltis%3A<version>` once encoded, so a server log line names the
  * exact build that issued the statement; the version is the package's,
  * read the way the console kernel reads it — always; `route` (the
- * matched route's name) inside an HTTP frame,
- * `command` inside a console frame — read by narrowing the frame's
+ * matched route's name) inside an HTTP frame, `command` inside a
+ * console frame and `job` (the job's name) inside a job attempt's
+ * frame, from the current frame, so a command a job calls in-process
+ * annotates as the command — each read by narrowing the frame's
  * channel string, never `instanceof` (class identity diverges across
  * bundle copies); `request_id` from the logger's ambient request id.
  * A key whose source is absent is omitted: frameless work carries the
