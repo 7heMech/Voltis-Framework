@@ -190,7 +190,7 @@ export class InMemoryQueueDriver implements WorkableQueueDriver
     {
         this.enter("claimStart");
 
-        const held = this.heldBy(lease);
+        const held = this.liveLeaseHeldBy(lease);
 
         if (held === null || held.hasStarted)
         {
@@ -206,7 +206,7 @@ export class InMemoryQueueDriver implements WorkableQueueDriver
     {
         this.enter("renewLease");
 
-        const held = this.heldBy(lease);
+        const held = this.liveLeaseHeldBy(lease);
 
         if (held === null)
         {
@@ -320,10 +320,11 @@ export class InMemoryQueueDriver implements WorkableQueueDriver
         this.enter("pushForScheduledRun");
 
         const lastRunDueAt = this.lastRunDueAtByTask.get(claim.taskKey);
+        const isRecordStale = lastRunDueAt !== undefined && lastRunDueAt.isAfter(claim.staleRecordAfter);
 
         // As the database driver's upsert: only a run later than the last
-        // one queued is claimed.
-        if (lastRunDueAt !== undefined && lastRunDueAt.isBefore(claim.dueAt) === false)
+        // one queued is claimed, unless the record is stale.
+        if (lastRunDueAt !== undefined && lastRunDueAt.isBefore(claim.dueAt) === false && isRecordStale === false)
         {
             return "already-queued";
         }
@@ -331,7 +332,7 @@ export class InMemoryQueueDriver implements WorkableQueueDriver
         this.lastRunDueAtByTask.set(claim.taskKey, claim.dueAt);
         this.store(envelope);
 
-        return "queued";
+        return isRecordStale ? "queued-over-later-record" : "queued";
     }
 
     /** The jobs waiting or held, oldest first. */
@@ -486,6 +487,15 @@ export class InMemoryQueueDriver implements WorkableQueueDriver
         return this.storedJobs.find((stored) =>
             stored.envelope.id === lease.jobId && stored.reservedBy === lease.workerId
         ) ?? null;
+    }
+
+    /** The job `lease` holds while its lease is live, as `claimStart()` and `renewLease()` require. */
+    private liveLeaseHeldBy(lease: JobLease): StoredJob | null
+    {
+        const held = this.heldBy(lease);
+        const now = Clock.now();
+
+        return held !== null && held.reservedUntil !== null && held.reservedUntil.isAfter(now) ? held : null;
     }
 
     /** Removes the job `lease` holds, and answers it, or `null` when the lease holds none. */

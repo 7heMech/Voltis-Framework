@@ -13,4 +13,14 @@ export type ScheduledRunClaim = {
 
     /** When the run was due: the time it was scheduled for, never when it is queued. */
     readonly dueAt: Instant;
+
+    /**
+     * A record naming a run due after this is stale: the claiming worker's
+     * clock plus `ScheduleRunner.STALE_RECORD_MARGIN_MS`. A worker whose
+     * clock runs ahead, or a hand edit, can leave such a record, and every
+     * claim would otherwise lose to it until the clock caught up, stopping
+     * the entry's runs with nothing logged. `pushForScheduledRun()` replaces
+     * a stale record; `beginSchedule()` does not read this.
+     */
+    readonly staleRecordAfter: Instant;
 };

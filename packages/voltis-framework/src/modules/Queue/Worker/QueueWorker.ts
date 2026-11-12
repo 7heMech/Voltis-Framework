@@ -598,8 +598,8 @@ export class QueueWorker
         }
 
         this.channel().warn(
-            `Job '${logContext.job}' was not started: its start could not be claimed, so another worker holds it or ` +
-            "the claim could not be recorded.",
+            `Job '${logContext.job}' was not started: its start could not be claimed, because its lease had lapsed or ` +
+            "another worker holds it, or because the claim could not be recorded.",
             logContext
         );
 
@@ -750,7 +750,8 @@ export class QueueWorker
         if (abortCause === "lease-lost")
         {
             this.channel().warn(
-                `Job '${logContext.job}' was stopped: its lease was lost, so another worker may run it.`,
+                `Job '${logContext.job}' was stopped: its lease had lapsed or another worker holds it, so another ` +
+                "worker may run it.",
                 logContext
             );
 

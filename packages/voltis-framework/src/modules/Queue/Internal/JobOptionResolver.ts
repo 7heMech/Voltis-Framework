@@ -36,10 +36,14 @@ type OptionOrigin = "call" | "class";
  * here, naming it, rather than quietly overruled.
  *
  * A wait must end by the latest time the queue can store, 13 September
- * 275760, the latest an `Instant` holds, judged from now: the delay, and the longest wait the backoff
- * gives before the job's last retry, counted from the end of the delay. A
- * wait past it could never be stored, so the job could never run, or never
- * be retried.
+ * 275760, the latest an `Instant` holds, judged from now: the delay, and the
+ * longest wait the backoff gives before the job's last retry, counted from
+ * the end of the delay. A wait past it could never be stored, so the job
+ * could never run, or never be retried. When the backoff's wait fits on its
+ * own but not after the delay, the refusal names the delay, since the delay
+ * is what leaves no room for the retries, whichever of the call, the class
+ * or the config gave the backoff. It names the backoff only when the
+ * backoff's wait alone, counted from now, would end past that time.
  */
 export class JobOptionResolver
 {
@@ -49,6 +53,24 @@ export class JobOptionResolver
     public static readonly DELAY_PAST_STORABLE_TIME: string =
         "is so long that it would end after 13 September 275760, the latest time the queue can store, so the " +
         "job could never run.";
+
+    /**
+     * Why a delay is refused when it ends in time, but leaves no room for the
+     * wait the job's backoff gives before its last retry.
+     */
+    public static readonly DELAY_LEAVES_NO_ROOM_FOR_RETRIES: string =
+        "is so long that the job's retries could not be stored: counted from the end of the delay, the wait its " +
+        "backoff gives before its last retry would end after 13 September 275760, the latest time the queue can " +
+        "store. Shorten the delay, or give the job fewer attempts or a shorter backoff.";
+
+    /**
+     * Why a backoff is refused when its wait before the last retry, counted
+     * from now, would end past the latest time the queue can store.
+     */
+    public static readonly BACKOFF_PAST_STORABLE_TIME: string =
+        "waits so long before the job's last retry that the wait would end after 13 September 275760, the latest " +
+        "time the queue can store, even with no delay. A backoff the call and the class do not declare is the one in " +
+        "queue.jobs.backoff.";
 
     /**
      * Begins a refusal of a value the class declares, as opposed to one the
@@ -199,7 +221,9 @@ export class JobOptionResolver
     /**
      * A backoff only grows, so the wait before the last retry, after
      * attempt `maxAttempts - 1`, is the longest it gives. A job of one
-     * attempt is never retried, so its backoff is not judged.
+     * attempt is never retried, so its backoff is not judged. A retry wait
+     * that fits from now but not from the end of the delay is the delay's
+     * doing, so it is the delay that is refused.
      */
     private static requireWaitsStorable(
         subject: RefusalSubject,
@@ -212,7 +236,12 @@ export class JobOptionResolver
 
         if (QueueValueDomain.endsByLatestStorableTime(nowMs, delayMs) === false)
         {
-            throw new QueueOptionInvalidError(subject.className, subject.kind, "delay", JobOptionResolver.DELAY_PAST_STORABLE_TIME);
+            throw new QueueOptionInvalidError(
+                subject.className,
+                subject.kind,
+                "delay",
+                JobOptionResolver.DELAY_PAST_STORABLE_TIME
+            );
         }
 
         if (maxAttempts < 2)
@@ -222,17 +251,27 @@ export class JobOptionResolver
 
         const longestRetryWaitMs = backoff.delayForAttempt(maxAttempts - 1).toMilliseconds();
 
-        if (QueueValueDomain.endsByLatestStorableTime(nowMs + delayMs, longestRetryWaitMs) === false)
+        if (QueueValueDomain.endsByLatestStorableTime(nowMs + delayMs, longestRetryWaitMs))
+        {
+            return;
+        }
+
+        if (QueueValueDomain.endsByLatestStorableTime(nowMs, longestRetryWaitMs) === false)
         {
             throw new QueueOptionInvalidError(
                 subject.className,
                 subject.kind,
                 "backoff",
-                "waits so long before the job's last retry that, counted from the end of its delay, the wait would " +
-                "end after 13 September 275760, the latest time the queue can store. A backoff the call and the class " +
-                "do not declare is the one in queue.jobs.backoff."
+                JobOptionResolver.BACKOFF_PAST_STORABLE_TIME
             );
         }
+
+        throw new QueueOptionInvalidError(
+            subject.className,
+            subject.kind,
+            "delay",
+            JobOptionResolver.DELAY_LEAVES_NO_ROOM_FOR_RETRIES
+        );
     }
 
     private static requireNoContradictionOfRunOnce(

@@ -8,6 +8,7 @@ import { Duration } from "@voltis/modules/DateTime/Duration";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
@@ -596,6 +597,52 @@ describe("duplicate-entry: the same job, payload, connection, frequency and zone
         });
 
         expect(refusal.reason).toBe("duplicate-entry");
+    });
+
+    test("an expression written otherwise that comes due at the same times is the same entry, refused naming both ways it was written", () =>
+    {
+        const refusal = refusalAtCloseAfter((schedule) =>
+        {
+            schedule.job(SendInvoiceJob, INVOICE).weeklyOn(Weekday.Monday, "09:00");
+            schedule.job(SendInvoiceJob, INVOICE).cron("0 9 * * MON");
+        });
+
+        expect(refusal.reason).toBe("duplicate-entry");
+        expect(refusal.message).toBe(
+            `${BILLING_MODULE} declared a schedule the queue refuses: the entry of SendInvoiceJob with the frequency ` +
+            "'0 9 * * MON' in Europe/London comes due at the same times as its entry with the frequency '0 9 * * 1', " +
+            `declared by ${BILLING_MODULE} on the connection 'sync' with the same payload. The two are one entry ` +
+            "written two ways, so declare it once."
+        );
+    });
+
+    test.each([
+        ["dailyAt() and a cron listing every weekday", (schedule: Schedule) => schedule.job(RebuildLedgerJob).cron("0 9 * * 0-6")],
+        ["dailyAt() and a cron with leading zeros", (schedule: Schedule) => schedule.job(RebuildLedgerJob).cron("00 09 * * *")],
+        ["dailyAt() and a cron listing every day of the month", (schedule: Schedule) => schedule.job(RebuildLedgerJob).cron("0 9 1-31 * *")],
+    ] as const)("%s are the same entry", (_label, declareSecond) =>
+    {
+        const refusal = refusalAtCloseAfter((schedule) =>
+        {
+            schedule.job(RebuildLedgerJob).dailyAt("09:00");
+            declareSecond(schedule);
+        });
+
+        expect(refusal.reason).toBe("duplicate-entry");
+        expect(refusal.message).toContain("comes due at the same times as its entry with the frequency '0 9 * * *'");
+    });
+
+    test("a cron of Mondays and one of every date or Mondays look alike but are two entries, and both are kept", () =>
+    {
+        const { schedule, registration } = billingSchedule();
+
+        // With both day fields used, a day is due when either matches, so
+        // the second comes due every day.
+        schedule.job(RebuildLedgerJob).cron("0 9 * * 1");
+        schedule.job(RebuildLedgerJob).cron("0 9 1-31 * 1");
+        registration.window.close();
+
+        expect(registration.manager.scheduleEntriesFor("sync").map((entry) => entry.occurrences.expression)).toEqual(["0 9 * * 1", "0 9 1-31 * 1"]);
     });
 
     test("dailyAt(\"00:00\") and daily() are the same entry", () =>

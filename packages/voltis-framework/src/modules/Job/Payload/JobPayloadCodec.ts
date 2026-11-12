@@ -41,6 +41,13 @@ type EncodingWalk = {
  * comes from outside the process, so the plain objects it builds can never
  * be given a prototype by the data.
  *
+ * Every object `decode()` builds has its keys in sorted order, by code
+ * unit, at every depth, so a job and a queued listener read their data in
+ * one order whichever driver carried it: a `jsonb` column reorders keys,
+ * shortest first, while the sync driver keeps them as written. Keys that
+ * read as array indexes, such as `"2"` and `"10"`, still come first, in
+ * numeric order, since a JavaScript object always orders them so.
+ *
  * An event queued for a listener crosses the same boundary, through
  * `encodeOwnFields()` and `decodeFields()`, with its refusals naming the
  * event rather than a payload.
@@ -342,10 +349,13 @@ export class JobPayloadCodec
         }
 
         const decoded: Record<string, unknown> = {};
+        const entriesInKeyOrder = Object.entries(value).toSorted(([firstKey], [secondKey]) =>
+            (firstKey < secondKey ? -1 : firstKey > secondKey ? 1 : 0)
+        );
 
         // No key here is `__proto__`, the one an assignment would treat
         // as the prototype rather than as data, since it was refused above.
-        for (const [key, element] of Object.entries(value))
+        for (const [key, element] of entriesInKeyOrder)
         {
             decoded[key] = JobPayloadCodec.decodeValue(element, JobPayloadCodec.pathOfKey(path, key), kind);
         }

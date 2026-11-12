@@ -1,5 +1,7 @@
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
 import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
+import type { QueueTableKey } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
@@ -28,7 +30,7 @@ export class QueueConfigValidator
      */
     private static readonly MAXIMUM_TABLE_NAME_BYTES: number = 63 - QueueSchemaSql.LONGEST_INDEX_SUFFIX_BYTES;
 
-    private static readonly TABLE_KEYS: readonly string[] = ["jobs", "failed", "finished", "schedules"];
+    private static readonly TABLE_KEYS: readonly QueueTableKey[] = ["jobs", "failed", "finished", "schedules"];
 
     public static validate(queueConfig: QueueConfigShape): void
     {
@@ -51,6 +53,64 @@ export class QueueConfigValidator
         for (const [connectionName, entry] of Object.entries(queueConfig.connections))
         {
             QueueConfigValidator.validateConnectionEntry(entry, `queue.connections.${connectionName}`);
+        }
+
+        QueueConfigValidator.validateTableOwnership(queueConfig);
+    }
+
+    /**
+     * Every table a database queue connection keeps is its own: no two of
+     * its tables share a name, and no two queue connections on one database
+     * connection share a table, whether a name is configured or the queue's
+     * own. Two queue connections over one table would each prune it, and
+     * each one's workers would take the other's jobs while naming their own
+     * connection to them. Tables are compared by the name of the database
+     * connection they are on, so two names in `config/database.ts` for one
+     * database are not seen to be the same.
+     */
+    private static validateTableOwnership(queueConfig: QueueConfigShape): void
+    {
+        const tableOwners = new Map<string, { readonly queueConnectionName: string; readonly tableKey: QueueTableKey }>();
+
+        for (const [queueConnectionName, entry] of Object.entries(queueConfig.connections))
+        {
+            if (entry.driver !== "database")
+            {
+                continue;
+            }
+
+            const resolvedNames = QueueTables.resolveNames(entry.tables);
+
+            for (const tableKey of QueueConfigValidator.TABLE_KEYS)
+            {
+                const tableName = resolvedNames[tableKey];
+                const ownershipKey = JSON.stringify([entry.connection, tableName]);
+                const owner = tableOwners.get(ownershipKey);
+
+                if (owner === undefined)
+                {
+                    tableOwners.set(ownershipKey, { queueConnectionName: queueConnectionName, tableKey: tableKey });
+
+                    continue;
+                }
+
+                const isNameConfigured = entry.tables !== undefined && Object.hasOwn(entry.tables, tableKey);
+                const leftOutNote = isNameConfigured
+                    ? ""
+                    : " The setting is left out, so it takes the queue's own name for the table.";
+                const problem = owner.queueConnectionName === queueConnectionName
+                    ? `names the table '${tableName}', which is already its ${owner.tableKey} table: each of the queue's ` +
+                        "tables needs a table of its own."
+                    : `names the table '${tableName}' on database connection '${entry.connection}', which queue connection ` +
+                        `'${owner.queueConnectionName}' already uses as its ${owner.tableKey} table. Two queue connections ` +
+                        "over one table would each prune it, and each one's workers would take the other's jobs: give this " +
+                        "connection tables of its own, or remove one of the two.";
+
+                throw new QueueConfigInvalidError(
+                    `queue.connections.${queueConnectionName}.tables.${tableKey}`,
+                    `${problem}${leftOutNote}`
+                );
+            }
         }
     }
 
@@ -98,7 +158,7 @@ export class QueueConfigValidator
 
         for (const [tableKey, tableName] of Object.entries(tables as Record<string, unknown>))
         {
-            if (QueueConfigValidator.TABLE_KEYS.includes(tableKey) === false)
+            if (QueueConfigValidator.isTableKey(tableKey) === false)
             {
                 throw new QueueConfigInvalidError(
                     `${tablesKeyPath}.${tableKey}`,
@@ -115,6 +175,11 @@ export class QueueConfigValidator
                 );
             }
         }
+    }
+
+    private static isTableKey(tableKey: string): tableKey is QueueTableKey
+    {
+        return (QueueConfigValidator.TABLE_KEYS as readonly string[]).includes(tableKey);
     }
 
     private static isTableName(tableName: unknown): boolean

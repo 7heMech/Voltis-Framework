@@ -452,7 +452,7 @@ describe("FrameworkJobs", () =>
             // The last prune any worker queued was at 07:00; every worker was
             // down through 08:00, 09:00 and 10:00, and they all start at 10:30.
             freezeClockAt(Instant.fromIso("2026-11-11T07:00:00.000Z"));
-            expect(await driver.beginSchedule({ taskKey: pruneEntry.taskKey, jobKey: PRUNE_JOB_KEY, dueAt: Clock.now() })).toBe("begun");
+            expect(await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({ taskKey: pruneEntry.taskKey, jobKey: PRUNE_JOB_KEY, dueAt: Clock.now() }))).toBe("begun");
             freezeClockAt(NOW);
 
             const runners = Array.from({ length: 8 }, (_, index) => new ScheduleRunner({

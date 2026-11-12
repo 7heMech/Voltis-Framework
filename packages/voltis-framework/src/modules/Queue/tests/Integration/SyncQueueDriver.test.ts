@@ -314,10 +314,21 @@ afterEach(() =>
 
 describe("SyncQueueDriver: the payload a job reads is the payload a worker would read", () =>
 {
+    test("a payload's keys come back sorted, nested ones too, as a worker decoding a jsonb row gives them", async () =>
+    {
+        const manager = syncQueueOver();
+        const observedRuns = recordEveryRun();
+
+        await manager.push(RecordingJob, { zebra: 1, apple: { mango: "m", banana: "b" }, kiwi: [{ yew: true, ash: false }], b: 2 });
+
+        expect(JSON.stringify(payloadOf(onlyRunOf(observedRuns))))
+            .toBe('{"apple":{"banana":"b","mango":"m"},"b":2,"kiwi":[{"ash":false,"yew":true}],"zebra":1}');
+    });
+
     test("-0 comes back as 0, as it does from a table, though the payload codec alone would keep it", async () =>
     {
         // The codec keeps -0, so the 0 the job reads comes from the JSON
-        // round trip the driver makes, as a worker's would through jsonb.
+        // round trip the driver makes, as a worker's would through its table.
         expect(Object.is(JobPayloadCodec.decode(JobPayloadCodec.encode(-0)), -0)).toBe(true);
 
         const manager = syncQueueOver();

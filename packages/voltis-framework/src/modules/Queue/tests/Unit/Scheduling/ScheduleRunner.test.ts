@@ -22,6 +22,7 @@ import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/module
 import { InMemoryQueueDriver } from "@voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
 import { RecordingScheduleTimers } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
 import type { RecordedScheduleTimer } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
+import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
 
 /**
@@ -696,7 +697,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
         const driver = new InMemoryQueueDriver();
         const daily = scheduleEntry("daily", "0 9 * * *");
 
-        await driver.beginSchedule({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-10-31T09:00:00.000Z") });
+        await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-10-31T09:00:00.000Z") }));
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
 
         expect(queuedLabels(driver)).toEqual(["daily"]);
@@ -719,7 +720,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
         const driver = new InMemoryQueueDriver();
         const daily = scheduleEntry("daily", "0 9 * * *");
 
-        await driver.beginSchedule({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-11-02T09:00:00.000Z") });
+        await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-11-02T09:00:00.000Z") }));
         freezeAt("2026-11-05T12:00:00.000Z");
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
 
@@ -732,7 +733,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
         const driver = new InMemoryQueueDriver();
         const daily = scheduleEntry("daily", "0 9 * * *");
 
-        await driver.beginSchedule({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-11-01T09:00:00.000Z") });
+        await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-11-01T09:00:00.000Z") }));
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
 
         expect(queuedLabels(driver)).toEqual([]);
@@ -755,5 +756,108 @@ describe("catching up at the start: a run missed while no worker ran is queued o
         );
         expect((warning?.context as { readonly reason: string }).reason).toBe("the store is unreachable");
         expect(timers.armed.map((timer) => timer.delayMs)).toEqual([30_000]);
+    });
+});
+
+describe("a record dated ahead of the clock: a worker whose clock ran fast, or a hand edit", () =>
+{
+    const STALE_RECORD_WARNING =
+        "A scheduled job's record named a run due more than 5 minutes after this worker's clock, which no worker " +
+        "whose clock is right could have queued, so the record was taken as stale, and this worker queued the job's " +
+        "most recent run in its place. A worker whose clock runs ahead leaves such a record, as does a hand edit of " +
+        "the record. If this warning repeats, the clocks of the machines running workers differ by more than 5 " +
+        "minutes, and each of those workers queues the job's runs: set their clocks right.";
+
+    /** Gives `entry` a record naming a run due at `iso`, as a worker whose clock read that time would leave. */
+    async function recordRunAt(driver: InMemoryQueueDriver, entry: ScheduleEntry, iso: string): Promise<void>
+    {
+        await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({
+            taskKey: entry.taskKey,
+            jobKey: entry.work.classKey,
+            dueAt: Instant.fromIso(iso),
+        }));
+    }
+
+    test("at the start, a record a year ahead is replaced: the most recent run is queued, the record moved back to it, and a warning logged", async () =>
+    {
+        const driver = new InMemoryQueueDriver();
+        const daily = scheduleEntry("daily", "0 9 * * *");
+
+        await recordRunAt(driver, daily, "2027-11-01T09:00:00.000Z");
+        await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
+
+        expect(queuedLabels(driver)).toEqual(["daily"]);
+        expect(lastRunOf(driver, daily)).toBe("2026-11-01T09:00:00.000Z");
+        expect((await queueRecordsAt(LogLevel.WARN)).map((record) => ({ message: record.message, context: record.context }))).toEqual([{
+            message: STALE_RECORD_WARNING,
+            context: {
+                worker: WORKER_ID,
+                job: "CompileReportJob",
+                schedule: "0 9 * * *",
+                timeZone: "UTC",
+                dueAt: "2026-11-01T09:00:00Z",
+            },
+        }]);
+        // The catch-up line is not logged as well: the warning says what happened.
+        expect((await queueRecordsAt(LogLevel.INFO)).map((record) => record.message)).toEqual(["The queue worker is running the schedule."]);
+    });
+
+    test("at a fire, a record ahead of the clock is replaced, the run queued once, and later runs claimed as usual", async () =>
+    {
+        const timers = new RecordingScheduleTimers();
+        const driver = new InMemoryQueueDriver();
+        const everyMinute = scheduleEntry("minutely", "* * * * *");
+
+        await runnerOver([everyMinute], driver, timers).start();
+        // A worker whose clock ran an hour fast claimed a run due at 10:00.
+        await driver.pushForScheduledRun(
+            TestJobEnvelopes.scheduledRunClaim({ taskKey: everyMinute.taskKey, jobKey: everyMinute.work.classKey, dueAt: Instant.fromIso("2026-11-02T10:00:00.000Z") }),
+            TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) })
+        );
+
+        await fireAt(timers.latest(), "2026-11-02T09:00:00.000Z");
+
+        expect(lastRunOf(driver, everyMinute)).toBe("2026-11-02T09:00:00.000Z");
+        expect((await queueRecordsAt(LogLevel.WARN)).map((record) => record.message)).toEqual([STALE_RECORD_WARNING]);
+
+        await fireAt(timers.latest(), "2026-11-02T09:01:00.000Z");
+
+        // The fast worker's own job, then this worker's two runs.
+        expect(queuedLabels(driver)).toEqual(["contract", "minutely", "minutely"]);
+        expect(lastRunOf(driver, everyMinute)).toBe("2026-11-02T09:01:00.000Z");
+        // The run that followed was an ordinary claim: one warning in all.
+        expect(await queueRecordsAt(LogLevel.WARN)).toHaveLength(1);
+    });
+
+    test("a record ahead by the margin exactly, or by less, still holds the claims: nothing is queued and nothing warned", async () =>
+    {
+        const daily = scheduleEntry("daily", "0 9 * * *");
+
+        for (const recordedRun of ["2026-11-02T09:04:30.000Z", "2026-11-02T09:00:00.000Z"])
+        {
+            const driver = new InMemoryQueueDriver();
+
+            // The clock reads 08:59:30, so 09:04:30 is ahead by the margin exactly.
+            await recordRunAt(driver, daily, recordedRun);
+            await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
+
+            expect(queuedLabels(driver)).toEqual([]);
+            expect(lastRunOf(driver, daily)).toBe(recordedRun);
+        }
+
+        expect(await queueRecordsAt(LogLevel.WARN)).toEqual([]);
+    });
+
+    test("a record one millisecond past the margin is stale", async () =>
+    {
+        const driver = new InMemoryQueueDriver();
+        const daily = scheduleEntry("daily", "0 9 * * *");
+
+        await recordRunAt(driver, daily, "2026-11-02T09:04:30.001Z");
+        await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
+
+        expect(queuedLabels(driver)).toEqual(["daily"]);
+        expect(lastRunOf(driver, daily)).toBe("2026-11-01T09:00:00.000Z");
+        expect(ScheduleRunner.STALE_RECORD_MARGIN_MS).toBe(300_000);
     });
 });

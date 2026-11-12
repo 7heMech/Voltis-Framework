@@ -298,6 +298,136 @@ describe("queue.connections.<name>.tables", () =>
     });
 });
 
+/** {@link fullConfig} with a second database queue connection beside `database`. */
+function configWithSecondConnection(secondConnection: Record<string, unknown>): Record<string, unknown>
+{
+    const config = fullConfig();
+
+    (config["connections"] as Record<string, unknown>)["urgent"] = { driver: "database", ...secondConnection };
+
+    return config;
+}
+
+const SHARED_TABLE_CONSEQUENCE =
+    "Two queue connections over one table would each prune it, and each one's workers would take the other's jobs: " +
+    "give this connection tables of its own, or remove one of the two.";
+
+const LEFT_OUT_NOTE = " The setting is left out, so it takes the queue's own name for the table.";
+
+describe("queue.connections — every table a database connection keeps is its own", () =>
+{
+    test("a second connection on the same database with no tables block is refused at its jobs table, saying it takes the queue's own name", () =>
+    {
+        expectRefusal(
+            configWithSecondConnection({ connection: "primary" }),
+            "queue.connections.urgent.tables.jobs",
+            "names the table 'jobs' on database connection 'primary', which queue connection 'database' already uses " +
+            `as its jobs table. ${SHARED_TABLE_CONSEQUENCE}${LEFT_OUT_NOTE}`
+        );
+    });
+
+    test("a jobs table named the same as another connection's is refused without the left-out note, since the name is configured", () =>
+    {
+        expectRefusal(
+            configWithSecondConnection({
+                connection: "primary",
+                tables: { jobs: "jobs", failed: "urgent_failed", finished: "urgent_finished", schedules: "urgent_schedules" },
+            }),
+            "queue.connections.urgent.tables.jobs",
+            "names the table 'jobs' on database connection 'primary', which queue connection 'database' already uses " +
+            `as its jobs table. ${SHARED_TABLE_CONSEQUENCE}`
+        );
+    });
+
+    test("sharing only the schedules table is refused at that table: two connections would each claim one entry's runs", () =>
+    {
+        expectRefusal(
+            configWithSecondConnection({
+                connection: "primary",
+                tables: { jobs: "urgent_jobs", failed: "urgent_failed", finished: "urgent_finished", schedules: "job_schedules" },
+            }),
+            "queue.connections.urgent.tables.schedules",
+            "names the table 'job_schedules' on database connection 'primary', which queue connection 'database' " +
+            `already uses as its schedules table. ${SHARED_TABLE_CONSEQUENCE}`
+        );
+    });
+
+    test("one connection's failed table named as another's jobs table is refused, naming the part it plays for the other", () =>
+    {
+        expectRefusal(
+            configWithSecondConnection({
+                connection: "primary",
+                tables: { jobs: "urgent_jobs", failed: "jobs", finished: "urgent_finished", schedules: "urgent_schedules" },
+            }),
+            "queue.connections.urgent.tables.failed",
+            "names the table 'jobs' on database connection 'primary', which queue connection 'database' already uses " +
+            `as its jobs table. ${SHARED_TABLE_CONSEQUENCE}`
+        );
+    });
+
+    test("the same table names on another database connection pass: they are other tables", () =>
+    {
+        expect(() => validate(configWithSecondConnection({ connection: "analytics" }))).not.toThrow();
+    });
+
+    test("tables of its own on the same database connection pass", () =>
+    {
+        expect(() => validate(configWithSecondConnection({
+            connection: "primary",
+            tables: { jobs: "urgent_jobs", failed: "urgent_failed", finished: "urgent_finished", schedules: "urgent_schedules" },
+        }))).not.toThrow();
+    });
+
+    test("names that differ only in case pass, since the queue quotes every table name and Postgres keeps quoted names as written", () =>
+    {
+        expect(() => validate(configWithSecondConnection({
+            connection: "primary",
+            tables: { jobs: "Jobs", failed: "Failed_Jobs", finished: "Finished_Jobs", schedules: "Job_Schedules" },
+        }))).not.toThrow();
+        expect(QueueSchemaSql.quoteIdentifier("Jobs")).toBe("\"Jobs\"");
+    });
+
+    test("within one connection, a failed table named as its own jobs table is refused at the failed table", () =>
+    {
+        expectRefusal(
+            configWith("connections.database.tables.failed", "jobs"),
+            "queue.connections.database.tables.failed",
+            "names the table 'jobs', which is already its jobs table: each of the queue's tables needs a table of its own."
+        );
+    });
+
+    test("within one connection, a configured name that is the queue's own name for another of its tables left out is refused", () =>
+    {
+        const config = configWith("connections.database.tables", { finished: "failed_jobs" });
+
+        expectRefusal(
+            config,
+            "queue.connections.database.tables.finished",
+            "names the table 'failed_jobs', which is already its failed table: each of the queue's tables needs a table " +
+            "of its own."
+        );
+    });
+
+    test("a left-out name that is another of the connection's configured names is refused with the left-out note", () =>
+    {
+        expectRefusal(
+            configWith("connections.database.tables", { jobs: "failed_jobs" }),
+            "queue.connections.database.tables.failed",
+            "names the table 'failed_jobs', which is already its jobs table: each of the queue's tables needs a table " +
+            `of its own.${LEFT_OUT_NOTE}`
+        );
+    });
+
+    test("two sync connections pass: a sync connection keeps no tables", () =>
+    {
+        const config = fullConfig();
+
+        (config["connections"] as Record<string, unknown>)["inline"] = { driver: "sync" };
+
+        expect(() => validate(config)).not.toThrow();
+    });
+});
+
 describe("queue.default", () =>
 {
     test.each([

@@ -145,10 +145,7 @@ function expectJobRefusal(refusal: QueueOptionInvalidError, option: string, prob
     expect(refusal.option).toBe(option);
 }
 
-const BACKOFF_PAST_STORABLE_TIME =
-    "waits so long before the job's last retry that, counted from the end of its delay, the wait would end after " +
-    "13 September 275760, the latest time the queue can store. A backoff the call and the class do not declare is " +
-    "the one in queue.jobs.backoff.";
+const BACKOFF_PAST_STORABLE_TIME = JobOptionResolver.BACKOFF_PAST_STORABLE_TIME;
 
 /**
  * One row per option: a value at each layer, each different from the
@@ -669,6 +666,15 @@ describe("waits — bounded by the latest time the queue can store, judged from 
         expectJobRefusal(refusal, "backoff", BACKOFF_PAST_STORABLE_TIME);
     });
 
+    test("the refusal of a backoff that could never be stored says so whatever the delay, and names queue.jobs.backoff", () =>
+    {
+        expect(BACKOFF_PAST_STORABLE_TIME).toBe(
+            "waits so long before the job's last retry that the wait would end after 13 September 275760, the latest " +
+            "time the queue can store, even with no delay. A backoff the call and the class do not declare is the one " +
+            "in queue.jobs.backoff."
+        );
+    });
+
     test("a job of one attempt is never retried, so the same backoff is not judged", () =>
     {
         const backoff = Backoff.fixed(Duration.ofMilliseconds(REMAINING_MS + 60_000));
@@ -716,7 +722,7 @@ describe("waits — bounded by the latest time the queue can store, judged from 
         expect(refusalOf(() => resolveJob({}, { maxAttempts: QueueValueDomain.MAXIMUM_ATTEMPTS, backoff: upToTheEdge })).option).toBe("backoff");
     });
 
-    test("a backoff that fits alone but not after the delay is refused as 'backoff', since the wait is counted from the end of the delay", () =>
+    test("a backoff that fits alone but not after the delay is refused as 'delay': the delay is what leaves no room for the retries", () =>
     {
         const delay = Duration.ofMilliseconds(REMAINING_MS - ONE_HOUR_MS);
         const twoHours = Backoff.fixed(Duration.ofHours(2));
@@ -726,16 +732,45 @@ describe("waits — bounded by the latest time the queue can store, judged from 
 
         const refusal = refusalOf(() => resolveJob({}, { maxAttempts: 2, delay: delay, backoff: twoHours }));
 
+        expectJobRefusal(refusal, "delay", JobOptionResolver.DELAY_LEAVES_NO_ROOM_FOR_RETRIES);
+    });
+
+    test("Regression: a delay ending exactly at the edge on a job that can be retried was refused as 'backoff', though only config/queue.ts named one", () =>
+    {
+        // Three attempts and the configured backoff, neither named by the
+        // call; the delay ends in time, and leaves no room for a retry.
+        const refusal = refusalOf(() => resolveJob({}, { delay: Duration.ofMilliseconds(REMAINING_MS) }));
+
+        expectJobRefusal(refusal, "delay", JobOptionResolver.DELAY_LEAVES_NO_ROOM_FOR_RETRIES);
+    });
+
+    test("the refusal of a delay that leaves no room says how to make room", () =>
+    {
+        expect(JobOptionResolver.DELAY_LEAVES_NO_ROOM_FOR_RETRIES).toBe(
+            "is so long that the job's retries could not be stored: counted from the end of the delay, the wait its " +
+            "backoff gives before its last retry would end after 13 September 275760, the latest time the queue can " +
+            "store. Shorten the delay, or give the job fewer attempts or a shorter backoff."
+        );
+    });
+
+    test("a backoff past the edge on its own is refused as 'backoff' after a delay too, since no delay could make room for it", () =>
+    {
+        const refusal = refusalOf(() => resolveJob({}, {
+            maxAttempts: 2,
+            delay: Duration.ofMinutes(5),
+            backoff: Backoff.fixed(Duration.ofMilliseconds(REMAINING_MS + 1)),
+        }));
+
         expectJobRefusal(refusal, "backoff", BACKOFF_PAST_STORABLE_TIME);
     });
 
-    test("after the delay, a backoff ending exactly at the edge is accepted and one a millisecond longer is refused", () =>
+    test("after the delay, a backoff ending exactly at the edge is accepted and one a millisecond longer is refused as 'delay'", () =>
     {
         const delay = Duration.ofMilliseconds(REMAINING_MS - ONE_HOUR_MS);
 
         expect(resolveJob({}, { maxAttempts: 2, delay: delay, backoff: Backoff.fixed(Duration.ofMilliseconds(ONE_HOUR_MS)) }).maxAttempts).toBe(2);
         expect(refusalOf(() => resolveJob({}, { maxAttempts: 2, delay: delay, backoff: Backoff.fixed(Duration.ofMilliseconds(ONE_HOUR_MS + 1)) })).option)
-            .toBe("backoff");
+            .toBe("delay");
     });
 
     test("a delay past the edge is refused as 'delay' before its backoff is judged", () =>

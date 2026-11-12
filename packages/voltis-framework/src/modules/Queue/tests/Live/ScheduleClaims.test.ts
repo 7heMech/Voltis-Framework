@@ -26,6 +26,7 @@ import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/module
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LiveQueueStore } from "@voltis/modules/Testing/Internal/Queue/LiveQueueStore";
 import { RecordingScheduleTimers } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
+import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * How one run of a schedule entry is queued exactly once on Postgres,
@@ -151,7 +152,7 @@ function entryOf(work: QueueableWork, expression: string, timeZone: string = "UT
 
 function claimOf(entry: ScheduleEntry, dueAt: Instant): ScheduledRunClaim
 {
-    return { taskKey: entry.taskKey, jobKey: entry.work.classKey, dueAt: dueAt };
+    return TestJobEnvelopes.scheduledRunClaim({ taskKey: entry.taskKey, jobKey: entry.work.classKey, dueAt: dueAt });
 }
 
 /** `count` drivers over the file's tables, as `count` workers of one connection hold them. */
@@ -398,6 +399,57 @@ describe("ScheduleClaims — one run raced by several workers' drivers", () =>
             JobEnvelopeFactory.envelopeFor(entry.work)
         )).toBe("queued");
         expect(await queuedJobIds()).toHaveLength(2);
+    });
+
+    liveTest("a record dated more than the margin ahead is stale: of eight workers claiming the run due now, one replaces it and queues its job", async () =>
+    {
+        const entry = entryOf(reportWork({ report: "ahead-of-time" }), "0 9 * * *");
+        const drivers = workerDrivers(RACING_WORKER_COUNT);
+
+        // A worker whose clock ran a week fast recorded a run due then.
+        expect(await drivers[0]!.beginSchedule(claimOf(entry, at("2026-11-09T09:00:00.000Z")))).toBe("begun");
+
+        const run = freezeClockAt("2026-11-02T09:00:00.000Z");
+        const envelopes = racingEnvelopes(entry, RACING_WORKER_COUNT);
+        const outcomes = await Promise.all(
+            drivers.map(async (driver, index) => await driver.pushForScheduledRun(claimOf(entry, run), envelopes[index]!))
+        );
+
+        expect(outcomes.filter((outcome) => outcome === "queued-over-later-record")).toHaveLength(1);
+        expect(outcomes.filter((outcome) => outcome === "already-queued")).toHaveLength(RACING_WORKER_COUNT - 1);
+        expect(await queuedJobIds()).toEqual([envelopes[outcomes.indexOf("queued-over-later-record")]!.id]);
+        expect(await recordedRunOf(entry)).toBe("2026-11-02T09:00:00.000Z");
+    });
+
+    liveTest("a record edited by hand to infinity is stale too, and replaced by the run due now", async () =>
+    {
+        const entry = entryOf(reportWork({ report: "edited-to-infinity" }), "0 9 * * *");
+        const driver = openedStore().driver;
+
+        expect(await driver.beginSchedule(claimOf(entry, at("2026-11-01T09:00:00.000Z")))).toBe("begun");
+        await harness.adminExecute(
+            `update ${openedStore().qualifiedName("schedules")} set last_run_due_at = 'infinity' where task = $1`,
+            [entry.taskKey]
+        );
+
+        const run = freezeClockAt("2026-11-02T09:00:00.000Z");
+
+        expect(await driver.pushForScheduledRun(claimOf(entry, run), JobEnvelopeFactory.envelopeFor(entry.work))).toBe("queued-over-later-record");
+        expect(await recordedRunOf(entry)).toBe("2026-11-02T09:00:00.000Z");
+        expect(await queuedJobIds()).toHaveLength(1);
+    });
+
+    liveTest("a record ahead by the margin or less still holds: no worker queues the run due now, and the record stands", async () =>
+    {
+        const entry = entryOf(reportWork({ report: "slightly-ahead" }), "* * * * *");
+        const driver = openedStore().driver;
+        const run = freezeClockAt("2026-11-02T09:00:00.000Z");
+        const atTheMargin = run.plus(Duration.ofMilliseconds(ScheduleRunner.STALE_RECORD_MARGIN_MS));
+
+        expect(await driver.beginSchedule(claimOf(entry, atTheMargin))).toBe("begun");
+        expect(await driver.pushForScheduledRun(claimOf(entry, run), JobEnvelopeFactory.envelopeFor(entry.work))).toBe("already-queued");
+        expect(await recordedRunOf(entry)).toBe(atTheMargin.toIso({ precision: "milliseconds" }));
+        expect(await queuedJobIds()).toEqual([]);
     });
 
     liveTest("a record begun for an entry already recorded is left as it is, a later run included", async () =>

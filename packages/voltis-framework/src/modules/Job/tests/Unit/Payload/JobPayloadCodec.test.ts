@@ -752,7 +752,7 @@ describe("JobPayloadCodec.decode() — what a worker reads back", () =>
         });
     });
 
-    test("decoded objects are plain, keyed as stored, and a constructor key that is data comes back as data", () =>
+    test("decoded objects are plain, keyed as stored though in sorted order, and a constructor key that is data comes back as data", () =>
     {
         const decoded = JobPayloadCodec.decode({ constructor: "Receipt", toString: "printed", hasOwnProperty: 3 }) as Record<string, unknown>;
 
@@ -764,7 +764,7 @@ describe("JobPayloadCodec.decode() — what a worker reads back", () =>
             enumerable: true,
             configurable: true,
         });
-        expect(Object.keys(decoded)).toEqual(["constructor", "toString", "hasOwnProperty"]);
+        expect(Object.keys(decoded)).toEqual(["constructor", "hasOwnProperty", "toString"]);
     });
 
     test("a tag this code does not know is refused, since a newer process may have queued it", () =>
@@ -818,8 +818,74 @@ describe("JobPayloadCodec.decode() — what a worker reads back", () =>
     });
 });
 
+describe("JobPayloadCodec.decode() — keys in one order, whichever driver carried the data", () =>
+{
+    /**
+     * Written in an order a jsonb column would change, since it puts the
+     * shortest keys first, and that sorting by code unit changes too:
+     * zebra, apple, kiwi, b at the top; banana before Mango, whose capital
+     * sorts first; yew before ash inside an array.
+     */
+    const WRITTEN = { zebra: 1, apple: { banana: "b", Mango: "m" }, kiwi: [{ yew: true, ash: false }], b: 2 };
+    const SORTED_TEXT = '{"apple":{"Mango":"m","banana":"b"},"b":2,"kiwi":[{"ash":false,"yew":true}],"zebra":1}';
+
+    /** The same document with its keys in the order jsonb stores them: shortest first, then by byte. */
+    const AS_JSONB_ORDERS_IT = { b: 2, kiwi: [{ ash: false, yew: true }], apple: { Mango: "m", banana: "b" }, zebra: 1 };
+
+    test("every object decode() builds has its keys sorted by code unit, at every depth and inside arrays", () =>
+    {
+        expect(JSON.stringify(JobPayloadCodec.decode(WRITTEN))).toBe(SORTED_TEXT);
+    });
+
+    test("a payload as the sync driver carries it and as a jsonb column hands it back decode to one order", () =>
+    {
+        expect(JSON.stringify(throughTheQueue(WRITTEN))).toBe(SORTED_TEXT);
+        expect(JSON.stringify(JobPayloadCodec.decode(AS_JSONB_ORDERS_IT))).toBe(SORTED_TEXT);
+    });
+
+    test("encode() keeps the order the keys were written in: only the read back sorts them", () =>
+    {
+        expect(JSON.stringify(JobPayloadCodec.encode(WRITTEN))).toBe(JSON.stringify(WRITTEN));
+    });
+
+    test("keys that read as array indexes come first, in numeric order, as a JavaScript object always orders them", () =>
+    {
+        const decoded = JobPayloadCodec.decode({ b: 1, "10": 2, a: 3, "2": 4, "02": 5 }) as Record<string, unknown>;
+
+        // "02" is not an index, so it sorts as text, before "a".
+        expect(Object.keys(decoded)).toEqual(["2", "10", "02", "a", "b"]);
+    });
+
+    test("keys outside ASCII sort by code unit too, an emoji's surrogate pair before a letter near the top of the basic plane", () =>
+    {
+        const decoded = JobPayloadCodec.decode({ "\u{1F642}": 1, "é": 2, z: 3, "Ａ": 4 }) as Record<string, unknown>;
+
+        expect(Object.keys(decoded)).toEqual(["z", "é", "\u{1F642}", "Ａ"]);
+    });
+
+    test("a temporal value inside a sorted object is still rebuilt, and an empty object stays empty", () =>
+    {
+        const instant = Instant.fromIso("2026-11-12T09:00:00.000Z");
+        const decoded = JobPayloadCodec.decode(JobPayloadCodec.encode({ zone: {}, at: instant })) as { readonly at: Instant; readonly zone: object };
+
+        expect(Object.keys(decoded)).toEqual(["at", "zone"]);
+        expect(decoded.at.equals(instant)).toBe(true);
+        expect(decoded.zone).toEqual({});
+    });
+});
+
 describe("JobPayloadCodec.encodeOwnFields() and decodeFields() — an event queued for a listener", () =>
 {
+    test("decodeFields() hands back an event's fields with their keys sorted, nested ones too, as decode() does", () =>
+    {
+        const event = new AccountOpenedEvent(7, { zeta: 1, alpha: 2 });
+        const carried: unknown = PrototypeSafeJson.parse(JSON.stringify(JobPayloadCodec.encodeOwnFields(event, "AccountOpenedEvent")));
+        const fields = JobPayloadCodec.decodeFields(carried, "AccountOpenedEvent") as Record<string, unknown>;
+
+        expect(Object.keys(fields)).toEqual(Object.keys(event).toSorted());
+        expect(Object.keys(fields["profile"] as object)).toEqual(["alpha", "zeta"]);
+    });
+
     test("an event's own fields are encoded as a plain object, its class aside, and a getter on its prototype is not one of them", () =>
     {
         const event = new AccountOpenedEvent(7, { plan: "pro", seats: [1, 2] });

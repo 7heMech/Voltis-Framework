@@ -163,7 +163,7 @@ describe("InMemoryQueueDriver", () =>
         test("lastRunDueAt() answers null for an entry with no record, and the latest run claimed for one with a record", async () =>
         {
             const driver = new InMemoryQueueDriver();
-            const claim = { taskKey: "entry", jobKey: TestJobEnvelopes.JOB_KEY, dueAt: START };
+            const claim = TestJobEnvelopes.scheduledRunClaim({ taskKey: "entry", dueAt: START });
 
             expect(driver.lastRunDueAt("entry")).toBe(null);
 
@@ -306,7 +306,7 @@ describe("InMemoryQueueDriver", () =>
             await driver.push(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) }));
 
             await expect(driver.pushForScheduledRun(
-                { taskKey: "entry", jobKey: TestJobEnvelopes.JOB_KEY, dueAt: START },
+                TestJobEnvelopes.scheduledRunClaim({ taskKey: "entry", dueAt: START }),
                 TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) })
             )).rejects.toThrow("already holds a job");
         });

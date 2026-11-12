@@ -357,8 +357,9 @@ describe("a dispatch stores one row of kind listener for each queued listener's 
 
     // jsonb keeps text and numbers as JSON states them, but reorders keys:
     // a worker rebuilds the event from what the row holds, so what it reads
-    // must be what was dispatched, field by field.
-    liveTest("the event a worker reads back from the row has the dispatched fields, text with emoji, combining marks and a line separator and a number past 2^53 among them", async () =>
+    // must be what was dispatched, field by field, with its keys in the one
+    // sorted order decoding gives on every driver.
+    liveTest("the event a worker reads back from the row has the dispatched fields, keys sorted, text with emoji, combining marks and a line separator and a number past 2^53 among them", async () =>
     {
         const parcelId = "parcel \u{1F4E6} Zoe\u0308 \u2028 \u00E9";
         const weightGrams = 2 ** 53 + 2;
@@ -377,6 +378,13 @@ describe("a dispatch stores one row of kind listener for each queued listener's 
         expect(delivery.fields["weightGrams"]).toBe(weightGrams);
         expect(delivery.fields["eventId"]).toBe(event.eventId);
         expect((delivery.fields["occurredAt"] as Instant).equals(DISPATCHED_AT)).toBe(true);
+
+        // The row holds them in jsonb's order, parcelId before occurredAt
+        // by its length; decoding sorts them.
+        const storedFields = (reservation.envelope.payload as { readonly fields: Readonly<Record<string, unknown>> }).fields;
+
+        expect(Object.keys(storedFields)).toEqual(["eventId", "parcelId", "occurredAt", "weightGrams"]);
+        expect(Object.keys(delivery.fields)).toEqual(["eventId", "occurredAt", "parcelId", "weightGrams"]);
     });
 });
 

@@ -138,11 +138,13 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
     public async claimStart(lease: JobLease): Promise<StartClaim>
     {
         const jobs = this.tables.jobs;
+        const now = Clock.now();
         const claimedCount = await this.translatingMissingTableError(async () =>
             await this.connection.update(jobs)
-                .set({ startedAt: Clock.now() })
+                .set({ startedAt: now })
                 .where(jobs.id.eq(lease.jobId))
                 .where(jobs.reservedBy.eq(lease.workerId))
+                .where(jobs.reservedUntil.gt(now))
                 .where(jobs.startedAt.isNull())
                 .execute()
         );
@@ -153,11 +155,13 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
     public async renewLease(lease: JobLease, duration: Duration): Promise<LeaseSettlement>
     {
         const jobs = this.tables.jobs;
+        const now = Clock.now();
         const renewedCount = await this.translatingMissingTableError(async () =>
             await this.connection.update(jobs)
-                .set({ reservedUntil: Clock.now().plus(duration) })
+                .set({ reservedUntil: now.plus(duration) })
                 .where(jobs.id.eq(lease.jobId))
                 .where(jobs.reservedBy.eq(lease.workerId))
+                .where(jobs.reservedUntil.gt(now))
                 .execute()
         );
 
@@ -166,18 +170,20 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
 
     /**
      * The statement `renewLease()` runs, compiled once with stand-ins for the
-     * job and the expiry, and the positions they bind at, found by the values
-     * themselves rather than by reading the SQL. The thread binds the real
-     * ones on each renewal.
+     * job, the new expiry and the time of the renewal, and the positions they
+     * bind at, found by the values themselves rather than by reading the SQL.
+     * The thread binds the real ones on each renewal.
      */
     public leaseRenewalPlan(workerId: string): DatabaseLeaseRenewalPlan
     {
         const jobs = this.tables.jobs;
         const reservedUntilPlaceholder = Instant.fromEpochMilliseconds(0);
+        const renewedAtPlaceholder = Instant.fromEpochMilliseconds(1);
         const statement = this.connection.update(jobs)
             .set({ reservedUntil: reservedUntilPlaceholder })
             .where(jobs.id.eq(DatabaseQueueDriver.PLAN_JOB_ID_PLACEHOLDER))
             .where(jobs.reservedBy.eq(workerId))
+            .where(jobs.reservedUntil.gt(renewedAtPlaceholder))
             .toSql();
         const parameters = statement.parameters;
 
@@ -189,6 +195,7 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
             jobIdParameterIndex: DatabaseQueueDriver.onlyPositionOf(parameters, DatabaseQueueDriver.PLAN_JOB_ID_PLACEHOLDER),
             workerIdParameterIndex: DatabaseQueueDriver.onlyPositionOf(parameters, workerId),
             reservedUntilParameterIndex: DatabaseQueueDriver.onlyPositionOf(parameters, reservedUntilPlaceholder),
+            renewedAtParameterIndex: DatabaseQueueDriver.onlyPositionOf(parameters, renewedAtPlaceholder),
         };
     }
 
@@ -299,7 +306,13 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
      * row the claim hands back, so there is a job exactly when the claim
      * succeeded. The claim is an upsert that only moves the entry's last
      * run forwards, which is what lets one of several workers win a run,
-     * and lets none win a run older than the last one queued.
+     * and lets none win a run older than the last one queued, unless the
+     * record names a run due after the claim's `staleRecordAfter`, which it
+     * replaces. The statement reads the record as it was before the claim,
+     * since every part of one statement sees the same snapshot, so it can
+     * say whether the record it replaced was stale. Under a race, where
+     * another worker changed the record after this statement's snapshot,
+     * that answer can describe the record as it was a moment earlier.
      *
      * The payload and the backoff are bound as JSON text and cast, since a
      * value bound into a select list is not typed by a column as a row's
@@ -314,48 +327,63 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
             .onConflict(schedules.task)
             .doUpdate({
                 set: { job: excluded(schedules.job), lastRunDueAt: excluded(schedules.lastRunDueAt) },
-                where: schedules.lastRunDueAt.lt(excluded(schedules.lastRunDueAt)),
+                where: schedules.lastRunDueAt.lt(excluded(schedules.lastRunDueAt))
+                    .or(schedules.lastRunDueAt.gt(claim.staleRecordAfter)),
             })
             .returning(schedules.task)
             .as("claimed");
+        const queued = this.connection.insert(jobs)
+            .columns(
+                jobs.id,
+                jobs.queue,
+                jobs.kind,
+                jobs.job,
+                jobs.payload,
+                jobs.attempts,
+                jobs.maxAttempts,
+                jobs.timeoutMs,
+                jobs.backoff,
+                jobs.onLeaseLost,
+                jobs.runOnce,
+                jobs.availableAt,
+                jobs.createdAt
+            )
+            .from(this.connection.from(claimed).select(
+                sql<string>`${envelope.id}::uuid`.as("id"),
+                sql<string>`${envelope.queue}::text`.as("queue"),
+                sql<string>`${envelope.kind}::text`.as("kind"),
+                sql<string>`${envelope.job}::text`.as("job"),
+                sql<unknown>`${payloadText}::jsonb`.as("payload"),
+                sql<number>`${envelope.attempts}::integer`.as("attempts"),
+                sql<number>`${envelope.maxAttempts}::integer`.as("maxAttempts"),
+                sql<number | null>`${envelope.timeoutMs}::integer`.as("timeoutMs"),
+                sql<unknown>`${JSON.stringify(envelope.backoff)}::jsonb`.as("backoff"),
+                sql<string>`${envelope.onLeaseLost}::text`.as("onLeaseLost"),
+                sql<boolean>`${envelope.runOnce}::boolean`.as("runOnce"),
+                sql<Instant>`${envelope.availableAt}::timestamptz`.as("availableAt"),
+                sql<Instant>`${envelope.createdAt}::timestamptz`.as("createdAt")
+            ))
+            .returning(jobs.id)
+            .as("queued");
+        const recordWasStale = this.connection.from(schedules)
+            .select(sql<boolean>`${schedules.lastRunDueAt} > ${claim.staleRecordAfter}::timestamptz`.as("recordWasStale"))
+            .where(schedules.task.eq(claim.taskKey))
+            .single();
 
-        const queuedCount = await this.translatingMissingTableError(async () =>
-            await this.connection.with(claimed)
-                .insert(jobs)
-                .columns(
-                    jobs.id,
-                    jobs.queue,
-                    jobs.kind,
-                    jobs.job,
-                    jobs.payload,
-                    jobs.attempts,
-                    jobs.maxAttempts,
-                    jobs.timeoutMs,
-                    jobs.backoff,
-                    jobs.onLeaseLost,
-                    jobs.runOnce,
-                    jobs.availableAt,
-                    jobs.createdAt
-                )
-                .from(this.connection.from(claimed).select(
-                    sql<string>`${envelope.id}::uuid`.as("id"),
-                    sql<string>`${envelope.queue}::text`.as("queue"),
-                    sql<string>`${envelope.kind}::text`.as("kind"),
-                    sql<string>`${envelope.job}::text`.as("job"),
-                    sql<unknown>`${payloadText}::jsonb`.as("payload"),
-                    sql<number>`${envelope.attempts}::integer`.as("attempts"),
-                    sql<number>`${envelope.maxAttempts}::integer`.as("maxAttempts"),
-                    sql<number | null>`${envelope.timeoutMs}::integer`.as("timeoutMs"),
-                    sql<unknown>`${JSON.stringify(envelope.backoff)}::jsonb`.as("backoff"),
-                    sql<string>`${envelope.onLeaseLost}::text`.as("onLeaseLost"),
-                    sql<boolean>`${envelope.runOnce}::boolean`.as("runOnce"),
-                    sql<Instant>`${envelope.availableAt}::timestamptz`.as("availableAt"),
-                    sql<Instant>`${envelope.createdAt}::timestamptz`.as("createdAt")
-                ))
-                .execute()
+        const queuedRows = await this.translatingMissingTableError(async () =>
+            await this.connection.with(claimed, queued)
+                .from(queued)
+                .select(queued.id, sql<boolean>`coalesce(${recordWasStale}, false)`.as("replacedStaleRecord"))
+                .get()
         );
+        const queuedRow = queuedRows[0];
 
-        return queuedCount === 1 ? "queued" : "already-queued";
+        if (queuedRow === undefined)
+        {
+            return "already-queued";
+        }
+
+        return queuedRow.replacedStaleRecord ? "queued-over-later-record" : "queued";
     }
 
     /** A time as digits, or `null` when it is not finite. */
@@ -380,10 +408,10 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
     {
         const position = parameters.indexOf(value);
 
-        if (position === -1 || parameters.lastIndexOf(value) !== position || parameters.length !== 3)
+        if (position === -1 || parameters.lastIndexOf(value) !== position || parameters.length !== 4)
         {
             throw new Error(
-                "The lease renewal statement did not compile to the three parameters its plan binds, so the " +
+                "The lease renewal statement did not compile to the four parameters its plan binds, so the " +
                 "worker cannot renew leases from its lease thread."
             );
         }

@@ -1,3 +1,4 @@
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
@@ -18,6 +19,16 @@ import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownVa
  * machinery that just failed would silently swallow the error or trigger a
  * cascading crash. `console.error` is the most reliable channel available and
  * is guaranteed to work even when the Logger has not yet been bootstrapped.
+ *
+ * ## Why the message and stack are sanitised
+ *
+ * A boot error's message often quotes a configured value back — the
+ * time zone an `InvalidZoneError` names, a path, an env value — and a
+ * configured value comes from outside the process. Both the message and
+ * the stack trace pass through `ControlCharacterSanitiser.sanitiseMultiline`
+ * before they reach the terminal, so a control character in such a value
+ * cannot recolour the output, move the cursor or retitle the window.
+ * Newlines and tabs survive, so a multi-line message keeps its layout.
  */
 export class FatalBootErrorReporter
 {
@@ -39,8 +50,9 @@ export class FatalBootErrorReporter
             this.reportedErrors.add(error);
         }
 
-        const message = this.extractMessage(error);
-        const stackTrace = this.extractStackTrace(error);
+        const message = ControlCharacterSanitiser.sanitiseMultiline(this.extractMessage(error));
+        const rawStackTrace = this.extractStackTrace(error);
+        const stackTrace = rawStackTrace === null ? null : ControlCharacterSanitiser.sanitiseMultiline(rawStackTrace);
 
         console.error("");
         console.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");

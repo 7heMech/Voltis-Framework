@@ -35,10 +35,14 @@ import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJob
  *
  * What matters, and is pinned here:
  *
- * - **The positions are right.** The plan finds where the job, the worker
- *   and the expiry bind by the values it compiled with, never by reading
- *   SQL, and a renewal binds each at its place, so it renews the job the
- *   lease names, for the worker that holds it, and nothing else.
+ * - **The positions are right.** The plan finds where the job, the worker,
+ *   the expiry and the time of the renewal bind by the values it compiled
+ *   with, never by reading SQL, and a renewal binds each at its place, so it
+ *   renews the job the lease names, for the worker that holds it, and
+ *   nothing else.
+ * - **Only a live lease is renewed.** A lease that has lapsed by the time
+ *   of the renewal answers `lease-lost` even while the job is still
+ *   reserved by the worker, since another worker may reclaim it from then.
  * - **Everything that crosses to the thread is plain data**, which a
  *   message port carries unchanged.
  * - **The answers are honest.** One row changed is `settled`, none is
@@ -110,14 +114,25 @@ function underApplicationName(plan: DatabaseLeaseRenewalPlan, applicationName: s
     };
 }
 
-/** The statement's parameters with the job, the worker and the expiry where the plan says they bind. */
-function parametersPlacedBy(plan: DatabaseLeaseRenewalPlan, lease: JobLease, reservedUntil: Instant): readonly DatabaseValue[]
+/**
+ * The statement's parameters with the job, the worker, the expiry and the
+ * time of the renewal where the plan says they bind. The renewal's time
+ * defaults to the framework clock's now, which the reservation's lease was
+ * measured from, so the lease is live at it.
+ */
+function parametersPlacedBy(
+    plan: DatabaseLeaseRenewalPlan,
+    lease: JobLease,
+    reservedUntil: Instant,
+    renewedAt: Instant = Clock.now()
+): readonly DatabaseValue[]
 {
     const parameters: DatabaseValue[] = new Array<DatabaseValue>(plan.parameterCount).fill(null);
 
     parameters[plan.jobIdParameterIndex] = lease.jobId;
     parameters[plan.workerIdParameterIndex] = lease.workerId;
     parameters[plan.reservedUntilParameterIndex] = reservedUntil;
+    parameters[plan.renewedAtParameterIndex] = renewedAt;
 
     return parameters;
 }
@@ -230,8 +245,13 @@ describe("DatabaseQueueDriver.leaseRenewalPlan(): the statement the thread runs,
 
         try
         {
-            expect(plan.parameterCount).toBe(3);
-            expect([plan.jobIdParameterIndex, plan.workerIdParameterIndex, plan.reservedUntilParameterIndex].toSorted()).toEqual([0, 1, 2]);
+            expect(plan.parameterCount).toBe(4);
+            expect([
+                plan.jobIdParameterIndex,
+                plan.workerIdParameterIndex,
+                plan.reservedUntilParameterIndex,
+                plan.renewedAtParameterIndex,
+            ].toSorted()).toEqual([0, 1, 2, 3]);
             expect(await connection.execute({ text: plan.statementText, parameters: parametersPlacedBy(plan, lease, reservedUntil) })).toBe(1);
 
             const after = await storedJob(lease.jobId);
@@ -286,7 +306,43 @@ describe("DatabaseQueueDriver.leaseRenewalPlan(): the statement the thread runs,
             Error
         );
 
-        expect(failure.message).toContain("did not compile to the three parameters its plan binds");
+        expect(failure.message).toContain("did not compile to the four parameters its plan binds");
+    });
+
+    liveTest("a lease that has lapsed by the renewal's time is not renewed, though the job is still reserved by the worker: at its expiry and after it the statement changes nothing, one millisecond before it renews", async () =>
+    {
+        const lease = await reservedLease();
+        const plan = openStore().driver.leaseRenewalPlan(WORKER);
+        const before = await storedJob(lease.jobId);
+        const heldUntil = before["reserved_until"];
+        const renewedUntil = Instant.fromIso("2030-01-01T00:00:00.000Z");
+        const connection = await StandaloneConnection.open(plan.connection);
+
+        if (heldUntil instanceof Instant === false)
+        {
+            throw new Error(`Expected reserved_until read back as an Instant, but read ${Bun.inspect(heldUntil)}.`);
+        }
+
+        try
+        {
+            // Reservation treats a lease at its expiry as lapsed, so the
+            // renewal must too, or both could act on the job at that instant.
+            const renewing = async (renewedAt: Instant): Promise<number | null> => await connection.execute({
+                text: plan.statementText,
+                parameters: parametersPlacedBy(plan, lease, renewedUntil, renewedAt),
+            });
+
+            expect(await renewing(heldUntil.plus(Duration.ofSeconds(5)))).toBe(0);
+            expect(await renewing(heldUntil)).toBe(0);
+            expect(await storedJob(lease.jobId)).toEqual(before);
+
+            expect(await renewing(heldUntil.minus(Duration.ofMilliseconds(1)))).toBe(1);
+            expect((await storedJob(lease.jobId))["reserved_until"]).toEqual(renewedUntil);
+        }
+        finally
+        {
+            await connection.close();
+        }
     });
 
     liveTest("the plan is plain data a thread can receive: posted through a message port it arrives equal", async () =>
@@ -403,9 +459,10 @@ describe("DatabaseLeaseRenewer: one renewal at a time, over a connection of its 
 {
     liveTest("renew() answers settled and moves the lease to the system's time plus its lease, whatever the framework clock says, since no clock is bound in the thread", async () =>
     {
-        // The framework clock is years behind, so a renewal that read it
-        // would land in 2020.
-        Clock.bind(new FrozenClock(Instant.fromIso("2020-01-01T00:00:00.000Z")));
+        // The framework clock is decades ahead, so the job's lease, measured
+        // from it, is live at the system's time, and a renewal that read the
+        // framework clock would land in 2100.
+        Clock.bind(new FrozenClock(Instant.fromIso("2100-01-01T00:00:00.000Z")));
 
         const lease = await reservedLease();
         const renewer = new DatabaseLeaseRenewer(openStore().driver.leaseRenewalPlan(WORKER), 45_000);
@@ -426,6 +483,28 @@ describe("DatabaseLeaseRenewer: one renewal at a time, over a connection of its 
 
             expect(renewedUntil.toEpochMilliseconds()).toBeGreaterThanOrEqual(earliest);
             expect(renewedUntil.toEpochMilliseconds()).toBeLessThanOrEqual(latest);
+        }
+        finally
+        {
+            await renewer.close();
+        }
+    });
+
+    liveTest("renew() answers lease-lost and changes nothing for a lease that lapsed by the system's time, though no other worker has reclaimed the job", async () =>
+    {
+        // The framework clock is years behind, so the job's lease, measured
+        // from it, had lapsed long before the system's time.
+        Clock.bind(new FrozenClock(Instant.fromIso("2020-01-01T00:00:00.000Z")));
+
+        const lease = await reservedLease();
+        const renewer = new DatabaseLeaseRenewer(openStore().driver.leaseRenewalPlan(WORKER), 45_000);
+        const before = await storedJob(lease.jobId);
+
+        try
+        {
+            expect(before["reserved_by"]).toBe(WORKER);
+            expect(await renewer.renew(lease)).toBe("lease-lost");
+            expect(await storedJob(lease.jobId)).toEqual(before);
         }
         finally
         {
@@ -515,10 +594,20 @@ describe("DatabaseLeaseRenewer: one renewal at a time, over a connection of its 
             for (const statement of statements)
             {
                 expect(statement.text).toBe(plan.statementText);
-                expect(statement.parameters).toHaveLength(3);
+                expect(statement.parameters).toHaveLength(4);
                 expect(statement.parameters[plan.jobIdParameterIndex]).toBe(lease.jobId);
                 expect(statement.parameters[plan.workerIdParameterIndex]).toBe(WORKER);
-                expect(statement.parameters[plan.reservedUntilParameterIndex]).toBeInstanceOf(Instant);
+
+                const reservedUntil = statement.parameters[plan.reservedUntilParameterIndex];
+                const renewedAt = statement.parameters[plan.renewedAtParameterIndex];
+
+                if (reservedUntil instanceof Instant === false || renewedAt instanceof Instant === false)
+                {
+                    throw new Error("Expected the expiry and the time of the renewal bound as Instants.");
+                }
+
+                // The lease is measured from the same instant it is checked at.
+                expect(reservedUntil.toEpochMilliseconds() - renewedAt.toEpochMilliseconds()).toBe(45_000);
             }
         }
         finally

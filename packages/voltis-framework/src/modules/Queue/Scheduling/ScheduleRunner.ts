@@ -1,4 +1,5 @@
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Duration } from "@voltis/modules/DateTime/Duration";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
@@ -47,12 +48,30 @@ export type ScheduleRunnerDependencies = {
  * never a backlog. An entry seen for the first time is given its record
  * instead, with that run marked as queued, so it never runs for the past.
  *
+ * A record naming a run due more than {@link STALE_RECORD_MARGIN_MS} after
+ * this worker's clock is stale: no worker whose clock is right could have
+ * queued that run, and every claim would lose to it until the clock caught
+ * up. A claim replaces such a record, and the runner logs a warning, since
+ * the cause is a clock running ahead or a hand edit of the record.
+ *
  * Nothing awaits a timer, so a fire catches every failure and logs it:
  * the entry's next run is armed all the same.
  */
 export class ScheduleRunner
 {
     public static readonly displayName: string = "ScheduleRunner";
+
+    /**
+     * How far after this worker's clock a recorded run may be due before
+     * the record is taken as stale. It is well above how far apart the
+     * clocks of healthy machines drift, because two workers whose clocks
+     * differ by more than this each replace the other's record and each
+     * queue the entry's runs, while a margin of zero would let a worker
+     * whose fire came late replace a record its slightly faster neighbour
+     * had just written, and queue a run twice. A record dated ahead by less
+     * than this still holds the entry's claims until the clock reaches it.
+     */
+    public static readonly STALE_RECORD_MARGIN_MS: number = 5 * 60_000;
 
     /** The timer armed for each entry, by its task key, while the runner runs. */
     private readonly armedTimers = new Map<string, ScheduleTimer>();
@@ -146,12 +165,18 @@ export class ScheduleRunner
                 return;
             }
 
-            if (await this.dependencies.driver.pushForScheduledRun(claim, JobEnvelopeFactory.envelopeFor(entry.work)) === "queued")
+            const outcome = await this.dependencies.driver.pushForScheduledRun(claim, JobEnvelopeFactory.envelopeFor(entry.work));
+
+            if (outcome === "queued")
             {
                 this.channel().info(
                     "A scheduled job's most recent run came due while no worker had queued it, so it is queued now.",
                     { ...this.logContextOf(entry), dueAt: ScheduleRunner.formatDueTime(mostRecentRun) }
                 );
+            }
+            else if (outcome === "queued-over-later-record")
+            {
+                this.reportStaleRecordReplaced(entry, mostRecentRun);
             }
         }
         catch (catchUpFailure)
@@ -267,12 +292,19 @@ export class ScheduleRunner
                 JobEnvelopeFactory.envelopeFor(entry.work)
             );
 
-            this.channel().debug(
-                outcome === "queued"
-                    ? "A scheduled job's run came due, and this worker queued it."
-                    : "A scheduled job's run came due, and another worker had queued it.",
-                { ...this.logContextOf(entry), dueAt: ScheduleRunner.formatDueTime(claimedRun) }
-            );
+            if (outcome === "queued-over-later-record")
+            {
+                this.reportStaleRecordReplaced(entry, claimedRun);
+            }
+            else
+            {
+                this.channel().debug(
+                    outcome === "queued"
+                        ? "A scheduled job's run came due, and this worker queued it."
+                        : "A scheduled job's run came due, and another worker had queued it.",
+                    { ...this.logContextOf(entry), dueAt: ScheduleRunner.formatDueTime(claimedRun) }
+                );
+            }
         }
         catch (fireFailure)
         {
@@ -291,9 +323,33 @@ export class ScheduleRunner
         this.armNextRun(entry, now);
     }
 
+    /**
+     * The claim replaced a record naming a run due more than the margin
+     * after this worker's clock, and queued the run due at `queuedRun`.
+     */
+    private reportStaleRecordReplaced(entry: ScheduleEntry, queuedRun: Instant): void
+    {
+        const marginMinutes = ScheduleRunner.STALE_RECORD_MARGIN_MS / 60_000;
+
+        this.channel().warn(
+            `A scheduled job's record named a run due more than ${marginMinutes} minutes after this worker's clock, ` +
+            "which no worker whose clock is right could have queued, so the record was taken as stale, and this " +
+            "worker queued the job's most recent run in its place. A worker whose clock runs ahead leaves such a " +
+            "record, as does a hand edit of the record. If this warning repeats, the clocks of the machines running " +
+            `workers differ by more than ${marginMinutes} minutes, and each of those workers queues the job's runs: ` +
+            "set their clocks right.",
+            { ...this.logContextOf(entry), dueAt: ScheduleRunner.formatDueTime(queuedRun) }
+        );
+    }
+
     private static claimOf(entry: ScheduleEntry, dueAt: Instant): ScheduledRunClaim
     {
-        return { taskKey: entry.taskKey, jobKey: entry.work.classKey, dueAt: dueAt };
+        return {
+            taskKey: entry.taskKey,
+            jobKey: entry.work.classKey,
+            dueAt: dueAt,
+            staleRecordAfter: Clock.now().plus(Duration.ofMilliseconds(ScheduleRunner.STALE_RECORD_MARGIN_MS)),
+        };
     }
 
     private logContextOf(entry: ScheduleEntry): Record<string, unknown>

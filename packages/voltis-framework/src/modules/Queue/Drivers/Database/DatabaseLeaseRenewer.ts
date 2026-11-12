@@ -13,7 +13,9 @@ import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/Lease
  * outside the app's pools, running the one statement the database driver
  * compiled for it. It reads the time from the system, since nothing in the
  * thread binds a clock, and a connection it finds dead is replaced at the
- * next renewal. A renewal whose changed rows the database did not count is
+ * next renewal. A lease that has lapsed by the time of the renewal is not
+ * renewed, and answers `lease-lost`, as `renewLease()` does on the main
+ * thread. A renewal whose changed rows the database did not count is
  * refused with `LeaseRenewalUnconfirmedError`, which the thread reports as a
  * failed renewal, never as a lost lease.
  */
@@ -76,7 +78,8 @@ export class DatabaseLeaseRenewer implements LeaseRenewer
 
     private parametersFor(lease: JobLease): readonly DatabaseValue[]
     {
-        const reservedUntil = Instant.now().plus(Duration.ofMilliseconds(this.leaseMs));
+        const renewedAt = Instant.now();
+        const reservedUntil = renewedAt.plus(Duration.ofMilliseconds(this.leaseMs));
 
         return Array.from({ length: this.plan.parameterCount }, (_, parameterIndex): DatabaseValue =>
         {
@@ -88,6 +91,8 @@ export class DatabaseLeaseRenewer implements LeaseRenewer
                     return lease.workerId;
                 case this.plan.reservedUntilParameterIndex:
                     return reservedUntil;
+                case this.plan.renewedAtParameterIndex:
+                    return renewedAt;
                 default:
                     throw new Error(
                         `The lease renewal statement binds a parameter at position ${parameterIndex + 1} ` +

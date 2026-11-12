@@ -65,29 +65,44 @@ export class ScheduleRegistry
         }
 
         const entries: ScheduleEntry[] = [];
-        const declaredByTaskKey = new Map<string, string>();
+        const firstEntryByTaskKey = new Map<string, ScheduleEntry>();
 
         for (const draft of this.drafts)
         {
             const entry = draft.toEntry(this.defaultTimeZone, now);
-            const firstDeclaredBy = declaredByTaskKey.get(entry.taskKey);
+            const firstEntry = firstEntryByTaskKey.get(entry.taskKey);
 
-            if (firstDeclaredBy !== undefined)
+            if (firstEntry !== undefined)
             {
-                throw new ScheduleDefinitionError(
-                    "duplicate-entry",
-                    entry.declaredBy,
-                    `the entry of ${entry.work.className} with the frequency '${entry.occurrences.expression}' in ` +
-                    `${entry.occurrences.timeZone} is declared twice on the connection '${entry.work.options.connection}' ` +
-                    `with the same payload, the first time by ${firstDeclaredBy}. Each run would be queued once, so declare it once.`
-                );
+                throw ScheduleRegistry.duplicateEntryRefusal(entry, firstEntry);
             }
 
-            declaredByTaskKey.set(entry.taskKey, entry.declaredBy);
+            firstEntryByTaskKey.set(entry.taskKey, entry);
             entries.push(entry);
         }
 
         this.closedEntries = entries;
+    }
+
+    /**
+     * The refusal of an entry that is `firstEntry` again: the same job,
+     * payload, connection and zone, coming due at the same times, whether
+     * its expression is written as the first one's is or otherwise.
+     */
+    private static duplicateEntryRefusal(entry: ScheduleEntry, firstEntry: ScheduleEntry): ScheduleDefinitionError
+    {
+        const connection = entry.work.options.connection;
+        const zone = entry.occurrences.timeZone;
+        const detail = entry.occurrences.expression === firstEntry.occurrences.expression
+            ? `the entry of ${entry.work.className} with the frequency '${entry.occurrences.expression}' in ${zone} is ` +
+                `declared twice on the connection '${connection}' with the same payload, the first time by ` +
+                `${firstEntry.declaredBy}. Each run would be queued once, so declare it once.`
+            : `the entry of ${entry.work.className} with the frequency '${entry.occurrences.expression}' in ${zone} ` +
+                `comes due at the same times as its entry with the frequency '${firstEntry.occurrences.expression}', ` +
+                `declared by ${firstEntry.declaredBy} on the connection '${connection}' with the same payload. The two ` +
+                "are one entry written two ways, so declare it once.";
+
+        return new ScheduleDefinitionError("duplicate-entry", entry.declaredBy, detail);
     }
 
     /**

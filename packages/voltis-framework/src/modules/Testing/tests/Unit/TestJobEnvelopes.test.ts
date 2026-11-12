@@ -4,6 +4,7 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
+import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
 import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
@@ -68,6 +69,20 @@ describe("TestJobEnvelopes", () =>
         expect(envelope.queue).toBe("documents");
         expect(envelope.payload).toBe(null);
         expect(envelope.timeoutMs).toBe(5_000);
+    });
+
+    test("scheduledRunClaim() takes the runner's stale-record margin from the framework clock's now, and every field a test names over its defaults", () =>
+    {
+        const now = Instant.fromIso("2026-11-12T09:00:00.000Z");
+
+        Clock.bind(new FrozenClock(now));
+
+        const claim = TestJobEnvelopes.scheduledRunClaim({ taskKey: "entry", dueAt: now });
+
+        expect(claim.jobKey).toBe(TestJobEnvelopes.JOB_KEY);
+        expect(claim.staleRecordAfter.toEpochMilliseconds() - now.toEpochMilliseconds()).toBe(ScheduleRunner.STALE_RECORD_MARGIN_MS);
+        expect(TestJobEnvelopes.scheduledRunClaim({ taskKey: "entry", dueAt: now, jobKey: "other", staleRecordAfter: now }))
+            .toEqual({ taskKey: "entry", dueAt: now, jobKey: "other", staleRecordAfter: now });
     });
 
     test("reservationOf() hands back a reservation, and throws naming what the driver answered otherwise", () =>

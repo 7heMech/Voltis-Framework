@@ -267,6 +267,52 @@ export function runQueueDriverContract(context: QueueDriverContractContext): voi
                 expect(await driver.claimStart(reservation.lease)).toBe("claimed");
             });
 
+            contractCase("a lease that has lapsed, though no other worker has reclaimed the job, can neither be renewed nor claim its start, and the job stays free to reclaim", async (driver) =>
+            {
+                await driver.push(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1), runOnce: true, maxAttempts: 1, onLeaseLost: LeaseLost.Fail }));
+                const lapsed = TestJobEnvelopes.reservationOf(await driver.reserve({ kind: "every-queue" }, "worker-a", LEASE));
+
+                // At its expiry the lease has lapsed, as reservation counts it.
+                Clock.travel(LEASE);
+
+                expect(await driver.claimStart(lapsed.lease)).toBe("lease-lost");
+                expect(await driver.renewLease(lapsed.lease, LEASE)).toBe("lease-lost");
+
+                const reclaimed = TestJobEnvelopes.reservationOf(await driver.reserve({ kind: "every-queue" }, "worker-b", LEASE));
+
+                // The lapsed claim recorded no start, so the reclaim runs the job.
+                expect(reclaimed.previousOwner).toBe("worker-a");
+                expect(reclaimed.hasStarted).toBe(false);
+                expect(reclaimed.disposition).toEqual({ action: "run" });
+            });
+
+            contractCase("a lease one millisecond short of its expiry is still live: it renews, and claims its start", async (driver) =>
+            {
+                await driver.push(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1), runOnce: true, maxAttempts: 1, onLeaseLost: LeaseLost.Fail }));
+                const reservation = TestJobEnvelopes.reservationOf(await driver.reserve({ kind: "every-queue" }, "worker-a", LEASE));
+
+                Clock.travel(Duration.ofMilliseconds(LEASE.toMilliseconds() - 1));
+                expect(await driver.claimStart(reservation.lease)).toBe("claimed");
+                expect(await driver.renewLease(reservation.lease, LEASE)).toBe("settled");
+
+                // Renewed from that moment, the lease outlives its first expiry.
+                Clock.travel(Duration.ofSeconds(1));
+                expect((await driver.reserve({ kind: "every-queue" }, "worker-b", LEASE)).outcome).toBe("none");
+            });
+
+            contractCase("a job whose lease lapsed, while no other worker has reclaimed it, can still be settled by its worker", async (driver) =>
+            {
+                await driver.push(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) }));
+                const lapsed = TestJobEnvelopes.reservationOf(await driver.reserve({ kind: "every-queue" }, "worker-a", LEASE));
+
+                Clock.travel(LEASE.plus(Duration.ofSeconds(5)));
+
+                // Recording an outcome nobody else has started on spares the
+                // job a run it does not need.
+                expect(await driver.finish(lapsed.lease, { durationMs: 1 })).toBe("settled");
+                expect((await driver.reserve({ kind: "every-queue" }, "worker-b", LEASE)).outcome).toBe("none");
+            });
+
             contractCase("a lease that lapsed and was reclaimed changes nothing", async (driver) =>
             {
                 await driver.push(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) }));
@@ -357,11 +403,7 @@ export function runQueueDriverContract(context: QueueDriverContractContext): voi
 
         describe("schedule runs", () =>
         {
-            const claimFor = (dueAt: Instant) => ({
-                taskKey: "contract-task",
-                jobKey: TestJobEnvelopes.JOB_KEY,
-                dueAt: dueAt,
-            });
+            const claimFor = (dueAt: Instant) => TestJobEnvelopes.scheduledRunClaim({ taskKey: "contract-task", dueAt: dueAt });
 
             contractCase("an entry's record is begun once, and the run it names is never queued", async (driver) =>
             {
@@ -394,6 +436,38 @@ export function runQueueDriverContract(context: QueueDriverContractContext): voi
                 }
 
                 expect(queuedIds.sort()).toEqual([TestJobEnvelopes.idAt(1), TestJobEnvelopes.idAt(4)]);
+            });
+
+            contractCase("a record naming a run due after the claim's staleRecordAfter is stale: the claim replaces it, queues its job and says so", async (driver) =>
+            {
+                // A worker whose clock ran a day fast recorded tomorrow's run.
+                expect(await driver.beginSchedule(claimFor(CONTRACT_START.plus(Duration.ofDays(1))))).toBe("begun");
+
+                expect(await driver.pushForScheduledRun(claimFor(CONTRACT_START), TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) })))
+                    .toBe("queued-over-later-record");
+                // The record now names the run claimed, so the same run is not queued again.
+                expect(await driver.pushForScheduledRun(claimFor(CONTRACT_START), TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(2) })))
+                    .toBe("already-queued");
+
+                const reserved = TestJobEnvelopes.reservationOf(await driver.reserve({ kind: "every-queue" }, "worker-a", LEASE));
+
+                expect(reserved.envelope.id).toBe(TestJobEnvelopes.idAt(1));
+                expect((await driver.reserve({ kind: "every-queue" }, "worker-a", LEASE)).outcome).toBe("none");
+            });
+
+            contractCase("a record naming a run due at the claim's staleRecordAfter, or before it, still holds", async (driver) =>
+            {
+                const staleRecordAfter = CONTRACT_START.plus(Duration.ofMinutes(5));
+                const claimWithin = { ...claimFor(CONTRACT_START), staleRecordAfter: staleRecordAfter };
+
+                expect(await driver.beginSchedule({ ...claimWithin, dueAt: staleRecordAfter })).toBe("begun");
+                expect(await driver.pushForScheduledRun(claimWithin, TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) }))).toBe("already-queued");
+
+                // One millisecond earlier than the record, the margin passes it.
+                expect(await driver.pushForScheduledRun(
+                    { ...claimWithin, staleRecordAfter: staleRecordAfter.minus(Duration.ofMilliseconds(1)) },
+                    TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(2) })
+                )).toBe("queued-over-later-record");
             });
         });
     });

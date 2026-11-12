@@ -93,12 +93,14 @@ describe("the key is a stable hash of what makes an entry the one it is", () =>
         // every deployed entry a new key, so each starts afresh, its missed
         // run not caught up and its old record left behind. Such a change
         // must be made on purpose, never by accident.
-        expect(keyOf()).toBe("8e70da64f495deb3ef4c029d6124b6a89c85ee7855caea79181be06906fd412b");
+        expect(keyOf()).toBe("dd28c24e7aa432fdc8e94b0213a31934b25b659d5317a138348b58b4ed697d86");
         expect(keyOf()).toBe(sha256Of(JSON.stringify([
             "job",
             "modules/Reports/Application/Jobs/CompileReportJob.ts#CompileReportJob",
             "database",
-            "0 9 * * *",
+            // The expression goes in by its canonical form, so it is keyed by
+            // when it comes due rather than by how it is written.
+            "minutes=0|hours=9|months=*|days=every",
             "Europe/London",
             { audience: "board", copies: 2 },
         ])));
@@ -120,7 +122,6 @@ describe("the key is a stable hash of what makes an entry the one it is", () =>
         ["its job's class key", { classKey: "modules/Reports/Application/Jobs/ArchiveReportJob.ts#ArchiveReportJob" }, DAILY_IN_LONDON],
         ["its connection, so the same entry on another connection is another entry", { options: { connection: "reports" } }, DAILY_IN_LONDON],
         ["its expression", {}, new ScheduleOccurrences("0 10 * * *", "Europe/London")],
-        ["an expression meaning the same runs, written otherwise", {}, new ScheduleOccurrences("0 9 * * 0-6", "Europe/London")],
         ["its time zone", {}, new ScheduleOccurrences("0 9 * * *", "Europe/Dublin")],
         ["a payload value", { encodedPayload: { audience: "board", copies: 3 } }, DAILY_IN_LONDON],
         ["a payload number written as a string", { encodedPayload: { audience: "board", copies: "2" } }, DAILY_IN_LONDON],
@@ -141,6 +142,17 @@ describe("the key is a stable hash of what makes an entry the one it is", () =>
     ] as const)("changing %s keeps the key: the entry is the same one, queued with other options", (_label, options) =>
     {
         expect(keyOf({ options: options as Partial<ResolvedJobOptions> })).toBe(keyOf());
+    });
+
+    test.each([
+        ["with every weekday listed", "0 9 * * 0-6"],
+        ["with leading zeros", "00 09 * * *"],
+        ["with its spacing changed", "  0   9 * * *  "],
+        ["with every month named", "0 9 * JAN-DEC *"],
+        ["with every day of the month listed", "0 9 1-31 * *"],
+    ])("the expression written otherwise, %s, keeps the key: it comes due at the same times", (_label, expression) =>
+    {
+        expect(keyOf({}, new ScheduleOccurrences(expression, "Europe/London"))).toBe(keyOf());
     });
 
     test("changing the class's name alone keeps the key: a worker finds the class by its key, never its name", () =>
@@ -245,7 +257,14 @@ describe("one of the framework's own entries is keyed apart from every applicati
         const frameworkKey = keyOf({ kind: "framework", classKey: "voltis#PruneFinishedJobsJob", encodedPayload: null });
 
         expect(frameworkKey).toMatch(/^voltis:[0-9a-f]{64}$/u);
-        expect(frameworkKey).toBe(`voltis:${sha256Of(JSON.stringify(["framework", "voltis#PruneFinishedJobsJob", "database", "0 9 * * *", "Europe/London", null]))}`);
+        expect(frameworkKey).toBe(`voltis:${sha256Of(JSON.stringify([
+            "framework",
+            "voltis#PruneFinishedJobsJob",
+            "database",
+            "minutes=0|hours=9|months=*|days=every",
+            "Europe/London",
+            null,
+        ]))}`);
     });
 
     test("an application's entry never carries the prefix, whatever its class key or payload holds", () =>

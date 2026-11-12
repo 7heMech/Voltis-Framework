@@ -21,9 +21,9 @@ import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDe
  */
 export type LeaseKeeperEvents = {
     /**
-     * The job is no longer reserved by this worker, so renewing its lease
-     * changed nothing: usually its lease ran out, and another worker has
-     * reserved it.
+     * Renewing the job's lease changed nothing: the lease had lapsed, so
+     * another worker may reclaim the job at any moment, or another worker
+     * has reserved it already.
      */
     readonly onLeaseLost: (jobId: string) => void;
 

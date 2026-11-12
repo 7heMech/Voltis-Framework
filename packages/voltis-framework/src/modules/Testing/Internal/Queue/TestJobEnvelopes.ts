@@ -1,5 +1,9 @@
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Duration } from "@voltis/modules/DateTime/Duration";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
+import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
+import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
 import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
 import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
@@ -53,6 +57,29 @@ export class TestJobEnvelopes
             availableAt: overrides.availableAt ?? Clock.now(),
             createdAt: overrides.createdAt ?? Clock.now(),
         };
+    }
+
+    /**
+     * A claim on one run of a schedule entry, as a worker makes it: a record
+     * naming a run due more than `ScheduleRunner.STALE_RECORD_MARGIN_MS`
+     * after the framework clock's now is stale, unless the test names
+     * another `staleRecordAfter`.
+     */
+    public static scheduledRunClaim(
+        claim: Pick<ScheduledRunClaim, "taskKey" | "dueAt"> & Partial<ScheduledRunClaim>
+    ): ScheduledRunClaim
+    {
+        return {
+            jobKey: TestJobEnvelopes.JOB_KEY,
+            staleRecordAfter: TestJobEnvelopes.staleRecordAfterNow(),
+            ...claim,
+        };
+    }
+
+    /** What a worker claiming now passes as `staleRecordAfter`. */
+    public static staleRecordAfterNow(): Instant
+    {
+        return Clock.now().plus(Duration.ofMilliseconds(ScheduleRunner.STALE_RECORD_MARGIN_MS));
     }
 
     /** The reservation a driver answered, failing the test when it answered anything else. */

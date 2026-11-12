@@ -349,11 +349,10 @@ describe("the app's own names: custom, quoted and at the length limit", () =>
                 errorMessage: "failed under a custom name",
                 errorStack: null,
             })).toBe("settled");
-            expect(await driver.beginSchedule({
+            expect(await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({
                 taskKey: "custom-task",
-                jobKey: TestJobEnvelopes.JOB_KEY,
                 dueAt: Instant.fromIso("2026-11-10T12:00:00.000Z"),
-            })).toBe("begun");
+            }))).toBe("begun");
 
             expect({
                 jobs: await queueStore.countOf("jobs"),
