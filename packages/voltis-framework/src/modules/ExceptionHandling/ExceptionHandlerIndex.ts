@@ -82,10 +82,27 @@ export class ExceptionHandlerIndex<HandlerConstructor>
                 return handler;
             }
 
-            currentClass = Object.getPrototypeOf(currentClass as object);
+            currentClass = ExceptionHandlerIndex.parentClassOf(currentClass as object);
         }
 
         return null;
+    }
+
+    /**
+     * The class `currentClass` extends, or `null` when it extends none or
+     * its prototype cannot be read: a revoked proxy throws on the read, and
+     * a walk that met one ends there, matching no handler beyond it.
+     */
+    private static parentClassOf(currentClass: object): unknown
+    {
+        try
+        {
+            return Object.getPrototypeOf(currentClass);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /**

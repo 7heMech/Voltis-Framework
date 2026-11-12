@@ -1,4 +1,4 @@
-import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
+import type { OldestFinishedJobReader } from "@voltis/modules/Queue/History/Types/OldestFinishedJobReader";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
 
 /**
@@ -29,7 +29,7 @@ export class FinishedJobPruning
      * as fallen behind, in milliseconds, or `null` when pruning is keeping up
      * or no finished job is kept.
      */
-    public static async overdueByMs(history: DatabaseJobHistory, settings: QueueSettings): Promise<number | null>
+    public static async overdueByMs(history: OldestFinishedJobReader, settings: QueueSettings): Promise<number | null>
     {
         const oldestAgeMs = await history.oldestFinishedJobAgeMs();
 

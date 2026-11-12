@@ -115,14 +115,6 @@ type BootedApp = {
     readonly logs: CapturingTransport;
 };
 
-/** One JSON line a spawned worker logged. */
-type WorkerLogLine = {
-    readonly level: string;
-    readonly channel: string;
-    readonly message: string;
-    readonly context: Readonly<Record<string, unknown>>;
-};
-
 function overrideFile(relativePath: string): { readonly copyFrom: string }
 {
     return { copyFrom: LiveApp.overridePath(relativePath, OVERRIDES) };
@@ -319,19 +311,6 @@ async function fallenBehindWarningsOf(app: BootedApp): Promise<readonly Readonly
 }
 
 /**
- * Every JSON line a spawned worker logged. The console transport writes
- * warnings and errors to standard error and the rest to standard output,
- * so both are read.
- */
-function logLinesOf(worker: SubprocessApp): readonly WorkerLogLine[]
-{
-    return `${worker.standardOutput}\n${worker.standardError}`
-        .split("\n")
-        .filter((line) => line.startsWith("{"))
-        .map((line) => JSON.parse(line) as WorkerLogLine);
-}
-
-/**
  * Waits out the turn of the hour when it is close. A spawned worker arms
  * the prune's hourly entry on the wall clock, so a case that ran across
  * the turn would see a second prune queued by the timer, beside the one
@@ -525,7 +504,7 @@ describe("FrameworkJobs", () =>
                 expect(await worker.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
             }
 
-            const lines = workers.flatMap((worker) => logLinesOf(worker));
+            const lines = workers.flatMap((worker) => QueueLiveApp.logLinesOf(worker));
 
             expect(lines.filter((line) => line.message.includes(CAUGHT_UP_MESSAGE_FRAGMENT))).toHaveLength(1);
             // Ran once, by one worker, and kept as a finished framework job.
@@ -801,7 +780,7 @@ describe("FrameworkJobs", () =>
             expect(await countOf("jobs")).toBe(0);
             expect(await countOf("finished_jobs")).toBe(3);
 
-            const lines = logLinesOf(failingWorker);
+            const lines = QueueLiveApp.logLinesOf(failingWorker);
             const handlerReports = lines.filter((line) => line.message === QueryFailureJobExceptionHandler.REPORT_MESSAGE);
             const fallenBehind = lines.filter((line) => line.message === FinishedJobPruning.FALLEN_BEHIND_MESSAGE);
 

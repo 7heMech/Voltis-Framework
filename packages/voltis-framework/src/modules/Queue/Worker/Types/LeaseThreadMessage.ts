@@ -67,11 +67,11 @@ export type LeaseThreadStartReport =
 /**
  * What a lease thread tells its worker's main thread once it is ready:
  *
- * - `lease-lost`: the job is no longer reserved by this worker, so the
- *   renewal changed nothing. Usually its lease ran out while renewals were
- *   failing, and another worker has since reserved it. The main thread
- *   aborts the job's signal, which ends its attempt, and records nothing
- *   for it.
+ * - `lease-lost`: the renewal changed nothing, because the job's lease had
+ *   lapsed, usually while renewals were failing, or another worker has
+ *   since reserved it. Either way another worker may run the job, so the
+ *   main thread aborts the job's signal, which ends its attempt, and
+ *   records nothing for it.
  * - `renewal-failed`: a renewal could not reach the database. It tries again
  *   at the next renewal.
  * - `closed`: it has closed its connection, and is ending, or watching the

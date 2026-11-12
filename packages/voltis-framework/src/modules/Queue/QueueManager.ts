@@ -51,6 +51,7 @@ import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQ
 import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
 import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
 import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
 import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
 import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
 
@@ -379,6 +380,7 @@ export class QueueManager
             }),
             settings: this.settings,
             container: this.container,
+            startLeaseThread: LeaseKeeper.startThreadFromEntry,
         });
     }
 

@@ -449,9 +449,17 @@ export class Application
      * does for `serve`.
      *
      * Bound once per application, and never beside `run()`'s own handlers.
+     * Refused once shutdown has begun: the listeners are detached when it
+     * settles, so ones bound after that would never be detached, and
+     * SIGTERM and SIGINT would never again end the process.
      */
     public onTerminationSignal(listener: TerminationSignalListener): this
     {
+        if (this.activeShutdown !== null)
+        {
+            throw new Error("Cannot hand termination signals to a command once shutdown has begun.");
+        }
+
         const handleTerminationSignal = (signalName: "SIGTERM" | "SIGINT"): void =>
         {
             const lastPressAtMs = this.lastTerminationPressAtMs;

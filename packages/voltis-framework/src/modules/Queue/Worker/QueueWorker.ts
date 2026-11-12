@@ -23,7 +23,7 @@ import { FinishedJobPruning } from "@voltis/modules/Queue/History/FinishedJobPru
 import { InvalidJobRowError } from "@voltis/modules/Queue/Errors/InvalidJobRowError";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
-import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
+import type { OldestFinishedJobReader } from "@voltis/modules/Queue/History/Types/OldestFinishedJobReader";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
 import type { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
@@ -33,6 +33,7 @@ import type { JobFailureRecord, LeaseSettlement } from "@voltis/modules/Queue/Ty
 import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
 import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
 import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
+import type { LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
 import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
 import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
 import type { QueueWorkerRunListeners } from "@voltis/modules/Queue/Worker/Types/QueueWorkerRunListeners";
@@ -45,7 +46,7 @@ export type QueueWorkerDependencies = {
     readonly jobKernel: JobKernel;
 
     /** Reads the age of the oldest finished job, to see that pruning keeps up. */
-    readonly history: DatabaseJobHistory;
+    readonly history: OldestFinishedJobReader;
 
     /** Queues this worker's share of the schedule for its connection. */
     readonly scheduleRunner: ScheduleRunner;
@@ -54,6 +55,9 @@ export type QueueWorkerDependencies = {
 
     /** Names a job's error class the way it was declared, through its metadata. */
     readonly container: ServiceContainer;
+
+    /** Starts the lease thread: `LeaseKeeper.startThreadFromEntry` for a worker `queue:work` runs. */
+    readonly startLeaseThread: LeaseThreadStarter;
 };
 
 /** Why the running attempt's signal was aborted. */
@@ -185,6 +189,7 @@ export class QueueWorker
             plan: dependencies.driver.leaseRenewalPlan(dependencies.workerId),
             leaseMs: dependencies.settings.leaseMs,
             renewOnMainThread: async (lease) => await this.renewLease(lease),
+            startThread: dependencies.startLeaseThread,
             events: {
                 onLeaseLost: (jobId) => this.loseLease(jobId),
                 onRenewalFailed: (jobId, reason) => this.channel().warn(
@@ -716,8 +721,11 @@ export class QueueWorker
             return;
         }
 
+        // Built before the retried call, so only the store's own failure is
+        // taken for an outage.
+        const failureRecord = this.failureRecordOf(JobFailureKind.Failed, error);
         const settlement = await this.settleRetrying(lease, logContext, async () =>
-            await this.dependencies.driver.fail(lease, this.failureRecordOf(JobFailureKind.Failed, error))
+            await this.dependencies.driver.fail(lease, failureRecord)
         );
 
         this.reportSettlement(
@@ -866,8 +874,9 @@ export class QueueWorker
             return;
         }
 
+        const failureRecord = this.failureRecordOf(failureKind, lossError);
         const settlement = await this.settleRetrying(lease, logContext, async () =>
-            await this.dependencies.driver.fail(lease, this.failureRecordOf(failureKind, lossError))
+            await this.dependencies.driver.fail(lease, failureRecord)
         );
 
         this.reportSettlement(settlement, lossError.message, "warn", { ...logContext, failureKind: failureKind });
@@ -1093,7 +1102,10 @@ export class QueueWorker
      * The class an error was declared as, through the container's metadata
      * first, so the name survives a minified build; then its `displayName`,
      * or its runtime name. A thrown value with no class to name, a
-     * primitive or a prototype-less object, is named by its `typeof`.
+     * primitive or a prototype-less object, is named by its `typeof`. Never
+     * throws: a constructor the metadata lookup cannot read, such as a
+     * revoked proxy or one whose `name` getter throws, is named as
+     * `readConstructorName()` names it.
      */
     private errorClassOf(error: unknown): string
     {
@@ -1111,11 +1123,21 @@ export class QueueWorker
             return typeof error;
         }
 
-        const metadata = this.dependencies.container.findClassMetadataByConstructor(
-            errorConstructor as ServiceConstructor
-        );
+        try
+        {
+            const metadata = this.dependencies.container.findClassMetadataByConstructor(
+                errorConstructor as ServiceConstructor
+            );
 
-        return metadata !== null ? metadata.className : readConstructorName(errorConstructor);
+            return metadata !== null ? metadata.className : readConstructorName(errorConstructor);
+        }
+        catch
+        {
+            // The lookup reads the constructor's name in development, which a
+            // hostile value can make throw; its failure must not become the
+            // job's.
+            return readConstructorName(errorConstructor);
+        }
     }
 
     private attemptRequestOf(reservation: JobReservation, abortSignal: AbortSignal): JobAttemptRequest

@@ -16,7 +16,8 @@ export interface LeaseRenewer
 
     /**
      * Extends the job's lease to a full lease from now. `lease-lost` means
-     * the job is no longer reserved by this worker, so nothing was changed.
+     * the lease had lapsed, or the job is no longer reserved by this
+     * worker, so nothing was changed.
      */
     renew(lease: JobLease): Promise<LeaseSettlement>;
 

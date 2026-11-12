@@ -7,10 +7,10 @@ import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
 import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
 import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
+import type { LeaseThreadHandle, LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
-    LeaseThreadRunningReport,
     LeaseThreadStart,
 } from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
 import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
@@ -45,14 +45,17 @@ export type LeaseKeeperOptions = {
     /** Renews from the main thread, for when the thread has died. */
     readonly renewOnMainThread: (lease: JobLease) => Promise<LeaseSettlement>;
 
+    /** Starts the thread: {@link LeaseKeeper.startThreadFromEntry} for a worker. */
+    readonly startThread: LeaseThreadStarter;
+
     readonly events: LeaseKeeperEvents;
 };
 
 type ThreadState =
     | { readonly state: "not-started" }
-    | { readonly state: "running"; readonly thread: Worker }
+    | { readonly state: "running"; readonly thread: LeaseThreadHandle }
     | { readonly state: "lost" }
-    | { readonly state: "watching-exit"; readonly thread: Worker }
+    | { readonly state: "watching-exit"; readonly thread: LeaseThreadHandle }
     | { readonly state: "closed" };
 
 /** Whether a new thread could begin renewing, and why not when it could not. */
@@ -86,6 +89,13 @@ export class LeaseKeeper
     private isRenewingOnMainThread: boolean = false;
 
     public constructor(private readonly options: LeaseKeeperOptions) {}
+
+    /**
+     * Starts the thread a worker runs: the app's own entry again, which
+     * hands over to `LeaseThread.serve()` before it boots anything.
+     */
+    public static readonly startThreadFromEntry: LeaseThreadStarter = (start) =>
+        new Worker(Bun.main, { workerData: start });
 
     /** Whether the thread has died, so the worker should recycle once its job settles. */
     public get hasLostThread(): boolean
@@ -121,22 +131,26 @@ export class LeaseKeeper
             plan: this.options.plan,
             leaseMs: this.options.leaseMs,
         };
-        const thread = new Worker(Bun.main, { workerData: start });
+        const thread = this.options.startThread(start);
         const readiness = await LeaseKeeper.waitForReady(thread);
-
-        // It must never hold the process open, ready or not.
-        thread.unref();
 
         if (readiness.isReady === false)
         {
+            // It must never hold the process open, ready or not.
+            thread.unref();
+
             throw new LeaseThreadStartError(this.options.connectionName, readiness.reason);
         }
 
         this.threadState = { state: "running", thread: thread };
 
-        thread.on("message", (report: LeaseThreadRunningReport) => this.hearReport(thread, report));
+        thread.on("message", (report: LeaseThreadReport) => this.hearReport(thread, report));
         thread.on("error", (threadError: Error) => this.loseThread(`it failed: ${threadError.message}`));
         thread.on("exit", (exitCode: number) => this.loseThread(`it exited with code ${exitCode}`));
+
+        // Last, so it must never hold the process open: Bun refs a worker
+        // again when a "message" listener is added after `unref()`.
+        thread.unref();
     }
 
     /**
@@ -296,7 +310,7 @@ export class LeaseKeeper
      * The first report says whether the thread could open its connection. An
      * error or an exit first means it could not even begin.
      */
-    private static async waitForReady(thread: Worker): Promise<ThreadReadiness>
+    private static async waitForReady(thread: LeaseThreadHandle): Promise<ThreadReadiness>
     {
         const readiness = Promise.withResolvers<ThreadReadiness>();
 
@@ -355,12 +369,16 @@ export class LeaseKeeper
 
     /**
      * Hears the thread once it is ready: `start()` attaches this only after
-     * `waitForReady()` has heard the one start report a thread sends.
+     * `waitForReady()` has heard the one start report a thread sends, so a
+     * start report here has nothing left to say.
      */
-    private hearReport(thread: Worker, report: LeaseThreadRunningReport): void
+    private hearReport(thread: LeaseThreadHandle, report: LeaseThreadReport): void
     {
         switch (report.type)
         {
+            case "ready":
+            case "start-failed":
+                return;
             case "ping":
                 this.instruct(thread, { type: "pong" });
 
@@ -369,6 +387,9 @@ export class LeaseKeeper
                 if (this.currentLease?.jobId === report.jobId)
                 {
                     this.currentLease = null;
+                    // A report can still arrive after the thread died, when
+                    // renewals have moved to this thread.
+                    this.stopRenewingOnMainThread();
                 }
 
                 this.options.events.onLeaseLost(report.jobId);
@@ -464,7 +485,7 @@ export class LeaseKeeper
         }
     }
 
-    private instruct(thread: Worker, instruction: LeaseThreadInstruction): void
+    private instruct(thread: LeaseThreadHandle, instruction: LeaseThreadInstruction): void
     {
         thread.postMessage(instruction);
     }

@@ -1,6 +1,5 @@
 import { writeSync } from "node:fs";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import type { MessagePort } from "node:worker_threads";
 
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
@@ -9,6 +8,12 @@ import { DatabaseLeaseRenewer } from "@voltis/modules/Queue/Drivers/Database/Dat
 import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import { DeadlineTimer } from "@voltis/modules/Queue/Worker/DeadlineTimer";
+import type {
+    LeaseThreadDependencies,
+    LeaseThreadProcessControl,
+    LeaseThreadTimer,
+    LeaseThreadTimers,
+} from "@voltis/modules/Queue/Worker/Types/LeaseThreadDependencies";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
@@ -25,7 +30,7 @@ type DeadlineSubject = {
 /** A deadline being enforced, and what the main thread is doing under it. */
 type ArmedDeadline = {
     readonly phase: DeadlinePhase;
-    readonly timer: DeadlineTimer;
+    readonly timer: LeaseThreadTimer;
 };
 
 /**
@@ -35,7 +40,7 @@ type ArmedDeadline = {
 type CurrentLease = {
     readonly lease: JobLease;
     readonly jobName: string;
-    readonly renewalTimer: ReturnType<typeof setInterval>;
+    readonly renewalTimer: LeaseThreadTimer;
     readonly deadline: ArmedDeadline | null;
 };
 
@@ -58,9 +63,10 @@ type ThreadClosing =
  * code never awaits can block the main thread, but not this one, so a lease
  * means "this process is alive" rather than "its main thread is free".
  *
- * It is started by `LeaseKeeper` as `new Worker(Bun.main)`, re-entering the
- * app's own entry, so the entry's first step must be to hand over to
- * {@link serve} before it boots anything: `Application.runFromCommandLine()`
+ * A worker's `LeaseKeeper` starts it as `new Worker(Bun.main)`
+ * (`LeaseKeeper.startThreadFromEntry`), re-entering the app's own entry,
+ * so the entry's first step must be to hand over to {@link serve} before
+ * it boots anything: `Application.runFromCommandLine()`
  * and the `voltis` command both do. An entry that boots without handing
  * over is refused by `Application.boot()` with
  * `LeaseThreadBootRefusedError`, so the worker fails at once rather than
@@ -89,6 +95,10 @@ type ThreadClosing =
  * Nothing in the thread boots the app, so it writes nothing to the logs: it
  * reports to the main thread, which logs, and writes to stderr only the line
  * that comes just before it kills the process.
+ *
+ * Its port, renewer, timers and process control are passed in, so a test
+ * runs one in-process over a `MessageChannel`, with timers it advances by
+ * hand and a process control that records a kill rather than make it.
  */
 export class LeaseThread
 {
@@ -111,7 +121,38 @@ export class LeaseThread
     /** How often a thread watching the process exit asks the main thread to answer. */
     public static readonly EXIT_WATCH_PING_INTERVAL_MS: number = 1_000;
 
-    private readonly renewer: LeaseRenewer;
+    /** The system's timers, which a worker's thread runs on. */
+    private static readonly SYSTEM_TIMERS: LeaseThreadTimers = {
+        now: () =>
+        {
+            return performance.now();
+        },
+        repeat: (intervalMs, onTick) =>
+        {
+            const interval = setInterval(onTick, intervalMs);
+
+            return { cancel: () => clearInterval(interval) };
+        },
+        once: (delayMs, onDue) =>
+        {
+            const timer = DeadlineTimer.start(delayMs, onDue);
+
+            return { cancel: () => timer.cancel() };
+        },
+    };
+
+    /** The real stderr and the real kill, which a worker's thread uses. */
+    private static readonly SYSTEM_PROCESS_CONTROL: LeaseThreadProcessControl = {
+        writeLastLine: (line) =>
+        {
+            writeSync(2, line);
+        },
+        killProcess: () =>
+        {
+            process.kill(process.pid, "SIGKILL");
+        },
+    };
+
     private currentLease: CurrentLease | null = null;
     private leaseFreeDeadline: LeaseFreeDeadline | null = null;
     private isRenewing: boolean = false;
@@ -122,13 +163,7 @@ export class LeaseThread
     /** Resolves with the thread's exit code once it has finished. */
     private readonly finished: PromiseWithResolvers<ExitCode> = Promise.withResolvers<ExitCode>();
 
-    private constructor(
-        private readonly start: LeaseThreadStart,
-        private readonly port: MessagePort
-    )
-    {
-        this.renewer = LeaseThread.renewerFor(start);
-    }
+    public constructor(private readonly dependencies: LeaseThreadDependencies) {}
 
     /** Whether this code runs on a lease thread, so the entry hands over to {@link serve}. */
     public static isCurrentThread(): boolean
@@ -152,11 +187,28 @@ export class LeaseThread
             throw new Error("LeaseThread.serve() runs only on a thread a queue worker started.");
         }
 
-        const thread = new LeaseThread(start, parentPort);
+        const thread = new LeaseThread({
+            leaseMs: start.leaseMs,
+            port: parentPort,
+            renewer: LeaseThread.renewerFor(start),
+            timers: LeaseThread.SYSTEM_TIMERS,
+            processControl: LeaseThread.SYSTEM_PROCESS_CONTROL,
+        });
 
-        await thread.begin();
+        return await thread.run();
+    }
 
-        return await thread.finished.promise;
+    /**
+     * Opens the renewer's connection, then follows its worker's
+     * instructions, and resolves with the thread's exit code once it has
+     * finished: `0` once its worker has closed it, and any watch of the
+     * process exit is over, or `1` when it could not open its connection.
+     */
+    public async run(): Promise<ExitCode>
+    {
+        await this.begin();
+
+        return await this.finished.promise;
     }
 
     private static isLeaseThreadStart(value: unknown): value is LeaseThreadStart
@@ -184,18 +236,18 @@ export class LeaseThread
     {
         try
         {
-            await this.renewer.open();
+            await this.dependencies.renewer.open();
         }
         catch (openFailure)
         {
             this.report({ type: "start-failed", reason: LeaseThread.describeFailure(openFailure) });
-            this.port.close();
+            this.dependencies.port.close();
             this.finished.resolve(ExitCode.Failure);
 
             return;
         }
 
-        this.port.on("message", (instruction: LeaseThreadInstruction) => this.follow(instruction));
+        this.dependencies.port.on("message", (instruction: LeaseThreadInstruction) => this.follow(instruction));
         this.report({ type: "ready" });
     }
 
@@ -248,7 +300,7 @@ export class LeaseThread
 
                 return;
             case "pong":
-                this.lastAnswerAtMs = performance.now();
+                this.lastAnswerAtMs = this.dependencies.timers.now();
 
                 return;
         }
@@ -258,12 +310,12 @@ export class LeaseThread
     {
         this.stopKeepingLease();
 
-        const renewalIntervalMs = Math.max(1, Math.floor(this.start.leaseMs / 3));
+        const renewalIntervalMs = Math.max(1, Math.floor(this.dependencies.leaseMs / 3));
 
         this.currentLease = {
             lease: lease,
             jobName: jobName,
-            renewalTimer: setInterval(() => void this.renewCurrentLease(), renewalIntervalMs),
+            renewalTimer: this.dependencies.timers.repeat(renewalIntervalMs, () => void this.renewCurrentLease()),
             deadline: this.armDeadline({ jobId: lease.jobId, jobName: jobName }, deadline),
         };
     }
@@ -305,7 +357,8 @@ export class LeaseThread
     /**
      * A timeout can be as long as the longest wait one `setTimeout` can
      * arm, so the deadline, which adds the grace period to it, can be
-     * longer: {@link DeadlineTimer} arms it in steps.
+     * longer: the system's timers arm it in steps, through
+     * {@link DeadlineTimer}.
      */
     private armDeadline(subject: DeadlineSubject, deadline: ThreadDeadline | null): ArmedDeadline | null
     {
@@ -316,7 +369,7 @@ export class LeaseThread
 
         return {
             phase: deadline.phase,
-            timer: DeadlineTimer.start(
+            timer: this.dependencies.timers.once(
                 deadline.inMs + LeaseThread.DEADLINE_GRACE_MS,
                 () => this.killProcessPastDeadline(subject, deadline.phase)
             ),
@@ -332,7 +385,7 @@ export class LeaseThread
             return;
         }
 
-        clearInterval(currentLease.renewalTimer);
+        currentLease.renewalTimer.cancel();
         currentLease.deadline?.timer.cancel();
 
         this.currentLease = null;
@@ -356,7 +409,7 @@ export class LeaseThread
 
         try
         {
-            const settlement = await this.renewer.renew(currentLease.lease);
+            const settlement = await this.dependencies.renewer.renew(currentLease.lease);
 
             if (settlement === "lease-lost" && this.currentLease === currentLease)
             {
@@ -415,11 +468,13 @@ export class LeaseThread
     {
         try
         {
-            writeSync(2, `[Voltis][Queue] ${LeaseThread.describeMissedDeadline(subject, phase)}\n`);
+            this.dependencies.processControl.writeLastLine(
+                `[Voltis][Queue] ${LeaseThread.describeMissedDeadline(subject, phase)}\n`
+            );
         }
         finally
         {
-            process.kill(process.pid, "SIGKILL");
+            this.dependencies.processControl.killProcess();
         }
     }
 
@@ -432,7 +487,7 @@ export class LeaseThread
 
         try
         {
-            await this.renewer.close();
+            await this.dependencies.renewer.close();
         }
         catch (failure)
         {
@@ -462,11 +517,13 @@ export class LeaseThread
      */
     private watchProcessExit(subject: DeadlineSubject, exitBudgetMs: number): void
     {
-        this.lastAnswerAtMs = performance.now();
+        const timers = this.dependencies.timers;
 
-        const pingTimer = setInterval(() =>
+        this.lastAnswerAtMs = timers.now();
+
+        const pingTimer = timers.repeat(LeaseThread.EXIT_WATCH_PING_INTERVAL_MS, () =>
         {
-            if (performance.now() - this.lastAnswerAtMs > LeaseThread.DEADLINE_GRACE_MS)
+            if (timers.now() - this.lastAnswerAtMs > LeaseThread.DEADLINE_GRACE_MS)
             {
                 this.killProcessBlockedAtExit(subject);
 
@@ -474,18 +531,18 @@ export class LeaseThread
             }
 
             this.report({ type: "ping" });
-        }, LeaseThread.EXIT_WATCH_PING_INTERVAL_MS);
+        });
 
-        DeadlineTimer.start(exitBudgetMs + LeaseThread.DEADLINE_GRACE_MS, () =>
+        timers.once(exitBudgetMs + LeaseThread.DEADLINE_GRACE_MS, () =>
         {
-            clearInterval(pingTimer);
+            pingTimer.cancel();
             this.endThread();
         });
     }
 
     private endThread(): void
     {
-        this.port.close();
+        this.dependencies.port.close();
         this.finished.resolve(ExitCode.Success);
     }
 
@@ -496,8 +553,7 @@ export class LeaseThread
 
         try
         {
-            writeSync(
-                2,
+            this.dependencies.processControl.writeLastLine(
                 `[Voltis][Queue] The worker's main thread has not answered for ${LeaseThread.DEADLINE_GRACE_MS}ms ` +
                 `while the worker was exiting, after the code of ${job} kept running past its attempt, so the ` +
                 "worker process is being killed. The job itself was already settled.\n"
@@ -505,12 +561,12 @@ export class LeaseThread
         }
         finally
         {
-            process.kill(process.pid, "SIGKILL");
+            this.dependencies.processControl.killProcess();
         }
     }
 
     private report(report: LeaseThreadReport): void
     {
-        this.port.postMessage(report);
+        this.dependencies.port.postMessage(report);
     }
 }

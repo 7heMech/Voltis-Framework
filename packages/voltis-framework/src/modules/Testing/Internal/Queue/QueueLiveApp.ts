@@ -12,6 +12,21 @@ import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures
 /** One line a probe job wrote, with the process that wrote it and when. */
 export type ProbeNote = Readonly<Record<string, unknown>> & { readonly pid: number; readonly at: number };
 
+/** One record a spawned process logged as a JSON line. */
+export type WorkerLogLine = {
+    readonly ts: string;
+    readonly level: string;
+    readonly channel: string;
+    readonly message: string;
+    readonly context: Readonly<Record<string, unknown>>;
+};
+
+/** What a spawned process wrote, as `SubprocessApp` and a finished run both hold it. */
+export type ProcessOutput = {
+    readonly standardOutput: string;
+    readonly standardError: string;
+};
+
 /**
  * The queue's live fixture, `Queue/tests/fixtures/queue-live-app`: an app
  * whose `database` queue connection runs on the database connection a case
@@ -101,6 +116,40 @@ export class QueueLiveApp
             env: QueueLiveApp.CONSOLE_LOGGING,
             readiness: { kind: "output", fragment: QueueLiveApp.WORKER_READY_LINE },
         });
+    }
+
+    /**
+     * Every record a spawned process has logged as a JSON line so far: its
+     * standard output's, then its standard error's, since the console
+     * transport writes warnings and errors to the second. Only complete
+     * lines are read, so a line still being written is left for a later
+     * read rather than failing to parse, and a line that is not a log
+     * record (a JSON note, a stray object) is passed over.
+     */
+    public static logLinesOf(output: ProcessOutput): readonly WorkerLogLine[]
+    {
+        return [output.standardOutput, output.standardError]
+            .flatMap((text) => text.split("\n").slice(0, -1))
+            .filter((line) => line.startsWith("{"))
+            .map((line) => JSON.parse(line) as Partial<WorkerLogLine>)
+            .filter((record): record is WorkerLogLine =>
+                typeof record.channel === "string" && typeof record.message === "string"
+            );
+    }
+
+    /** The id a spawned worker reserves jobs under, read from the line it logs once it is taking jobs. */
+    public static workerIdOf(worker: ProcessOutput & { readonly pid: number }): string
+    {
+        const readyLine = QueueLiveApp.logLinesOf(worker)
+            .find((line) => line.channel === "Queue" && line.message === QueueLiveApp.WORKER_READY_LINE);
+        const workerId = readyLine?.context["worker"];
+
+        if (typeof workerId !== "string")
+        {
+            throw new Error(`The worker (pid ${worker.pid}) logged no worker id with its ready line.`);
+        }
+
+        return workerId;
     }
 
     /** Every note the probe jobs wrote to `noteFile`, oldest first; none before the first. */

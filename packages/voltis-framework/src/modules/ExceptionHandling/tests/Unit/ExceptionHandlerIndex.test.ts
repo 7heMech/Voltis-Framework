@@ -232,6 +232,17 @@ describe("ExceptionHandlerIndex (channel-agnostic dispatch)", () => {
             expect(index.findHandlerFor(proxy)).toBeNull();
         });
 
+        test("finds no handler, rather than throwing, when its constructor is a revoked proxy, whose prototype cannot be read", () => {
+            // Regression: the walk read each class's prototype unguarded, so a
+            // constructor that was a revoked proxy threw out of dispatch.
+            const index = new ExceptionHandlerIndex<FakeHandlerConstructor>([{ exceptions: [Error], handler: HandlerA }]);
+            const { proxy: revokedConstructor, revoke } = Proxy.revocable(function RevokedConstructor(): void {}, {});
+
+            revoke();
+
+            expect(index.findHandlerFor({ constructor: revokedConstructor })).toBeNull();
+        });
+
         test("finds no handler for a prototype-less object, which has no class at all", () => {
             const index = new ExceptionHandlerIndex<FakeHandlerConstructor>([{ exceptions: [Error], handler: HandlerA }]);
 
