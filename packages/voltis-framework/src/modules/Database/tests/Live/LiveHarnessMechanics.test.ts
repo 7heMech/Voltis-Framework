@@ -179,6 +179,61 @@ describe("LiveDatabaseHarness against voltis_test", () => {
         expect((await harness.adminExecute("select owner from voltis_live_shared_name")).rows).toEqual([{ owner: "this file" }]);
     });
 
+    liveTest("regression: a second run of the same file is refused while the first runs, naming its session, and leaves the first run's schema alone", async () => {
+        // Two runs of one file once dropped each other's schema mid-run,
+        // and a table installed while it was gone landed in public.
+        const secondRun = new LiveDatabaseHarness({ fileTag: harness.fileTag });
+
+        await harness.adminExecuteRaw("create table voltis_live_first_run_marker (id integer)");
+
+        let refusal: Error | null = null;
+
+        try
+        {
+            await secondRun.start();
+        }
+        catch (startError)
+        {
+            refusal = startError instanceof Error ? startError : null;
+        }
+
+        expect(refusal?.message).toStartWith(
+            `LiveDatabaseHarness cannot start the live file tagged '${harness.fileTag}': another run of the same file is ` +
+            `already running against '${LiveDatabaseHarness.DATABASE_NAME}' (held by session pid `
+        );
+        expect(refusal?.message).toContain(`application 'voltis-live-harness-${harness.fileTag}'`);
+        expect(refusal?.message).toEndWith(
+            `Two runs of one file share its schema, '${harness.schemaName}', so each would drop and recreate the other's ` +
+            "tables while it ran. Wait for the other run to finish, or stop it, then run this file again."
+        );
+        expect(await tableExistsIn(harness.schemaName, "voltis_live_first_run_marker")).toBe(true);
+
+        // The refused start left nothing open, so its stop() does nothing either.
+        await secondRun.stop();
+
+        expect(await tableExistsIn(harness.schemaName, "voltis_live_first_run_marker")).toBe(true);
+
+        await harness.adminExecuteRaw("drop table voltis_live_first_run_marker");
+    });
+
+    liveTest("a run of a different file is never refused, and a file's run is free again once its harness has stopped", async () => {
+        const neighbour = new LiveDatabaseHarness({ fileTag: "harness_run_neighbour" });
+        const neighbourAgain = new LiveDatabaseHarness({ fileTag: neighbour.fileTag });
+
+        await neighbour.start();
+        await neighbour.stop();
+        await neighbourAgain.start();
+
+        try
+        {
+            expect(await schemaExists(neighbourAgain.schemaName)).toBe(true);
+        }
+        finally
+        {
+            await neighbourAgain.stop();
+        }
+    });
+
     liveTest("every connection the harness hands out carries the file's schema first, then public", async () => {
         expect(String((await harness.adminExecute(EFFECTIVE_SEARCH_PATH_SQL)).rows[0]?.["search_path"]))
             .toBe(`${harness.schemaName},public`);

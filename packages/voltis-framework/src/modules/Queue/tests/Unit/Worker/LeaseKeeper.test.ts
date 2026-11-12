@@ -8,6 +8,7 @@ import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement"
 import type { LeaseKeeperMisuseReason } from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
 import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
 import type { LeaseKeeperEvents } from "@voltis/modules/Queue/Worker/LeaseKeeper";
+import type { LeaseRenewalFailure } from "@voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
 import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
 import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 import type { LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
@@ -105,7 +106,7 @@ afterEach(() =>
 class RecordedKeeperEvents
 {
     public readonly lostLeases: string[] = [];
-    public readonly renewalFailures: { readonly jobId: string; readonly reason: string }[] = [];
+    public readonly renewalFailures: LeaseRenewalFailure[] = [];
     public readonly threadLosses: string[] = [];
     public readonly threadClosings: (string | null)[] = [];
 
@@ -114,9 +115,9 @@ class RecordedKeeperEvents
         {
             this.lostLeases.push(jobId);
         },
-        onRenewalFailed: (jobId, reason) =>
+        onRenewalFailed: (failure) =>
         {
-            this.renewalFailures.push({ jobId: jobId, reason: reason });
+            this.renewalFailures.push(failure);
         },
         onThreadLost: (reason) =>
         {
@@ -421,7 +422,14 @@ const START_FAILURES: readonly (readonly [string, StartFailure])[] = [
         "the thread's first report was a failed renewal",
         {
             threadsOptions: {},
-            actBeforeFirstReport: reportFirst({ type: "renewal-failed", jobId: LEASE.jobId, reason: "connection reset" }),
+            actBeforeFirstReport: reportFirst({
+                type: "renewal-failed",
+                jobId: LEASE.jobId,
+                jobName: "NoteJob",
+                reason: "connection reset",
+                consecutiveFailures: 1,
+                leaseRemainingMs: LEASE_MS,
+            }),
             reason: "it reported 'renewal-failed' first",
         },
     ],
@@ -574,6 +582,123 @@ describe("LeaseKeeper", () =>
 
             expectMisuse(error, { reason: "thread-started-twice", naming: [], undone: "so a second thread was not started." });
             expect(started.threads.started).toHaveLength(1);
+        });
+    });
+
+    describe("start(), once only", () =>
+    {
+        test("regression: a start() after one that failed is refused as thread-start-after-failure, naming the first failure, and starts no second thread", async () =>
+        {
+            // A failed start left the keeper as if never started, so a
+            // second start() was accepted and started another thread.
+            const threads = new InProcessLeaseThreads({ renewer: new ScriptedLeaseRenewer({ openFailure: new Error("connection refused") }) });
+            const { keeper } = keeperOver({ threads: threads });
+
+            await FailureCapture.rejection(() => keeper.start(), LeaseThreadStartError);
+
+            const error = await FailureCapture.rejection(() => keeper.start(), LeaseKeeperMisuseError);
+
+            expectMisuse(error, {
+                reason: "thread-start-after-failure",
+                naming: ["after its first start had failed: connection refused"],
+                undone: "so the thread was not started again.",
+            });
+            expect(threads.started).toHaveLength(1);
+        });
+
+        test("regression: a start() after close(), with no thread started before it, is refused as thread-start-after-close, and starts no thread", async () =>
+        {
+            // The refusal used to say the thread had been started already.
+            const { keeper, threads } = keeperOver();
+
+            keeper.close();
+
+            const error = await FailureCapture.rejection(() => keeper.start(), LeaseKeeperMisuseError);
+
+            expectMisuse(error, {
+                reason: "thread-start-after-close",
+                naming: ["after the keeper had been closed, with no thread started before it."],
+                undone: "so no thread was started.",
+            });
+            expect(threads.started).toHaveLength(0);
+        });
+
+        test("a start() while the first is still starting is refused as thread-started-twice, and only one thread is started", async () =>
+        {
+            const renewer = new ScriptedLeaseRenewer({ opensWhenReleased: true });
+            const threads = new InProcessLeaseThreads({ renewer: renewer });
+            const { keeper } = keeperOver({ threads: threads });
+            const firstStart = keeper.start();
+
+            const error = await FailureCapture.rejection(() => keeper.start(), LeaseKeeperMisuseError);
+
+            expectMisuse(error, { reason: "thread-started-twice", naming: [], undone: "so a second thread was not started." });
+
+            renewer.releaseOpen();
+            await firstStart;
+
+            expect(threads.started).toHaveLength(1);
+        });
+
+        test("a lease asked for while the thread is still starting is refused, saying it was still starting", async () =>
+        {
+            const renewer = new ScriptedLeaseRenewer({ opensWhenReleased: true });
+            const { keeper } = keeperOver({ threads: new InProcessLeaseThreads({ renewer: renewer }) });
+            const starting = keeper.start();
+
+            const error = await FailureCapture.rejection(
+                () => keeper.keepWhile(LEASE, "NoteJob", null, async () => "never runs"),
+                LeaseKeeperMisuseError
+            );
+
+            expectMisuse(error, {
+                reason: "thread-not-running",
+                naming: [`'NoteJob' (${LEASE.jobId})`, "was still starting, and had not yet reported that it was ready."],
+                undone: "so the job was not run",
+            });
+
+            renewer.releaseOpen();
+            await starting;
+        });
+
+        test("a keeper closed while its thread was starting closes the thread as soon as it is ready, unref'd, and keeps no lease on it", async () =>
+        {
+            const renewer = new ScriptedLeaseRenewer({ opensWhenReleased: true });
+            const threads = new InProcessLeaseThreads({ renewer: renewer });
+            const { keeper, recorded } = keeperOver({ threads: threads });
+            const starting = keeper.start();
+
+            keeper.close();
+            renewer.releaseOpen();
+            await starting;
+
+            const thread = threads.latest();
+
+            expect(thread.instructions).toEqual([{ type: "close" }]);
+            expect(thread.isUnrefed).toBe(true);
+            expect(await thread.exited).toBe(0);
+            // No running listener was attached, so its closing and exit are heard by no one.
+            expect(recorded.threadClosings).toEqual([]);
+            expect(recorded.threadLosses).toEqual([]);
+
+            const error = await FailureCapture.rejection(
+                () => keeper.keepWhile(LEASE, "NoteJob", null, async () => "never runs"),
+                LeaseKeeperMisuseError
+            );
+
+            expect(error.reason).toBe("thread-not-running");
+            expect(error.message).toContain("had already been closed, because the worker is stopping.");
+        });
+
+        test("a start() after a running thread was closed is still thread-started-twice: a worker has one thread for its whole life", async () =>
+        {
+            const started = await startedKeeper();
+
+            started.keeper.close();
+
+            const error = await FailureCapture.rejection(() => started.keeper.start(), LeaseKeeperMisuseError);
+
+            expect(error.reason).toBe("thread-started-twice");
         });
     });
 
@@ -811,7 +936,7 @@ describe("LeaseKeeper", () =>
 
             expectMisuse(error, {
                 reason: "thread-not-running",
-                naming: [`'NoteJob' (${LEASE.jobId})`, "had not been started yet."],
+                naming: [`'NoteJob' (${LEASE.jobId})`, "had failed to start."],
                 undone: "so the job was not run",
             });
             expect(threads.latest().instructions).toEqual([]);
@@ -1039,6 +1164,68 @@ describe("LeaseKeeper", () =>
             expect(thread.instructions).toEqual([]);
         });
 
+        test.each([
+            ["before start()", "had not been started yet.", async (): Promise<LeaseKeeper> => keeperOver().keeper],
+            [
+                "after a failed start",
+                "had failed to start.",
+                async (): Promise<LeaseKeeper> =>
+                {
+                    const threads = new InProcessLeaseThreads({ renewer: new ScriptedLeaseRenewer({ openFailure: new Error("refused") }) });
+                    const { keeper } = keeperOver({ threads: threads });
+
+                    await FailureCapture.rejection(() => keeper.start(), LeaseThreadStartError);
+
+                    return keeper;
+                },
+            ],
+            [
+                "after close()",
+                "had already been closed, because the worker is stopping.",
+                async (): Promise<LeaseKeeper> =>
+                {
+                    const { keeper } = await startedKeeper();
+
+                    keeper.close();
+
+                    return keeper;
+                },
+            ],
+            [
+                "once the thread watches the exit",
+                "had already been closed, because the worker is stopping.",
+                async (): Promise<LeaseKeeper> =>
+                {
+                    const { keeper } = await startedKeeper();
+
+                    keeper.closeWatchingExit(OTHER_LEASE.jobId, "OtherLeftoverJob", EXIT_BUDGET_MS);
+
+                    return keeper;
+                },
+            ],
+        ] as const)("regression: a deadline asked for %s is refused as thread-not-running, before its work runs", async (_, threadPhrase, keeperInState) =>
+        {
+            // It used to run the work with no deadline at all, though a
+            // live thread was never there to enforce one.
+            const keeper = await keeperInState();
+            let hasWorkRun = false;
+
+            const error = await FailureCapture.rejection(
+                () => keeper.runUnderDeadline(LEASE, "LeftoverJob", UNSETTLED_WORK_DEADLINE, async () =>
+                {
+                    hasWorkRun = true;
+                }),
+                LeaseKeeperMisuseError
+            );
+
+            expectMisuse(error, {
+                reason: "thread-not-running",
+                naming: [`enforce a deadline while it waits for code from job 'LeftoverJob' (${LEASE.jobId})`, threadPhrase],
+                undone: "so the wait was not started.",
+            });
+            expect(hasWorkRun).toBe(false);
+        });
+
         test("sends no cancel-deadline when the thread died while the work ran", async () =>
         {
             const { keeper, thread } = await startedKeeper();
@@ -1261,6 +1448,32 @@ describe("LeaseKeeper", () =>
             expect(recorded.lostLeases).toEqual([LEASE.jobId]);
         });
 
+        test("a renewal-failed report for a job whose lease is no longer kept is not passed on, though it was on its way as the stop went out", async () =>
+        {
+            const { keeper, thread, recorded } = await startedKeeper();
+            const lateReport: LeaseThreadReport = {
+                type: "renewal-failed",
+                jobId: LEASE.jobId,
+                jobName: "NoteJob",
+                reason: "Connection terminated unexpectedly",
+                consecutiveFailures: 1,
+                leaseRemainingMs: 10,
+            };
+
+            await keeper.keepWhile(LEASE, "NoteJob", null, async () => "settled");
+            // As the thread's port delivers it, after the keeper let the lease go.
+            thread.emit("message", lateReport);
+
+            expect(recorded.renewalFailures).toEqual([]);
+
+            await keeper.keepWhile(OTHER_LEASE, "SecondJob", null, async () =>
+            {
+                thread.emit("message", lateReport);
+            });
+
+            expect(recorded.renewalFailures).toEqual([]);
+        });
+
         test("renewal-failed reaches onRenewalFailed with the job and the reason as written, and the lease is still kept and renewed again", async () =>
         {
             const { keeper, threads, recorded } = await startedKeeper();
@@ -1272,7 +1485,13 @@ describe("LeaseKeeper", () =>
             {
                 await passOneRenewalInterval(threads);
 
-                expect(recorded.renewalFailures).toEqual([{ jobId: LEASE.jobId, reason: reason }]);
+                expect(recorded.renewalFailures).toEqual([{
+                    jobId: LEASE.jobId,
+                    jobName: "NoteJob",
+                    reason: reason,
+                    consecutiveFailures: 1,
+                    leaseRemainingMs: LEASE_MS - Math.floor(LEASE_MS / 3),
+                }]);
                 expect(keeper.isKeeping(LEASE)).toBe(true);
 
                 await passOneRenewalInterval(threads);
@@ -1553,7 +1772,14 @@ describe("LeaseKeeper", () =>
                 thread.die({ kind: "exit", exitCode: 1 });
                 await interval.fireLatest();
 
-                expect(recorded.renewalFailures).toEqual([{ jobId: LEASE.jobId, reason: reason }]);
+                // The thread died while keeping the lease, so when it last extended it is not known.
+                expect(recorded.renewalFailures).toEqual([{
+                    jobId: LEASE.jobId,
+                    jobName: "NoteJob",
+                    reason: reason,
+                    consecutiveFailures: 1,
+                    leaseRemainingMs: null,
+                }]);
                 expect(keeper.isKeeping(LEASE)).toBe(true);
 
                 await interval.fireLatest();
@@ -1561,6 +1787,87 @@ describe("LeaseKeeper", () =>
 
             expect(renewedLeases).toEqual([LEASE, LEASE]);
             expect(recorded.lostLeases).toEqual([]);
+        });
+
+        test("main-thread failures are counted in a row, and once a main-thread renewal goes through the lease's time left is known again", async () =>
+        {
+            const interval = MainThreadRenewalInterval.install();
+            const answers: readonly ("fail" | "settled")[] = ["fail", "fail", "settled", "fail"];
+            let renewalCount = 0;
+
+            const renewOnMainThread = async (): Promise<LeaseSettlement> =>
+            {
+                const answer = answers[renewalCount] ?? "settled";
+
+                renewalCount += 1;
+
+                if (answer === "fail")
+                {
+                    throw new Error("Connection terminated unexpectedly");
+                }
+
+                return answer;
+            };
+
+            const { keeper, thread, recorded } = await startedKeeper({ leaseMs: UNREACHED_LEASE_MS, renewOnMainThread: renewOnMainThread });
+
+            await keeper.keepWhile(LEASE, "NoteJob", null, async () =>
+            {
+                thread.die({ kind: "exit", exitCode: 1 });
+
+                for (let tick = 0; tick < answers.length; tick += 1)
+                {
+                    await interval.fireLatest();
+                }
+            });
+
+            expect(recorded.renewalFailures.map((failure) => failure.consecutiveFailures)).toEqual([1, 2, 1]);
+            expect(recorded.renewalFailures.map((failure) => failure.leaseRemainingMs === null)).toEqual([true, true, false]);
+            expect(recorded.renewalFailures[2]?.leaseRemainingMs).toBeGreaterThan(UNREACHED_LEASE_MS - 1_000);
+            expect(recorded.renewalFailures.every((failure) => failure.jobName === "NoteJob")).toBe(true);
+        });
+
+        test("a lease first kept after the thread died has a known time left from the start, since it was just reserved", async () =>
+        {
+            const interval = MainThreadRenewalInterval.install();
+            const { keeper, thread, recorded } = await startedKeeper({
+                leaseMs: UNREACHED_LEASE_MS,
+                renewOnMainThread: async (): Promise<LeaseSettlement> =>
+                {
+                    throw new Error("Connection terminated unexpectedly");
+                },
+            });
+
+            thread.die({ kind: "exit", exitCode: 1 });
+
+            await keeper.keepWhile(LEASE, "NoteJob", null, async () =>
+            {
+                await interval.fireLatest();
+            });
+
+            expect(recorded.renewalFailures).toEqual([expect.objectContaining({ consecutiveFailures: 1 })]);
+            expect(recorded.renewalFailures[0]?.leaseRemainingMs).toBeGreaterThan(UNREACHED_LEASE_MS - 1_000);
+        });
+
+        test("a main-thread renewal that fails after its job settled is not reported", async () =>
+        {
+            const interval = MainThreadRenewalInterval.install();
+            const renewal = Promise.withResolvers<LeaseSettlement>();
+            const { keeper, thread, recorded } = await startedKeeper({
+                leaseMs: UNREACHED_LEASE_MS,
+                renewOnMainThread: async (): Promise<LeaseSettlement> => await renewal.promise,
+            });
+
+            await keeper.keepWhile(LEASE, "NoteJob", null, async () =>
+            {
+                thread.die({ kind: "exit", exitCode: 1 });
+                void interval.fireLatest();
+            });
+
+            renewal.reject(new Error("Connection terminated unexpectedly"));
+            await letMessagesArrive();
+
+            expect(recorded.renewalFailures).toEqual([]);
         });
 
         test("a lease kept after the loss is renewed from the main thread, and nothing is sent to the dead thread", async () =>

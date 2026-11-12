@@ -50,6 +50,15 @@ type ObservedHook = {
     readonly frame: RequestScopeFrame | null;
 };
 
+/** What every line the job runtime logs names beside the job: its attempt, where it was queued, and its worker. */
+const HOOK_ATTEMPT_FIELDS = {
+    attempt: 3,
+    maxAttempts: 3,
+    queue: "default",
+    connection: "database",
+    worker: JobKernelHarness.DEFAULT_WORKER_ID,
+} as const;
+
 /** A framework job with a hook, declared outside the scanned tree as the framework's own are. */
 class PruneReportsJob extends Job<null>
 {
@@ -207,6 +216,7 @@ describe("a job's failed() hook", () =>
             ["ERROR", "A failed job's failed() hook threw. The job's failure stands.", {
                 job: "ProbeJob",
                 jobId: "job-hook-throws",
+                ...HOOK_ATTEMPT_FIELDS,
                 error: "the alert could not be sent",
                 stack: hookFailure.stack,
             }],
@@ -233,6 +243,7 @@ describe("a job's failed() hook", () =>
             ["ERROR", "A failed job's failed() hook passed its timeout. The job's failure stands.", {
                 job: "ProbeJob",
                 jobId: "job-hook-slow",
+                ...HOOK_ATTEMPT_FIELDS,
             }],
         ]);
         expect(hookCall.context.signal.aborted).toBe(true);
@@ -299,6 +310,7 @@ describe("a job's failed() hook", () =>
             ["WARN", "A failed job's failed() hook was interrupted. The job's failure stands.", {
                 job: "ProbeJob",
                 jobId: "job-hook-stopped",
+                ...HOOK_ATTEMPT_FIELDS,
             }],
         ]);
         expect(disposals.disposedOutcomes).toEqual([{ outcome: "failed", reason: "shutdown" }]);
@@ -324,6 +336,7 @@ describe("a job's failed() hook", () =>
             ["WARN", "A failed job's failed() hook was not run: it was asked to stop before it started. The job's failure stands.", {
                 job: "ProbeJob",
                 jobId: "job-hook-stopped-before",
+                ...HOOK_ATTEMPT_FIELDS,
             }],
         ]);
         expect(disposals.disposedOutcomes).toEqual([{ outcome: "failed", reason: "shutdown" }]);

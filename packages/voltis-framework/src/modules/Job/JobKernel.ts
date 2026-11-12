@@ -27,6 +27,7 @@ import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
 import { QueuedListenerPayload } from "@voltis/modules/Job/Payload/QueuedListenerPayload";
+import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
 import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
 import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
@@ -60,6 +61,7 @@ type PreparedWork =
 type AttemptRun = {
     readonly request: JobAttemptRequest;
     readonly context: JobContext;
+    readonly logContext: JobAttemptLogContext;
     readonly frame: RequestScopeFrame;
     readonly scopeOutcomeRecorder: ScopeOutcomeRecorder;
     readonly timeoutController: AbortController;
@@ -224,6 +226,15 @@ export class JobKernel
         return {
             request: request,
             context: context,
+            logContext: {
+                job: context.jobName,
+                jobId: request.jobId,
+                attempt: request.attempt,
+                maxAttempts: request.maxAttempts,
+                queue: request.queue,
+                connection: request.connection,
+                worker: request.workerId,
+            },
             frame: {
                 requestScopedInstanceStore: this.serviceContainer.createRequestScopedInstanceStore(),
                 channel: RequestScopeChannel.JOB,
@@ -269,7 +280,12 @@ export class JobKernel
             return this.interruptedBeforeStart(attemptRun);
         }
 
-        const raced = await this.raceWork(this.runPreparedWork(work), request.timeoutMs, request.abortSignal);
+        const raced = await this.raceWork(
+            this.runPreparedWork(work),
+            request.timeoutMs,
+            request.abortSignal,
+            attemptRun.logContext
+        );
 
         switch (raced.ending.kind)
         {
@@ -448,7 +464,7 @@ export class JobKernel
     {
         const { request, context, scopeOutcomeRecorder, timeoutController } = attemptRun;
         const channel = log().channel("Queue");
-        const logContext = { job: context.jobName, jobId: context.jobId };
+        const logContext = attemptRun.logContext;
         let invocation: JobInvocation;
 
         try
@@ -483,7 +499,12 @@ export class JobKernel
         }
 
         const hookTimeoutMs = request.timeoutMs ?? JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS;
-        const raced = await this.raceWork(this.invoker.invokeFailedHook(invocation, error), hookTimeoutMs, request.abortSignal);
+        const raced = await this.raceWork(
+            this.invoker.invokeFailedHook(invocation, error),
+            hookTimeoutMs,
+            request.abortSignal,
+            logContext
+        );
 
         if (raced.ending.kind === "threw")
         {
@@ -529,7 +550,8 @@ export class JobKernel
     private async raceWork(
         work: Promise<void>,
         timeoutMs: number | null,
-        abortSignal: AbortSignal | null
+        abortSignal: AbortSignal | null,
+        logContext: JobAttemptLogContext
     ): Promise<{ readonly ending: AttemptEnding; readonly unsettledWork: Promise<unknown> | null }>
     {
         let workSettled = false;
@@ -549,6 +571,7 @@ export class JobKernel
                 if (waitEnded)
                 {
                     log().channel("Queue").warn("A job's code failed after its attempt had already ended.", {
+                        ...logContext,
                         error: ThrownValueDescriber.messageOf(error),
                     });
                 }
@@ -648,7 +671,8 @@ export class JobKernel
                 error,
                 context,
                 frame.requestScopedInstanceStore,
-                reported
+                reported,
+                attemptRun.logContext
             );
 
             if (resolution.outcome !== null)
@@ -667,8 +691,7 @@ export class JobKernel
             // is the failure's one entry, or a second one naming the crash.
             reported = true;
             log().channel("Queue").error("A job exception handler crashed, so the framework default decides.", {
-                job: context.jobName,
-                jobId: context.jobId,
+                ...attemptRun.logContext,
                 error: ThrownValueDescriber.messageOf(error),
                 stack: ThrownValueDescriber.stackOf(error),
                 handlerCrash: ThrownValueDescriber.messageOf(handlerCrash),
@@ -678,7 +701,7 @@ export class JobKernel
 
         if (reported === false)
         {
-            writeJobExceptionReport(this.defaultExceptionHandler.report(error, context), context);
+            writeJobExceptionReport(this.defaultExceptionHandler.report(error, context), attemptRun.logContext);
         }
 
         return this.defaultExceptionHandler.render(error, context);
@@ -746,6 +769,7 @@ export class JobKernel
             isFrameworkJob: attemptRun.request.kind === "framework",
             payload: payload,
             context: attemptRun.context,
+            attemptLogContext: attemptRun.logContext,
             serviceContainer: this.serviceContainer,
             requestScopedInstanceStore: attemptRun.frame.requestScopedInstanceStore,
         };

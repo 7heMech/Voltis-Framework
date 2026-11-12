@@ -912,7 +912,10 @@ describe("QueueManager.push() on a sync connection: the job runs only once every
         expect(transactionResult).toBe("committed");
         expect(ShipmentLedger.runs).toEqual(["failing at the COMMIT", "the next job"]);
         expect(errors).toHaveLength(1);
-        expect(errors[0]?.message).toBe("The shipment 'failing at the COMMIT' could not be recorded.");
+        expect(errors[0]?.message).toBe(
+            "Job 'RecordShipmentJob' failed on its last attempt, 1 of 1, so it will not be retried: The shipment " +
+            "'failing at the COMMIT' could not be recorded."
+        );
         expect(errors[0]?.context).toMatchObject({ job: "RecordShipmentJob", attempt: 1, maxAttempts: 1 });
         expect(String(errors[0]?.context["jobId"])).toMatch(UUID_V7_PATTERN);
         expect(await databaseErrorRecords()).toEqual([]);

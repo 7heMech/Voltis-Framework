@@ -12,6 +12,7 @@ import type {
 import { JobExceptionResolver } from "@voltis/modules/Job/ExceptionHandling/JobExceptionResolver";
 import type { JobContext } from "@voltis/modules/Job/JobContext";
 import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -58,6 +59,12 @@ afterEach(() =>
 {
     capturedLogs.restore();
 });
+
+/** What the job runtime's lines name for an attempt in {@link attemptContext}, on the default worker. */
+function attemptLogContext(): JobAttemptLogContext
+{
+    return TestJobContexts.logContextOf(attemptContext());
+}
 
 function attemptContext(): JobContext
 {
@@ -123,9 +130,9 @@ describe("JobExceptionResolver — which handler runs", () =>
         const resolver = new JobExceptionResolver(createTestServiceContainer(), [{ exceptions: [MailerFailure], handler: MailerHandler }]);
         const store = createTestServiceContainer().createRequestScopedInstanceStore();
 
-        expect(await resolver.resolveAndRun(new UnrelatedFailure("x"), attemptContext(), store, false))
+        expect(await resolver.resolveAndRun(new UnrelatedFailure("x"), attemptContext(), store, false, attemptLogContext()))
             .toEqual({ outcome: null, reported: false });
-        expect(await resolver.resolveAndRun(new UnrelatedFailure("x"), attemptContext(), store, true))
+        expect(await resolver.resolveAndRun(new UnrelatedFailure("x"), attemptContext(), store, true, attemptLogContext()))
             .toEqual({ outcome: null, reported: true });
         expect(handlersBuilt).toBe(0);
         expect(await queueRecords()).toEqual([]);
@@ -141,7 +148,7 @@ describe("JobExceptionResolver — which handler runs", () =>
 
         for (const thrown of ["quota exceeded", 42, null, undefined, Symbol("failure"), Object.create(null)])
         {
-            expect(await resolver.resolveAndRun(thrown, attemptContext(), store, false)).toEqual({ outcome: null, reported: false });
+            expect(await resolver.resolveAndRun(thrown, attemptContext(), store, false, attemptLogContext())).toEqual({ outcome: null, reported: false });
         }
 
         expect(calls).toEqual([]);
@@ -180,8 +187,8 @@ describe("JobExceptionResolver — which handler runs", () =>
             const resolver = new JobExceptionResolver(createTestServiceContainer(), mappings);
 
             // MailerTimeout extends MailerFailure extends ReceiptFailure.
-            expect((await resolver.resolveAndRun(new MailerTimeout("slow"), attemptContext(), store, true)).outcome?.kind).toBe("drop");
-            expect((await resolver.resolveAndRun(new ReceiptFailure("bad"), attemptContext(), store, true)).outcome?.kind).toBe("fail");
+            expect((await resolver.resolveAndRun(new MailerTimeout("slow"), attemptContext(), store, true, attemptLogContext())).outcome?.kind).toBe("drop");
+            expect((await resolver.resolveAndRun(new ReceiptFailure("bad"), attemptContext(), store, true, attemptLogContext())).outcome?.kind).toBe("fail");
         }
 
         expect(ranFor).toEqual(["mailer", "receipt", "mailer", "receipt"]);
@@ -227,8 +234,8 @@ describe("JobExceptionResolver — which handler runs", () =>
         const otherAttemptStore = serviceContainer.createRequestScopedInstanceStore();
         const attemptsHandler = await serviceContainer.resolve(ScopedHandler, attemptStore);
 
-        await resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), attemptStore, true);
-        await resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), otherAttemptStore, true);
+        await resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), attemptStore, true, attemptLogContext());
+        await resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), otherAttemptStore, true, attemptLogContext());
 
         expect(instancesThatRan[0]).toBe(attemptsHandler);
         expect(instancesThatRan[1]).not.toBe(attemptsHandler);
@@ -247,7 +254,7 @@ describe("JobExceptionResolver — reporting and rendering", () =>
         const failure = new MailerTimeout("slow");
         const context = attemptContext();
 
-        const resolution = await resolver.resolveAndRun(failure, context, createTestServiceContainer().createRequestScopedInstanceStore(), false);
+        const resolution = await resolver.resolveAndRun(failure, context, createTestServiceContainer().createRequestScopedInstanceStore(), false, TestJobContexts.logContextOf(context));
 
         expect(calls).toEqual(["report", "render"]);
         expect(seen).toEqual([failure, context, failure, context]);
@@ -261,7 +268,7 @@ describe("JobExceptionResolver — reporting and rendering", () =>
             { exceptions: [MailerFailure], handler: recordingHandler([], []) },
         ]);
 
-        await resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false);
+        await resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false, attemptLogContext());
 
         const records = await queueRecords();
 
@@ -269,7 +276,16 @@ describe("JobExceptionResolver — reporting and rendering", () =>
             [
                 LogLevel.ERROR,
                 "receipt failed",
-                { job: "SendReceiptJob", jobId: "019a7c1e-0000-7000-8000-000000000001", attempt: 2, maxAttempts: 5, orderId: "order-77" },
+                {
+                    job: "SendReceiptJob",
+                    jobId: "019a7c1e-0000-7000-8000-000000000001",
+                    attempt: 2,
+                    maxAttempts: 5,
+                    queue: "receipts",
+                    connection: "database",
+                    worker: TestJobContexts.WORKER_ID,
+                    orderId: "order-77",
+                },
             ],
         ]);
     });
@@ -285,7 +301,8 @@ describe("JobExceptionResolver — reporting and rendering", () =>
             new MailerFailure("x"),
             attemptContext(),
             createTestServiceContainer().createRequestScopedInstanceStore(),
-            true
+            true,
+            attemptLogContext()
         );
 
         expect(calls).toEqual(["render"]);
@@ -310,7 +327,8 @@ describe("JobExceptionResolver — reporting and rendering", () =>
             new MailerFailure("x"),
             attemptContext(),
             createTestServiceContainer().createRequestScopedInstanceStore(),
-            false
+            false,
+            attemptLogContext()
         );
 
         expect(resolution).toEqual({ outcome: null, reported: true });
@@ -333,7 +351,8 @@ describe("JobExceptionResolver — reporting and rendering", () =>
             new MailerFailure("x"),
             attemptContext(),
             createTestServiceContainer().createRequestScopedInstanceStore(),
-            false
+            false,
+            attemptLogContext()
         );
 
         expect(resolution).toEqual({ outcome: null, reported: true });
@@ -366,7 +385,7 @@ describe("JobExceptionResolver — a handler that crashes", () =>
         const resolver = new JobExceptionResolver(createTestServiceContainer(), [{ exceptions: [MailerFailure], handler: BrokenReportHandler }]);
 
         const rejection = await FailureCapture.rejection(
-            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false)
+            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false, attemptLogContext())
         );
 
         expect(rejection).toBe(crash);
@@ -394,7 +413,7 @@ describe("JobExceptionResolver — a handler that crashes", () =>
         const resolver = new JobExceptionResolver(createTestServiceContainer(), [{ exceptions: [MailerFailure], handler: BrokenRenderHandler }]);
 
         const rejection = await FailureCapture.rejection(
-            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false)
+            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false, attemptLogContext())
         );
 
         expect(rejection).toBe(crash);
@@ -422,7 +441,7 @@ describe("JobExceptionResolver — a handler that crashes", () =>
         const resolver = new JobExceptionResolver(createTestServiceContainer(), [{ exceptions: [MailerFailure], handler: MonthlyRetryHandler }]);
 
         const rejection = await FailureCapture.rejection(
-            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false),
+            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), createTestServiceContainer().createRequestScopedInstanceStore(), false, attemptLogContext()),
             InvalidJobOutcomeError
         );
 
@@ -452,7 +471,7 @@ describe("JobExceptionResolver — a handler that crashes", () =>
         const resolver = new JobExceptionResolver(serviceContainer, [{ exceptions: [MailerFailure], handler: UnwirableHandler }]);
 
         const rejection = await FailureCapture.rejection(
-            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), serviceContainer.createRequestScopedInstanceStore(), false),
+            () => resolver.resolveAndRun(new MailerFailure("x"), attemptContext(), serviceContainer.createRequestScopedInstanceStore(), false, attemptLogContext()),
             Error
         );
 

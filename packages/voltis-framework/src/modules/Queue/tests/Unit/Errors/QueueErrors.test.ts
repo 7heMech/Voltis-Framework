@@ -17,6 +17,7 @@ import { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueD
 import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
 import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
 import { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
+import { QueueStoreUnreachableError } from "@voltis/modules/Queue/Errors/QueueStoreUnreachableError";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
@@ -115,6 +116,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new QueueOptionInvalidError("SendReceiptJob", "job", "delay", "is negative.", options),
     },
     {
+        className: "QueueStoreUnreachableError",
+        errorClass: QueueStoreUnreachableError,
+        expectedCode: "queue-store-unreachable",
+        construct: (options) => new QueueStoreUnreachableError("database", "primary", "connect ECONNREFUSED 127.0.0.1:5432.", options),
+    },
+    {
         className: "QueuePushInManualTransactionError",
         errorClass: QueuePushInManualTransactionError,
         expectedCode: "queue-push-in-manual-transaction",
@@ -173,6 +180,19 @@ const MISUSE_MESSAGES: readonly (readonly [string, LeaseKeeperMisuse, string])[]
         "started, so a second thread was not started.",
     ],
     [
+        "thread-start-after-failure",
+        { reason: "thread-start-after-failure", startFailure: "it exited with code 1 before it was ready." },
+        "The queue worker asked its lease keeper to start the lease thread again, after its first start had failed: " +
+        "it exited with code 1 before it was ready. A worker whose lease thread cannot start takes no job and stops, " +
+        "so the thread was not started again.",
+    ],
+    [
+        "thread-start-after-close",
+        { reason: "thread-start-after-close" },
+        "The queue worker asked its lease keeper to start the lease thread after the keeper had been closed, with no " +
+        "thread started before it. A worker closes its lease keeper only as it stops, so no thread was started.",
+    ],
+    [
         "second-lease",
         { reason: "second-lease", keptJobId: "job-1", requestedJobName: "SendReceiptJob", requestedJobId: "job-2" },
         "The queue worker asked its lease keeper to keep the lease on job 'SendReceiptJob' (job-2) while it was " +
@@ -182,18 +202,48 @@ const MISUSE_MESSAGES: readonly (readonly [string, LeaseKeeperMisuse, string])[]
     ],
     [
         "thread-not-running, before the thread was started",
-        { reason: "thread-not-running", threadState: "not-started", requestedJobName: "SendReceiptJob", requestedJobId: "job-2" },
+        { reason: "thread-not-running", threadState: "not-started", request: "keep-lease", requestedJobName: "SendReceiptJob", requestedJobId: "job-2" },
         "The queue worker asked its lease keeper to keep the lease on job 'SendReceiptJob' (job-2), but the lease " +
         "thread had not been started yet. Only that thread can keep a lease while a job blocks the worker's main " +
         "thread, so the job was not run, and its lease will lapse, so another worker can take it.",
     ],
     [
         "thread-not-running, after the thread was closed",
-        { reason: "thread-not-running", threadState: "closed", requestedJobName: "SendReceiptJob", requestedJobId: "job-2" },
+        { reason: "thread-not-running", threadState: "closed", request: "keep-lease", requestedJobName: "SendReceiptJob", requestedJobId: "job-2" },
         "The queue worker asked its lease keeper to keep the lease on job 'SendReceiptJob' (job-2), but the lease " +
         "thread had already been closed, because the worker is stopping. Only that thread can keep a lease while a " +
         "job blocks the worker's main thread, so the job was not run, and its lease will lapse, so another worker " +
         "can take it.",
+    ],
+    [
+        "thread-not-running, while the thread was starting",
+        { reason: "thread-not-running", threadState: "starting", request: "keep-lease", requestedJobName: "SendReceiptJob", requestedJobId: "job-2" },
+        "The queue worker asked its lease keeper to keep the lease on job 'SendReceiptJob' (job-2), but the lease " +
+        "thread was still starting, and had not yet reported that it was ready. Only that thread can keep a lease " +
+        "while a job blocks the worker's main thread, so the job was not run, and its lease will lapse, so another " +
+        "worker can take it.",
+    ],
+    [
+        "thread-not-running, after the thread failed to start",
+        { reason: "thread-not-running", threadState: "start-failed", request: "keep-lease", requestedJobName: "SendReceiptJob", requestedJobId: "job-2" },
+        "The queue worker asked its lease keeper to keep the lease on job 'SendReceiptJob' (job-2), but the lease " +
+        "thread had failed to start. Only that thread can keep a lease while a job blocks the worker's main thread, " +
+        "so the job was not run, and its lease will lapse, so another worker can take it.",
+    ],
+    [
+        "thread-not-running, a deadline asked for before the thread was started",
+        { reason: "thread-not-running", threadState: "not-started", request: "enforce-deadline", requestedJobName: "LeftoverJob", requestedJobId: "job-3" },
+        "The queue worker asked its lease keeper to enforce a deadline while it waits for code from job 'LeftoverJob' " +
+        "(job-3) that kept running after its attempt ended, but the lease thread had not been started yet. Only that " +
+        "thread can enforce a deadline while the worker's main thread is blocked, so the wait was not started.",
+    ],
+    [
+        "thread-not-running, a deadline asked for after the thread was closed",
+        { reason: "thread-not-running", threadState: "closed", request: "enforce-deadline", requestedJobName: "LeftoverJob", requestedJobId: "job-3" },
+        "The queue worker asked its lease keeper to enforce a deadline while it waits for code from job 'LeftoverJob' " +
+        "(job-3) that kept running after its attempt ended, but the lease thread had already been closed, because the " +
+        "worker is stopping. Only that thread can enforce a deadline while the worker's main thread is blocked, so the " +
+        "wait was not started.",
     ],
     [
         "deadline-while-lease-kept",
@@ -444,7 +494,7 @@ describe("Queue module errors", () =>
             const classNamesInCatalogue = ERROR_CATALOGUE.map((entry) => entry.className).toSorted();
 
             expect(classNamesInCatalogue).toEqual(classNamesInDirectory);
-            expect(classNamesInCatalogue.length).toBe(17);
+            expect(classNamesInCatalogue.length).toBe(18);
         });
 
         test("the base is abstract, so every error the queue throws is one of the classes above", () =>
@@ -468,6 +518,8 @@ describe("Queue module errors", () =>
         {
             const everyReason: Record<LeaseKeeperMisuseReason, true> = {
                 "thread-started-twice": true,
+                "thread-start-after-failure": true,
+                "thread-start-after-close": true,
                 "second-lease": true,
                 "thread-not-running": true,
                 "deadline-while-lease-kept": true,
@@ -676,6 +728,32 @@ describe("Queue module errors", () =>
                 "it takes no job: the thread did not report that it was ready."
             );
             expect([error.connectionName, error.reason]).toEqual(["database", "the thread did not report that it was ready."]);
+        });
+
+        test("QueueStoreUnreachableError names the queue connection, the database connection and the reason, and says a worker would wait rather than fail", () =>
+        {
+            const error = new QueueStoreUnreachableError("emails", "primary", "connect ECONNREFUSED 127.0.0.1:5432.");
+
+            expect(error.message).toBe(
+                "The check of queue connection 'emails' could not reach database connection 'primary', where it keeps " +
+                "its jobs, so it could not check the connection's tables: connect ECONNREFUSED 127.0.0.1:5432. A worker " +
+                "started on this connection now would not fail: it would take no jobs, and keep trying to reach the " +
+                "store, logging each failed try, until it can. Check that the database is running and reachable from " +
+                "this host, and that its settings in config/database.ts are correct."
+            );
+            expect([error.connectionName, error.storeConnectionName, error.reason])
+                .toEqual(["emails", "primary", "connect ECONNREFUSED 127.0.0.1:5432."]);
+        });
+
+        test("QueueStoreUnreachableError for a store with no database connection says its store", () =>
+        {
+            const error = new QueueStoreUnreachableError("emails", null, "the store did not answer.");
+
+            expect(error.message).toStartWith(
+                "The check of queue connection 'emails' could not reach its store, so it could not check the " +
+                "connection's tables: the store did not answer."
+            );
+            expect(error.storeConnectionName).toBeNull();
         });
 
         test("LeaseThreadBootRefusedError says why the boot was refused and the two ways to start a worker that hand the thread over", () =>

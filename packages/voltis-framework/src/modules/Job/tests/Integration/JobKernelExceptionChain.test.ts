@@ -113,6 +113,13 @@ afterEach(() =>
     restoreLogger();
 });
 
+/** What every line the job runtime logs names beside the job and its attempt: where it was queued, and its worker. */
+const ATTEMPT_PLACE = {
+    queue: "default",
+    connection: "database",
+    worker: JobKernelHarness.DEFAULT_WORKER_ID,
+} as const;
+
 describe("the chain, in order", () =>
 {
     test("the job's own handler decides first: an outcome it claims ends the chain, so the kernel's handler is never built", async () =>
@@ -182,7 +189,7 @@ describe("the chain, in order", () =>
 
         expect(result.outcome).toBe("retry");
         expect(mappedHandlerBuilds.count).toBe(0);
-        expect(await queueEntries()).toEqual([["WARN", "the disk was full"]]);
+        expect(await queueEntries()).toEqual([["WARN", "Job 'ProbeJob' failed on attempt 1 of 3, so it will be retried: the disk was full"]]);
     });
 });
 
@@ -231,19 +238,21 @@ describe("a failure is reported once, however many layers it passes", () =>
 
         expect([earlierResult.outcome, lastResult.outcome]).toEqual(["retry", "failed"]);
         expect((await recordsCapturedOnChannel(logTransport, "Queue")).map((record) => [record.levelName, record.message, record.context])).toEqual([
-            ["WARN", "the disk was full", {
+            ["WARN", "Job 'ProbeJob' failed on attempt 2 of 3, so it will be retried: the disk was full", {
                 job: "ProbeJob",
                 jobId: "job-earlier",
                 attempt: 2,
                 maxAttempts: 3,
+                ...ATTEMPT_PLACE,
                 error: "the disk was full",
                 stack: earlierFailure.stack,
             }],
-            ["ERROR", "the disk was still full", {
+            ["ERROR", "Job 'ProbeJob' failed on its last attempt, 3 of 3, so it will not be retried: the disk was still full", {
                 job: "ProbeJob",
                 jobId: "job-last",
                 attempt: 3,
                 maxAttempts: 3,
+                ...ATTEMPT_PLACE,
                 error: "the disk was still full",
                 stack: lastFailure.stack,
             }],
@@ -319,7 +328,9 @@ describe("a failure a job queued inside the attempt has already reported", () =>
         const result = await runFailingAttempt("ProbeJob", failure, { isFailureReportedWithin: () => false });
 
         expect(result.outcome).toBe("retry");
-        expect(await queueEntries()).toEqual([["WARN", "the job's own disk was full"]]);
+        expect(await queueEntries()).toEqual([
+            ["WARN", "Job 'ProbeJob' failed on attempt 1 of 3, so it will be retried: the job's own disk was full"],
+        ]);
     });
 });
 
@@ -345,6 +356,9 @@ describe("a kernel handler that crashes leaves the failure reported, and the def
             ["ERROR", KERNEL_HANDLER_CRASH_MESSAGE, {
                 job: "ProbeJob",
                 jobId: "job-crash-resolve",
+                attempt: 1,
+                maxAttempts: 3,
+                ...ATTEMPT_PLACE,
                 error: "the ledger was unreachable",
                 stack: failure.stack,
                 handlerCrash: "the handler's dependency could not be built",
@@ -374,6 +388,9 @@ describe("a kernel handler that crashes leaves the failure reported, and the def
             ["ERROR", KERNEL_HANDLER_CRASH_MESSAGE, {
                 job: "ProbeJob",
                 jobId: "job-crash-report",
+                attempt: 1,
+                maxAttempts: 3,
+                ...ATTEMPT_PLACE,
                 error: "the ledger was unreachable",
                 stack: failure.stack,
                 handlerCrash: "the handler's report() broke",
@@ -427,6 +444,9 @@ describe("a kernel handler that crashes leaves the failure reported, and the def
         expect(records[1]?.context).toEqual({
             job: "ProbeJob",
             jobId: "job-crash-render",
+            attempt: 1,
+            maxAttempts: 3,
+            ...ATTEMPT_PLACE,
             error: "the ledger was unreachable",
             stack: failure.stack,
             handlerCrash: "Invalid job outcome: a retry's wait must have a fixed length, so not months or years.",
@@ -467,13 +487,16 @@ describe("a job's own handler that crashes hands the failure on to the next laye
         expect(result.outcome).toBe("retry");
         expect(records.map((record) => [record.levelName, record.message])).toEqual([
             ["ERROR", OWN_HANDLER_CRASH_MESSAGE],
-            ["WARN", "the disk was full"],
+            ["WARN", "Job 'SelfHandledJob' failed on attempt 1 of 3, so it will be retried: the disk was full"],
         ]);
         // The crash entry names the failure the handler was handling, as a
         // kernel handler's crash entry does, so it reads on its own.
         expect(records[0]?.context).toEqual({
             job: "SelfHandledJob",
             jobId: "job-own-crash",
+            attempt: 1,
+            maxAttempts: 3,
+            ...ATTEMPT_PLACE,
             error: "the disk was full",
             stack: failure.stack,
             handlerCrash: "the own handler's dependency could not be built",

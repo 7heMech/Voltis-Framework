@@ -126,6 +126,7 @@ describe("voltis/queue export surface", () =>
             "QueueManager",
             "QueueOptionInvalidError",
             "QueuePushInManualTransactionError",
+            "QueueStoreUnreachableError",
             "QueueTableMismatchError",
             "QueueTablesMissingError",
             "QueueWiringError",

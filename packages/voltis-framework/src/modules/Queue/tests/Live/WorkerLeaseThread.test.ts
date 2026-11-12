@@ -516,7 +516,7 @@ describe("WorkerLeaseThread", () =>
             // killed: its job ended at its timeout and was settled as failed.
             expect(await freeWorker.waitForExit(30_000)).toEqual({ exitCode: 0, signalCode: null });
             expect(killLinesOf(freeWorker)).toEqual([]);
-            expect(QueueLiveApp.logLinesOf(freeWorker).find((line) => line.message === "The queue worker stopped.")?.context)
+            expect(QueueLiveApp.logLinesOf(freeWorker).find((line) => line.message.startsWith("The queue worker stopped: "))?.context)
                 .toMatchObject({ reason: "max-runtime" });
             expect(QueueLiveApp.notesIn(freeNotes)).toEqual([
                 expect.objectContaining({ job: "SleepJob", started: true }),
@@ -747,8 +747,8 @@ describe("WorkerLeaseThread", () =>
             expect(messagesOf(worker)).toContain(
                 "Job 'OutlivesWaitJob' kept running 10000ms after its attempt ended, so the worker exits for recycling."
             );
-            expect(QueueLiveApp.logLinesOf(worker).find((line) => line.message === "The queue worker stopped.")?.context)
-                .toMatchObject({ reason: "job-outlived-timeout" });
+            expect(QueueLiveApp.logLinesOf(worker).find((line) => line.message.startsWith("The queue worker stopped: "))?.context)
+                .toMatchObject({ reason: "job-outlived-timeout", job: "OutlivesWaitJob" });
             // The leftover code was still sleeping when the process ended.
             expect(QueueLiveApp.notesIn(noteFile).some((note) => note["leftoverDone"] === true)).toBe(false);
         }, 60_000);
@@ -918,9 +918,9 @@ describe("WorkerLeaseThread", () =>
                     {
                         keeperEvents.push(`lease lost: ${jobId}`);
                     },
-                    onRenewalFailed: (jobId, reason) =>
+                    onRenewalFailed: (failure) =>
                     {
-                        keeperEvents.push(`renewal failed: ${jobId}: ${reason}`);
+                        keeperEvents.push(`renewal failed: ${failure.jobId}: ${failure.reason}`);
                     },
                     onThreadLost: (reason) =>
                     {

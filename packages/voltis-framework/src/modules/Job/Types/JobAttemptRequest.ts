@@ -41,6 +41,13 @@ export type JobAttemptRequest = {
     readonly previousErrorMessage: string | null;
 
     /**
+     * The queue worker running the attempt, which every line the job
+     * runtime logs about it names, or `null` when no worker runs it, as
+     * under the sync driver.
+     */
+    readonly workerId: string | null;
+
+    /**
      * Stops the attempt from outside: a draining worker's time ran out, or
      * its lease was lost. `null` when nothing outside can stop it.
      */

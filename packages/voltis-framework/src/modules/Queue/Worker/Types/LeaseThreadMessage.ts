@@ -1,5 +1,6 @@
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { LeaseRenewalFailure } from "@voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
 import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
 
 /** What a lease thread is started with, as its `workerData`. */
@@ -25,8 +26,9 @@ export type LeaseThreadStart = {
  * - `close`: the worker has stopped, so close the connection and end.
  * - `close-watching-exit`: the worker has stopped while a job's code is
  *   still running, so close the connection, then watch the process exit:
- *   for `exitBudgetMs` plus the grace period, ask the main thread to
- *   answer, and kill the process if it stops answering.
+ *   ask the main thread to answer, for at least `exitBudgetMs` plus the
+ *   grace period and then until it next answers, and kill the process
+ *   once it has not answered for the grace period.
  * - `pong`: the main thread's answer to a `ping`.
  */
 export type LeaseThreadInstruction =
@@ -72,8 +74,10 @@ export type LeaseThreadStartReport =
  *   since reserved it. Either way another worker may run the job, so the
  *   main thread aborts the job's signal, which ends its attempt, and
  *   records nothing for it.
- * - `renewal-failed`: a renewal could not reach the database. It tries again
- *   at the next renewal.
+ * - `renewal-failed`: a renewal of the lease it still keeps could not reach
+ *   the database, with how many have failed in a row and about how long
+ *   the lease has left. It tries again at the next renewal. A renewal of a
+ *   lease it no longer keeps is not reported.
  * - `closed`: it has closed its connection, and is ending, or watching the
  *   process exit. `closeFailure` is why closing failed, or `null` when it
  *   did not.
@@ -82,7 +86,7 @@ export type LeaseThreadStartReport =
  */
 export type LeaseThreadRunningReport =
     | { readonly type: "lease-lost"; readonly jobId: string }
-    | { readonly type: "renewal-failed"; readonly jobId: string; readonly reason: string }
+    | ({ readonly type: "renewal-failed" } & LeaseRenewalFailure)
     | { readonly type: "closed"; readonly closeFailure: string | null }
     | { readonly type: "ping" };
 

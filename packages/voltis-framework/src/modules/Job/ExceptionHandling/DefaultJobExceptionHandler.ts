@@ -10,7 +10,8 @@ import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
  *
  * It retries while attempts remain and fails the job on the last one. A
  * retried attempt reports at `warn`, because the job may yet succeed; the
- * last reports at `error`.
+ * last reports at `error`. Each message names the job, the attempt, what
+ * happens next and the error's own message.
  */
 export class DefaultJobExceptionHandler
 {
@@ -28,9 +29,16 @@ export class DefaultJobExceptionHandler
             reportContext.stack = stack;
         }
 
+        const job = `Job '${context.jobName}'`;
+        const attempts = `${context.attempt} of ${context.maxAttempts}`;
+        const errorText = message === "" ? ". Its error has no message." : `: ${message}`;
+
         return context.attempt < context.maxAttempts
-            ? ExceptionReport.warn(message, reportContext)
-            : ExceptionReport.error(message, reportContext);
+            ? ExceptionReport.warn(`${job} failed on attempt ${attempts}, so it will be retried${errorText}`, reportContext)
+            : ExceptionReport.error(
+                `${job} failed on its last attempt, ${attempts}, so it will not be retried${errorText}`,
+                reportContext
+            );
     }
 
     public render(_error: unknown, context: JobContext): JobOutcome

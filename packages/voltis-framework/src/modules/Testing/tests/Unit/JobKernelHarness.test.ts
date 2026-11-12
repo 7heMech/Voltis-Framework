@@ -52,7 +52,7 @@ afterEach(() =>
 
 describe("JobKernelHarness.attemptAt()", () =>
 {
-    test("defaults to the first of three attempts at a job with no payload and no timeout, on the default queue, nothing outside able to stop it", () =>
+    test("defaults to the first of three attempts at a job with no payload and no timeout, on the default queue of the harness's worker, nothing outside able to stop it", () =>
     {
         const request = JobKernelHarness.attemptAt("modules/Reports/Application/Jobs/ReportJob.ts#ReportJob");
 
@@ -66,6 +66,7 @@ describe("JobKernelHarness.attemptAt()", () =>
             maxAttempts: request.maxAttempts,
             timeoutMs: request.timeoutMs,
             previousErrorMessage: request.previousErrorMessage,
+            workerId: request.workerId,
             abortSignal: request.abortSignal,
             enterAttemptContext: request.enterAttemptContext,
         }).toEqual({
@@ -78,6 +79,7 @@ describe("JobKernelHarness.attemptAt()", () =>
             maxAttempts: 3,
             timeoutMs: null,
             previousErrorMessage: null,
+            workerId: JobKernelHarness.DEFAULT_WORKER_ID,
             abortSignal: null,
             enterAttemptContext: null,
         });

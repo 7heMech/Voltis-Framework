@@ -55,6 +55,9 @@ export class JobKernelHarness
 
     public static readonly DEFAULT_BACKOFF_WAIT: Duration = Duration.ofSeconds(30);
 
+    /** The worker an attempt runs on unless `overrides` names another, or `null` for none. */
+    public static readonly DEFAULT_WORKER_ID: string = "harness-host:1:0197a77e0001";
+
     /** A kernel over `serviceContainer`, built where the call is made, so it captures that call's async context. */
     public static kernelOver(serviceContainer: ServiceContainer, options: TestJobKernelOptions = {}): JobKernel
     {
@@ -84,6 +87,7 @@ export class JobKernelHarness
             timeoutMs: null,
             backoff: Backoff.fixed(JobKernelHarness.DEFAULT_BACKOFF_WAIT),
             previousErrorMessage: null,
+            workerId: JobKernelHarness.DEFAULT_WORKER_ID,
             abortSignal: null,
             enterAttemptContext: null,
             isFailureReportedWithin: null,

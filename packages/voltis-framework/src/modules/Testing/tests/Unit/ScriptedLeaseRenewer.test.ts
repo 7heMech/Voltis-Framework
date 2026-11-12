@@ -77,4 +77,52 @@ describe("ScriptedLeaseRenewer", () =>
         expect((await FailureCapture.rejection(async () => await failing.open(), Error)).message).toBe("refused");
         expect((await FailureCapture.rejection(async () => await failing.close(), Error)).message).toBe("already gone");
     });
+
+    test("failHung() makes the oldest hung renewal reject with the failure given, and fails when none is waiting", async () =>
+    {
+        const renewer = new ScriptedLeaseRenewer().answerNext("hang");
+        const renewal = FailureCapture.rejection(async () => await renewer.renew(LEASE), Error);
+
+        await Bun.sleep(1);
+        renewer.failHung(new Error("the store gave out"));
+
+        expect((await renewal).message).toBe("the store gave out");
+        expect(renewer.hungCount).toBe(0);
+        expect(FailureCapture.thrown(() => renewer.failHung(new Error("again")), Error).message)
+            .toBe("No renewal is hung, so there is nothing to release.");
+    });
+
+    test("under opensWhenReleased, open() is counted at once and finishes only once releaseOpen() is called", async () =>
+    {
+        const slow = new ScriptedLeaseRenewer({ opensWhenReleased: true });
+        let hasOpened = false;
+        const opening = slow.open().then(() =>
+        {
+            hasOpened = true;
+        });
+
+        await Bun.sleep(5);
+
+        expect([slow.opens, hasOpened]).toEqual([1, false]);
+
+        slow.releaseOpen();
+        await opening;
+
+        expect(hasOpened).toBe(true);
+    });
+
+    test("releaseOpen() before open() lets the open finish at once, and a gated open still rejects with its failure", async () =>
+    {
+        const released = new ScriptedLeaseRenewer({ opensWhenReleased: true });
+
+        released.releaseOpen();
+        await released.open();
+
+        const failing = new ScriptedLeaseRenewer({ opensWhenReleased: true, openFailure: new Error("refused") });
+        const rejection = FailureCapture.rejection(async () => await failing.open(), Error);
+
+        failing.releaseOpen();
+
+        expect((await rejection).message).toBe("refused");
+    });
 });

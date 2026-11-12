@@ -8,6 +8,7 @@ import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
+import { QueueStoreUnreachableError } from "@voltis/modules/Queue/Errors/QueueStoreUnreachableError";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 import { FinishedJobPruning } from "@voltis/modules/Queue/History/FinishedJobPruning";
@@ -488,7 +489,29 @@ describe("QueueWorker", () =>
             expect(harness.driver.jobs()).toEqual([]);
         });
 
-        test("a LeaseLost.Fail job whose code is still running when the drain stops it fails as outcome-unknown, after the worker waits for that code", async () =>
+        test("regression: a LeaseLost.Fail job that stops as soon as the drain aborts its signal goes back on its queue, its attempt not counted", async () =>
+        {
+            // Its code was still running at the moment the attempt ended,
+            // since the abort wins the race before the job's continuation
+            // runs, so the drain failed it as outcome-unknown though it had
+            // stopped as asked.
+            const harness = await InProcessQueueWorker.create({ drainTimeoutMs: 20 });
+
+            await harness.push("LifeSignalJob", "prompt", { sleepMs: LONGER_THAN_ANY_CASE_MS }, { onLeaseLost: LeaseLost.Fail });
+
+            const ending = harness.run();
+
+            await startedNote(harness, "prompt");
+            harness.worker.stop();
+
+            expect(await ending).toEqual({ reason: "stopped" });
+            expect(harness.driver.failedJobs()).toEqual([]);
+            expect(harness.driver.jobs().map((held) => [held.envelope.attempts, held.reservedBy])).toEqual([[0, null]]);
+            expect(harness.notes("prompt").some((note) => note["hook"] === "failed")).toBe(false);
+            expect(harness.notes("prompt").some((note) => note["woke"] === true && note["aborted"] === true)).toBe(true);
+        });
+
+        test("a LeaseLost.Fail job whose code stops within the wait goes back on its queue, the wait run while the job is still held, under a drain-wait deadline", async () =>
         {
             const harness = await InProcessQueueWorker.create({ drainTimeoutMs: 20 });
             const queued = await harness.push("StubbornSleepJob", "stubborn", { sleepMs: 250 }, { onLeaseLost: LeaseLost.Fail });
@@ -498,25 +521,37 @@ describe("QueueWorker", () =>
             harness.worker.stop();
 
             expect(await ending).toEqual({ reason: "stopped" });
-
-            const [failed] = harness.driver.failedJobs();
-            const thread = harness.threads.latest();
-
-            expect(failed?.envelope.id).toBe(queued.id);
-            expect(failed?.failure.kind).toBe("outcome-unknown");
-            expect(failed?.failure.errorMessage).toContain("It declares LeaseLost.Fail, so it does not run again.");
-            expect(harness.notes("stubborn").filter((note) => note["hook"] === "failed")).toEqual([
-                expect.objectContaining({ error: "JobWorkerLostError", reason: "lease-lost" }),
-            ]);
-            // The worker waited for the leftover code, under a deadline of its own, before it stopped.
+            expect(harness.driver.failedJobs()).toEqual([]);
+            expect(harness.driver.jobs().map((held) => [held.envelope.id, held.envelope.attempts, held.reservedBy]))
+                .toEqual([[queued.id, 0, null]]);
             expect(harness.notes("stubborn").some((note) => note["finished"] === true)).toBe(true);
-            expect(thread.instructionsOf("arm-deadline")).toEqual([{
-                type: "arm-deadline",
-                jobId: queued.id,
-                jobName: "StubbornSleepJob",
-                deadline: { phase: "unsettled-work", inMs: QueueWorker.UNSETTLED_WORK_GRACE_MS },
-            }]);
-            expect(thread.instructionsOf("cancel-deadline")).toEqual([{ type: "cancel-deadline", jobId: queued.id }]);
+            expect(harness.notes("stubborn").some((note) => note["hook"] === "failed")).toBe(false);
+
+            const thread = harness.threads.latest();
+            const instructionTypes = thread.instructions.map((instruction) =>
+                instruction.type === "replace-deadline" ? `replace-deadline ${instruction.deadline?.phase ?? "none"}` : instruction.type
+            );
+
+            // The wait comes between the settlement's deadline and the
+            // next, and the lease is let go only once the job is back on
+            // its queue; the code is not waited for a second time after.
+            expect(instructionTypes).toEqual([
+                "renew",
+                // The job was queued with no timeout, so its attempt has no deadline.
+                "replace-deadline none",
+                "replace-deadline settlement",
+                "replace-deadline drain-wait",
+                "replace-deadline settlement",
+                "stop",
+                "close",
+            ]);
+            expect(thread.instructionsOf("replace-deadline").find((instruction) => instruction.deadline?.phase === "drain-wait"))
+                .toEqual({
+                    type: "replace-deadline",
+                    jobId: queued.id,
+                    deadline: { phase: "drain-wait", inMs: QueueWorker.UNSETTLED_WORK_GRACE_MS },
+                });
+            expect(thread.instructionsOf("arm-deadline")).toEqual([]);
         });
 
         test("a LeaseLost.Retry job whose code is still running when the drain stops it goes back instead, since it may run again", async () =>
@@ -662,6 +697,141 @@ describe("QueueWorker", () =>
             },
             20_000
         );
+    });
+
+    describe("a stopped LeaseLost.Fail job whose code outlives the wait", () =>
+    {
+        slowTest(
+            "fails as outcome-unknown once the wait is over, and the worker ends without waiting for that code a second time",
+            async () =>
+            {
+                const harness = await InProcessQueueWorker.create({ drainTimeoutMs: 20 });
+                const queued = await harness.push(
+                    "StubbornSleepJob",
+                    "outlives-drain",
+                    { sleepMs: QueueWorker.UNSETTLED_WORK_GRACE_MS + 800 },
+                    { onLeaseLost: LeaseLost.Fail }
+                );
+                const ending = harness.run();
+
+                await startedNote(harness, "outlives-drain");
+
+                const stoppedAtMs = performance.now();
+
+                harness.worker.stop();
+
+                expect(await ending).toEqual({ reason: "job-outlived-timeout", jobId: queued.id, jobName: "StubbornSleepJob" });
+
+                // One wait, not two: the worker ends at the end of the wait it held the job through.
+                expect(performance.now() - stoppedAtMs).toBeLessThan(QueueWorker.UNSETTLED_WORK_GRACE_MS + 2_000);
+
+                const [failed] = harness.driver.failedJobs();
+                const thread = harness.threads.latest();
+
+                expect(failed?.envelope.id).toBe(queued.id);
+                expect(failed?.failure.kind).toBe("outcome-unknown");
+                expect(failed?.failure.errorMessage).toContain("It declares LeaseLost.Fail, so it does not run again.");
+                expect(harness.notes("outlives-drain").filter((note) => note["hook"] === "failed")).toEqual([
+                    expect.objectContaining({ error: "JobWorkerLostError", reason: "lease-lost" }),
+                ]);
+                expect(thread.instructionsOf("arm-deadline")).toEqual([]);
+                expect(await queueMessages(harness, LogLevel.WARN)).toContain(
+                    `Job 'StubbornSleepJob' kept running ${QueueWorker.UNSETTLED_WORK_GRACE_MS}ms after its attempt ended, so ` +
+                    "the worker exits for recycling."
+                );
+
+                await noteWhen(harness, "outlives-drain", (note) => note["finished"] === true, "the leftover code finished", 3_000);
+            },
+            20_000
+        );
+    });
+
+    describe("the line the worker logs as it stops", () =>
+    {
+        /** The one line the worker logged as it stopped, which every ending writes. */
+        async function stoppedLineOf(harness: InProcessQueueWorker): Promise<LogRecord>
+        {
+            const stoppedLines = (await harness.queueRecords(LogLevel.INFO))
+                .filter((record) => record.message.startsWith("The queue worker stopped: "));
+
+            expect(stoppedLines).toHaveLength(1);
+
+            return stoppedLines[0] as LogRecord;
+        }
+
+        test("a worker stopped by a signal names itself, its connection, the reason, the jobs it took and how long it ran", async () =>
+        {
+            const harness = await InProcessQueueWorker.create();
+            const ending = harness.run();
+
+            await harness.whenTakingJobs();
+            harness.worker.stop();
+
+            expect(await ending).toEqual({ reason: "stopped" });
+
+            const stoppedLine = await stoppedLineOf(harness);
+
+            expect(stoppedLine.message).toBe(
+                "The queue worker stopped: it was asked to stop, by a signal or because its supervisor went away, after " +
+                "taking 0 jobs."
+            );
+            expect(stoppedLine.context).toEqual({
+                worker: WORKER_ID,
+                connection: "database",
+                reason: "stopped",
+                jobsTaken: 0,
+                runtimeMs: expect.any(Number),
+            });
+            expect(harness.worker.id).toBe(WORKER_ID);
+        });
+
+        test("a worker that took its --max-jobs says how many it took, and that whatever runs it can start a fresh one", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ maxJobs: 1 });
+
+            await harness.push("NoteJob", "counted", { label: "counted" });
+
+            expect(await harness.run()).toEqual({ reason: "max-jobs" });
+
+            const stoppedLine = await stoppedLineOf(harness);
+
+            expect(stoppedLine.message).toBe(
+                "The queue worker stopped: it took 1 job, the most it was started to take (--max-jobs), so whatever runs " +
+                "it can start a fresh worker."
+            );
+            expect(stoppedLine.context).toMatchObject({ reason: "max-jobs", jobsTaken: 1 });
+        });
+
+        test("a worker that reached its --max-seconds says how long it ran, in milliseconds", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ maxRuntimeMs: 50 });
+
+            expect(await harness.run()).toEqual({ reason: "max-runtime" });
+
+            const stoppedLine = await stoppedLineOf(harness);
+            const runtimeMs = stoppedLine.context["runtimeMs"] as number;
+
+            expect(runtimeMs).toBeGreaterThanOrEqual(50);
+            expect(stoppedLine.message).toBe(
+                `The queue worker stopped: it ran for ${runtimeMs} ms, reaching the longest it was started to run ` +
+                "(--max-seconds), so whatever runs it can start a fresh worker."
+            );
+        });
+
+        test("a worker stopped before its queue's tables were ready still logs that it stopped, having taken no job", async () =>
+        {
+            const harness = await InProcessQueueWorker.create();
+
+            harness.driver.setReadinessFailure(new Error("the database could not be reached"));
+
+            const ending = harness.run();
+
+            await waitUntil(() => harness.driver.callsOf("requireReady") >= 1, "the worker checked its tables");
+            harness.worker.stop();
+
+            expect(await ending).toEqual({ reason: "stopped" });
+            expect((await stoppedLineOf(harness)).context).toMatchObject({ reason: "stopped", jobsTaken: 0 });
+        });
     });
 
     describe("recycling", () =>
@@ -1308,21 +1478,43 @@ describe("QueueWorker", () =>
             expect(harness.notes("checked")).toEqual([]);
         });
 
-        test("check() rejects at once with the store's failure, even one run() would wait out, and starts no thread", async () =>
+        test("check() rejects at once, naming the queue connection and its database connection, for a store run() would wait out, and starts no thread", async () =>
         {
-            const harness = await InProcessQueueWorker.create();
+            const harness = await InProcessQueueWorker.create({
+                driver: new InMemoryQueueDriver({
+                    transactionConnection: "primary",
+                    leaseRenewalPlan: (workerId) => InProcessLeaseThreads.planFor(workerId),
+                }),
+            });
             const unreachable = outage();
             const startedAtMs = performance.now();
 
             harness.driver.setReadinessFailure(unreachable);
 
-            const failure = await FailureCapture.rejection(async () => await harness.worker.check(), Error);
+            const failure = await FailureCapture.rejection(async () => await harness.worker.check(), QueueStoreUnreachableError);
 
-            expect(failure).toBe(unreachable);
+            expect(failure.cause).toBe(unreachable);
+            expect([failure.connectionName, failure.storeConnectionName, failure.reason])
+                .toEqual(["database", "primary", "connect ECONNREFUSED 127.0.0.1:5432"]);
+            expect(failure.message).toContain(
+                "The check of queue connection 'database' could not reach database connection 'primary', where it keeps " +
+                "its jobs, so it could not check the connection's tables: connect ECONNREFUSED 127.0.0.1:5432"
+            );
             expect(performance.now() - startedAtMs).toBeLessThan(QueueWorker.OUTAGE_BACKOFF_FROM_MS);
             expect(harness.driver.callsOf("requireReady")).toBe(1);
             expect(harness.threads.started).toEqual([]);
             expect(await outageWarnings(harness)).toEqual([]);
+        });
+
+        test("check() passes missing tables on as they are, since their own error already names what to run", async () =>
+        {
+            const harness = await InProcessQueueWorker.create();
+            const tablesMissing = new QueueTablesMissingError("database", ["jobs"]);
+
+            harness.driver.setReadinessFailure(tablesMissing);
+
+            expect(await FailureCapture.rejection(async () => await harness.worker.check(), QueueTablesMissingError)).toBe(tablesMissing);
+            expect(harness.threads.started).toEqual([]);
         });
 
         test("check() rejects with LeaseThreadStartError, naming why, when the lease thread cannot open its connection", async () =>

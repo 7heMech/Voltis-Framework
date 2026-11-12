@@ -488,7 +488,7 @@ describe("an attempt stopped from outside", () =>
             throw new ReportFailure("the job failed once it was released");
         });
 
-        const pendingResult = runProbeJob({ abortSignal: outside.signal });
+        const pendingResult = runProbeJob({ jobId: "job-late-failure", abortSignal: outside.signal });
 
         await jobStarted.promise;
         outside.abort();
@@ -511,7 +511,16 @@ describe("an attempt stopped from outside", () =>
 
         expect(workSettledAfterRelease).toBe(true);
         expect(queueRecords.map((record) => [record.levelName, record.message, record.context])).toEqual([
-            ["WARN", "A job's code failed after its attempt had already ended.", { error: "the job failed once it was released" }],
+            ["WARN", "A job's code failed after its attempt had already ended.", {
+                job: "ProbeJob",
+                jobId: "job-late-failure",
+                attempt: 1,
+                maxAttempts: JobKernelHarness.DEFAULT_MAX_ATTEMPTS,
+                queue: "default",
+                connection: "database",
+                worker: JobKernelHarness.DEFAULT_WORKER_ID,
+                error: "the job failed once it was released",
+            }],
         ]);
     });
 });

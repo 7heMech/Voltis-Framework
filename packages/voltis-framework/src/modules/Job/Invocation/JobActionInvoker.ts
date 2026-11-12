@@ -6,6 +6,7 @@ import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownVa
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
 import type { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
 import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -21,6 +22,10 @@ export type JobInvocation = {
 
     readonly payload: unknown;
     readonly context: JobContext;
+
+    /** What the lines logged about the attempt name. */
+    readonly attemptLogContext: JobAttemptLogContext;
+
     readonly serviceContainer: ServiceContainer;
     readonly requestScopedInstanceStore: RequestScopedInstanceStore;
 };
@@ -90,7 +95,7 @@ export class JobActionInvoker
 
             if (alreadyReported === false)
             {
-                writeJobExceptionReport(handler.report(error, invocation.context), invocation.context);
+                writeJobExceptionReport(handler.report(error, invocation.context), invocation.attemptLogContext);
             }
 
             reported = true;
@@ -103,8 +108,7 @@ export class JobActionInvoker
             // kernel handler crashes, so the entry says what the handler was
             // handling. When report() had not run, the next layer reports it.
             log().channel("Queue").error("A job's exception handler crashed, so the next layer decides.", {
-                job: invocation.context.jobName,
-                jobId: invocation.context.jobId,
+                ...invocation.attemptLogContext,
                 error: ThrownValueDescriber.messageOf(error),
                 stack: ThrownValueDescriber.stackOf(error),
                 handlerCrash: ThrownValueDescriber.messageOf(handlerCrash),

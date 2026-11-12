@@ -14,6 +14,13 @@ export type ScriptedLeaseRenewerOptions = {
 
     /** The failure `close()` rejects with; none when absent. */
     readonly closeFailure?: Error;
+
+    /**
+     * Whether `open()` waits until the test calls `releaseOpen()`, as a
+     * slow connection does, so a test sees a thread that is still
+     * starting. `false` when absent.
+     */
+    readonly opensWhenReleased?: boolean;
 };
 
 /**
@@ -29,6 +36,7 @@ export class ScriptedLeaseRenewer implements LeaseRenewer
     private readonly script: ScriptedRenewal[] = [];
     private readonly renewedLeases: JobLease[] = [];
     private readonly hungRenewals: PromiseWithResolvers<LeaseSettlement>[] = [];
+    private readonly openGate: PromiseWithResolvers<void> = Promise.withResolvers<void>();
     private openCallCount: number = 0;
     private closeCallCount: number = 0;
 
@@ -67,6 +75,17 @@ export class ScriptedLeaseRenewer implements LeaseRenewer
     /** Lets the oldest hung renewal answer `settlement`; fails when none is waiting. */
     public releaseHung(settlement: LeaseSettlement): void
     {
+        this.takeOldestHung().resolve(settlement);
+    }
+
+    /** Makes the oldest hung renewal reject with `failure`, as a store that gave out mid-statement does; fails when none is waiting. */
+    public failHung(failure: Error): void
+    {
+        this.takeOldestHung().reject(failure);
+    }
+
+    private takeOldestHung(): PromiseWithResolvers<LeaseSettlement>
+    {
         const hung = this.hungRenewals.shift();
 
         if (hung === undefined)
@@ -74,12 +93,23 @@ export class ScriptedLeaseRenewer implements LeaseRenewer
             throw new Error("No renewal is hung, so there is nothing to release.");
         }
 
-        hung.resolve(settlement);
+        return hung;
+    }
+
+    /** Lets an `open()` waiting under `opensWhenReleased` finish, now or as soon as it is called. */
+    public releaseOpen(): void
+    {
+        this.openGate.resolve();
     }
 
     public async open(): Promise<void>
     {
         this.openCallCount += 1;
+
+        if (this.options.opensWhenReleased === true)
+        {
+            await this.openGate.promise;
+        }
 
         if (this.options.openFailure !== undefined)
         {

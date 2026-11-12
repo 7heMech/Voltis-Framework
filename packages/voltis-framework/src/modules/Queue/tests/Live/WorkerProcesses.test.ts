@@ -86,11 +86,11 @@ const LOG_PHRASES = {
     hookSkippedAfterLostLease: "was about to be failed, but its lease had been lost",
     failureRecorded: "failed and will not be retried",
     stoppedByLostLease: "was stopped: its lease had lapsed or another worker holds it",
-    reclaimed: "was reclaimed from a worker whose lease on it lapsed before the job settled",
+    reclaimed: "whose lease on it lapsed before the job settled, usually because that worker crashed or was killed.",
     stoppedByDrain: "was stopped by the worker's drain. It goes back on its queue, and this attempt does not count against its attempts.",
     stopping: "The queue worker is stopping: it takes no more jobs, and lets the running job finish.",
     stoppingNow: "The queue worker is stopping now: the running job is stopped without waiting.",
-    workerStopped: "The queue worker stopped.",
+    workerStopped: "The queue worker stopped: ",
 } as const;
 
 /** An app booted in this process from a composed root, to install the tables and queue jobs. */

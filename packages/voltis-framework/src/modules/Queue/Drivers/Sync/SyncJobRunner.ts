@@ -63,6 +63,9 @@ export class SyncJobRunner
             timeoutMs: envelope.timeoutMs,
             backoff: Backoff.fromPlainData(envelope.backoff),
             previousErrorMessage: null,
+            // A job on a sync connection runs inside the queue() call that
+            // queued it, so no queue worker runs it and its lines name none.
+            workerId: null,
             abortSignal: null,
             enterAttemptContext: async (work) => await SyncJobChain.run(linkOfThisJob, work),
             isFailureReportedWithin: (failure) => SyncJobRunner.isRecordable(failure) && failuresReportedToThisJob.has(failure),

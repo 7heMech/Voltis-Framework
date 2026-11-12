@@ -121,7 +121,11 @@ export class QueueWorkCommand extends Command
 
         reporter.onSupervisorGone(() =>
         {
-            log().channel("Queue").warn("The queue worker's supervisor has gone, so the worker stops.");
+            log().channel("Queue").warn(
+                "The queue worker's supervisor has gone: its channel to the supervisor closed, so no one is left to " +
+                "restart the worker or stop it, and the worker stops.",
+                { worker: worker.id, connection: connectionName }
+            );
             worker.stop();
         });
         const stopBudgetMs = WorkerStopBudget.of(worker.drainTimeoutMs, application.shutdownTimeoutMs);
@@ -134,13 +138,9 @@ export class QueueWorkCommand extends Command
 
         try
         {
-            const ending = await worker.run({
+            // The worker logs why it stopped, with its id and what it did.
+            await worker.run({
                 onTakingJobs: () => reporter.reportReady(stopBudgetMs),
-            });
-
-            log().channel("Queue").info("The queue worker stopped.", {
-                connection: connectionName,
-                reason: ending.reason,
             });
         }
         finally

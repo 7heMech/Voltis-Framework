@@ -58,7 +58,7 @@ export type InProcessQueueWorkerOptions = {
     readonly maxJobs?: number | null;
     readonly maxRuntimeMs?: number | null;
 
-    /** `app.shutdown.timeoutMs`, which a watch of the exit runs for; a second when absent. */
+    /** `app.shutdown.timeoutMs`, the shortest a watch of the exit runs, with the grace period; a second when absent. */
     readonly shutdownTimeoutMs?: number;
 
     /** The kernel's mapped handlers, as an app's `bootstrap/JobKernel.ts` declares them; none when absent. */

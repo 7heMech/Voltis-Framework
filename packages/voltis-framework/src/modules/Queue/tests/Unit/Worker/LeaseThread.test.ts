@@ -172,22 +172,6 @@ async function advanceInSteps(threads: InProcessLeaseThreads, stepMs: number, st
     }
 }
 
-/** A scripted renewer whose `open()` waits until the case lets it finish, as a slow connection does. */
-class SlowOpeningLeaseRenewer extends ScriptedLeaseRenewer
-{
-    private readonly openingGate: PromiseWithResolvers<void> = Promise.withResolvers<void>();
-
-    public finishOpening(): void
-    {
-        this.openingGate.resolve();
-    }
-
-    public override async open(): Promise<void>
-    {
-        await super.open();
-        await this.openingGate.promise;
-    }
-}
 
 /**
  * A scripted renewer whose next renewals throw values that are not
@@ -331,6 +315,18 @@ const MISSED_DEADLINE_CASES: readonly MissedDeadlineCase[] = [
         lastSentence: LEASE_LAPSES,
     },
     {
+        phase: "drain-wait",
+        instruction: "replace-deadline",
+        armDeadline: async (thread, inMs) =>
+        {
+            await keepLease(thread, JOB_A, DISTANT_DEADLINE_MS, "SpinJob");
+            await instruct(thread, { type: "replace-deadline", jobId: JOB_A.jobId, deadline: { phase: "drain-wait", inMs: inMs } });
+        },
+        uniquePhrase: `Job 'SpinJob' (${JOB_A.jobId}) was stopped by the worker's drain, and the worker's main thread is not ` +
+            `responding ${GRACE_MS}ms after it should have stopped waiting for the job's code, so the worker process is being killed.`,
+        lastSentence: LEASE_LAPSES,
+    },
+    {
         phase: "unsettled-work",
         instruction: "arm-deadline",
         armDeadline: async (thread, inMs) =>
@@ -353,6 +349,7 @@ const PHASE_MARKERS: Readonly<Record<DeadlinePhase, string>> = {
     "attempt": "past its timeout",
     "failed-hook": "The failed() hook of",
     "settlement": "has still not been settled",
+    "drain-wait": "was stopped by the worker's drain",
     "unsettled-work": "should have stopped waiting for the code of",
 };
 
@@ -372,7 +369,7 @@ describe("starting", () =>
 {
     test("the thread reports ready only once its renewer has opened, so a worker takes no job before renewals can reach the store", async () =>
     {
-        const renewer = new SlowOpeningLeaseRenewer();
+        const renewer = new ScriptedLeaseRenewer({ opensWhenReleased: true });
         const threads = new InProcessLeaseThreads({ renewer: renewer });
 
         threads.starter(threadStart());
@@ -381,7 +378,7 @@ describe("starting", () =>
         expect(renewer.opens).toBe(1);
         expect(threads.latest().reports).toEqual([]);
 
-        renewer.finishOpening();
+        renewer.releaseOpen();
         await InProcessLeaseThread.afterPendingReports();
 
         expect(threads.latest().reports).toEqual([{ type: "ready" }]);
@@ -518,8 +515,16 @@ describe("renewing a kept lease", () =>
         await keepLease(thread, JOB_A, DISTANT_DEADLINE_MS);
         await threads.advance(RENEWAL_INTERVAL_MS);
 
+        // Kept at 0 ms and renewed at 10 ms, the lease extended at 0 ms has 20 ms of its 30 left.
         expect(reportsAfterReady(thread)).toEqual([
-            { type: "renewal-failed", jobId: JOB_A.jobId, reason: renewalFailure.message },
+            {
+                type: "renewal-failed",
+                jobId: JOB_A.jobId,
+                jobName: "NoteJob",
+                reason: renewalFailure.message,
+                consecutiveFailures: 1,
+                leaseRemainingMs: LEASE_MS - RENEWAL_INTERVAL_MS,
+            },
         ]);
         expect(armedTimers(threads, "repeat")).toHaveLength(1);
         expect(armedTimers(threads, "once")).toHaveLength(1);
@@ -543,10 +548,124 @@ describe("renewing a kept lease", () =>
         await advanceInSteps(threads, RENEWAL_INTERVAL_MS, 3);
 
         expect(reportsAfterReady(thread)).toEqual([
-            { type: "renewal-failed", jobId: JOB_A.jobId, reason: "socket hang up" },
-            { type: "renewal-failed", jobId: JOB_A.jobId, reason: ThrownValueDescriber.messageOf(unprintable) },
+            {
+                type: "renewal-failed",
+                jobId: JOB_A.jobId,
+                jobName: "NoteJob",
+                reason: "socket hang up",
+                consecutiveFailures: 1,
+                leaseRemainingMs: LEASE_MS - RENEWAL_INTERVAL_MS,
+            },
+            {
+                type: "renewal-failed",
+                jobId: JOB_A.jobId,
+                jobName: "NoteJob",
+                reason: ThrownValueDescriber.messageOf(unprintable),
+                consecutiveFailures: 2,
+                leaseRemainingMs: LEASE_MS - 2 * RENEWAL_INTERVAL_MS,
+            },
         ]);
         expect(renewer.renewals).toHaveLength(3);
+    });
+
+    test("regression: a renewal that fails after its lease was replaced by the next job's reports nothing, so no warning names a job that has settled", async () =>
+    {
+        // The failure was reported for the old job, whose lease the
+        // worker no longer kept, as though that job were still running.
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+
+        threads.renewer.answerNext("hang");
+        await keepLease(thread, JOB_A, null);
+        await threads.advance(RENEWAL_INTERVAL_MS);
+        await keepLease(thread, JOB_B, null);
+
+        threads.renewer.failHung(new Error("Connection terminated unexpectedly"));
+        await InProcessLeaseThread.afterPendingReports();
+
+        expect(reportsAfterReady(thread)).toEqual([]);
+
+        // The next job's own renewals go on, and its failures are counted from one.
+        threads.renewer.answerNext(new Error("Connection terminated unexpectedly"));
+        await threads.advance(RENEWAL_INTERVAL_MS);
+
+        expect(reportsAfterReady(thread)).toEqual([expect.objectContaining({
+            type: "renewal-failed",
+            jobId: JOB_B.jobId,
+            consecutiveFailures: 1,
+        })]);
+    });
+
+    test("a renewal that fails after its job was stopped reports nothing", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+
+        threads.renewer.answerNext("hang");
+        await keepLease(thread, JOB_A, null);
+        await threads.advance(RENEWAL_INTERVAL_MS);
+        await instruct(thread, { type: "stop", jobId: JOB_A.jobId });
+
+        threads.renewer.failHung(new Error("Connection terminated unexpectedly"));
+        await InProcessLeaseThread.afterPendingReports();
+
+        expect(reportsAfterReady(thread)).toEqual([]);
+    });
+
+    test("regression: a renewal answering lease-lost after a new deadline arrived for the same lease still reports the loss", async () =>
+    {
+        // A new deadline replaced the record of the kept lease, and the
+        // renewal took that for a lease no longer kept, so the loss went
+        // unreported and the thread kept renewing a lease it had lost.
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+
+        threads.renewer.answerNext("hang");
+        await keepLease(thread, JOB_A, DISTANT_DEADLINE_MS);
+        await threads.advance(RENEWAL_INTERVAL_MS);
+        await instruct(thread, { type: "replace-deadline", jobId: JOB_A.jobId, deadline: { phase: "settlement", inMs: 100 } });
+
+        threads.renewer.releaseHung("lease-lost");
+        await InProcessLeaseThread.afterPendingReports();
+
+        expect(reportsAfterReady(thread)).toEqual([{ type: "lease-lost", jobId: JOB_A.jobId }]);
+        expect(armedTimers(threads, "repeat")).toEqual([]);
+        expect(armedTimers(threads, "once")).toEqual([]);
+    });
+
+    test("failures in a row are counted, and a renewal that goes through resets the count and the lease's time left", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+        const failure = new Error("Connection terminated unexpectedly");
+
+        threads.renewer.answerNext(failure, failure, "settled", failure);
+        await keepLease(thread, JOB_A, null);
+        await advanceInSteps(threads, RENEWAL_INTERVAL_MS, 4);
+
+        // Failures at 10 and 20 ms, the lease extended at 0 ms; through at
+        // 30 ms, extending it again; a failure at 40 ms, 10 ms after that.
+        expect(reportsAfterReady(thread).map((report) =>
+            report.type === "renewal-failed" ? [report.consecutiveFailures, report.leaseRemainingMs] : report.type
+        )).toEqual([
+            [1, LEASE_MS - RENEWAL_INTERVAL_MS],
+            [2, LEASE_MS - 2 * RENEWAL_INTERVAL_MS],
+            [1, LEASE_MS - RENEWAL_INTERVAL_MS],
+        ]);
+    });
+
+    test("a lease whose renewals have failed for longer than the lease reports no time left, never a negative one", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+        const failure = new Error("Connection terminated unexpectedly");
+
+        threads.renewer.answerNext(failure, failure, failure, failure);
+        await keepLease(thread, JOB_A, null);
+        await advanceInSteps(threads, RENEWAL_INTERVAL_MS, 4);
+
+        expect(reportsAfterReady(thread).map((report) => report.type === "renewal-failed" ? report.leaseRemainingMs : null))
+            .toEqual([20, 10, 0, 0]);
     });
 
     test("a renewal still in flight when its job is stopped reports no loss, even when it answers lease-lost", async () =>
@@ -1010,9 +1129,9 @@ describe("watching the process exit", () =>
 
         expect(reportsAfterReady(thread)).toEqual([{ type: "closed", closeFailure: null }]);
         expect(threads.renewer.closes).toBe(1);
+        // No timer ends the watch: only an answer, once its shortest length has passed.
         expect(threads.timers.active()).toEqual([
             { kind: "repeat", periodMs: PING_INTERVAL_MS, nextAtMs: PING_INTERVAL_MS },
-            { kind: "once", periodMs: 60_000 + GRACE_MS, nextAtMs: 60_000 + GRACE_MS },
         ]);
 
         await threads.advance(PING_INTERVAL_MS - 1);
@@ -1042,7 +1161,7 @@ describe("watching the process exit", () =>
         expect(reportsAfterReady(thread)).toEqual([{ type: "closed", closeFailure: "Connection terminated" }, { type: "ping" }]);
     });
 
-    test("regression: once the shutdown budget plus the grace has passed, the thread ends with 0, holding no timer and sending no ping after it", async () =>
+    test("regression: at the first answer once the shutdown budget plus the grace has passed, the thread ends with 0, holding no timer and sending no ping after it", async () =>
     {
         // The thread is unref'd, so a thread held open for ever kept no
         // process up, and nothing outside the thread could see it; only its
@@ -1071,6 +1190,125 @@ describe("watching the process exit", () =>
         expect(pingsWhileWatching).toBe(35);
         expect(pingsSent(thread)).toBe(pingsWhileWatching);
         expect(threads.timers.active()).toEqual([]);
+    });
+
+    test("regression: a silent main thread is killed even when the shutdown budget is shorter than one ping interval", async () =>
+    {
+        // The watch used to end on a timer at the budget plus the grace,
+        // which came before the first ping that could see the silence had
+        // passed the grace, so a blocked worker with a short budget was
+        // never killed and never exited.
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+        const exitCode = observeExit(thread);
+
+        await instruct(thread, { type: "close-watching-exit", jobId: JOB_A.jobId, jobName: "BlocksAtExitJob", exitBudgetMs: 500 });
+        await threads.advance(GRACE_MS + 500);
+
+        expect(thread.kills).toBe(0);
+        expect(exitCode()).toBe("still-running");
+
+        await threads.advance(PING_INTERVAL_MS);
+
+        expect(thread.kills).toBe(1);
+        expect(thread.lastLines[0]).toContain("while the worker was exiting");
+    });
+
+    test("regression: a silent main thread is killed when the shutdown budget is zero", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+
+        await instruct(thread, { type: "close-watching-exit", jobId: JOB_A.jobId, jobName: "BlocksAtExitJob", exitBudgetMs: 0 });
+        await threads.advance(GRACE_MS + PING_INTERVAL_MS);
+
+        expect(thread.kills).toBe(1);
+    });
+
+    test("regression: a main thread that blocks in the last second of the watch is still killed, the watch running on past its shortest length", async () =>
+    {
+        // Its last answer came a second before the watch's shortest length
+        // ended, so the old timer ended the watch with the main thread
+        // blocked and the process never exiting.
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+        const exitCode = observeExit(thread);
+        const stopAnswering = answerEveryPing(thread);
+
+        await instruct(thread, { type: "close-watching-exit", jobId: JOB_A.jobId, jobName: "BlocksAtExitJob", exitBudgetMs: 5_000 });
+        await advanceInSteps(threads, PING_INTERVAL_MS, 34);
+        stopAnswering();
+        await advanceInSteps(threads, PING_INTERVAL_MS, GRACE_MS / PING_INTERVAL_MS);
+
+        // Past the shortest length, still pinging, silent for exactly the grace period.
+        expect(exitCode()).toBe("still-running");
+        expect(thread.kills).toBe(0);
+        expect(pingsSent(thread)).toBe(34 + GRACE_MS / PING_INTERVAL_MS);
+
+        await threads.advance(PING_INTERVAL_MS);
+
+        expect(thread.kills).toBe(1);
+    });
+
+    test("a watch past its shortest length ends at the main thread's next answer, however long it was silent before", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+        const exitCode = observeExit(thread);
+        const stopAnswering = answerEveryPing(thread);
+
+        await instruct(thread, { type: "close-watching-exit", jobId: JOB_A.jobId, jobName: "NoteJob", exitBudgetMs: 5_000 });
+        await advanceInSteps(threads, PING_INTERVAL_MS, 20);
+        stopAnswering();
+        // Silent from 20s to 40s: past the shortest length of 35s, and within the grace.
+        await advanceInSteps(threads, PING_INTERVAL_MS, 20);
+
+        expect(exitCode()).toBe("still-running");
+
+        answerEveryPing(thread);
+        await threads.advance(PING_INTERVAL_MS);
+        await InProcessLeaseThread.afterPendingReports();
+
+        expect(exitCode()).toBe(0);
+        expect(thread.kills).toBe(0);
+        expect(threads.timers.active()).toEqual([]);
+    });
+
+    test("an answer before the watch's shortest length has passed does not end it", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+        const exitCode = observeExit(thread);
+
+        await instruct(thread, { type: "close-watching-exit", jobId: JOB_A.jobId, jobName: "NoteJob", exitBudgetMs: 5_000 });
+        await threads.advance(5_000 + GRACE_MS - 1);
+        await instruct(thread, { type: "pong" });
+
+        expect(exitCode()).toBe("still-running");
+
+        await threads.advance(1);
+        await instruct(thread, { type: "pong" });
+        await InProcessLeaseThread.afterPendingReports();
+
+        expect(exitCode()).toBe(0);
+    });
+
+    test("an answer heard while no exit is being watched ends nothing", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads);
+        const exitCode = observeExit(thread);
+
+        await threads.advance(GRACE_MS * 3);
+        await instruct(thread, { type: "pong" });
+        await InProcessLeaseThread.afterPendingReports();
+
+        expect(exitCode()).toBe("still-running");
+        expect(reportsAfterReady(thread)).toEqual([]);
+
+        await instruct(thread, { type: "close" });
+
+        expect(await thread.exited).toBe(0);
     });
 
     test("a main thread that answers every ping is never killed, however long the watch", async () =>

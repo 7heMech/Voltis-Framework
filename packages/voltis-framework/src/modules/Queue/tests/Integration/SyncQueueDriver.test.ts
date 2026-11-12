@@ -84,6 +84,15 @@ const FAILED_HOOK_THREW = "A failed job's failed() hook threw. The job's failure
 
 const UNREADABLE_OBJECT_TEXT = "[object Object] (its own text could not be read)";
 
+/**
+ * The entry the exception chain's default writes for a sync job's
+ * failure: a sync job has one attempt, so every failure is its last.
+ */
+function finalFailureReportOf(jobName: string, errorText: string): string
+{
+    return `Job '${jobName}' failed on its last attempt, 1 of 1, so it will not be retried: ${errorText}`;
+}
+
 /** The production warning for the connection named `connectionName`, up to where it starts advising. */
 function productionWarningFor(connectionName: string): string
 {
@@ -627,12 +636,14 @@ describe("SyncQueueDriver: a failure reaches the code that queued the job", () =
         const report = await onlyQueueChannelRecord();
 
         expect(report.level).toBe(LogLevel.ERROR);
-        expect(report.message).toBe("The ledger could not be balanced.");
+        expect(report.message).toBe(finalFailureReportOf("RecordingJob", "The ledger could not be balanced."));
+        // A sync job runs in the code that queued it, on no worker.
         expect(report.context).toMatchObject({
             job: "RecordingJob",
             jobId: onlyRunOf(observedRuns).context.jobId,
             attempt: 1,
             maxAttempts: 1,
+            worker: null,
             error: "The ledger could not be balanced.",
         });
     });
@@ -740,7 +751,10 @@ describe("SyncQueueDriver: a failure reaches the code that queued the job", () =
 
         const records = await queueChannelRecords();
 
-        expect(records.map((record) => record.message)).toEqual(["The job failed first.", FAILED_HOOK_THREW]);
+        expect(records.map((record) => record.message)).toEqual([
+            finalFailureReportOf("RecordingJob", "The job failed first."),
+            FAILED_HOOK_THREW,
+        ]);
         expect(records[1]?.context).toMatchObject({ job: "RecordingJob", error: "The hook failed too." });
     });
 
@@ -793,7 +807,7 @@ describe("SyncQueueDriver: a thrown value that cannot be turned into text", () =
         const report = await onlyQueueChannelRecord();
 
         expect(report.level).toBe(LogLevel.ERROR);
-        expect(report.message).toBe(UNREADABLE_OBJECT_TEXT);
+        expect(report.message).toBe(finalFailureReportOf("RecordingJob", UNREADABLE_OBJECT_TEXT));
         expect(report.context).toMatchObject({ job: "RecordingJob", error: UNREADABLE_OBJECT_TEXT });
     });
 
@@ -818,7 +832,9 @@ describe("SyncQueueDriver: a thrown value that cannot be turned into text", () =
         expect(await FailureCapture.rejection(async () => await manager.push(RecordingJob, null))).toBe(thrown);
         expect(hookErrors).toHaveLength(1);
         expect(hookErrors[0]).toBe(thrown);
-        expect((await onlyQueueChannelRecord()).message).toBe("[object LedgerGremlin] (its own text could not be read)");
+        expect((await onlyQueueChannelRecord()).message).toBe(
+            finalFailureReportOf("RecordingJob", "[object LedgerGremlin] (its own text could not be read)")
+        );
     });
 
     test("a revoked proxy, of which nothing at all can be read, reaches the caller as itself, logged once by the describer's fixed text", async () =>
@@ -837,7 +853,7 @@ describe("SyncQueueDriver: a thrown value that cannot be turned into text", () =
         const { rejected } = await rejectionHeldInRecord(async () => await manager.push(RecordingJob, null));
 
         expect(rejected === thrown).toBe(true);
-        expect((await onlyQueueChannelRecord()).message).toBe(ThrownValueDescriber.UNDESCRIBABLE_VALUE);
+        expect((await onlyQueueChannelRecord()).message).toBe(finalFailureReportOf("RecordingJob", ThrownValueDescriber.UNDESCRIBABLE_VALUE));
     });
 });
 
@@ -893,7 +909,7 @@ describe("SyncQueueDriver: the depth guard on nested sync jobs", () =>
         const report = await onlyQueueChannelRecord();
 
         expect(report.level).toBe(LogLevel.ERROR);
-        expect(report.message).toBe(failure.message);
+        expect(report.message).toBe(finalFailureReportOf("PingJob", failure.message));
         expect(report.context["job"]).toBe("PingJob");
     });
 
@@ -972,7 +988,7 @@ describe("SyncQueueDriver: a failure reported once across nested jobs", () =>
 
         const report = await onlyQueueChannelRecord();
 
-        expect(report.message).toBe("the nested ledger was locked");
+        expect(report.message).toBe(finalFailureReportOf("PingJob", "the nested ledger was locked"));
         expect(report.context["job"]).toBe("PingJob");
     });
 
@@ -1002,8 +1018,8 @@ describe("SyncQueueDriver: a failure reported once across nested jobs", () =>
         await FailureCapture.rejection(async () => await manager.push(RecordingJob, null), LedgerFailure);
 
         expect((await queueChannelRecords()).map((record) => [record.context["job"], record.message])).toEqual([
-            ["PingJob", "the nested ledger was locked"],
-            ["RecordingJob", "the outer ledger gave up"],
+            ["PingJob", finalFailureReportOf("PingJob", "the nested ledger was locked")],
+            ["RecordingJob", finalFailureReportOf("RecordingJob", "the outer ledger gave up")],
         ]);
     });
 
@@ -1048,8 +1064,8 @@ describe("SyncQueueDriver: a failure reported once across nested jobs", () =>
 
         expect(await FailureCapture.rejection(async () => await manager.push(RecordingJob, null))).toBe("the nested ledger threw a string");
         expect((await queueChannelRecords()).map((record) => [record.context["job"], record.message])).toEqual([
-            ["PingJob", "the nested ledger threw a string"],
-            ["RecordingJob", "the nested ledger threw a string"],
+            ["PingJob", finalFailureReportOf("PingJob", "the nested ledger threw a string")],
+            ["RecordingJob", finalFailureReportOf("RecordingJob", "the nested ledger threw a string")],
         ]);
     });
 
@@ -1167,7 +1183,7 @@ describe("SyncQueueDriver: the production warning", () =>
 
         expect(records.map((record) => record.level)).toEqual([LogLevel.WARN, LogLevel.ERROR]);
         expect(records[0]?.message).toContain(productionWarningFor("sync"));
-        expect(records[1]?.message).toBe("The first job failed.");
+        expect(records[1]?.message).toBe(finalFailureReportOf("RecordingJob", "The first job failed."));
     });
 
     test("a push refused before it reaches the driver warns of nothing, and the first job that does run is the one that warns", async () =>

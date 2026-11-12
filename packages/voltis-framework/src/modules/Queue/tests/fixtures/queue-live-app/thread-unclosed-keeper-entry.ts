@@ -36,9 +36,9 @@ const keeper = new LeaseKeeper({
         {
             process.stdout.write(`The lease thread reported job ${jobId} lost.\n`);
         },
-        onRenewalFailed: (jobId, reason) =>
+        onRenewalFailed: (failure) =>
         {
-            process.stdout.write(`The lease thread could not renew job ${jobId}: ${reason}\n`);
+            process.stdout.write(`The lease thread could not renew job ${failure.jobId}: ${failure.reason}\n`);
         },
         onThreadLost: (reason) =>
         {

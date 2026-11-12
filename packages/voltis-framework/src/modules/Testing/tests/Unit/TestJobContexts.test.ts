@@ -34,4 +34,21 @@ describe("TestJobContexts", () =>
         expect(context.signal.aborted).toBe(true);
         expect(TestJobContexts.of().signal).not.toBe(TestJobContexts.of().signal);
     });
+
+    test("logContextOf() names the context's job, attempt, queue and connection, and the worker given, or the default one", () =>
+    {
+        const context = TestJobContexts.of({ jobName: "PruneReportsJob", attempt: 2, queue: "reports", connection: "database" });
+        const expectedFields = {
+            job: "PruneReportsJob",
+            jobId: context.jobId,
+            attempt: 2,
+            maxAttempts: 3,
+            queue: "reports",
+            connection: "database",
+        };
+
+        expect(TestJobContexts.logContextOf(context)).toEqual({ ...expectedFields, worker: TestJobContexts.WORKER_ID });
+        expect(TestJobContexts.logContextOf(context, "other-host:2:0197c0a7e002")).toEqual({ ...expectedFields, worker: "other-host:2:0197c0a7e002" });
+        expect(TestJobContexts.logContextOf(context, null)).toEqual({ ...expectedFields, worker: null });
+    });
 });

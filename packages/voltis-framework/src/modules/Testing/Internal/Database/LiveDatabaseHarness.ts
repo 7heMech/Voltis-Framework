@@ -47,6 +47,15 @@ export type LiveDatabaseHarnessOptions = {
  *   schema afresh; `stop()` drops them again unless the keep flag is
  *   set. Neither terminates a session or drops an object outside the
  *   file's prefix, and `voltis_test` itself is never dropped.
+ * - **One run of a file at a time.** `start()` takes a session-level
+ *   advisory lock keyed by the file's schema on its admin connection, and
+ *   refuses to start, naming the session that holds it, while another
+ *   run of the same file holds it: two runs of one file share its
+ *   schema, so each would drop the other's tables mid-run, and a table
+ *   installed while the schema was gone would land in `public`. The lock
+ *   goes with the admin connection, so `stop()`, and a run that crashed,
+ *   both release it. A different file is never refused, unless the hashes
+ *   of the two schema names collide, which is all but impossible.
  * - **A drop never hangs.** A drop waits at most
  *   {@link LiveDatabaseHarness.DROP_LOCK_TIMEOUT_MS} for any one lock
  *   on the file's objects — long enough for the backend of a client the
@@ -99,6 +108,13 @@ export class LiveDatabaseHarness
 
     private static readonly FILE_TAG_SHAPE: RegExp = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
+    /**
+     * The first key of the advisory lock a run of a live file holds, the
+     * second being its schema name, both hashed: a key of its own, so the
+     * lock never meets an advisory lock a case takes.
+     */
+    private static readonly RUN_LOCK_NAMESPACE: string = "voltis-live-harness-run";
+
     /** The file's tag, as given. */
     public readonly fileTag: string;
 
@@ -128,9 +144,10 @@ export class LiveDatabaseHarness
 
     /**
      * Opens the admin connection, verifies both database-name guards,
-     * and gives the file a fresh schema, dropping whatever an earlier
-     * run left in the file's schemas. Idempotent; the only method that
-     * opens a socket of its own. A failure after connect closes the
+     * claims the file's run, and gives the file a fresh schema, dropping
+     * whatever an earlier run left in the file's schemas. Idempotent; the
+     * only method that opens a socket of its own. A failure after connect,
+     * a run of the same file already running included, closes the
      * half-established admin connection before rethrowing.
      */
     public async start(): Promise<void>
@@ -149,6 +166,7 @@ export class LiveDatabaseHarness
         try
         {
             await this.assertServerAgreesOnDatabase(adminConnection);
+            await this.claimRunOfFile(adminConnection);
             this.adminConnection = adminConnection;
             await this.resetFileSchemas();
         }
@@ -164,9 +182,10 @@ export class LiveDatabaseHarness
 
     /**
      * Drops the file's schemas (unless the keep flag is set) and closes
-     * the admin connection. A guaranteed no-op when `start()` never ran
-     * — which is what lets live files call this unconditionally from
-     * `afterAll` while staying inert under the closed gate.
+     * the admin connection, which releases the file's run for the next.
+     * A guaranteed no-op when `start()` never ran — which is what lets
+     * live files call this unconditionally from `afterAll` while staying
+     * inert under the closed gate.
      */
     public async stop(): Promise<void>
     {
@@ -430,6 +449,53 @@ export class LiveDatabaseHarness
         }
 
         return this.adminConnection;
+    }
+
+    /**
+     * Takes the file's run lock on `connection`, or refuses, naming the
+     * session that holds it: another run of the same file, which shares
+     * its schema.
+     */
+    private async claimRunOfFile(connection: DriverConnection): Promise<void>
+    {
+        const claim = await connection.execute({
+            text: "select pg_try_advisory_lock(hashtext($1), hashtext($2)) as claimed",
+            parameters: [LiveDatabaseHarness.RUN_LOCK_NAMESPACE, this.schemaName],
+        });
+
+        if (claim.rows[0]?.["claimed"] === true)
+        {
+            return;
+        }
+
+        throw new Error(
+            `LiveDatabaseHarness cannot start the live file tagged '${this.fileTag}': another run of the same file is `
+            + `already running against '${this.guardedDatabaseName}' (${await this.describeRunHolder(connection)}). `
+            + `Two runs of one file share its schema, '${this.schemaName}', so each would drop and recreate the `
+            + "other's tables while it ran. Wait for the other run to finish, or stop it, then run this file again."
+        );
+    }
+
+    /** The session holding the file's run lock, for the refusal; read once the claim has failed. */
+    private async describeRunHolder(connection: DriverConnection): Promise<string>
+    {
+        const result = await connection.execute({
+            text: "select activity.pid, activity.application_name, activity.backend_start::text as started_at "
+                + "from pg_locks held "
+                + "join pg_stat_activity activity on activity.pid = held.pid "
+                + "where held.locktype = 'advisory' and held.granted and held.objsubid = 2 "
+                + "and held.classid = hashtext($1)::oid and held.objid = hashtext($2)::oid",
+            parameters: [LiveDatabaseHarness.RUN_LOCK_NAMESPACE, this.schemaName],
+        });
+        const holder = result.rows[0];
+
+        if (holder === undefined)
+        {
+            return "its session had left by the time it was read";
+        }
+
+        return `held by session pid ${String(holder["pid"])}, application '${String(holder["application_name"])}', `
+            + `connected since ${String(holder["started_at"])}`;
     }
 
     /** The pre-connect guard: refuses before any socket opens. */

@@ -34,18 +34,41 @@ type ArmedDeadline = {
 };
 
 /**
+ * How the renewals of the lease being kept have gone: how many have
+ * failed in a row, and when the lease was last extended, when keeping it
+ * began or by the last renewal that went through.
+ */
+type RenewalRecord = {
+    consecutiveFailures: number;
+    lastExtendedAtMs: number;
+};
+
+/**
  * The lease a thread is keeping from lapsing right now, the name of the job
- * it belongs to, the timer that renews it, and its deadline, if it has one.
+ * it belongs to, the timer that renews it, its deadline, if it has one, and
+ * how its renewals have gone. A new deadline replaces this object, so a
+ * renewal tells whether its lease is still the one kept by `lease`, which
+ * stays the same object for as long as the lease is kept.
  */
 type CurrentLease = {
     readonly lease: JobLease;
     readonly jobName: string;
     readonly renewalTimer: LeaseThreadTimer;
     readonly deadline: ArmedDeadline | null;
+    readonly renewals: RenewalRecord;
 };
 
 /** A deadline enforced while no lease is kept, and the job it belongs to. */
 type LeaseFreeDeadline = DeadlineSubject & ArmedDeadline;
+
+/**
+ * A watch of the process exit: the timer that pings the main thread, and
+ * the time from which the main thread's next answer ends the watch.
+ */
+type ExitWatch = {
+    readonly pingTimer: LeaseThreadTimer;
+    readonly endsAtAnswerFromMs: number;
+};
 
 /**
  * What the thread does once it has closed its connection: end, or watch the
@@ -75,9 +98,9 @@ type ThreadClosing =
  * The worker gives each stretch of a job a deadline: its attempt the job's
  * timeout; its `failed()` hook the job's timeout as well, or 60 seconds
  * for a job with no timeout (`JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS`);
- * settling it one lease; and the wait for code that kept running after its
- * attempt ended a grace period of its own. A free main thread moves on from each before its
- * deadline, and gives the next stretch its own. Past a deadline plus
+ * settling it one lease; and each wait for code that kept running after
+ * its attempt ended a grace period of its own. A free main thread moves on
+ * from each before its deadline, and gives the next stretch its own. Past a deadline plus
  * {@link DEADLINE_GRACE_MS}, the main thread is taken to be blocked (or
  * stuck on a statement that has hung): this thread then kills its own
  * process, and the job's lease lapses for another worker to reclaim. An
@@ -85,12 +108,15 @@ type ThreadClosing =
  *
  * A worker that stops while a job's code is still running closes the
  * thread with `close-watching-exit`. The thread then closes its connection
- * and, for the app's shutdown budget plus {@link DEADLINE_GRACE_MS}, pings
- * the main thread every {@link EXIT_WATCH_PING_INTERVAL_MS}: a main thread
- * that has not answered for the grace period is blocked, so the thread kills
- * the process, which would otherwise never exit. A main thread that keeps
- * answering, such as one that runs the worker in-process and carries on, is
- * left alone, and the thread ends once the watch is over.
+ * and pings the main thread every {@link EXIT_WATCH_PING_INTERVAL_MS}: a
+ * main thread that has not answered for {@link DEADLINE_GRACE_MS} is
+ * blocked, so the thread kills the process, which would otherwise never
+ * exit. The watch lasts for at least the app's shutdown budget plus the
+ * grace period, and then until the main thread next answers, so a main
+ * thread that blocks late in the watch, or a shutdown budget shorter than
+ * one ping interval, is still caught. A main thread that keeps answering,
+ * such as one that runs the worker in-process and carries on, is left
+ * alone, and the thread ends at its first answer once that time has passed.
  *
  * Nothing in the thread boots the app, so it writes nothing to the logs: it
  * reports to the main thread, which logs, and writes to stderr only the line
@@ -156,6 +182,9 @@ export class LeaseThread
     private currentLease: CurrentLease | null = null;
     private leaseFreeDeadline: LeaseFreeDeadline | null = null;
     private isRenewing: boolean = false;
+
+    /** The watch of the process exit, once the worker has closed the thread into one. */
+    private exitWatch: ExitWatch | null = null;
 
     /** When the main thread last answered a ping, while the thread watches the process exit. */
     private lastAnswerAtMs: number = 0;
@@ -300,7 +329,7 @@ export class LeaseThread
 
                 return;
             case "pong":
-                this.lastAnswerAtMs = this.dependencies.timers.now();
+                this.hearAnswer();
 
                 return;
         }
@@ -317,6 +346,8 @@ export class LeaseThread
             jobName: jobName,
             renewalTimer: this.dependencies.timers.repeat(renewalIntervalMs, () => void this.renewCurrentLease()),
             deadline: this.armDeadline({ jobId: lease.jobId, jobName: jobName }, deadline),
+            // The worker reserved the job, which set its lease, just before it asked for it to be kept.
+            renewals: { consecutiveFailures: 0, lastExtendedAtMs: this.dependencies.timers.now() },
         };
     }
 
@@ -394,7 +425,9 @@ export class LeaseThread
     /**
      * One renewal at a time: a renewal still waiting on the database when the
      * next is due makes the next one skip. Never rejects, since a failure is
-     * reported and the next renewal tries again.
+     * reported and the next renewal tries again. What a renewal finds is
+     * acted on only while its lease is still the one kept: a lease that was
+     * stopped, or replaced by the next job's, has nothing left to report.
      */
     private async renewCurrentLease(): Promise<void>
     {
@@ -407,28 +440,64 @@ export class LeaseThread
 
         this.isRenewing = true;
 
+        // The new expiry is measured from when the statement ran, which
+        // is no earlier than this.
+        const renewalSentAtMs = this.dependencies.timers.now();
+
         try
         {
             const settlement = await this.dependencies.renewer.renew(currentLease.lease);
 
-            if (settlement === "lease-lost" && this.currentLease === currentLease)
+            if (this.isStillKeeping(currentLease) === false)
+            {
+                return;
+            }
+
+            if (settlement === "lease-lost")
             {
                 this.stopKeepingLease();
                 this.report({ type: "lease-lost", jobId: currentLease.lease.jobId });
+
+                return;
             }
+
+            currentLease.renewals.consecutiveFailures = 0;
+            currentLease.renewals.lastExtendedAtMs = renewalSentAtMs;
         }
         catch (renewalFailure)
         {
-            this.report({
-                type: "renewal-failed",
-                jobId: currentLease.lease.jobId,
-                reason: LeaseThread.describeFailure(renewalFailure),
-            });
+            if (this.isStillKeeping(currentLease))
+            {
+                this.reportRenewalFailure(currentLease, renewalFailure);
+            }
         }
         finally
         {
             this.isRenewing = false;
         }
+    }
+
+    private isStillKeeping(currentLease: CurrentLease): boolean
+    {
+        return this.currentLease?.lease === currentLease.lease;
+    }
+
+    private reportRenewalFailure(currentLease: CurrentLease, renewalFailure: unknown): void
+    {
+        const renewals = currentLease.renewals;
+
+        renewals.consecutiveFailures += 1;
+
+        const sinceExtendedMs = this.dependencies.timers.now() - renewals.lastExtendedAtMs;
+
+        this.report({
+            type: "renewal-failed",
+            jobId: currentLease.lease.jobId,
+            jobName: currentLease.jobName,
+            reason: LeaseThread.describeFailure(renewalFailure),
+            consecutiveFailures: renewals.consecutiveFailures,
+            leaseRemainingMs: Math.max(0, Math.round(this.dependencies.leaseMs - sinceExtendedMs)),
+        });
     }
 
     /**
@@ -452,6 +521,10 @@ export class LeaseThread
             case "settlement":
                 return `${job} has still not been settled ${grace} after the worker should have given up on it, ` +
                     `and the worker's main thread is not responding, so the worker process is being killed. ${lapse}`;
+            case "drain-wait":
+                return `${job} was stopped by the worker's drain, and the worker's main thread is not responding ` +
+                    `${grace} after it should have stopped waiting for the job's code, so the worker process is ` +
+                    `being killed. ${lapse}`;
             case "unsettled-work":
                 return `The worker's main thread is not responding ${grace} after it should have stopped waiting ` +
                     `for the code of ${job}, which kept running after its attempt ended, so the worker process is ` +
@@ -511,33 +584,58 @@ export class LeaseThread
 
     /**
      * Pings the main thread until the process exits, which ends the thread
-     * with it, or until the app's shutdown budget plus the grace period has
-     * passed, which ends the thread. A main thread that has not answered for
-     * the grace period is blocked, so the process is killed.
+     * with it, or until the main thread answers once the app's shutdown
+     * budget plus the grace period has passed, which ends the thread. The
+     * watch never ends on time alone: a main thread that blocked late in
+     * the watch sends no answer, so it is still caught. A main thread that
+     * has not answered for the grace period is blocked, so the process is
+     * killed, whenever in the watch that is.
      */
     private watchProcessExit(subject: DeadlineSubject, exitBudgetMs: number): void
     {
         const timers = this.dependencies.timers;
+        const watchStartedAtMs = timers.now();
 
-        this.lastAnswerAtMs = timers.now();
+        this.lastAnswerAtMs = watchStartedAtMs;
+        this.exitWatch = {
+            pingTimer: timers.repeat(LeaseThread.EXIT_WATCH_PING_INTERVAL_MS, () => this.pingOrKillAtExit(subject)),
+            endsAtAnswerFromMs: watchStartedAtMs + exitBudgetMs + LeaseThread.DEADLINE_GRACE_MS,
+        };
+    }
 
-        const pingTimer = timers.repeat(LeaseThread.EXIT_WATCH_PING_INTERVAL_MS, () =>
+    private pingOrKillAtExit(subject: DeadlineSubject): void
+    {
+        if (this.dependencies.timers.now() - this.lastAnswerAtMs > LeaseThread.DEADLINE_GRACE_MS)
         {
-            if (timers.now() - this.lastAnswerAtMs > LeaseThread.DEADLINE_GRACE_MS)
-            {
-                this.killProcessBlockedAtExit(subject);
+            this.killProcessBlockedAtExit(subject);
 
-                return;
-            }
+            return;
+        }
 
-            this.report({ type: "ping" });
-        });
+        this.report({ type: "ping" });
+    }
 
-        timers.once(exitBudgetMs + LeaseThread.DEADLINE_GRACE_MS, () =>
+    /**
+     * Records the main thread's answer, and ends the watch of the process
+     * exit when the answer comes once the watch's shortest length has
+     * passed: the main thread was free after that time, so nothing is
+     * blocking the exit that the shutdown budget does not bound.
+     */
+    private hearAnswer(): void
+    {
+        const answeredAtMs = this.dependencies.timers.now();
+        const exitWatch = this.exitWatch;
+
+        this.lastAnswerAtMs = answeredAtMs;
+
+        if (exitWatch === null || answeredAtMs < exitWatch.endsAtAnswerFromMs)
         {
-            pingTimer.cancel();
-            this.endThread();
-        });
+            return;
+        }
+
+        exitWatch.pingTimer.cancel();
+        this.exitWatch = null;
+        this.endThread();
     }
 
     private endThread(): void

@@ -271,7 +271,7 @@ describe("the work a timed-out attempt leaves running", () =>
             throw new Error("the renderer gave out after the timeout");
         });
 
-        const result = await runProbeJob({ timeoutMs: SHORT_TIMEOUT_MS, attempt: 1, maxAttempts: 3 });
+        const result = await runProbeJob({ jobId: "job-late-renderer", timeoutMs: SHORT_TIMEOUT_MS, attempt: 1, maxAttempts: 3 });
         const unsettledWork = JobKernelHarness.unsettledWorkOf(result);
 
         expect(unsettledWork).not.toBeNull();
@@ -293,7 +293,16 @@ describe("the work a timed-out attempt leaves running", () =>
 
         expect(settled).toBe(true);
         expect(lateFailureEntries.map((record) => [record.levelName, record.context])).toEqual([
-            ["WARN", { error: "the renderer gave out after the timeout" }],
+            ["WARN", {
+                job: "ProbeJob",
+                jobId: "job-late-renderer",
+                attempt: 1,
+                maxAttempts: 3,
+                queue: "default",
+                connection: "database",
+                worker: JobKernelHarness.DEFAULT_WORKER_ID,
+                error: "the renderer gave out after the timeout",
+            }],
         ]);
     });
 

@@ -7,6 +7,8 @@ import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
 import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
 import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
+import type { LeaseKeeperIdleThreadState } from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
+import type { LeaseRenewalFailure } from "@voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
 import type { LeaseThreadHandle, LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
 import type {
     LeaseThreadInstruction,
@@ -27,8 +29,12 @@ export type LeaseKeeperEvents = {
      */
     readonly onLeaseLost: (jobId: string) => void;
 
-    /** A renewal could not reach the database; the next one tries again. */
-    readonly onRenewalFailed: (jobId: string, reason: string) => void;
+    /**
+     * A renewal of the lease being kept could not reach the database; the
+     * next one tries again. Only the lease still kept is reported, never a
+     * lease whose job has settled since.
+     */
+    readonly onRenewalFailed: (failure: LeaseRenewalFailure) => void;
 
     /** The thread died, so renewals now run on the main thread. */
     readonly onThreadLost: (reason: string) => void;
@@ -51,12 +57,33 @@ export type LeaseKeeperOptions = {
     readonly events: LeaseKeeperEvents;
 };
 
+/**
+ * Where the keeper's thread is: not started; starting, while it waits for
+ * the thread to report ready; failed to start, with why; running; lost,
+ * once it died; watching the process exit; or closed, with whether a
+ * thread had started before the keeper was closed.
+ */
 type ThreadState =
     | { readonly state: "not-started" }
+    | { readonly state: "starting" }
+    | { readonly state: "start-failed"; readonly reason: string }
     | { readonly state: "running"; readonly thread: LeaseThreadHandle }
     | { readonly state: "lost" }
     | { readonly state: "watching-exit"; readonly thread: LeaseThreadHandle }
-    | { readonly state: "closed" };
+    | { readonly state: "closed"; readonly hadThread: boolean };
+
+/**
+ * The lease being kept, the name of its job, and how the main thread's
+ * renewals of it have gone, once the thread has died: how many have
+ * failed in a row, and when the lease was last extended, or `null` when
+ * that is not known, as when the thread died while keeping it.
+ */
+type KeptLease = {
+    readonly lease: JobLease;
+    readonly jobName: string;
+    mainThreadFailures: number;
+    lastExtendedAtMs: number | null;
+};
 
 /** Whether a new thread could begin renewing, and why not when it could not. */
 type ThreadReadiness =
@@ -84,7 +111,7 @@ export class LeaseKeeper
     public static readonly START_TIMEOUT_MS: number = 30_000;
 
     private threadState: ThreadState = { state: "not-started" };
-    private currentLease: JobLease | null = null;
+    private currentLease: KeptLease | null = null;
     private mainThreadRenewalTimer: ReturnType<typeof setInterval> | null = null;
     private isRenewingOnMainThread: boolean = false;
 
@@ -111,20 +138,22 @@ export class LeaseKeeper
      */
     public isKeeping(lease: JobLease): boolean
     {
-        return this.currentLease?.jobId === lease.jobId;
+        return this.currentLease?.lease.jobId === lease.jobId;
     }
 
     /**
      * Starts the thread and waits for it to report ready, failing with
-     * `LeaseThreadStartError`, naming why, when it does not. A second call
-     * throws `LeaseKeeperMisuseError`, since a worker has one thread.
+     * `LeaseThreadStartError`, naming why, when it does not. A worker has
+     * one thread and starts it once, so any later call throws
+     * `LeaseKeeperMisuseError`: while the thread starts or after it has,
+     * after a start that failed, and after the keeper was closed. A keeper
+     * closed while its thread was starting closes the thread as soon as it
+     * is ready.
      */
     public async start(): Promise<void>
     {
-        if (this.threadState.state !== "not-started")
-        {
-            throw new LeaseKeeperMisuseError({ reason: "thread-started-twice" });
-        }
+        this.requireStartable();
+        this.threadState = { state: "starting" };
 
         const start: LeaseThreadStart = {
             kind: LeaseThread.WORKER_DATA_KIND,
@@ -139,7 +168,21 @@ export class LeaseKeeper
             // It must never hold the process open, ready or not.
             thread.unref();
 
+            if (this.threadState.state === "starting")
+            {
+                this.threadState = { state: "start-failed", reason: readiness.reason };
+            }
+
             throw new LeaseThreadStartError(this.options.connectionName, readiness.reason);
+        }
+
+        if (this.threadState.state !== "starting")
+        {
+            // close() came while the thread was starting, so it is closed now.
+            this.instruct(thread, { type: "close" });
+            thread.unref();
+
+            return;
         }
 
         this.threadState = { state: "running", thread: thread };
@@ -194,7 +237,7 @@ export class LeaseKeeper
      */
     public replaceDeadline(lease: JobLease, deadline: ThreadDeadline | null): void
     {
-        if (this.currentLease?.jobId !== lease.jobId || this.threadState.state !== "running")
+        if (this.currentLease?.lease.jobId !== lease.jobId || this.threadState.state !== "running")
         {
             return;
         }
@@ -215,7 +258,10 @@ export class LeaseKeeper
      * without one.
      *
      * Throws `LeaseKeeperMisuseError` before `work` runs when a lease is
-     * being kept, since a kept lease carries its own deadline.
+     * being kept, since a kept lease carries its own deadline, and when no
+     * thread is running that could enforce it: before the thread was
+     * started, while it starts, after it failed to start, or once the
+     * keeper was closed.
      */
     public async runUnderDeadline<ResultType>(
         lease: JobLease,
@@ -228,13 +274,13 @@ export class LeaseKeeper
         {
             throw new LeaseKeeperMisuseError({
                 reason: "deadline-while-lease-kept",
-                keptJobId: this.currentLease.jobId,
+                keptJobId: this.currentLease.lease.jobId,
                 requestedJobName: jobName,
                 requestedJobId: lease.jobId,
             });
         }
 
-        const thread = this.threadState.state === "running" ? this.threadState.thread : null;
+        const thread = this.threadForDeadline(lease, jobName);
 
         if (thread !== null)
         {
@@ -256,14 +302,17 @@ export class LeaseKeeper
 
     /**
      * Asks the thread to close its connection and end. Idempotent, and does
-     * nothing once {@link closeWatchingExit} has closed the thread.
+     * nothing once {@link closeWatchingExit} has closed the thread. A
+     * thread still starting is closed once it is ready.
      */
     public close(): void
     {
-        if (this.threadState.state === "watching-exit")
+        if (this.threadState.state === "watching-exit" || this.threadState.state === "closed")
         {
             return;
         }
+
+        const hadThread = this.threadState.state === "running" || this.threadState.state === "lost";
 
         this.currentLease = null;
         this.stopRenewingOnMainThread();
@@ -273,18 +322,19 @@ export class LeaseKeeper
             this.instruct(this.threadState.thread, { type: "close" });
         }
 
-        this.threadState = { state: "closed" };
+        this.threadState = { state: "closed", hadThread: hadThread };
     }
 
     /**
      * Closes the thread as {@link close} does, for a worker that stopped
      * while the code of job `jobName` was still running, which could block
      * the process as it exits. The thread closes its connection, then
-     * watches the exit for `exitBudgetMs`, the app's shutdown budget, plus
-     * its grace period: it pings this thread, which answers while it is
-     * free, and kills the process if the answers stop. Once the thread has
-     * died there is nothing to watch with, and this closes as
-     * {@link close} does.
+     * watches the exit: it pings this thread, which answers while it is
+     * free, and kills the process once the answers have stopped for its
+     * grace period. The watch lasts for at least `exitBudgetMs`, the app's
+     * shutdown budget, plus the grace period, and then until this thread
+     * next answers. Once the thread has died there is nothing to watch
+     * with, and this closes as {@link close} does.
      */
     public closeWatchingExit(jobId: string, jobName: string, exitBudgetMs: number): void
     {
@@ -384,7 +434,7 @@ export class LeaseKeeper
 
                 return;
             case "lease-lost":
-                if (this.currentLease?.jobId === report.jobId)
+                if (this.currentLease?.lease.jobId === report.jobId)
                 {
                     this.currentLease = null;
                     // A report can still arrive after the thread died, when
@@ -396,7 +446,18 @@ export class LeaseKeeper
 
                 return;
             case "renewal-failed":
-                this.options.events.onRenewalFailed(report.jobId, report.reason);
+                // The thread reports only the lease it keeps, but a stop
+                // can be on its way to it as the report is on its way here.
+                if (this.currentLease?.lease.jobId === report.jobId)
+                {
+                    this.options.events.onRenewalFailed({
+                        jobId: report.jobId,
+                        jobName: report.jobName,
+                        reason: report.reason,
+                        consecutiveFailures: report.consecutiveFailures,
+                        leaseRemainingMs: report.leaseRemainingMs,
+                    });
+                }
 
                 return;
             case "closed":
@@ -419,6 +480,8 @@ export class LeaseKeeper
 
         if (this.currentLease !== null)
         {
+            // When the thread last extended the lease is not known here.
+            this.currentLease.lastExtendedAtMs = null;
             this.startRenewingOnMainThread();
         }
     }
@@ -429,7 +492,7 @@ export class LeaseKeeper
         {
             throw new LeaseKeeperMisuseError({
                 reason: "second-lease",
-                keptJobId: this.currentLease.jobId,
+                keptJobId: this.currentLease.lease.jobId,
                 requestedJobName: jobName,
                 requestedJobId: lease.jobId,
             });
@@ -438,7 +501,7 @@ export class LeaseKeeper
         switch (this.threadState.state)
         {
             case "running":
-                this.currentLease = lease;
+                this.currentLease = LeaseKeeper.keptLeaseOf(lease, jobName);
                 this.instruct(this.threadState.thread, {
                     type: "renew",
                     lease: lease,
@@ -448,20 +511,91 @@ export class LeaseKeeper
 
                 return;
             case "lost":
-                this.currentLease = lease;
+                this.currentLease = LeaseKeeper.keptLeaseOf(lease, jobName);
                 this.startRenewingOnMainThread();
 
                 return;
             case "not-started":
+            case "starting":
+            case "start-failed":
             case "watching-exit":
             case "closed":
                 throw new LeaseKeeperMisuseError({
                     reason: "thread-not-running",
-                    // A thread watching the exit has already been closed.
-                    threadState: this.threadState.state === "not-started" ? "not-started" : "closed",
+                    threadState: LeaseKeeper.idleThreadStateOf(this.threadState.state),
+                    request: "keep-lease",
                     requestedJobName: jobName,
                     requestedJobId: lease.jobId,
                 });
+        }
+    }
+
+    /** Refuses a start once one has been made, naming what came of it. */
+    private requireStartable(): void
+    {
+        switch (this.threadState.state)
+        {
+            case "not-started":
+                return;
+            case "start-failed":
+                throw new LeaseKeeperMisuseError({ reason: "thread-start-after-failure", startFailure: this.threadState.reason });
+            case "closed":
+                throw new LeaseKeeperMisuseError(
+                    this.threadState.hadThread ? { reason: "thread-started-twice" } : { reason: "thread-start-after-close" }
+                );
+            case "starting":
+            case "running":
+            case "lost":
+            case "watching-exit":
+                throw new LeaseKeeperMisuseError({ reason: "thread-started-twice" });
+        }
+    }
+
+    /**
+     * The thread that enforces a deadline while no lease is kept: the
+     * running thread, or `null` once it has died, when nothing can. Throws
+     * when no thread was ever running, or the keeper was closed.
+     */
+    private threadForDeadline(lease: JobLease, jobName: string): LeaseThreadHandle | null
+    {
+        switch (this.threadState.state)
+        {
+            case "running":
+                return this.threadState.thread;
+            case "lost":
+                return null;
+            case "not-started":
+            case "starting":
+            case "start-failed":
+            case "watching-exit":
+            case "closed":
+                throw new LeaseKeeperMisuseError({
+                    reason: "thread-not-running",
+                    threadState: LeaseKeeper.idleThreadStateOf(this.threadState.state),
+                    request: "enforce-deadline",
+                    requestedJobName: jobName,
+                    requestedJobId: lease.jobId,
+                });
+        }
+    }
+
+    /**
+     * Where a thread that is not running is, for a refusal: a thread
+     * watching the exit has been closed.
+     */
+    private static idleThreadStateOf(
+        state: Exclude<ThreadState["state"], "running" | "lost">
+    ): LeaseKeeperIdleThreadState
+    {
+        switch (state)
+        {
+            case "not-started":
+            case "starting":
+            case "start-failed":
+                return state;
+            case "watching-exit":
+            case "closed":
+                return "closed";
         }
     }
 
@@ -471,7 +605,7 @@ export class LeaseKeeper
      */
     private stopKeeping(lease: JobLease): void
     {
-        if (this.currentLease?.jobId !== lease.jobId)
+        if (this.currentLease?.lease.jobId !== lease.jobId)
         {
             return;
         }
@@ -514,39 +648,78 @@ export class LeaseKeeper
         this.mainThreadRenewalTimer = null;
     }
 
-    /** Never rejects: a failure is reported, and the next renewal tries again. */
+    /** A lease about to be kept, which the worker reserved, and so extended, just before. */
+    private static keptLeaseOf(lease: JobLease, jobName: string): KeptLease
+    {
+        return { lease: lease, jobName: jobName, mainThreadFailures: 0, lastExtendedAtMs: performance.now() };
+    }
+
+    /**
+     * Never rejects: a failure is reported, and the next renewal tries
+     * again. What a renewal finds is acted on only while its lease is
+     * still the one kept.
+     */
     private async renewOnMainThread(): Promise<void>
     {
-        const currentLease = this.currentLease;
+        const keptLease = this.currentLease;
 
-        if (currentLease === null || this.isRenewingOnMainThread)
+        if (keptLease === null || this.isRenewingOnMainThread)
         {
             return;
         }
 
         this.isRenewingOnMainThread = true;
 
+        const renewalSentAtMs = performance.now();
+
         try
         {
-            const settlement = await this.options.renewOnMainThread(currentLease);
+            const settlement = await this.options.renewOnMainThread(keptLease.lease);
 
-            if (settlement === "lease-lost" && this.currentLease === currentLease)
+            if (this.currentLease !== keptLease)
+            {
+                return;
+            }
+
+            if (settlement === "lease-lost")
             {
                 this.currentLease = null;
                 this.stopRenewingOnMainThread();
-                this.options.events.onLeaseLost(currentLease.jobId);
+                this.options.events.onLeaseLost(keptLease.lease.jobId);
+
+                return;
             }
+
+            keptLease.mainThreadFailures = 0;
+            keptLease.lastExtendedAtMs = renewalSentAtMs;
         }
         catch (renewalFailure)
         {
-            this.options.events.onRenewalFailed(
-                currentLease.jobId,
-                ThrownValueDescriber.messageOf(renewalFailure)
-            );
+            if (this.currentLease === keptLease)
+            {
+                this.reportMainThreadRenewalFailure(keptLease, renewalFailure);
+            }
         }
         finally
         {
             this.isRenewingOnMainThread = false;
         }
+    }
+
+    private reportMainThreadRenewalFailure(keptLease: KeptLease, renewalFailure: unknown): void
+    {
+        keptLease.mainThreadFailures += 1;
+
+        const lastExtendedAtMs = keptLease.lastExtendedAtMs;
+
+        this.options.events.onRenewalFailed({
+            jobId: keptLease.lease.jobId,
+            jobName: keptLease.jobName,
+            reason: ThrownValueDescriber.messageOf(renewalFailure),
+            consecutiveFailures: keptLease.mainThreadFailures,
+            leaseRemainingMs: lastExtendedAtMs === null
+                ? null
+                : Math.max(0, Math.round(this.options.leaseMs - (performance.now() - lastExtendedAtMs))),
+        });
     }
 }

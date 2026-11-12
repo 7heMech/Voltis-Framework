@@ -1,5 +1,9 @@
 import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import type { LeaseKeeperMisuse, LeaseKeeperMisuseReason } from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
+import type {
+    LeaseKeeperIdleThreadState,
+    LeaseKeeperMisuse,
+    LeaseKeeperMisuseReason,
+} from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
 
 /**
  * Thrown when the queue worker asks its lease keeper for something the
@@ -30,6 +34,21 @@ export class LeaseKeeperMisuseError extends QueueError
         this.reason = misuse.reason;
     }
 
+    private static describeIdleThread(threadState: LeaseKeeperIdleThreadState): string
+    {
+        switch (threadState)
+        {
+            case "not-started":
+                return "had not been started yet.";
+            case "starting":
+                return "was still starting, and had not yet reported that it was ready.";
+            case "start-failed":
+                return "had failed to start.";
+            case "closed":
+                return "had already been closed, because the worker is stopping.";
+        }
+    }
+
     private static describe(misuse: LeaseKeeperMisuse): string
     {
         switch (misuse.reason)
@@ -40,6 +59,18 @@ export class LeaseKeeperMisuseError extends QueueError
                     "has one lease thread for its whole life, which renews the running job's lease, and this " +
                     "worker's has already been started, so a second thread was not started."
                 );
+            case "thread-start-after-failure":
+                return (
+                    "The queue worker asked its lease keeper to start the lease thread again, after its first start " +
+                    `had failed: ${misuse.startFailure} A worker whose lease thread cannot start takes no job and ` +
+                    "stops, so the thread was not started again."
+                );
+            case "thread-start-after-close":
+                return (
+                    "The queue worker asked its lease keeper to start the lease thread after the keeper had been " +
+                    "closed, with no thread started before it. A worker closes its lease keeper only as it stops, " +
+                    "so no thread was started."
+                );
             case "second-lease":
                 return (
                     `The queue worker asked its lease keeper to keep the lease on job '${misuse.requestedJobName}' ` +
@@ -49,15 +80,21 @@ export class LeaseKeeperMisuseError extends QueueError
                     "its lease will lapse, so another worker can take it."
                 );
             case "thread-not-running":
-                return (
-                    `The queue worker asked its lease keeper to keep the lease on job '${misuse.requestedJobName}' ` +
-                    `(${misuse.requestedJobId}), but the lease thread ` +
-                    (misuse.threadState === "not-started"
-                        ? "had not been started yet. "
-                        : "had already been closed, because the worker is stopping. ") +
-                    "Only that thread can keep a lease while a job blocks the worker's main thread, so the job was " +
-                    "not run, and its lease will lapse, so another worker can take it."
-                );
+                return misuse.request === "keep-lease"
+                    ? (
+                        `The queue worker asked its lease keeper to keep the lease on job '${misuse.requestedJobName}' ` +
+                        `(${misuse.requestedJobId}), but the lease thread ` +
+                        `${LeaseKeeperMisuseError.describeIdleThread(misuse.threadState)} Only that thread can keep a ` +
+                        "lease while a job blocks the worker's main thread, so the job was not run, and its lease " +
+                        "will lapse, so another worker can take it."
+                    )
+                    : (
+                        "The queue worker asked its lease keeper to enforce a deadline while it waits for code from " +
+                        `job '${misuse.requestedJobName}' (${misuse.requestedJobId}) that kept running after its ` +
+                        `attempt ended, but the lease thread ${LeaseKeeperMisuseError.describeIdleThread(misuse.threadState)} ` +
+                        "Only that thread can enforce a deadline while the worker's main thread is blocked, so the " +
+                        "wait was not started."
+                    );
             case "deadline-while-lease-kept":
                 return (
                     "The queue worker asked its lease thread to enforce a deadline while it waits for code from job " +

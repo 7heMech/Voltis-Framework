@@ -89,8 +89,8 @@ const CASE_TIMEOUT_MS: number = 90_000;
 /** The message the worker logs when it waits out a database outage, which a check must never reach. */
 const OUTAGE_MESSAGE_FRAGMENT: string = "takes no jobs until it can";
 
-/** The line the worker logs when it ends, carrying why. */
-const WORKER_STOPPED_MESSAGE: string = "The queue worker stopped.";
+/** How the line the worker logs when it ends begins; the rest says why. */
+const WORKER_STOPPED_PREFIX: string = "The queue worker stopped: ";
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "queue_work_command" });
@@ -438,7 +438,7 @@ describe("QueueWorkCommand", () =>
                 ["--max-jobs=0", "--max-jobs must be a whole number of at least 1, got '0'."],
                 ["--max-seconds=1.5", "--max-seconds must be a whole number of at least 1, got '1.5'."],
                 ["--max-seconds=2147484", "--max-seconds can be at most 2147483 (about 24 days), the longest a timer can arm, got 2147484."],
-                ["--queue=high,high", "--queue names a queue more than once: 'high,high'."],
+                ["--queue=high,high", "--queue names 'high' more than once: 'high,high'."],
             ];
 
             for (const [option, message] of refusals)
@@ -787,8 +787,8 @@ describe("QueueWorkCommand", () =>
             expectExitCode(run, 0);
             expect(QueueLiveApp.notesIn(noteFile).map((note) => note["label"])).toEqual(["one", "two"]);
             expect(await rowCountOf("jobs", "queue = 'three' and attempts = 0")).toBe(1);
-            expect(QueueLiveApp.logLinesOf(run).find((record) => record.message === WORKER_STOPPED_MESSAGE)?.context)
-                .toMatchObject({ connection: "database", reason: "max-jobs" });
+            expect(QueueLiveApp.logLinesOf(run).find((record) => record.message.startsWith(WORKER_STOPPED_PREFIX))?.context)
+                .toMatchObject({ connection: "database", reason: "max-jobs", jobsTaken: 2 });
         }, CASE_TIMEOUT_MS);
 
         liveTest("--max-seconds=2 ends an idle worker with exit 0 once its two seconds are up", async () =>
@@ -800,7 +800,7 @@ describe("QueueWorkCommand", () =>
             expectExitCode(run, 0);
 
             const readyLine = QueueLiveApp.logLinesOf(run).find((record) => record.message === QueueLiveApp.WORKER_READY_LINE);
-            const stoppedLine = QueueLiveApp.logLinesOf(run).find((record) => record.message === WORKER_STOPPED_MESSAGE);
+            const stoppedLine = QueueLiveApp.logLinesOf(run).find((record) => record.message.startsWith(WORKER_STOPPED_PREFIX));
 
             expect(stoppedLine?.context).toMatchObject({ connection: "database", reason: "max-runtime" });
             // The limit counts from the worker's start, which comes after the
@@ -881,9 +881,12 @@ describe("QueueWorkCommand", () =>
             // The address is shown with its password redacted. What follows
             // it differs by platform: Linux adds the socket's own error.
             expect(unreachable.standardError).toContain(
-                `ConnectionFailedError: Could not establish a database connection to postgres://` +
+                "QueueStoreUnreachableError: The check of queue connection 'unreachable' could not reach database " +
+                "connection 'unreachable', where it keeps its jobs, so it could not check the connection's tables: " +
+                `Could not establish a database connection to postgres://` +
                 `${LiveDatabaseHarness.USERNAME}:***@${LiveDatabaseHarness.HOST}:${UNREACHABLE_PORT}/${LiveDatabaseHarness.DATABASE_NAME}`
             );
+            expect(unreachable.standardError).toContain("A worker started on this connection now would not fail");
             expect(terminalTextOf(unreachable)).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
             // A check that waited out even one backoff would take at least
             // that much longer than a check that passed, which also starts

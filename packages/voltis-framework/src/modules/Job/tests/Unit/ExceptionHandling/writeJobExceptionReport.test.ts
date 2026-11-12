@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -16,8 +16,9 @@ import {
  * `writeJobExceptionReport()` turns a handler's `ExceptionReport` into
  * the job channel's one log entry: on the `Queue` channel, at the
  * report's level, naming the job and its attempt — by the name the
- * kernel read from metadata, never a class's `.name` — and never
- * carrying the payload, which the context it reads does not hold.
+ * kernel read from metadata, never a class's `.name` — its queue and
+ * connection, and the worker running it, and never carrying the payload,
+ * which the context it reads does not hold.
  */
 
 let capturedLogs: { readonly transport: CapturingTransport; readonly restore: () => void };
@@ -32,15 +33,15 @@ afterEach(() =>
     capturedLogs.restore();
 });
 
-function contextAt(attempt: number, maxAttempts: number): JobContext
+function contextAt(attempt: number, maxAttempts: number): JobAttemptLogContext
 {
-    return TestJobContexts.of({
+    return TestJobContexts.logContextOf(TestJobContexts.of({
         attempt: attempt,
         maxAttempts: maxAttempts,
         queue: "receipts",
         connection: "database",
         previousErrorMessage: "the attempt before failed",
-    });
+    }));
 }
 
 async function capturedRecords(): Promise<readonly LogRecord[]>
@@ -52,7 +53,7 @@ async function capturedRecords(): Promise<readonly LogRecord[]>
 
 describe("writeJobExceptionReport", () =>
 {
-    test("an error report becomes one error entry on the Queue channel, with the job, its id and its attempt", async () =>
+    test("an error report becomes one error entry on the Queue channel, with the job, its id, its attempt, its queue, connection and worker", async () =>
     {
         writeJobExceptionReport(ExceptionReport.error("mailer unreachable", { error: "mailer unreachable" }), contextAt(3, 3));
 
@@ -67,6 +68,9 @@ describe("writeJobExceptionReport", () =>
             jobId: "019a7c1e-0000-7000-8000-000000000001",
             attempt: 3,
             maxAttempts: 3,
+            queue: "receipts",
+            connection: "database",
+            worker: TestJobContexts.WORKER_ID,
             error: "mailer unreachable",
         });
     });
@@ -101,7 +105,7 @@ describe("writeJobExceptionReport", () =>
             connection: "database",
         });
 
-        writeJobExceptionReport(ExceptionReport.error("prune failed"), context);
+        writeJobExceptionReport(ExceptionReport.error("prune failed"), TestJobContexts.logContextOf(context));
 
         const records = await capturedRecords();
 
@@ -110,17 +114,39 @@ describe("writeJobExceptionReport", () =>
             jobId: "019a7c1e-0000-7000-8000-000000000002",
             attempt: 1,
             maxAttempts: 1,
+            queue: "voltis",
+            connection: "database",
+            worker: TestJobContexts.WORKER_ID,
         });
     });
 
-    test("the entry carries the job's identity and the report's own context only — not the queue, the connection or the previous error", async () =>
+    test("the entry carries the attempt's fields and the report's own context only — not the previous error", async () =>
     {
-        // Nothing beyond the four job fields is added, so whatever a
+        // Nothing beyond the attempt's fields is added, so whatever a
         // handler leaves out of its report stays out of the log.
         writeJobExceptionReport(ExceptionReport.error("mailer unreachable", { orderId: "order-77" }), contextAt(2, 3));
 
         const records = await capturedRecords();
 
-        expect(Object.keys(records[0]?.context ?? {}).toSorted()).toEqual(["attempt", "job", "jobId", "maxAttempts", "orderId"]);
+        expect(Object.keys(records[0]?.context ?? {}).toSorted()).toEqual([
+            "attempt",
+            "connection",
+            "job",
+            "jobId",
+            "maxAttempts",
+            "orderId",
+            "queue",
+            "worker",
+        ]);
+    });
+
+    test("an attempt no worker runs, as under the sync driver, names its worker as null rather than leave the field out", async () =>
+    {
+        writeJobExceptionReport(ExceptionReport.warn("retrying"), TestJobContexts.logContextOf(TestJobContexts.of(), null));
+
+        const records = await capturedRecords();
+
+        expect(records[0]?.context["worker"]).toBeNull();
+        expect(Object.hasOwn(records[0]?.context ?? {}, "worker")).toBe(true);
     });
 });

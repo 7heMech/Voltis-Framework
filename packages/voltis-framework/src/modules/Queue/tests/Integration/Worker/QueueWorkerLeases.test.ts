@@ -8,6 +8,7 @@ import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
 import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
 import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
@@ -504,7 +505,7 @@ describe("QueueWorker and the leases it keeps", () =>
                 expect(hookNotesOf(harness, "outage")).toEqual([]);
                 expect(settlementCallsOf(harness)).toEqual(NOTHING_SETTLED);
                 expect((await messagesAt(harness, LogLevel.WARN)).some((message) =>
-                    message.includes("could not update a job it holds")
+                    message.includes("is still reserved by this worker before running its failed() hook. It tries again")
                 )).toBe(false);
                 expect((await messagesAt(harness, LogLevel.ERROR)).some((message) => message.includes("gives up on the job"))).toBe(false);
             });
@@ -524,7 +525,11 @@ describe("QueueWorker and the leases it keeps", () =>
                 expect(settlementCallsOf(harness)).toEqual(NOTHING_SETTLED);
                 expect(heldJobsOf(harness)).toEqual([{ reservedBy: InProcessQueueWorker.WORKER_ID, attempts: 1, hasStarted: false }]);
                 expect((await messagesAt(harness, LogLevel.ERROR)).some((message) =>
-                    message.includes("so it gives up on the job. Another worker will reclaim it once its lease lapses.")
+                    message.includes(
+                        "The worker could not confirm that job 'AlwaysFailJob' is still reserved by this worker before " +
+                        "running its failed() hook within 1000 ms of its first try, after 1 failed try, so it gives up " +
+                        "on the job and records nothing for it."
+                    )
                 )).toBe(true);
 
                 harness.driver.stopFailing("renewLease");
@@ -946,6 +951,112 @@ describe("QueueWorker and the leases it keeps", () =>
             expect(started.thread.instructionsOf("stop").map((instruction) => instruction.jobId)).toEqual([first.id, next.id]);
             await expectNothingKeptOnThread(harness);
             await started.close.forward();
+        });
+    });
+
+    describe("a renewal that fails is warned of, naming the job, the failures in a row and the lease's time left", () =>
+    {
+        /** The worker's warnings about failed renewals, oldest first. */
+        async function renewalWarnings(harness: InProcessQueueWorker): Promise<readonly LogRecord[]>
+        {
+            return (await harness.queueRecords(LogLevel.WARN)).filter((record) => record.message.includes("could not be renewed"));
+        }
+
+        /** Starts a job that waits on its signal, and waits until it runs. */
+        async function startWaitingJob(harness: InProcessQueueWorker, noteName: string): Promise<{ readonly jobId: string }>
+        {
+            const queued = await harness.push("LifeSignalJob", noteName, { sleepMs: 10_000 });
+
+            await noteMatching(harness, noteName, (note) => note["started"] === true, "the job started");
+
+            return { jobId: queued.id };
+        }
+
+        test("a first failure on the thread says how long the lease has left, and that another worker may reclaim the job after", async () =>
+        {
+            const harness = await InProcessQueueWorker.create();
+            const ending = harness.run();
+
+            await harness.whenTakingJobs();
+
+            const { jobId } = await startWaitingJob(harness, "first-failure");
+
+            harness.threads.renewer.answerNext(new Error("Connection terminated unexpectedly"));
+            await advanceToNextRenewal(harness);
+
+            const [warning] = await renewalWarnings(harness);
+            const remainingMs = harness.settings.leaseMs - renewalIntervalOf(harness);
+
+            expect(warning?.message).toBe(
+                `The lease on job 'LifeSignalJob' (${jobId}) could not be renewed (the first to fail): Connection ` +
+                `terminated unexpectedly Its lease runs out in about ${remainingMs} ms unless a renewal goes through ` +
+                "first; after that, another worker may reclaim the job while it is still running here. The next renewal " +
+                "tries again."
+            );
+            expect(warning?.context).toEqual({
+                worker: InProcessQueueWorker.WORKER_ID,
+                job: "LifeSignalJob",
+                jobId: jobId,
+                consecutiveFailures: 1,
+                leaseRemainingMs: remainingMs,
+                reason: "Connection terminated unexpectedly",
+            });
+
+            harness.worker.stopNow();
+            await ending;
+        });
+
+        test("failures that outlast the lease say it may already have run out, counting them in a row", async () =>
+        {
+            const harness = await InProcessQueueWorker.create();
+            const ending = harness.run();
+            const failure = new Error("Connection terminated unexpectedly");
+
+            await harness.whenTakingJobs();
+            await startWaitingJob(harness, "outlasting");
+
+            harness.threads.renewer.answerNext(failure, failure, failure);
+
+            for (let renewal = 0; renewal < 3; renewal += 1)
+            {
+                await advanceToNextRenewal(harness);
+            }
+
+            const warnings = await renewalWarnings(harness);
+
+            expect(warnings.map((record) => record.context["consecutiveFailures"])).toEqual([1, 2, 3]);
+            expect(warnings[1]?.message).toContain("could not be renewed (2 failures in a row)");
+            expect(warnings[2]?.context["leaseRemainingMs"]).toBe(0);
+            expect(warnings[2]?.message).toContain(
+                "Its lease may already have run out, so another worker may reclaim the job while it is still running here."
+            );
+
+            harness.worker.stopNow();
+            await ending;
+        });
+
+        test("after the thread died, a main-thread failure says when the lease was last renewed is not known", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ leaseMs: 30 });
+            const ending = harness.run();
+
+            await harness.whenTakingJobs();
+            await startWaitingJob(harness, "unknown-remaining");
+
+            harness.driver.failNext("renewLease", new Error("Connection terminated unexpectedly"), 1);
+            harness.threads.latest().die({ kind: "exit", exitCode: 1 });
+
+            await waitUntil(async () => (await renewalWarnings(harness)).length >= 1, "the main thread's renewal failed");
+
+            const [warning] = await renewalWarnings(harness);
+
+            expect(warning?.context["leaseRemainingMs"]).toBeNull();
+            expect(warning?.message).toContain(
+                "When its lease was last renewed is not known, since the lease thread that renewed it has died."
+            );
+
+            harness.worker.stopNow();
+            await ending;
         });
     });
 

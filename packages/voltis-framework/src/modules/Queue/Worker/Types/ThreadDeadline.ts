@@ -9,10 +9,13 @@
  *   with no timeout.
  * - `settlement`: recording the job's outcome in the queue, which the
  *   worker gives up on within one lease.
+ * - `drain-wait`: the wait, while the job is still held, for the code of
+ *   a `LeaseLost.Fail` job whose attempt a drain stopped, before the
+ *   worker decides whether the job goes back on its queue or fails.
  * - `unsettled-work`: the wait for a job's code that kept running after
- *   its attempt ended, by a timeout or a drain.
+ *   its attempt ended, by a timeout or a drain, once the job has settled.
  */
-export type DeadlinePhase = "attempt" | "failed-hook" | "settlement" | "unsettled-work";
+export type DeadlinePhase = "attempt" | "failed-hook" | "settlement" | "drain-wait" | "unsettled-work";
 
 /**
  * A deadline the worker's main thread must meet, measured from when the

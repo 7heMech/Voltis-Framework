@@ -7,6 +7,7 @@ import type {
 } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
 import type { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
 import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
 
 /**
@@ -44,7 +45,8 @@ export class JobExceptionResolver
         error: unknown,
         context: JobContext,
         requestScopedInstanceStore: RequestScopedInstanceStore,
-        alreadyReported: boolean
+        alreadyReported: boolean,
+        attemptLogContext: JobAttemptLogContext
     ): Promise<JobExceptionResolution>
     {
         const HandlerClass = this.handlerIndex.findHandlerFor(error);
@@ -58,7 +60,7 @@ export class JobExceptionResolver
 
         if (alreadyReported === false)
         {
-            writeJobExceptionReport(handler.report(error, context), context);
+            writeJobExceptionReport(handler.report(error, context), attemptLogContext);
         }
 
         const outcome = await handler.render(error, context);

@@ -120,10 +120,27 @@ function maxSecondsRefusalOf(rawValue: string): string
     return refusalOf(recordingParser(), (parser) => parser.maxSeconds(rawValue));
 }
 
-/** The message the queue-name rule writes for one refused entry, as the console shows it. */
-function entryRefusalMessageFor(shownEntry: string): string
+/** What a refused entry's message adds for an empty name. */
+const EMPTY_NAME_DETAIL: string =
+    " The name is empty: two commas in a row, or a comma at the start or end of the list, leave an empty name.";
+
+/** How a refused entry's message ends once it has named the characters a name cannot hold. */
+function writtenAsEscapes(characterCount: number): string
 {
-    return `${QUEUE_ENTRY_REFUSAL_PREFIX}'${shownEntry}' ${QueueValueDomain.APP_QUEUE_NAME.requirement}`;
+    return `${characterCount === 1 ? "It is written above" : "Each is written above"} as an escape, its code point ` +
+        "inside \\u{}, since a terminal could show it as a blank or as nothing, or strip it.";
+}
+
+/** What a refused entry's message adds for the characters a name cannot hold, each as `U+XXXX, kind, at position N`. */
+function refusedCharactersDetail(...namedCharacters: readonly string[]): string
+{
+    return ` It holds ${namedCharacters.join("; and ")}. ${writtenAsEscapes(namedCharacters.length)}`;
+}
+
+/** The message the queue-name rule writes for one refused entry, as the console shows it. */
+function entryRefusalMessageFor(shownEntry: string, detail: string = ""): string
+{
+    return `${QUEUE_ENTRY_REFUSAL_PREFIX}'${shownEntry}' ${QueueValueDomain.APP_QUEUE_NAME.requirement}${detail}`;
 }
 
 describe("QueueWorkerOptionParser", () =>
@@ -234,71 +251,132 @@ describe("QueueWorkerOptionParser", () =>
 
     describe("queueSelection, refusing an entry", () =>
     {
-        test("an empty --queue is one empty name, refused, never read as every queue", () =>
+        test("an empty --queue is one empty name, refused, never read as every queue, and the message says it is empty", () =>
         {
-            expect(queueRefusalOf("")).toBe(entryRefusalMessageFor(""));
+            expect(queueRefusalOf("")).toBe(entryRefusalMessageFor("", EMPTY_NAME_DETAIL));
         });
 
         test("an empty entry between, before or after the commas is refused as an empty name", () =>
         {
             for (const rawQueues of ["high,,low", "high,", ",high", ","])
             {
-                expect(queueRefusalOf(rawQueues)).toBe(entryRefusalMessageFor(""));
+                expect(queueRefusalOf(rawQueues)).toBe(entryRefusalMessageFor("", EMPTY_NAME_DETAIL));
             }
         });
 
         test("an entry of whitespace alone is refused as empty, once its whitespace is dropped", () =>
         {
-            expect(queueRefusalOf("high, \t ,low")).toBe(entryRefusalMessageFor(""));
+            expect(queueRefusalOf("high, \t ,low")).toBe(entryRefusalMessageFor("", EMPTY_NAME_DETAIL));
         });
 
-        test("whitespace inside a name is refused, the tab and the no-break space included, naming the entry", () =>
+        test("whitespace inside a name is refused, written as an escape and named with its position, the tab and the no-break space included", () =>
         {
-            expect(queueRefusalOf("high priority,low")).toBe(entryRefusalMessageFor("high priority"));
-            expect(queueRefusalOf("high\u00A0priority")).toBe(entryRefusalMessageFor("high\u00A0priority"));
-            // The tab is refused by the name rule; the console's sanitiser
-            // then strips it from the echo.
-            expect(queueRefusalOf("high\tpriority")).toBe(entryRefusalMessageFor("highpriority"));
+            // A no-break space looks like a space, and a tab is stripped
+            // from the echo, so only the escape tells them apart.
+            expect(queueRefusalOf("high priority,low")).toBe(entryRefusalMessageFor(
+                "high\\u{0020}priority",
+                refusedCharactersDetail("U+0020, a whitespace character, at position 5")
+            ));
+            expect(queueRefusalOf("high\u00A0priority")).toBe(entryRefusalMessageFor(
+                "high\\u{00A0}priority",
+                refusedCharactersDetail("U+00A0, a whitespace character, at position 5")
+            ));
+            expect(queueRefusalOf("high\tpriority")).toBe(entryRefusalMessageFor(
+                "high\\u{0009}priority",
+                refusedCharactersDetail("U+0009, a control character, at position 5")
+            ));
         });
 
-        test("a name holding a control character is refused, and the echo of it has the control characters stripped", () =>
+        test("a name holding a control character is refused, the character written as an escape, so none reaches the terminal", () =>
         {
-            const cases: readonly (readonly [string, string])[] = [
-                ["mail\x00box", "mailbox"],
-                ["mail\x1b[31mbox", "mail[31mbox"],
-                ["mail\x7Fbox", "mailbox"],
-                ["mail\x9Bbox", "mailbox"],
+            const cases: readonly (readonly [string, string, string])[] = [
+                ["mail\x00box", "mail\\u{0000}box", "U+0000"],
+                ["mail\x1b[31mbox", "mail\\u{001B}[31mbox", "U+001B"],
+                ["mail\x7Fbox", "mail\\u{007F}box", "U+007F"],
+                ["mail\x9Bbox", "mail\\u{009B}box", "U+009B"],
             ];
 
-            for (const [rawQueues, shownEntry] of cases)
+            for (const [rawQueues, shownEntry, codePoint] of cases)
             {
                 const message = queueRefusalOf(rawQueues);
 
-                expect(message).toBe(entryRefusalMessageFor(shownEntry));
+                expect(message).toBe(entryRefusalMessageFor(
+                    shownEntry,
+                    refusedCharactersDetail(`${codePoint}, a control character, at position 5`)
+                ));
                 expect(message).not.toMatch(/[\x00-\x1F\x7F-\x9F]/u);
             }
         });
 
-        test("a name holding an invisible formatting character is refused: the zero-width space, a right-to-left override, the soft hyphen, the word joiner and a byte order mark inside it", () =>
+        test("regression: a name holding an invisible formatting character is shown with it written as an escape, so the name a terminal shows is not the one refused", () =>
         {
-            for (const formattingCharacter of ["\u200B", "\u202E", "\u00AD", "\u2060", "\uFEFF"])
+            // The sanitiser keeps formatting characters by design, so the
+            // echo of 'mail<zero-width space>box' read as 'mailbox', a name
+            // the rule accepts.
+            const cases: readonly (readonly [string, string])[] = [
+                ["\u200B", "200B"],
+                ["\u202E", "202E"],
+                ["\u00AD", "00AD"],
+                ["\u2060", "2060"],
+                ["\uFEFF", "FEFF"],
+            ];
+
+            for (const [formattingCharacter, hex] of cases)
             {
                 const message = queueRefusalOf(`mail${formattingCharacter}box`);
 
-                expect(message.startsWith(`${QUEUE_ENTRY_REFUSAL_PREFIX}'mail`)).toBe(true);
-                expect(message.endsWith(QueueValueDomain.APP_QUEUE_NAME.requirement)).toBe(true);
+                expect(message).toBe(entryRefusalMessageFor(
+                    `mail\\u{${hex}}box`,
+                    refusedCharactersDetail(`U+${hex}, an invisible formatting character, at position 5`)
+                ));
+                expect(message).not.toMatch(/\p{Cf}/u);
             }
         });
 
-        test("a name holding a lone surrogate is refused, at either end of it", () =>
+        test("a name holding a lone surrogate is refused, at either end of it, the surrogate written as an escape", () =>
         {
-            for (const rawQueues of ["mail\uD800", "\uDC00mail"])
-            {
-                const message = queueRefusalOf(rawQueues);
+            expect(queueRefusalOf("mail\uD800")).toBe(entryRefusalMessageFor(
+                "mail\\u{D800}",
+                refusedCharactersDetail("U+D800, half of a surrogate pair with no other half, at position 5")
+            ));
+            expect(queueRefusalOf("\uDC00mail")).toBe(entryRefusalMessageFor(
+                "\\u{DC00}mail",
+                refusedCharactersDetail("U+DC00, half of a surrogate pair with no other half, at position 1")
+            ));
+        });
 
-                expect(message.startsWith(QUEUE_ENTRY_REFUSAL_PREFIX)).toBe(true);
-                expect(message.endsWith(QueueValueDomain.APP_QUEUE_NAME.requirement)).toBe(true);
-            }
+        test("positions count characters, not code units, so an emoji before the character is one position", () =>
+        {
+            expect(queueRefusalOf("\u{1F4E8}\u200Bmail")).toBe(entryRefusalMessageFor(
+                "\u{1F4E8}\\u{200B}mail",
+                refusedCharactersDetail("U+200B, an invisible formatting character, at position 2")
+            ));
+        });
+
+        test("every character a name cannot hold is named in order, and the message says each is written as an escape", () =>
+        {
+            expect(queueRefusalOf("a\tb\u202Ec")).toBe(entryRefusalMessageFor(
+                "a\\u{0009}b\\u{202E}c",
+                refusedCharactersDetail(
+                    "U+0009, a control character, at position 2",
+                    "U+202E, an invisible formatting character, at position 4"
+                )
+            ));
+        });
+
+        test(`a name with more than ${QueueWorkerOptionParser.NAMED_CHARACTERS_LIMIT} such characters names the first ${QueueWorkerOptionParser.NAMED_CHARACTERS_LIMIT} and counts the rest, though every one is written as an escape`, () =>
+        {
+            const limit = QueueWorkerOptionParser.NAMED_CHARACTERS_LIMIT;
+            const named = Array.from({ length: limit }, (_, index) => `U+200B, an invisible formatting character, at position ${index + 2}`);
+
+            expect(queueRefusalOf(`a${"\u200B".repeat(limit + 2)}b`)).toBe(entryRefusalMessageFor(
+                `a${"\\u{200B}".repeat(limit + 2)}b`,
+                ` It holds ${named.join("; ")}; and 2 more. ${writtenAsEscapes(limit + 2)}`
+            ));
+            expect(queueRefusalOf(`a${"\u200B".repeat(limit)}b`)).toBe(entryRefusalMessageFor(
+                `a${"\\u{200B}".repeat(limit)}b`,
+                refusedCharactersDetail(...named)
+            ));
         });
 
         test("the framework's own queue is refused by name, saying the framework keeps it for its own jobs", () =>
@@ -317,46 +395,53 @@ describe("QueueWorkerOptionParser", () =>
 
         test("the first refused entry is the one named, so the message points at one mistake", () =>
         {
-            expect(queueRefusalOf("high priority,mail\x00box,voltis")).toBe(entryRefusalMessageFor("high priority"));
+            expect(queueRefusalOf("high priority,mail\x00box,voltis")).toBe(entryRefusalMessageFor(
+                "high\\u{0020}priority",
+                refusedCharactersDetail("U+0020, a whitespace character, at position 5")
+            ));
         });
 
-        test("the entry is what is sanitised for the echo, not the whole list", () =>
+        test("the entry, with its escapes, is what is sanitised for the echo, not the whole list", () =>
         {
             const recording = recordingParser(markSanitised);
             const message = refusalOf(recording, (parser) => parser.queueSelection("high,mail\x1bbox,low"));
 
-            expect(recording.sanitisedTexts).toEqual(["mail\x1bbox"]);
-            expect(message).toBe(`${QUEUE_ENTRY_REFUSAL_PREFIX}'[sanitised:mail\x1bbox]' ${QueueValueDomain.APP_QUEUE_NAME.requirement}`);
+            expect(recording.sanitisedTexts).toEqual(["mail\\u{001B}box"]);
+            expect(message).toBe(
+                `${QUEUE_ENTRY_REFUSAL_PREFIX}'[sanitised:mail\\u{001B}box]' ${QueueValueDomain.APP_QUEUE_NAME.requirement}` +
+                refusedCharactersDetail("U+001B, a control character, at position 5")
+            );
         });
     });
 
     describe("queueSelection, refusing a name given twice", () =>
     {
-        test("a name given twice is refused, quoting the list as given", () =>
+        test("a name given twice is refused, naming the name and quoting the list as given", () =>
         {
-            expect(queueRefusalOf("high,high")).toBe("--queue names a queue more than once: 'high,high'.");
-            expect(queueRefusalOf("high,low,high")).toBe("--queue names a queue more than once: 'high,low,high'.");
+            expect(queueRefusalOf("high,high")).toBe("--queue names 'high' more than once: 'high,high'.");
+            expect(queueRefusalOf("high,low,high")).toBe("--queue names 'high' more than once: 'high,low,high'.");
+            expect(queueRefusalOf("low,high,mail,high,low")).toBe("--queue names 'high' more than once: 'low,high,mail,high,low'.");
         });
 
         test("two entries that differ only by the whitespace dropped around them are one name given twice", () =>
         {
-            expect(queueRefusalOf("high, high ")).toBe("--queue names a queue more than once: 'high, high '.");
+            expect(queueRefusalOf("high, high ")).toBe("--queue names 'high' more than once: 'high, high '.");
         });
 
-        test("the list in the message is sanitised, so a tab around a repeated name does not reach the terminal", () =>
+        test("the name and the list in the message are sanitised, so a tab around a repeated name does not reach the terminal", () =>
         {
             const recording = recordingParser(markSanitised);
             const message = refusalOf(recording, (parser) => parser.queueSelection("high,\thigh"));
 
-            expect(recording.sanitisedTexts).toEqual(["high,\thigh"]);
-            expect(message).toBe("--queue names a queue more than once: '[sanitised:high,\thigh]'.");
-            expect(queueRefusalOf("high,\thigh")).toBe("--queue names a queue more than once: 'high,high'.");
+            expect(recording.sanitisedTexts).toEqual(["high", "high,\thigh"]);
+            expect(message).toBe("--queue names '[sanitised:high]' more than once: '[sanitised:high,\thigh]'.");
+            expect(queueRefusalOf("high,\thigh")).toBe("--queue names 'high' more than once: 'high,high'.");
         });
 
         test("each entry is judged before the list is checked for repeats, so a repeated bad name is refused as a bad name", () =>
         {
             expect(queueRefusalOf("voltis,voltis")).toBe(entryRefusalMessageFor("voltis"));
-            expect(queueRefusalOf("high,,,high")).toBe(entryRefusalMessageFor(""));
+            expect(queueRefusalOf("high,,,high")).toBe(entryRefusalMessageFor("", EMPTY_NAME_DETAIL));
         });
 
         test("names that differ only in case are two queues, not a repeat", () =>

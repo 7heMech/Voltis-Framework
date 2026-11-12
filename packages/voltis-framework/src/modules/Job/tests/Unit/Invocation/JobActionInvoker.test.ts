@@ -282,6 +282,7 @@ function invocationOf(
         // A `null` payload is a job's real payload, so only a missing key takes the default.
         payload: Object.hasOwn(overrides, "payload") ? overrides.payload : { orderId: "order-77" },
         context: attemptContext(),
+        attemptLogContext: TestJobContexts.logContextOf(attemptContext()),
         serviceContainer: serviceContainer,
         requestScopedInstanceStore: overrides.store ?? serviceContainer.createRequestScopedInstanceStore(),
     };
@@ -677,7 +678,16 @@ describe("JobActionInvoker.runPerJobExceptionHandler — the job's own handler, 
             [
                 LogLevel.WARN,
                 "receipt failed, retrying in five minutes",
-                { job: JOB_NAME, jobId: "019a7c1e-0000-7000-8000-000000000001", attempt: 1, maxAttempts: 3, orderId: "order-77" },
+                {
+                    job: JOB_NAME,
+                    jobId: "019a7c1e-0000-7000-8000-000000000001",
+                    attempt: 1,
+                    maxAttempts: 3,
+                    queue: "receipts",
+                    connection: "database",
+                    worker: TestJobContexts.WORKER_ID,
+                    orderId: "order-77",
+                },
             ],
         ]);
     });

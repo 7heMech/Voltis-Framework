@@ -21,6 +21,7 @@ export { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfi
 export { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
 export { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
 export { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
+export { QueueStoreUnreachableError } from "@voltis/modules/Queue/Errors/QueueStoreUnreachableError";
 export { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 export { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 export { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";

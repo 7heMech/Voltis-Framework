@@ -23,6 +23,7 @@ import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/Queue
 import type { SettleThrownValueKind } from "@voltis/modules/Queue/tests/fixtures/queue-live-app/modules/Probe/Application/Jobs/SettleOpaqueThrowJob";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
 import { InProcessQueueWorker } from "@voltis/modules/Testing/Internal/Queue/InProcessQueueWorker";
 import type { InProcessQueueWorkerOptions } from "@voltis/modules/Testing/Internal/Queue/InProcessQueueWorker";
 import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
@@ -232,6 +233,29 @@ async function leaveWithLostWorker(
     Clock.travel(LOST_WORKER_LEASE);
 
     return queued;
+}
+
+/**
+ * Lets every job the worker holds lapse just before its reservation number
+ * `reserveCall` (counted from one), as a store lets a lease lapse once its
+ * time is up, so the worker's next reservation reclaims the oldest of them.
+ */
+function lapseHeldLeasesBeforeReservation(harness: InProcessQueueWorker, reserveCall: number): void
+{
+    const reserve = harness.driver.reserve.bind(harness.driver);
+    let reserveCalls = 0;
+
+    spyOn(harness.driver, "reserve").mockImplementation(async (selection, workerId, lease) =>
+    {
+        reserveCalls += 1;
+
+        if (reserveCalls === reserveCall)
+        {
+            Clock.travel(Duration.ofMilliseconds(WORKER_LEASE_MS));
+        }
+
+        return await reserve(selection, workerId, lease);
+    });
 }
 
 /**
@@ -545,7 +569,7 @@ describe("QueueWorker settling: a database outage is retried with backoff, withi
         expect(await ending).toEqual({ reason: "max-jobs" });
         expect(harness.driver.finishedJobs()).toHaveLength(1);
 
-        const [retryWarning] = await recordsMentioning(harness, "could not update a job it holds in the queue. It tries again");
+        const [retryWarning] = await recordsMentioning(harness, "could not record in the queue that job 'NoteJob' finished. It tries again");
 
         expect(retryWarning?.context).toMatchObject({ retryInMs: 1_000, reason: OUTAGE_MESSAGE });
     });
@@ -911,7 +935,7 @@ describe("QueueWorker settling: rows a lost worker left", () =>
 
             // A reclaimed job that is failed rather than run again is
             // reported once, by its failure, never also as a reclaim.
-            expect(await recordsMentioning(harness, "was reclaimed from a worker")).toEqual([]);
+            expect(await recordsMentioning(harness, "was reclaimed from worker '")).toEqual([]);
         });
     }
 
@@ -977,6 +1001,39 @@ describe("QueueWorker settling: rows a lost worker left", () =>
         expect(harness.driver.jobs()).toMatchObject([{ envelope: { id: next.id }, reservedBy: null }]);
     });
 
+    test("an invalid row is failed while its lease is kept, under a settlement's deadline, and its lease is let go once it has moved", async () =>
+    {
+        // Moving the row can wait out a database outage for up to one
+        // lease, so the lease must be renewed meanwhile, and a main thread
+        // blocked through it caught by the deadline, as for every
+        // settlement.
+        const harness = await createWorker({ maxJobs: 1 });
+        const invalid = await harness.push("AlwaysFailJob", "invalid-kept");
+        const thread = (): ReturnType<typeof harness.threads.latest> => harness.threads.latest();
+        let instructionsAtFail: readonly string[] = [];
+        const recordFailure = harness.driver.fail.bind(harness.driver);
+
+        harness.driver.markInvalid(invalid.id, "Its attempts column is outside its domain.");
+        spyOn(harness.driver, "fail").mockImplementation(async (lease, failure) =>
+        {
+            await InProcessLeaseThread.afterPendingReports();
+            instructionsAtFail = thread().instructions.map((instruction) => instruction.type);
+
+            return await recordFailure(lease, failure);
+        });
+
+        expect(await harness.run()).toEqual({ reason: "max-jobs" });
+        expect(instructionsAtFail).toEqual(["renew"]);
+        expect(thread().instructionsOf("renew")).toEqual([{
+            type: "renew",
+            lease: { jobId: invalid.id, workerId: InProcessQueueWorker.WORKER_ID },
+            jobName: QueueWorker.UNRUNNABLE_ROW_JOB_NAME,
+            deadline: { phase: "settlement", inMs: WORKER_LEASE_MS },
+        }]);
+        expect(thread().instructions.map((instruction) => instruction.type)).toEqual(["renew", "stop", "close"]);
+        expect(harness.driver.failedJobs().map((failed) => failed.envelope.id)).toEqual([invalid.id]);
+    });
+
     test("an invalid row whose fail() finds it reclaimed by another worker records nothing, and says so", async () =>
     {
         const harness = await createWorker({ maxJobs: 1 });
@@ -1008,8 +1065,8 @@ describe("QueueWorker settling: reclaims are logged", () =>
         expect(await harness.run()).toEqual({ reason: "max-jobs" });
 
         const records = await harness.queueRecords();
-        const reclaimWarnings = records.filter((record) => record.message.includes("was reclaimed from a worker"));
-        const reclaimIndex = records.findIndex((record) => record.message.includes("was reclaimed from a worker"));
+        const reclaimWarnings = records.filter((record) => record.message.includes("was reclaimed from worker '"));
+        const reclaimIndex = records.findIndex((record) => record.message.includes("was reclaimed from worker '"));
         const startedIndex = records.findIndex((record) => record.message === "Job 'NoteJob' started.");
 
         expect(reclaimWarnings).toHaveLength(1);
@@ -1033,7 +1090,7 @@ describe("QueueWorker settling: reclaims are logged", () =>
 
         expect(await harness.run()).toEqual({ reason: "max-jobs" });
 
-        const reclaimWarnings = await recordsMentioning(harness, "was reclaimed from a worker");
+        const reclaimWarnings = await recordsMentioning(harness, "was reclaimed from worker '");
 
         expect(reclaimWarnings).toHaveLength(1);
         expect(reclaimWarnings[0]?.message).toContain("It had not started there, so this is its one run.");
@@ -1044,8 +1101,145 @@ describe("QueueWorker settling: reclaims are logged", () =>
     });
 });
 
+describe("QueueWorker settling: a job this worker left unsettled and reclaims itself", () =>
+{
+    test("the reclaim warning says it was this worker, how long ago it left the job, and why, rather than blame a crashed worker", async () =>
+    {
+        // A lease no longer than the first backoff gives up at the first
+        // failure, so the job is left reserved by this worker until its
+        // lease lapses, and this same worker is the one that reclaims it.
+        const harness = await createWorker({ maxJobs: 2, leaseMs: QueueWorker.OUTAGE_BACKOFF_FROM_MS });
+        const queued = await harness.push("NoteJob", "self-reclaimed", { label: "self-reclaimed" });
+
+        harness.driver.failNext("finish", new Error(OUTAGE_MESSAGE), 1);
+        lapseHeldLeasesBeforeReservation(harness, 2);
+
+        expect(await harness.run()).toEqual({ reason: "max-jobs" });
+
+        const [reclaim] = await recordsMentioning(harness, "was reclaimed by this worker, which held it before");
+
+        expect(reclaim?.level).toBe(LogLevel.WARN);
+        expect(reclaim?.message).toMatch(new RegExp(
+            "^Job 'NoteJob' was reclaimed by this worker, which held it before and left it unsettled until its lease " +
+            "lapsed\\. This worker left the job \\d+ ms ago, because it could not record in the " +
+            "queue that job 'NoteJob' finished within 1000 ms, and gave up after 1 failed try: " +
+            "the database could not be reached\\. Its earlier attempt may have done some of its work, and the job " +
+            "runs again as attempt 2 of 3\\.$"
+        ));
+        expect(reclaim?.context).toMatchObject({
+            jobId: queued.id,
+            attempt: 2,
+            maxAttempts: 3,
+            previousOwner: InProcessQueueWorker.WORKER_ID,
+            leftUnsettledMsAgo: expect.any(Number),
+        });
+        expect(await recordsMentioning(harness, "was reclaimed from worker '")).toEqual([]);
+        expect(await recordsMentioning(harness, "usually because that worker crashed")).toEqual([]);
+        expect(harness.driver.finishedJobs().map((finished) => finished.envelope.id)).toEqual([queued.id]);
+    });
+
+    test("a job a renewal reported lost while it ran, then reclaimed by this worker, names that as the reason", async () =>
+    {
+        // Its first run is stopped by the lost lease long before its sleep
+        // ends; its second, the reclaim, sleeps the whole of it.
+        const harness = await createWorker({ maxJobs: 2 });
+        const queued = await harness.push("LifeSignalJob", "lost-then-own", { sleepMs: 300 });
+
+        lapseHeldLeasesBeforeReservation(harness, 2);
+
+        const ending = harness.run();
+
+        await waitUntil(
+            () => harness.notes("lost-then-own").some((note) => note["started"] === true),
+            "the job started"
+        );
+        await InProcessLeaseThread.afterPendingReports();
+        harness.threads.renewer.answerNext("lease-lost");
+        await harness.threads.advance(Math.max(1, Math.floor(harness.settings.leaseMs / 3)));
+
+        expect(await ending).toEqual({ reason: "max-jobs" });
+
+        const [reclaim] = await recordsMentioning(harness, "was reclaimed by this worker, which held it before");
+
+        expect(reclaim?.message).toContain(
+            "because a renewal of its lease changed nothing while the job ran, since the lease had lapsed or another " +
+            "worker held the job, so the worker stopped the job and recorded nothing for it."
+        );
+        expect(reclaim?.context).toMatchObject({ jobId: queued.id, previousOwner: InProcessQueueWorker.WORKER_ID });
+    });
+
+    test(`the worker remembers why it left only its last ${QueueWorker.REMEMBERED_UNSETTLED_JOBS} jobs: the one before them is reclaimed with no reason, the next with its own`, async () =>
+    {
+        const leftCount = QueueWorker.REMEMBERED_UNSETTLED_JOBS + 1;
+        const harness = await createWorker({ maxJobs: leftCount + 2, leaseMs: QueueWorker.OUTAGE_BACKOFF_FROM_MS });
+        const queued: QueuedJobEnvelope[] = [];
+
+        for (let jobIndex = 0; jobIndex < leftCount; jobIndex += 1)
+        {
+            queued.push(await harness.push("NoteJob", `left-${jobIndex}`, { label: `left-${jobIndex}` }));
+        }
+
+        harness.driver.failNext("finish", new Error(OUTAGE_MESSAGE), leftCount);
+        lapseHeldLeasesBeforeReservation(harness, leftCount + 1);
+
+        expect(await harness.run()).toEqual({ reason: "max-jobs" });
+
+        const reclaims = await recordsMentioning(harness, "was reclaimed by this worker, which held it before");
+
+        expect(reclaims.map((record) => record.context["jobId"])).toEqual([queued[0]?.id, queued[1]?.id]);
+        expect(reclaims[0]?.message).toContain(
+            "This worker no longer has a record of why it left the job, since it keeps the reasons for only the last " +
+            `${QueueWorker.REMEMBERED_UNSETTLED_JOBS} jobs it left.`
+        );
+        expect(reclaims[0]?.context["leftUnsettledBecause"]).toBeUndefined();
+        expect(reclaims[1]?.message).toContain("because it could not record in the queue that job 'NoteJob' finished");
+        expect(reclaims[1]?.context["leftUnsettledBecause"]).toEqual(expect.any(String));
+    });
+
+    test("a reclaim by another worker names that worker, and says nothing about this worker leaving the job", async () =>
+    {
+        const harness = await createWorker({ maxJobs: 1 });
+
+        await leaveWithLostWorker(harness, "NoteJob", "other-worker", {}, { claimsStart: false });
+
+        expect(await harness.run()).toEqual({ reason: "max-jobs" });
+
+        const [reclaim] = await recordsMentioning(harness, "was reclaimed from worker '");
+
+        expect(reclaim?.message).toContain(
+            `was reclaimed from worker '${LOST_WORKER_ID}', whose lease on it lapsed before the job settled, usually ` +
+            "because that worker crashed or was killed."
+        );
+        expect(reclaim?.context).toMatchObject({ previousOwner: LOST_WORKER_ID, maxAttempts: 3, previousError: null });
+        expect(await recordsMentioning(harness, "was reclaimed by this worker")).toEqual([]);
+    });
+});
+
 describe("QueueWorker settling: what the Queue channel's lines say about each job", () =>
 {
+    test("the job runtime's failure reports name the worker running the attempt, beside the job, its attempt, queue and connection", async () =>
+    {
+        // Several workers share one log file, so a report that named no
+        // worker could not be traced to the process that ran the job.
+        const harness = await createWorker({ maxJobs: 1 });
+        const queued = await harness.push("FailTwiceJob", "reported", {}, { backoff: { kind: "fixed", everyMs: 0 } });
+
+        expect(await harness.run()).toEqual({ reason: "max-jobs" });
+
+        const [report] = await recordsMentioning(harness, "Job 'FailTwiceJob' failed on attempt 1 of 3, so it will be retried");
+
+        expect(report?.level).toBe(LogLevel.WARN);
+        expect(report?.context).toMatchObject({
+            job: "FailTwiceJob",
+            jobId: queued.id,
+            attempt: 1,
+            maxAttempts: 3,
+            queue: "default",
+            connection: "database",
+            worker: InProcessQueueWorker.WORKER_ID,
+        });
+    });
+
     test("each attempt's started line is at debug and its finished line at info, both naming the job, its id, attempt and the same wait, and none carrying the payload", async () =>
     {
         // waitMs is how long the job waited for its first worker, the same on
@@ -1088,7 +1282,7 @@ describe("QueueWorker settling: what the Queue channel's lines say about each jo
         expect(finishedRecords[0]?.context["durationMs"]).toBeGreaterThanOrEqual(0);
 
         // A job reserved for the first time was reclaimed from no one.
-        expect(records.filter((record) => record.message.includes("was reclaimed from a worker"))).toEqual([]);
+        expect(records.filter((record) => record.message.includes("was reclaimed from worker '"))).toEqual([]);
 
         for (const record of records)
         {

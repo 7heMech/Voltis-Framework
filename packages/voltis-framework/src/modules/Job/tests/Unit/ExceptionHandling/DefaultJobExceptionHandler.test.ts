@@ -74,6 +74,9 @@ describe("DefaultJobExceptionHandler.render — the decision", () =>
     });
 });
 
+/** How the floor's entry begins for a failure on the first of two attempts, which it retries. */
+const RETRIED_ON_FIRST_OF_TWO = "Job 'SendReceiptJob' failed on attempt 1 of 2, so it will be retried";
+
 describe("DefaultJobExceptionHandler.report — the one entry the floor writes", () =>
 {
     test("a failure that will be retried reports at warn, since the job may yet succeed", () =>
@@ -82,7 +85,7 @@ describe("DefaultJobExceptionHandler.report — the one entry the floor writes",
 
         expect(report.isSuppressed).toBe(false);
         expect(report.level).toBe("warn");
-        expect(report.message).toBe("mailer unreachable");
+        expect(report.message).toBe("Job 'SendReceiptJob' failed on attempt 1 of 3, so it will be retried: mailer unreachable");
     });
 
     test("the last attempt's failure reports at error, and so does one past the last", () =>
@@ -92,6 +95,9 @@ describe("DefaultJobExceptionHandler.report — the one entry the floor writes",
         expect(handler.report(new Error("mailer unreachable"), contextAt(3, 3)).level).toBe("error");
         expect(handler.report(new Error("mailer unreachable"), contextAt(1, 1)).level).toBe("error");
         expect(handler.report(new Error("mailer unreachable"), contextAt(4, 3)).level).toBe("error");
+        expect(handler.report(new Error("mailer unreachable"), contextAt(3, 3)).message).toBe(
+            "Job 'SendReceiptJob' failed on its last attempt, 3 of 3, so it will not be retried: mailer unreachable"
+        );
     });
 
     test("an Error's message and stack go in the entry's context", () =>
@@ -128,7 +134,7 @@ describe("DefaultJobExceptionHandler.report — the one entry the floor writes",
         {
             const report = handler.report(thrown, contextAt(1, 2));
 
-            expect(report.message).toBe(expectedText);
+            expect(report.message).toBe(`${RETRIED_ON_FIRST_OF_TWO}: ${expectedText}`);
             expect(report.context).toEqual({ error: expectedText });
         }
     });
@@ -138,7 +144,12 @@ describe("DefaultJobExceptionHandler.report — the one entry the floor writes",
         const handler = new DefaultJobExceptionHandler();
 
         expect(handler.report(new Error("receipt for \u{1F9FE} order failed"), contextAt(1, 2)).message)
-            .toBe("receipt for \u{1F9FE} order failed");
-        expect(handler.report(new Error(""), contextAt(1, 2)).message).toBe("");
+            .toBe(`${RETRIED_ON_FIRST_OF_TWO}: receipt for \u{1F9FE} order failed`);
+        // An empty message is said to be empty, rather than leave the sentence ending on a colon.
+        expect(handler.report(new Error(""), contextAt(1, 2)).message).toBe(`${RETRIED_ON_FIRST_OF_TWO}. Its error has no message.`);
+        expect(handler.report(new Error(""), contextAt(2, 2)).message).toBe(
+            "Job 'SendReceiptJob' failed on its last attempt, 2 of 2, so it will not be retried. Its error has no message."
+        );
+        expect(handler.report(new Error(""), contextAt(1, 2)).context).toMatchObject({ error: "" });
     });
 });

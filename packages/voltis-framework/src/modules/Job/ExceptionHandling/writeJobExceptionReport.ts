@@ -1,13 +1,15 @@
 import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
  * Emit the log entry described by an `ExceptionReport` for the job
  * channel, the sibling of the console's `writeConsoleExceptionReport`.
- * Every entry names the job and its attempt, never its payload.
+ * Every entry names the job, its attempt, its queue and connection and
+ * the worker running it, as `attemptLogContext` holds them, never its
+ * payload.
  */
-export function writeJobExceptionReport(report: ExceptionReport, context: JobContext): void
+export function writeJobExceptionReport(report: ExceptionReport, attemptLogContext: JobAttemptLogContext): void
 {
     if (report.isSuppressed)
     {
@@ -15,10 +17,7 @@ export function writeJobExceptionReport(report: ExceptionReport, context: JobCon
     }
 
     const logContext = {
-        job: context.jobName,
-        jobId: context.jobId,
-        attempt: context.attempt,
-        maxAttempts: context.maxAttempts,
+        ...attemptLogContext,
         ...report.context,
     };
     const channel = log().channel("Queue");

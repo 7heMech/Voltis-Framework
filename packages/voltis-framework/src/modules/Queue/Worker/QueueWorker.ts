@@ -22,6 +22,7 @@ import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 import { FinishedJobPruning } from "@voltis/modules/Queue/History/FinishedJobPruning";
 import { InvalidJobRowError } from "@voltis/modules/Queue/Errors/InvalidJobRowError";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
+import { QueueStoreUnreachableError } from "@voltis/modules/Queue/Errors/QueueStoreUnreachableError";
 import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 import type { OldestFinishedJobReader } from "@voltis/modules/Queue/History/Types/OldestFinishedJobReader";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
@@ -33,6 +34,7 @@ import type { JobFailureRecord, LeaseSettlement } from "@voltis/modules/Queue/Ty
 import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
 import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
 import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
+import type { LeaseRenewalFailure } from "@voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
 import type { LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
 import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
 import type { QueueWorkerOptions } from "@voltis/modules/Queue/Worker/Types/QueueWorkerOptions";
@@ -79,12 +81,34 @@ type RunningAttempt = {
 type FailedHookRun = "ran" | "lease-lost" | "gave-up";
 
 /**
+ * Whether the worker has already waited for a job's code that kept running
+ * after its attempt ended, while it still held the job, and how that wait
+ * ended: `not-waited` when it has not, `settled` when the code stopped
+ * within the wait, `still-running` when it did not.
+ */
+type UnsettledWorkWait = "not-waited" | "settled" | "still-running";
+
+/**
  * What came of a job the worker held: it was never started, because its one
- * start could not be claimed, or its attempt ran and was settled.
+ * start could not be claimed, or its attempt ran and was settled, with
+ * whether its leftover code was already waited for.
  */
 type HeldJobRun =
     | { readonly outcome: "not-started" }
-    | { readonly outcome: "settled"; readonly result: JobAttemptResult };
+    | {
+        readonly outcome: "settled";
+        readonly result: JobAttemptResult;
+        readonly unsettledWorkWait: UnsettledWorkWait;
+    };
+
+/**
+ * Why this worker left a job it held unsettled, and when, kept so that a
+ * reclaim of the job by this same worker can say.
+ */
+type JobLeftUnsettled = {
+    readonly leftAtMs: number;
+    readonly reason: string;
+};
 
 /** What the worker does after one job: take the next, or end with a reason. */
 type NextStep =
@@ -121,8 +145,10 @@ type JobLogContext = {
  * the attempt the job's timeout; the `failed()` hook the job's timeout as
  * well, or `JobKernel.DEFAULT_FAILED_HOOK_TIMEOUT_MS` (60 seconds) for a
  * job with no timeout; each settlement one lease (which
- * {@link settleRetrying} gives up within); and the wait for code that
- * outlived its attempt {@link UNSETTLED_WORK_GRACE_MS}.
+ * {@link settleRetrying} gives up within); and each wait for code that
+ * outlived its attempt {@link UNSETTLED_WORK_GRACE_MS}: the wait for a
+ * stopped `LeaseLost.Fail` job's code while the job is still held, and
+ * the wait once a job has settled.
  * This thread moves the deadline on as each stretch ends, so a deadline is
  * missed only while this thread is blocked, or waiting on a statement that
  * has hung, and the process is then killed. A worker that ends because a
@@ -145,14 +171,29 @@ export class QueueWorker
 
     /**
      * How long a job's code may run on after its attempt ended, by a timeout
-     * or a drain, before the worker exits for recycling. The wait runs
-     * under a deadline of the same length, so code that blocks this thread
-     * meanwhile gets the process killed.
+     * or a drain, before the worker exits for recycling, and how long a
+     * `LeaseLost.Fail` job a drain stopped is given to stop before it is
+     * failed as `outcome-unknown`. Each wait runs under a deadline of the
+     * same length, so code that blocks this thread meanwhile gets the
+     * process killed.
      */
     public static readonly UNSETTLED_WORK_GRACE_MS: number = 10_000;
 
     public static readonly OUTAGE_BACKOFF_FROM_MS: number = 1_000;
     public static readonly OUTAGE_BACKOFF_UP_TO_MS: number = 30_000;
+
+    /**
+     * How many of the jobs it left unsettled a worker remembers the reason
+     * for, the most recent kept, so the warning for a job it reclaims from
+     * itself can say why it left the job.
+     */
+    public static readonly REMEMBERED_UNSETTLED_JOBS: number = 100;
+
+    /**
+     * The name an unrunnable row's lease is kept under, in the line the
+     * lease thread writes before a kill: such a row's job cannot be read.
+     */
+    public static readonly UNRUNNABLE_ROW_JOB_NAME: string = "unrunnable job row";
 
     private readonly outageBackoff: Backoff = Backoff.exponential({
         from: Duration.ofMilliseconds(QueueWorker.OUTAGE_BACKOFF_FROM_MS),
@@ -168,6 +209,9 @@ export class QueueWorker
      * of every queue already includes it, oldest job first.
      */
     private readonly selectionWithInternalQueue: QueueSelection;
+
+    /** The jobs this worker left unsettled, by id, oldest first. */
+    private readonly jobsLeftUnsettled: Map<string, JobLeftUnsettled> = new Map();
 
     private stopRequest: "none" | "drain" | "now" = "none";
     private runningAttempt: RunningAttempt | null = null;
@@ -192,12 +236,7 @@ export class QueueWorker
             startThread: dependencies.startLeaseThread,
             events: {
                 onLeaseLost: (jobId) => this.loseLease(jobId),
-                onRenewalFailed: (jobId, reason) => this.channel().warn(
-                    "The lease on a running job could not be renewed. The next renewal tries again; if renewals " +
-                    "keep failing until the lease runs out, another worker may reclaim the job while it is still " +
-                    "running here.",
-                    { worker: dependencies.workerId, jobId: jobId, reason: reason }
-                ),
+                onRenewalFailed: (failure) => this.reportRenewalFailure(failure),
                 onThreadLost: (reason) => this.channel().error(
                     "The worker's lease thread died, so leases are renewed from the main thread until the " +
                     "running job settles, and the worker then exits for recycling.",
@@ -232,7 +271,7 @@ export class QueueWorker
 
         if (await this.waitUntilReady() === false)
         {
-            return { reason: "stopped" };
+            return this.reportEnding({ reason: "stopped" });
         }
 
         await this.leaseKeeper.start();
@@ -259,7 +298,7 @@ export class QueueWorker
                 this.leaseKeeper.closeWatchingExit(ending.jobId, ending.jobName, this.options.shutdownTimeoutMs);
             }
 
-            return ending;
+            return this.reportEnding(ending);
         }
         finally
         {
@@ -273,7 +312,9 @@ export class QueueWorker
      * queue's tables are ready, and its lease thread starts and reaches the
      * database, after which the thread is closed. Rejects with the first
      * thing that would stop the worker, at once, where {@link run} waits
-     * out a database outage. A worker checks or runs, once. For
+     * out a database outage: a store it cannot reach is
+     * `QueueStoreUnreachableError`, naming the queue connection and the
+     * database connection. A worker checks or runs, once. For
      * `queue:work --check`.
      */
     public async check(): Promise<void>
@@ -285,9 +326,30 @@ export class QueueWorker
 
         this.startedAtMs = performance.now();
 
-        await this.dependencies.driver.requireReady();
+        try
+        {
+            await this.dependencies.driver.requireReady();
+        }
+        catch (readinessFailure)
+        {
+            QueueWorker.requireRecoverable(readinessFailure);
+
+            throw new QueueStoreUnreachableError(
+                this.options.connectionName,
+                this.dependencies.driver.transactionConnection,
+                ThrownValueDescriber.messageOf(readinessFailure),
+                { cause: readinessFailure }
+            );
+        }
+
         await this.leaseKeeper.start();
         this.leaseKeeper.close();
+    }
+
+    /** This worker's id, `host:pid:random`, which its lease on a job and its log lines name. */
+    public get id(): string
+    {
+        return this.dependencies.workerId;
     }
 
     /** How long a stop lets the running job finish before stopping it: `worker.drainTimeout`. */
@@ -301,7 +363,8 @@ export class QueueWorker
      * `worker.drainTimeout`, and is then stopped through its signal and put
      * back on its queue, without the attempt counting against its attempts.
      * A started `runOnce` job, or a `LeaseLost.Fail` job whose code is still
-     * running, fails instead, since its outcome is unknown. Idempotent.
+     * running {@link UNSETTLED_WORK_GRACE_MS} after it was stopped, fails
+     * instead, since its outcome is unknown. Idempotent.
      */
     public stop(): void
     {
@@ -350,6 +413,92 @@ export class QueueWorker
     private channel(): ChannelLogger
     {
         return log().channel("Queue");
+    }
+
+    /**
+     * A renewal of the running job's lease failed: the warning says which
+     * job, why, how many renewals have failed in a row, and how long the
+     * lease has left, after which another worker may reclaim the job while
+     * it still runs here.
+     */
+    private reportRenewalFailure(failure: LeaseRenewalFailure): void
+    {
+        const failuresInARow = failure.consecutiveFailures === 1
+            ? "the first to fail"
+            : `${failure.consecutiveFailures} failures in a row`;
+        let whatFollows: string;
+
+        if (failure.leaseRemainingMs === null)
+        {
+            whatFollows = "When its lease was last renewed is not known, since the lease thread that renewed it has " +
+                "died. The next renewal tries again; once the lease runs out, another worker may reclaim the job " +
+                "while it is still running here.";
+        }
+        else if (failure.leaseRemainingMs === 0)
+        {
+            whatFollows = "Its lease may already have run out, so another worker may reclaim the job while it is still " +
+                "running here. The next renewal tries again.";
+        }
+        else
+        {
+            whatFollows = `Its lease runs out in about ${failure.leaseRemainingMs} ms unless a renewal goes through ` +
+                "first; after that, another worker may reclaim the job while it is still running here. The next " +
+                "renewal tries again.";
+        }
+
+        this.channel().warn(
+            `The lease on job '${failure.jobName}' (${failure.jobId}) could not be renewed (${failuresInARow}): ` +
+            `${failure.reason} ${whatFollows}`,
+            {
+                worker: this.dependencies.workerId,
+                job: failure.jobName,
+                jobId: failure.jobId,
+                consecutiveFailures: failure.consecutiveFailures,
+                leaseRemainingMs: failure.leaseRemainingMs,
+                reason: failure.reason,
+            }
+        );
+    }
+
+    /**
+     * Logs that the worker stopped, why, and what it did meanwhile, and
+     * hands the ending back.
+     */
+    private reportEnding(ending: QueueWorkerEnding): QueueWorkerEnding
+    {
+        this.channel().info(`The queue worker stopped: ${this.describeEnding(ending)}`, {
+            worker: this.dependencies.workerId,
+            connection: this.options.connectionName,
+            reason: ending.reason,
+            jobsTaken: this.jobsTaken,
+            runtimeMs: Math.round(this.elapsedMs()),
+            ...(ending.reason === "job-outlived-timeout" ? { job: ending.jobName, jobId: ending.jobId } : {}),
+        });
+
+        return ending;
+    }
+
+    private describeEnding(ending: QueueWorkerEnding): string
+    {
+        const jobsTaken = `${this.jobsTaken} ${this.jobsTaken === 1 ? "job" : "jobs"}`;
+        const freshWorker = "so whatever runs it can start a fresh worker.";
+
+        switch (ending.reason)
+        {
+            case "stopped":
+                return `it was asked to stop, by a signal or because its supervisor went away, after taking ${jobsTaken}.`;
+            case "max-jobs":
+                return `it took ${jobsTaken}, the most it was started to take (--max-jobs), ${freshWorker}`;
+            case "max-runtime":
+                return `it ran for ${Math.round(this.elapsedMs())} ms, reaching the longest it was started to run ` +
+                    `(--max-seconds), ${freshWorker}`;
+            case "lease-thread-lost":
+                return `its lease thread died, and it takes no job without one, ${freshWorker}`;
+            case "job-outlived-timeout":
+                return `the code of job '${ending.jobName}' (${ending.jobId}) kept running ` +
+                    `${QueueWorker.UNSETTLED_WORK_GRACE_MS} ms after its attempt ended, so the worker exits rather ` +
+                    `than let that code run beside its next job, ${freshWorker}`;
+        }
     }
 
     private static isQueueTableError(failure: unknown): boolean
@@ -525,7 +674,7 @@ export class QueueWorker
             return { action: "take-next-job" };
         }
 
-        return await this.nextStepAfterJob(lease, heldJobRun.result, logContext);
+        return await this.nextStepAfterJob(lease, heldJobRun.result, heldJobRun.unsettledWorkWait, logContext);
     }
 
     /**
@@ -563,16 +712,21 @@ export class QueueWorker
 
         this.endRunningAttempt(runningAttempt);
         this.leaseKeeper.replaceDeadline(lease, this.settlementDeadline());
-        await this.settleResult(reservation, request, result, runningAttempt.abortCause, logContext);
 
-        return { outcome: "settled", result: result };
+        const unsettledWorkWait = await this.settleResult(reservation, request, result, runningAttempt.abortCause, logContext);
+
+        return { outcome: "settled", result: result, unsettledWorkWait: unsettledWorkWait };
     }
 
     /**
-     * A worker before this one held the job and let its lease lapse before
-     * the job settled, usually because that worker crashed or was killed,
-     * and the job is about to run here. A job that is failed instead, rather
-     * than run again, is reported when it fails.
+     * A worker held the job and let its lease lapse before the job settled,
+     * and the job is about to run here. Usually that was another worker,
+     * which crashed or was killed. It can be this worker, which left the job
+     * unsettled, as when it gave up recording the job's outcome during a
+     * database outage, and then reserved it again once its lease lapsed: the
+     * warning then says so, with the reason this worker recorded when it
+     * left the job. A job that is failed instead, rather than run again, is
+     * reported when it fails.
      */
     private reportReclaim(reservation: JobReservation, request: JobAttemptRequest, logContext: JobLogContext): void
     {
@@ -580,12 +734,71 @@ export class QueueWorker
             ? "It had not started there, so this is its one run."
             : "Its earlier attempt may have done some of its work, and the job runs again as attempt " +
                 `${request.attempt} of ${request.maxAttempts}.`;
+        const reclaimContext = {
+            ...logContext,
+            maxAttempts: request.maxAttempts,
+            previousOwner: reservation.previousOwner,
+            previousError: reservation.lastError,
+        };
+
+        if (reservation.previousOwner !== this.dependencies.workerId)
+        {
+            this.channel().warn(
+                `Job '${logContext.job}' was reclaimed from worker '${reservation.previousOwner ?? "unknown"}', whose ` +
+                "lease on it lapsed before the job settled, usually because that worker crashed or was killed. " +
+                whatFollows,
+                reclaimContext
+            );
+
+            return;
+        }
+
+        const leftUnsettled = this.jobsLeftUnsettled.get(reservation.lease.jobId) ?? null;
+
+        this.jobsLeftUnsettled.delete(reservation.lease.jobId);
+
+        if (leftUnsettled === null)
+        {
+            this.channel().warn(
+                `Job '${logContext.job}' was reclaimed by this worker, which held it before and left it unsettled ` +
+                "until its lease lapsed. This worker no longer has a record of why it left the job, " +
+                `since it keeps the reasons for only the last ${QueueWorker.REMEMBERED_UNSETTLED_JOBS} jobs it left. ` +
+                whatFollows,
+                reclaimContext
+            );
+
+            return;
+        }
+
+        const leftMsAgo = Math.round(performance.now() - leftUnsettled.leftAtMs);
 
         this.channel().warn(
-            `Job '${logContext.job}' was reclaimed from a worker whose lease on it lapsed before the job settled, ` +
-            `usually because that worker crashed or was killed. ${whatFollows}`,
-            { ...logContext, previousOwner: reservation.previousOwner }
+            `Job '${logContext.job}' was reclaimed by this worker, which held it before and left it unsettled until ` +
+            `its lease lapsed. This worker left the job ${leftMsAgo} ms ago, because ` +
+            `${leftUnsettled.reason}. ${whatFollows}`,
+            { ...reclaimContext, leftUnsettledMsAgo: leftMsAgo, leftUnsettledBecause: leftUnsettled.reason }
         );
+    }
+
+    /**
+     * Records why this worker is leaving a job it holds unsettled, for the
+     * warning if this worker reclaims the job later. Only the most recent
+     * {@link REMEMBERED_UNSETTLED_JOBS} are kept.
+     */
+    private recordJobLeftUnsettled(lease: JobLease, reason: string): void
+    {
+        this.jobsLeftUnsettled.delete(lease.jobId);
+        this.jobsLeftUnsettled.set(lease.jobId, { leftAtMs: performance.now(), reason: reason });
+
+        for (const jobId of this.jobsLeftUnsettled.keys())
+        {
+            if (this.jobsLeftUnsettled.size <= QueueWorker.REMEMBERED_UNSETTLED_JOBS)
+            {
+                break;
+            }
+
+            this.jobsLeftUnsettled.delete(jobId);
+        }
     }
 
     /**
@@ -595,11 +808,25 @@ export class QueueWorker
      */
     private async claimStartOf(lease: JobLease, logContext: JobLogContext): Promise<boolean>
     {
-        const claim = await this.settleRetrying(lease, logContext, async () => await this.dependencies.driver.claimStart(lease));
+        const claim = await this.settleRetrying(
+            lease,
+            logContext,
+            `claim the one start of job '${logContext.job}', which runs once`,
+            async () => await this.dependencies.driver.claimStart(lease)
+        );
 
         if (claim === "claimed")
         {
             return true;
+        }
+
+        if (claim === "lease-lost")
+        {
+            this.recordJobLeftUnsettled(
+                lease,
+                "its one start could not be claimed, since its lease had lapsed or another worker held it, so the " +
+                "worker did not run it and recorded nothing for it"
+            );
         }
 
         this.channel().warn(
@@ -611,13 +838,18 @@ export class QueueWorker
         return false;
     }
 
+    /**
+     * Settles the attempt's result, and says whether settling it already
+     * waited for the job's leftover code, which only an interrupted
+     * `LeaseLost.Fail` job's does.
+     */
     private async settleResult(
         reservation: JobReservation,
         request: JobAttemptRequest,
         result: JobAttemptResult,
         abortCause: AbortCause | null,
         logContext: JobLogContext
-    ): Promise<void>
+    ): Promise<UnsettledWorkWait>
     {
         const { lease } = reservation;
         const driver = this.dependencies.driver;
@@ -626,8 +858,11 @@ export class QueueWorker
         {
             case "finished":
             {
-                const settlement = await this.settleRetrying(lease, logContext, async () =>
-                    await driver.finish(lease, { durationMs: result.durationMs })
+                const settlement = await this.settleRetrying(
+                    lease,
+                    logContext,
+                    `record in the queue that job '${logContext.job}' finished`,
+                    async () => await driver.finish(lease, { durationMs: result.durationMs })
                 );
 
                 this.reportSettlement(settlement, `Job '${logContext.job}' finished.`, "info", {
@@ -635,7 +870,7 @@ export class QueueWorker
                     durationMs: result.durationMs,
                 });
 
-                return;
+                return "not-waited";
             }
             case "retry":
             {
@@ -655,12 +890,15 @@ export class QueueWorker
 
                     await this.failJob(request, lease, result.error, result.durationMs, logContext);
 
-                    return;
+                    return "not-waited";
                 }
 
                 const availableAt = now.plus(result.delay);
-                const settlement = await this.settleRetrying(lease, logContext, async () =>
-                    await driver.release(lease, {
+                const settlement = await this.settleRetrying(
+                    lease,
+                    logContext,
+                    `put job '${logContext.job}' back on its queue for its retry`,
+                    async () => await driver.release(lease, {
                         availableAt: availableAt,
                         lastError: ThrownValueDescriber.messageOf(result.error),
                         countAttempt: true,
@@ -673,30 +911,33 @@ export class QueueWorker
                     retryAt: availableAt.toIso(),
                 });
 
-                return;
+                return "not-waited";
             }
             case "failed":
             {
                 await this.failJob(request, lease, result.error, result.durationMs, logContext);
 
-                return;
+                return "not-waited";
             }
             case "dropped":
             {
-                const settlement = await this.settleRetrying(lease, logContext, async () => await driver.drop(lease));
+                const settlement = await this.settleRetrying(
+                    lease,
+                    logContext,
+                    `remove job '${logContext.job}', which its exception handler dropped, from the queue`,
+                    async () => await driver.drop(lease)
+                );
 
                 this.reportSettlement(settlement, `Job '${logContext.job}' was dropped by its exception handler.`, "info", {
                     ...logContext,
                     durationMs: result.durationMs,
                 });
 
-                return;
+                return "not-waited";
             }
             case "interrupted":
             {
-                await this.settleInterrupted(reservation, request, result, abortCause, logContext);
-
-                return;
+                return await this.settleInterrupted(reservation, request, result, abortCause, logContext);
             }
         }
     }
@@ -724,8 +965,11 @@ export class QueueWorker
         // Built before the retried call, so only the store's own failure is
         // taken for an outage.
         const failureRecord = this.failureRecordOf(JobFailureKind.Failed, error);
-        const settlement = await this.settleRetrying(lease, logContext, async () =>
-            await this.dependencies.driver.fail(lease, failureRecord)
+        const settlement = await this.settleRetrying(
+            lease,
+            logContext,
+            `move job '${logContext.job}' to the failed jobs table`,
+            async () => await this.dependencies.driver.fail(lease, failureRecord)
         );
 
         this.reportSettlement(
@@ -744,6 +988,11 @@ export class QueueWorker
      * counting against its attempts, unless its outcome is unknown: a
      * `runOnce` job that started, or a `LeaseLost.Fail` job whose code was
      * still running, fails instead.
+     *
+     * A `LeaseLost.Fail` job's code is waited for first, while the job is
+     * still held: a job that stops once its signal aborts has its code
+     * still running at the moment the attempt ends, and only the wait shows
+     * whether it stopped or kept going.
      */
     private async settleInterrupted(
         reservation: JobReservation,
@@ -751,7 +1000,7 @@ export class QueueWorker
         result: Extract<JobAttemptResult, { outcome: "interrupted" }>,
         abortCause: AbortCause | null,
         logContext: JobLogContext
-    ): Promise<void>
+    ): Promise<UnsettledWorkWait>
     {
         const { lease, envelope } = reservation;
 
@@ -762,23 +1011,38 @@ export class QueueWorker
                 "worker may run it.",
                 logContext
             );
+            this.recordJobLeftUnsettled(
+                lease,
+                "a renewal of its lease changed nothing while the job ran, since the lease had lapsed or another " +
+                "worker held the job, so the worker stopped the job and recorded nothing for it"
+            );
 
-            return;
+            return "not-waited";
         }
 
-        const lossReason: WorkerLossReason | null = envelope.runOnce
-            ? "run-once-started"
-            : envelope.onLeaseLost === LeaseLost.Fail && result.unsettledWork !== null ? "lease-lost" : null;
-
-        if (lossReason !== null)
+        if (envelope.runOnce)
         {
-            await this.failAsWorkerLost(request, lease, lossReason, JobFailureKind.OutcomeUnknown, logContext);
+            await this.failAsWorkerLost(request, lease, "run-once-started", JobFailureKind.OutcomeUnknown, logContext);
 
-            return;
+            return "not-waited";
         }
 
-        const settlement = await this.settleRetrying(lease, logContext, async () =>
-            await this.dependencies.driver.release(lease, {
+        const unsettledWorkWait = envelope.onLeaseLost === LeaseLost.Fail && result.unsettledWork !== null
+            ? await this.waitForStoppedWorkHoldingLease(lease, result.unsettledWork)
+            : "not-waited";
+
+        if (unsettledWorkWait === "still-running")
+        {
+            await this.failAsWorkerLost(request, lease, "lease-lost", JobFailureKind.OutcomeUnknown, logContext);
+
+            return unsettledWorkWait;
+        }
+
+        const settlement = await this.settleRetrying(
+            lease,
+            logContext,
+            `put job '${logContext.job}', which the worker's drain stopped, back on its queue`,
+            async () => await this.dependencies.driver.release(lease, {
                 availableAt: Clock.now(),
                 lastError: null,
                 countAttempt: false,
@@ -792,6 +1056,28 @@ export class QueueWorker
             "warn",
             { ...logContext, durationMs: result.durationMs }
         );
+
+        return unsettledWorkWait;
+    }
+
+    /**
+     * Waits up to {@link UNSETTLED_WORK_GRACE_MS} for the code of a job a
+     * drain stopped, while the job's lease is still kept, under a deadline
+     * of the same length in case that code blocks this thread, then gives
+     * the lease a settlement's deadline again.
+     */
+    private async waitForStoppedWorkHoldingLease(
+        lease: JobLease,
+        unsettledWork: Promise<unknown>
+    ): Promise<UnsettledWorkWait>
+    {
+        this.leaseKeeper.replaceDeadline(lease, { phase: "drain-wait", inMs: QueueWorker.UNSETTLED_WORK_GRACE_MS });
+
+        const hasSettled = await PromiseSettlement.settledWithin(unsettledWork, QueueWorker.UNSETTLED_WORK_GRACE_MS);
+
+        this.leaseKeeper.replaceDeadline(lease, this.settlementDeadline());
+
+        return hasSettled ? "settled" : "still-running";
     }
 
     /**
@@ -799,23 +1085,31 @@ export class QueueWorker
      * changing things, so the worker waits a while for it and then exits
      * rather than let it linger beside the next job. The job has settled by
      * then, so its lease is no longer kept, but the wait still runs under a
-     * deadline, in case that code blocks this thread.
+     * deadline, in case that code blocks this thread. Code the worker
+     * already waited for while it held the job is not waited for again.
      */
-    private async nextStepAfterJob(lease: JobLease, result: JobAttemptResult, logContext: JobLogContext): Promise<NextStep>
+    private async nextStepAfterJob(
+        lease: JobLease,
+        result: JobAttemptResult,
+        unsettledWorkWait: UnsettledWorkWait,
+        logContext: JobLogContext
+    ): Promise<NextStep>
     {
         const unsettledWork = result.outcome === "finished" ? null : result.unsettledWork;
 
-        if (unsettledWork === null)
+        if (unsettledWork === null || unsettledWorkWait === "settled")
         {
             return { action: "take-next-job" };
         }
 
-        const hasSettled = await this.leaseKeeper.runUnderDeadline(
-            lease,
-            logContext.job,
-            { phase: "unsettled-work", inMs: QueueWorker.UNSETTLED_WORK_GRACE_MS },
-            async () => await PromiseSettlement.settledWithin(unsettledWork, QueueWorker.UNSETTLED_WORK_GRACE_MS)
-        );
+        const hasSettled = unsettledWorkWait === "still-running"
+            ? false
+            : await this.leaseKeeper.runUnderDeadline(
+                lease,
+                logContext.job,
+                { phase: "unsettled-work", inMs: QueueWorker.UNSETTLED_WORK_GRACE_MS },
+                async () => await PromiseSettlement.settledWithin(unsettledWork, QueueWorker.UNSETTLED_WORK_GRACE_MS)
+            );
 
         if (hasSettled === false)
         {
@@ -875,8 +1169,11 @@ export class QueueWorker
         }
 
         const failureRecord = this.failureRecordOf(failureKind, lossError);
-        const settlement = await this.settleRetrying(lease, logContext, async () =>
-            await this.dependencies.driver.fail(lease, failureRecord)
+        const settlement = await this.settleRetrying(
+            lease,
+            logContext,
+            `move job '${logContext.job}' to the failed jobs table`,
+            async () => await this.dependencies.driver.fail(lease, failureRecord)
         );
 
         this.reportSettlement(settlement, lossError.message, "warn", { ...logContext, failureKind: failureKind });
@@ -886,7 +1183,8 @@ export class QueueWorker
      * A row that cannot be run, which only someone editing it by hand could
      * have caused. No deploy can fix a bad column, so the row is moved
      * straight to the failed jobs table, with no attempt counted and no hook
-     * run, since nothing in it can be trusted.
+     * run, since nothing in it can be trusted. Its lease is kept while it is
+     * moved, under a settlement's deadline, as every settlement is.
      */
     private async failInvalidRow(lease: JobLease, problem: string): Promise<void>
     {
@@ -895,13 +1193,21 @@ export class QueueWorker
 
         this.channel().error(invalidRowError.message, logContext);
 
-        const settlement = await this.settleRetrying(lease, logContext, async () =>
-            await this.dependencies.driver.fail(lease, {
-                kind: JobFailureKind.Failed,
-                errorClass: InvalidJobRowError.displayName,
-                errorMessage: invalidRowError.message,
-                errorStack: null,
-            })
+        const settlement = await this.leaseKeeper.keepWhile(
+            lease,
+            QueueWorker.UNRUNNABLE_ROW_JOB_NAME,
+            this.settlementDeadline(),
+            async () => await this.settleRetrying(
+                lease,
+                logContext,
+                `move the unrunnable job row ${lease.jobId} to the failed jobs table`,
+                async () => await this.dependencies.driver.fail(lease, {
+                    kind: JobFailureKind.Failed,
+                    errorClass: InvalidJobRowError.displayName,
+                    errorMessage: invalidRowError.message,
+                    errorStack: null,
+                })
+            )
         );
 
         if (settlement === "lease-lost")
@@ -916,8 +1222,11 @@ export class QueueWorker
      */
     private async giveBackUnstarted(lease: JobLease, logContext: JobLogContext): Promise<void>
     {
-        const settlement = await this.settleRetrying(lease, logContext, async () =>
-            await this.dependencies.driver.release(lease, { availableAt: Clock.now(), lastError: null, countAttempt: false })
+        const settlement = await this.settleRetrying(
+            lease,
+            logContext,
+            `put job '${logContext.job}', which was not started because the worker is stopping, back on its queue`,
+            async () => await this.dependencies.driver.release(lease, { availableAt: Clock.now(), lastError: null, countAttempt: false })
         );
 
         this.reportSettlement(settlement, `Job '${logContext.job}' was not started, because the worker is stopping.`, "debug", logContext);
@@ -948,7 +1257,12 @@ export class QueueWorker
     ): Promise<FailedHookRun>
     {
         const leaseCheck = this.leaseKeeper.isKeeping(lease)
-            ? await this.settleRetrying(lease, logContext, async () => await this.renewLease(lease))
+            ? await this.settleRetrying(
+                lease,
+                logContext,
+                `confirm that job '${logContext.job}' is still reserved by this worker before running its failed() hook`,
+                async () => await this.renewLease(lease)
+            )
             : "lease-lost";
 
         if (leaseCheck === "gave-up")
@@ -958,6 +1272,11 @@ export class QueueWorker
 
         if (leaseCheck === "lease-lost")
         {
+            this.recordJobLeftUnsettled(
+                lease,
+                "its lease had been lost when the worker was about to fail it, so the worker ran no failed() hook " +
+                "and recorded nothing for it"
+            );
             this.channel().warn(
                 `Job '${logContext.job}' was about to be failed, but its lease had been lost, so the job is no longer ` +
                 "reserved by this worker. Its failed() hook was not run and nothing was recorded here: the worker " +
@@ -1007,11 +1326,13 @@ export class QueueWorker
      * `gave-up`. Another worker reclaims a job given up on, and decides its
      * fate, once its lease lapses: at most one lease after its renewals
      * stop, which they do when the work `LeaseKeeper.keepWhile()` runs
-     * returns.
+     * returns. `settlement` says what the update does, as the words after
+     * "could not" in the lines it logs.
      */
     private async settleRetrying<SettlementType>(
         lease: JobLease,
         logContext: Readonly<Record<string, unknown>>,
+        settlement: string,
         settle: () => Promise<SettlementType>
     ): Promise<SettlementType | "gave-up">
     {
@@ -1037,25 +1358,34 @@ export class QueueWorker
 
                 const backoffMs = this.outageBackoff.delayForAttempt(failedAttempts).toMilliseconds();
 
+                const reason = ThrownValueDescriber.messageOf(settlementFailure);
+                const failedTries = failedAttempts === 1 ? "1 failed try" : `${failedAttempts} failed tries`;
+
                 if (performance.now() + backoffMs >= giveUpAtMs)
                 {
                     this.channel().error(
-                        `The worker could not update a job it holds in the queue within ${leaseMs} ms, so it gives ` +
-                        "up on the job. Another worker will reclaim it once its lease lapses.",
-                        { ...logContext, jobId: lease.jobId, reason: ThrownValueDescriber.messageOf(settlementFailure) }
+                        `The worker could not ${settlement} within ${leaseMs} ms of its first try, after ` +
+                        `${failedTries}, so it gives up on the job and records nothing for it. The job's lease will ` +
+                        "lapse, and a worker will then reclaim it and decide what happens to it.",
+                        { ...logContext, jobId: lease.jobId, failedTries: failedAttempts, reason: reason }
+                    );
+                    this.recordJobLeftUnsettled(
+                        lease,
+                        `it could not ${settlement} within ${leaseMs} ms, and gave up after ${failedTries}: ${reason}`
                     );
 
                     return "gave-up";
                 }
 
                 this.channel().warn(
-                    `The worker could not update a job it holds in the queue. It tries again in ${backoffMs} ms, and ` +
-                    `gives up if the update has not succeeded within ${leaseMs} ms of its first try.`,
+                    `The worker could not ${settlement}. It tries again in ${backoffMs} ms, and gives up if the ` +
+                    `update has not succeeded within ${leaseMs} ms of its first try.`,
                     {
                         ...logContext,
                         jobId: lease.jobId,
+                        failedTries: failedAttempts,
                         retryInMs: backoffMs,
-                        reason: ThrownValueDescriber.messageOf(settlementFailure),
+                        reason: reason,
                     }
                 );
                 await Bun.sleep(backoffMs);
@@ -1159,6 +1489,7 @@ export class QueueWorker
             timeoutMs: envelope.timeoutMs,
             backoff: Backoff.fromPlainData(envelope.backoff),
             previousErrorMessage: reservation.lastError,
+            workerId: this.dependencies.workerId,
             abortSignal: abortSignal,
             enterAttemptContext: null,
             // A job on a worker was queued, not called, so no job runs inside it.
