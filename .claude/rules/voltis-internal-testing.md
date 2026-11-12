@@ -371,7 +371,7 @@ The list isn't exhaustive — it's a starting set. The mindset is the thing: pic
 
 ### Keep test files plain-text — no accidental git-binary blobs
 
-The adversarial string cases above (NUL, DEL, BOM, line / paragraph separators, lone surrogates) must be written as **escape sequences in source**, never as a raw non-printable byte pasted into a string literal:
+The adversarial string cases above (NUL, DEL, BOM, line / paragraph separators, zero-width and bidirectional characters, lone surrogates) must be written as **escape sequences in source**, never as a raw non-printable or invisible character pasted into a string literal:
 
 ```ts
 // ✅ GOOD — plain-text source, byte-identical at runtime
@@ -380,6 +380,8 @@ const nameWithDel = "a\x7Fb";   // U+007F DEL
 
 // ❌ BAD — a raw NUL / DEL byte in the literal turns the whole file binary
 ```
+
+`Testing/tests/Unit/ControlByteContainment.test.ts` enforces it across `src/modules/` and `tests/Feature/`: every raw C0 and C1 control but tab, newline and carriage return, every format character (zero-width characters, bidirectional controls, the soft hyphen, the BOM), and the line and paragraph separators. A file a tool writes can hold one even when the escape was meant, so the scan is the guard, not a review habit.
 
 A single raw control byte makes git classify the **entire file as binary**: `git diff` shows no hunks, GitHub renders "Binary file not shown", `blame` and normalisation tooling break, and the PR review bot cannot anchor inline comments to it. The escape form (`\x00`, `\x7F`, `\uHHHH`) is byte-for-byte identical at runtime — `charCodeAt(1)).toBe(0)` behaves exactly the same — so always pair it with length / `charCodeAt` assertions that pin the intended byte against silent drift.
 

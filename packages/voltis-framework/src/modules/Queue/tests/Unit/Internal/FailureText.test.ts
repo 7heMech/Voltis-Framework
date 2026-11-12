@@ -5,10 +5,11 @@ import { FailureText } from "@voltis/modules/Queue/Internal/FailureText";
 /**
  * `FailureText.prepare()` makes an error's text safe to store in a
  * failed job's row: a job must never be left unrecorded because its
- * failure could not be written. Postgres text refuses a lone surrogate
- * (it has no UTF-8 form) and a NUL, so the first is made well-formed and
- * the second removed; and the text is cut to a UTF-8 byte budget on a
- * code-point boundary, so a cut never leaves half a character behind.
+ * failure could not be written. A lone surrogate has no UTF-8 form, so
+ * the query builder refuses to bind it, and Postgres text refuses a NUL,
+ * so the first is made well-formed and the second removed; and the text is
+ * cut to a UTF-8 byte budget on a code-point boundary, so a cut never
+ * leaves half a character behind.
  */
 
 const MAXIMUM_BYTES = FailureText.MAXIMUM_BYTES;

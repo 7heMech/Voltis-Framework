@@ -24,7 +24,7 @@ describe("HTTP character encoding (feature)", () => {
         accented: "café",
         cjk: "こんにちは世界",
         emoji: "🌍",
-        zwjFamily: "👨‍👩‍👧",
+        zwjFamily: "👨\u200D👩\u200D👧",
     };
 
     test("POST /echo round-trips multibyte UTF-8 (accents, CJK, astral + ZWJ emoji) byte-for-byte", async () => {

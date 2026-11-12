@@ -93,6 +93,13 @@ export class SubprocessApp
     // remains, so the teardown wait is far tighter.
     private static readonly TERMINATE_WAIT_TIMEOUT_MS: number = 5_000;
 
+    /**
+     * How long the output of a child that has exited may take to drain
+     * before it is judged: long enough for what its pipes still hold, and
+     * bounded, since a grandchild can hold a pipe open.
+     */
+    private static readonly EXITED_OUTPUT_DRAIN_TIMEOUT_MS: number = 5_000;
+
     private static readonly DEFAULT_READINESS: SubprocessReadiness = { kind: "http-server" };
 
     // The framework's own startup line, which also carries the OS-assigned
@@ -241,8 +248,15 @@ export class SubprocessApp
                 return;
             }
 
-            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            if (this.hasExited())
             {
+                await this.drainOutputOfExitedChild();
+
+                if (this.capturedStandardOutput.includes(fragment))
+                {
+                    return;
+                }
+
                 throw new Error(this.describeOutputWaitFailure(fragment, "the app exited before writing it"));
             }
 
@@ -442,16 +456,22 @@ export class SubprocessApp
 
         while (performance.now() < deadline)
         {
-            const readyMatch = SubprocessApp.SERVER_READY_PATTERN.exec(this.capturedStandardOutput);
-
-            if (readyMatch !== null)
+            if (this.foundServerReadyLine())
             {
-                this.servedBaseUrl = `http://${readyMatch[1]}:${readyMatch[2]}`;
                 return;
             }
 
-            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            if (this.hasExited())
             {
+                await this.drainOutputOfExitedChild();
+
+                // A server that exits once it has started is reported as
+                // serving, and a later request finds it gone.
+                if (this.foundServerReadyLine())
+                {
+                    return;
+                }
+
                 throw new Error(this.describeStartFailure("exited before it started serving", readyTimeoutMs));
             }
 
@@ -472,8 +492,15 @@ export class SubprocessApp
                 return;
             }
 
-            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            if (this.hasExited())
             {
+                await this.drainOutputOfExitedChild();
+
+                if (this.capturedStandardOutput.includes(fragment))
+                {
+                    return;
+                }
+
                 throw new Error(
                     this.describeStartFailure(`exited before it wrote ${JSON.stringify(fragment)}`, readyTimeoutMs)
                 );
@@ -483,6 +510,38 @@ export class SubprocessApp
         }
 
         throw new Error(this.describeStartFailure(`never wrote ${JSON.stringify(fragment)}`, readyTimeoutMs));
+    }
+
+    /** Whether the server's ready line has been read, recording the address it names when it has. */
+    private foundServerReadyLine(): boolean
+    {
+        const readyMatch = SubprocessApp.SERVER_READY_PATTERN.exec(this.capturedStandardOutput);
+
+        if (readyMatch === null)
+        {
+            return false;
+        }
+
+        this.servedBaseUrl = `http://${readyMatch[1]}:${readyMatch[2]}`;
+
+        return true;
+    }
+
+    private hasExited(): boolean
+    {
+        return this.childProcess.exitCode !== null || this.childProcess.signalCode !== null;
+    }
+
+    /**
+     * Waits, bounded, for the output pipes of a child that has exited to
+     * drain, so a line it wrote just before exiting has been read before
+     * the output is judged: the exit is seen as soon as it happens, while
+     * the pipes can still hold what the child wrote last. Past the bound
+     * the output is judged as read so far.
+     */
+    private async drainOutputOfExitedChild(): Promise<void>
+    {
+        await PromiseSettlement.fulfilledWithin(Promise.all(this.outputPumps), SubprocessApp.EXITED_OUTPUT_DRAIN_TIMEOUT_MS);
     }
 
     private describeStartFailure(reason: string, readyTimeoutMs: number): string

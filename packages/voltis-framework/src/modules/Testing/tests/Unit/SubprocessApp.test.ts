@@ -36,6 +36,21 @@ if (exitArgument !== undefined)
     process.exit(Number(exitArgument.slice("--exit=".length)));
 }
 
+const lateLineArgument = commandLine.find((argument) => argument.startsWith("--exit-leaving-late-line="));
+
+if (lateLineArgument !== undefined)
+{
+    // A process this one starts writes the line through the stdout pipe it
+    // inherits, after this one has exited, so the line arrives after the exit.
+    const lateLine = lateLineArgument.slice("--exit-leaving-late-line=".length);
+
+    Bun.spawn(
+        [process.execPath, "-e", "await Bun.sleep(200); console.log(" + JSON.stringify(lateLine) + ");"],
+        { stdout: "inherit", stderr: "inherit" }
+    );
+    process.exit(0);
+}
+
 if (commandLine.includes("--serve"))
 {
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("served") });
@@ -127,6 +142,41 @@ describe("SubprocessApp", () =>
                 'The spawned fixture app exited before it wrote "a line this app never writes"'
             );
             await expect(start).rejects.toThrow("exiting");
+        });
+
+        // Regression: the waits judged the output as soon as the child's exit
+        // was seen, while its pipes could still hold what it wrote last, so a
+        // line written just before the exit was reported as never written,
+        // under load, and left out of the failure message.
+        test("an output readiness reads what the pipes still hold once the app has exited, so a line that arrives after the exit counts", async () =>
+        {
+            const app = await SubprocessApp.start(await composer.compose("probe-app"), {
+                arguments: ["--exit-leaving-late-line=ready-after-the-exit"],
+                readiness: { kind: "output", fragment: "ready-after-the-exit" },
+            });
+
+            expect(app.standardOutput).toContain("ready-after-the-exit");
+        });
+
+        test("the http-server readiness does the same, so a server line that arrives after the exit is read, with its address", async () =>
+        {
+            const app = await SubprocessApp.start(await composer.compose("probe-app"), {
+                arguments: ["--exit-leaving-late-line=HTTP server started on 127.0.0.1:4321"],
+            });
+
+            expect(app.baseUrl).toBe("http://127.0.0.1:4321");
+        });
+
+        test("waitForStandardOutput() does the same once the app has exited", async () =>
+        {
+            const app = await SubprocessApp.start(await composer.compose("probe-app"), {
+                arguments: ["--exit-leaving-late-line=written-after-the-exit"],
+                readiness: { kind: "spawned" },
+            });
+
+            await app.waitForStandardOutput("written-after-the-exit");
+
+            expect(app.standardOutput).toContain("written-after-the-exit");
         });
 
         test("the spawned readiness resolves at once, so a test can wait for an app that only exits", async () =>

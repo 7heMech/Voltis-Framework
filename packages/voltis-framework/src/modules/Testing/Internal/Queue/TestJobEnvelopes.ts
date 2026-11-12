@@ -47,9 +47,11 @@ export class TestJobEnvelopes
             backoff: { kind: "fixed", everyMs: 1_000 },
             onLeaseLost: LeaseLost.Retry,
             runOnce: false,
-            availableAt: Clock.now(),
-            createdAt: Clock.now(),
             ...overrides,
+            // Read only when the overrides leave a time out, so a test that
+            // gives both needs no clock bound.
+            availableAt: overrides.availableAt ?? Clock.now(),
+            createdAt: overrides.createdAt ?? Clock.now(),
         };
     }
 

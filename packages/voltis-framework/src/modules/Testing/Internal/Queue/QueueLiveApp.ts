@@ -41,8 +41,9 @@ export class QueueLiveApp
 
     /**
      * The environment a spawned process of the fixture needs to log its
-     * records as JSON lines on stdout; without it the app logs nothing, as
-     * a case's in-process boot does.
+     * records as JSON lines to the console, those at warn and above on
+     * stderr and the rest on stdout; without it the app logs nothing, as a
+     * case's in-process boot does.
      */
     public static readonly CONSOLE_LOGGING: Readonly<Record<string, string>> = { PROBE_LOG_OUTPUT: "console" };
 
@@ -88,8 +89,9 @@ export class QueueLiveApp
 
     /**
      * Spawns `queue:work --connection=database` from `composedRoot`, with
-     * the arguments given after it and its logs on stdout, and resolves once
-     * the worker is taking jobs. `SubprocessApp.installTeardown()` kills it
+     * the arguments given after it and its logs on the console (warn and
+     * above on stderr, the rest on stdout), and resolves once the worker is
+     * taking jobs. `SubprocessApp.installTeardown()` kills it
      * after the case.
      */
     public static startWorker(composedRoot: string, workerArguments: readonly string[] = []): Promise<SubprocessApp>

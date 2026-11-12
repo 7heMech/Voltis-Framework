@@ -74,7 +74,7 @@ describe("TextWidth", () => {
         });
 
         test("a ZWJ family sequence renders as a single two-column glyph", () => {
-            const family = "👨‍👩‍👧";
+            const family = "👨\u200D👩\u200D👧";
 
             expect(family.length).toBe(8);
             expect(TextWidth.of(family)).toBe(2);

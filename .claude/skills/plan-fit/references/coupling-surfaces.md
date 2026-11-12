@@ -96,7 +96,7 @@ A family subclass that pins `code` with `as const` cannot be subclassed with a n
 
 ## 21. Framework-wide source scans auto-enrol new modules
 
-`DebugSqlContainment`, `ControlByteContainment` (`.ts`, `.json` and `.md` alike, test files included — only `fixtures/` directories are skipped), `PgImportContainment` and `FrameworkChannelCoverage` walk all of `src/modules`, not just Database — a new module, or a new test file, is scanned the moment it exists. Adversarial strings stay escapes, log calls stay literal `.channel("Name")` on a reserved channel, and pg / debug-render imports stay contained. Surface 16 reads as Database-only; it is not. Not every scan auto-enrols: see surface 87.
+`DebugSqlContainment`, `ControlByteContainment` (in `Testing/tests/Unit/`; `.ts`, `.json` and `.md` alike, test files included, and `tests/Feature/` too — only `fixtures/` directories are skipped), `PgImportContainment` and `FrameworkChannelCoverage` walk all of `src/modules`, not just Database — a new module, or a new test file, is scanned the moment it exists. Adversarial strings stay escapes, log calls stay literal `.channel("Name")` on a reserved channel, and pg / debug-render imports stay contained. Surface 16 reads as Database-only; it is not. Not every scan auto-enrols: see surface 87.
 
 ## 22. Public entry points enumerated outside code
 

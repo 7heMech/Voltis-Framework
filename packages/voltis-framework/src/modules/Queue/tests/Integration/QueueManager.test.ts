@@ -18,10 +18,13 @@ import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
+import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
 import { PruneFinishedJobsJob } from "@voltis/modules/Queue/FrameworkJobs/PruneFinishedJobsJob";
 import { Queue } from "@voltis/modules/Queue/Queue";
 import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
 import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
+import { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
 import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
 import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
 import { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
@@ -1091,5 +1094,36 @@ describe("FrameworkJobQueue.push(): one of the framework's own jobs", () =>
 
         // @ts-expect-error -- the framework's own jobs are queued through FrameworkJobQueue, never the manager.
         expect(manager.pushFrameworkJob).toBeUndefined();
+    });
+});
+
+describe("tableInstallerFor(): only a connection whose jobs wait for a worker has tables", () =>
+{
+    test("a sync connection is refused with QueueDriverNotWorkableError, naming the connections that have tables, before the Database module is looked for", async () =>
+    {
+        // No Database module is registered here, so looking for one would
+        // be refused as QueueConfigInvalidError instead.
+        const { manager } = fixtureQueue();
+        const failure = await FailureCapture.rejection(async () => await manager.tableInstallerFor("sync"), QueueDriverNotWorkableError);
+
+        expect(failure.code).toBe("queue-driver-not-workable");
+        expect(failure.connectionName).toBe("sync");
+        expect(failure.workableConnections).toEqual(["database"]);
+    });
+
+    test("a database connection's installer writes the SQL for the table names its config gives, the defaults filling the rest", async () =>
+    {
+        const { manager } = fixtureQueueOverFakeDatabase({
+            queueConfig: {
+                ...QUEUE_CONFIG,
+                connections: {
+                    ...QUEUE_CONFIG.connections,
+                    database: { driver: "database", connection: "primary", tables: { jobs: "billing_jobs" } },
+                },
+            },
+        });
+        const installer = await manager.tableInstallerFor("database");
+
+        expect(installer.schemaSql()).toBe(QueueSchemaSql.render({ ...QueueTables.DEFAULT_NAMES, jobs: "billing_jobs" }));
     });
 });

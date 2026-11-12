@@ -35,7 +35,9 @@ export class ScheduleTaskKey
 
     /**
      * The payload with every object's keys in one order, so two payloads
-     * that hold the same data hash alike however they were written.
+     * that hold the same data hash alike however they were written. Built
+     * with `Object.fromEntries()`, which defines each key as data, so an own
+     * `__proto__` key is kept and hashed rather than set as a prototype.
      */
     private static withSortedKeys(value: JobPayloadValue): JobPayloadValue
     {
@@ -50,13 +52,10 @@ export class ScheduleTaskKey
         }
 
         const record = value as { readonly [key: string]: JobPayloadValue };
-        const sorted: Record<string, JobPayloadValue> = {};
+        const sortedEntries = Object.keys(record)
+            .sort()
+            .map((key): [string, JobPayloadValue] => [key, ScheduleTaskKey.withSortedKeys(record[key] as JobPayloadValue)]);
 
-        for (const key of Object.keys(record).sort())
-        {
-            sorted[key] = ScheduleTaskKey.withSortedKeys(record[key] as JobPayloadValue);
-        }
-
-        return sorted;
+        return Object.fromEntries(sortedEntries);
     }
 }

@@ -110,9 +110,9 @@ describe("countStringLength — unit semantics", () => {
         });
 
         test("ZWJ-joined family emoji count as a single grapheme", () => {
-            // 👨‍👩‍👧 — man + ZWJ + woman + ZWJ + girl: a single
+            // 👨\u200D👩\u200D👧 — man + ZWJ + woman + ZWJ + girl: a single
             // user-perceived emoji.
-            const family = "\u{1F468}‍\u{1F469}‍\u{1F467}";
+            const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
             expect(countStringLength(family, LengthUnit.Graphemes)).toBe(1);
             // Without grapheme awareness, this is 5 code points
             // (3 emoji + 2 zero-width joiners).
@@ -216,7 +216,7 @@ describe("StringField — length rules honour the options-object unit", () => {
         });
 
         test("a ZWJ-joined family emoji passes .max(1, { lengthUnit: LengthUnit.Graphemes })", async () => {
-            const family = "\u{1F468}‍\u{1F469}‍\u{1F467}";
+            const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
             const schema = v.schema({
                 value: v.string().required().max(1, { lengthUnit: LengthUnit.Graphemes }),
             });

@@ -38,7 +38,8 @@ export class ScheduleOccurrences
 
     /**
      * The most recent occurrence at or before `instant`, or `null` when
-     * there is none within {@link LOOK_BACK_LIMIT_MS}.
+     * there is none within {@link LOOK_BACK_LIMIT_MS}, or since
+     * `Instant.EARLIEST` when that is nearer.
      *
      * The parser only answers forwards, so this narrows in on the answer:
      * an occurrence lies between a time and `instant` exactly when the
@@ -48,7 +49,12 @@ export class ScheduleOccurrences
     public latestAtOrBefore(instant: Instant): Instant | null
     {
         const upToMs = instant.toEpochMilliseconds();
-        let beforeLatestMs = upToMs - ScheduleOccurrences.LOOK_BACK_LIMIT_MS;
+        // The parser refuses a time before the date range, so the look-back
+        // stops at its start.
+        let beforeLatestMs = Math.max(
+            upToMs - ScheduleOccurrences.LOOK_BACK_LIMIT_MS,
+            Instant.EARLIEST.toEpochMilliseconds()
+        );
 
         if (this.comesDueBetween(beforeLatestMs, upToMs) === false)
         {
