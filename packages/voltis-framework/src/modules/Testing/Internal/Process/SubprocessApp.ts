@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /** The signals a test delivers to a spawned app. */
@@ -52,6 +53,21 @@ export type SubprocessAppOptions = {
     readonly readyTimeoutMs?: number;
 };
 
+/** What `runToExit()` spawns, and how long it waits for the process to exit. */
+export type SubprocessRunOptions = {
+    /** Extra environment for the child, layered over the minimal environment it inherits. */
+    readonly env?: Readonly<Record<string, string>>;
+
+    /** The arguments after `main.ts`, as for `start()`. */
+    readonly arguments?: readonly string[];
+
+    /**
+     * How long the process may run before the wait fails, naming its pid
+     * and everything it wrote; `waitForExit()`'s default when not given.
+     */
+    readonly exitTimeoutMs?: number;
+};
+
 /**
  * A fixture application running in its own OS process, shared by every tier
  * that needs one: the feature tier's signal and server-control suites, and
@@ -77,6 +93,8 @@ export type SubprocessAppOptions = {
  */
 export class SubprocessApp
 {
+    public static readonly displayName: string = "SubprocessApp";
+
     // Every spawned app is tracked so the teardown afterEach can guarantee no
     // child outlives its test — an orphaned app would hold its port and keep
     // writing into a pipe nobody reads.
@@ -114,14 +132,25 @@ export class SubprocessApp
     private readonly applicationRootPath: string;
     private readonly outputPumps: readonly Promise<void>[];
 
+    /**
+     * The `performance.now()` reading taken just before the process was
+     * spawned, which a finished run's time is measured from.
+     */
+    private readonly spawnedAtMs: number;
+
     private capturedStandardOutput: string = "";
     private capturedStandardError: string = "";
     private servedBaseUrl: string | null = null;
 
-    private constructor(childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">, applicationRootPath: string)
+    private constructor(
+        childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">,
+        applicationRootPath: string,
+        spawnedAtMs: number
+    )
     {
         this.childProcess = childProcess;
         this.applicationRootPath = applicationRootPath;
+        this.spawnedAtMs = spawnedAtMs;
         // Start draining both pipes immediately: a child whose stdout pipe
         // fills would block on its next write, which would look exactly like
         // a hung shutdown.
@@ -153,6 +182,7 @@ export class SubprocessApp
             );
         }
 
+        const spawnedAtMs = performance.now();
         const childProcess = Bun.spawn({
             cmd: ["bun", "main.ts", ...(options.arguments ?? [])],
             cwd: applicationRoot,
@@ -164,7 +194,7 @@ export class SubprocessApp
             detached: true,
         });
 
-        const subprocessApp = new SubprocessApp(childProcess, applicationRoot);
+        const subprocessApp = new SubprocessApp(childProcess, applicationRoot, spawnedAtMs);
 
         // Tracked before readiness is awaited: a fixture that fails to boot
         // must still be torn down by the afterEach rather than orphaned.
@@ -176,6 +206,26 @@ export class SubprocessApp
         );
 
         return subprocessApp;
+    }
+
+    /**
+     * Spawn one command of the app at `applicationRoot` (an absolute path,
+     * as for `start()`) with the arguments and environment given, wait for
+     * it to exit, and hand back the finished run: its exit, both streams,
+     * its pid and how long it ran. The child gets the same hermetic
+     * environment `start()` gives, and is tracked the same way, so the
+     * teardown `installTeardown()` installs kills a process whose wait
+     * failed.
+     */
+    public static async runToExit(applicationRoot: string, options: SubprocessRunOptions = {}): Promise<SubprocessRun>
+    {
+        const command = await SubprocessApp.start(applicationRoot, {
+            arguments: options.arguments ?? [],
+            env: options.env ?? {},
+            readiness: { kind: "spawned" },
+        });
+
+        return await command.waitForFinishedRun(options.exitTimeoutMs);
     }
 
     /**
@@ -283,6 +333,26 @@ export class SubprocessApp
             exitCode: this.childProcess.exitCode,
             signalCode: this.childProcess.signalCode,
         };
+    }
+
+    /**
+     * Wait for the app to exit, as {@link waitForExit} does, and hand back
+     * the finished run: its exit, everything it wrote, its pid, and the
+     * time from just before it was spawned until its output had drained.
+     * For a process the case started itself, such as a worker it waited to
+     * see taking jobs; `runToExit()` spawns and waits in one call.
+     */
+    public async waitForFinishedRun(timeoutMs: number = SubprocessApp.EXIT_WAIT_TIMEOUT_MS): Promise<SubprocessRun>
+    {
+        const exit = await this.waitForExit(timeoutMs);
+
+        return new SubprocessRun({
+            pid: this.childProcess.pid,
+            exit: exit,
+            standardOutput: this.capturedStandardOutput,
+            standardError: this.capturedStandardError,
+            elapsedMs: performance.now() - this.spawnedAtMs,
+        });
     }
 
     /**

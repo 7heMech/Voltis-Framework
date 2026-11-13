@@ -44,6 +44,6 @@ export class LaunchFailureRenderer
             }
         }
 
-        this.io.comment(`Full output: ${capturePath}`);
+        this.io.comment(`Full output: ${this.io.sanitise(capturePath)}`);
     }
 }

@@ -1,12 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
 import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolver";
 
 /**
- * EntryResolver is pure path maths: it decides what file `server:start`
- * spawns from the `--entry` / `--dist` pair. Entry existence is the
- * launcher's pre-flight concern, and the contradictory both-flags input
+ * EntryResolver's `resolve()` is pure path maths: it decides what file
+ * `server:start` and `queue:start` spawn from the `--entry` / `--dist`
+ * pair. Whether a file is there is `isRunnableFile()`, which the launchers
+ * call as their pre-flight check. The contradictory both-flags input
  * never reaches this class — `DetachedControlCommand.resolveEntry`
  * fails with "Pass either --entry or --dist, not both." before
  * constructing the resolver, so the explicit-and-dist combination is
@@ -90,5 +93,75 @@ describe("EntryResolver explicit entry", () =>
 
         expect(resolvedEntry.absolutePath).toBe("/srv/example-app");
         expect(resolvedEntry.relativePath).toBe(".");
+    });
+});
+
+describe("EntryResolver.isRunnableFile — the launchers' pre-flight check", () =>
+{
+    let temporaryDirectory: string;
+
+    beforeEach(() =>
+    {
+        temporaryDirectory = mkdtempSync(joinPath(tmpdir(), "voltis-entry-resolver-"));
+    });
+
+    afterEach(() =>
+    {
+        rmSync(temporaryDirectory, { recursive: true, force: true });
+    });
+
+    test("a file is runnable", () =>
+    {
+        const entryPath = joinPath(temporaryDirectory, "main.ts");
+
+        writeFileSync(entryPath, "export {};\n", "utf-8");
+
+        expect(EntryResolver.isRunnableFile(entryPath)).toBe(true);
+    });
+
+    test("a symbolic link to a file is runnable, since bun runs what it points at", () =>
+    {
+        const entryPath = joinPath(temporaryDirectory, "main.ts");
+        const linkPath = joinPath(temporaryDirectory, "linked-main.ts");
+
+        writeFileSync(entryPath, "export {};\n", "utf-8");
+        symlinkSync(entryPath, linkPath);
+
+        expect(EntryResolver.isRunnableFile(linkPath)).toBe(true);
+    });
+
+    test("a missing path is not runnable", () =>
+    {
+        expect(EntryResolver.isRunnableFile(joinPath(temporaryDirectory, "main.ts"))).toBe(false);
+    });
+
+    // Regression: the launchers checked only that something existed at the
+    // path, so a directory passed and the start failed later, inside bun.
+    test("regression: a directory is not runnable, even one named like an entry", () =>
+    {
+        const directoryPath = joinPath(temporaryDirectory, "main.ts");
+
+        mkdirSync(directoryPath);
+
+        expect(EntryResolver.isRunnableFile(directoryPath)).toBe(false);
+    });
+
+    test("regression: an empty --entry, which resolves to the app's own directory, is not runnable", () =>
+    {
+        const resolvedEntry = new EntryResolver().resolve(temporaryDirectory, "", false);
+
+        expect(resolvedEntry.absolutePath).toBe(temporaryDirectory);
+        expect(EntryResolver.isRunnableFile(resolvedEntry.absolutePath)).toBe(false);
+    });
+
+    test("a symbolic link to a directory is not runnable", () =>
+    {
+        const directoryPath = joinPath(temporaryDirectory, "entries");
+        const linkPath = joinPath(temporaryDirectory, "main.ts");
+
+        mkdirSync(directoryPath);
+        symlinkSync(directoryPath, linkPath);
+
+        expect(EntryResolver.isRunnableFile(linkPath)).toBe(false);
     });
 });

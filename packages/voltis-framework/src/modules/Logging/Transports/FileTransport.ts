@@ -139,10 +139,14 @@ export class FileTransport extends AbstractTransport
      *
      * The reference is dropped now, so every later write opens a fresh
      * stream against the live path, while `.end()` goes on flushing the
-     * lines already written to the stream into the file they were written
-     * for, the one about to become the archive, which follows them through
-     * the rename. `.destroy()` would discard those lines, and fail the
-     * writes still pending on the stream, which then crashes the process.
+     * lines already written to the stream. Where they land depends on
+     * whether the stream has opened its file yet: once it has, they go to
+     * that file, the one about to become the archive, which follows them
+     * through the rename; before it has (it opens the path when the event
+     * loop next turns), they go to the new live file at the path. Either
+     * way no line is lost. `.destroy()` would discard those lines, and fail
+     * the writes still pending on the stream, which then crashes the
+     * process.
      */
     public closeWriterForRotationSync(): void
     {

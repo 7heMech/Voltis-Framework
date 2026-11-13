@@ -55,7 +55,7 @@ export class QueueLaunchReportRenderer
         }
 
         this.io.comment(`Entry: ${this.io.sanitise(report.entryRelativePath)}`);
-        this.io.comment(`Console capture: ${report.capturePath}`);
+        this.io.comment(`Console capture: ${this.io.sanitise(report.capturePath)}`);
         this.io.newline();
         this.io.commandHint(["bun voltis queue:status", "bun voltis queue:stop"], { lead: "Manage them with" });
 

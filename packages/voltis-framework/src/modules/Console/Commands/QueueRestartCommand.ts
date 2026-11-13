@@ -1,12 +1,10 @@
-import { existsSync } from "node:fs";
-
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
 import { QueueLaunchCommand } from "@voltis/modules/Console/QueueControl/QueueLaunchCommand";
 import { QueueLaunchReportRenderer } from "@voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
 import { QueueStartCheck } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
 import { QueueStopReportRenderer } from "@voltis/modules/Console/QueueControl/QueueStopReportRenderer";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
 import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
@@ -71,7 +69,7 @@ export class QueueRestartCommand extends QueueLaunchCommand
         const entry = this.resolveRestartEntry(input.option("entry") ?? null, distRequested, runningSnapshot);
         const timeoutOverrideMs = this.parseTimeoutOption(input.option("timeout"));
 
-        if (existsSync(entry.absolutePath) === false)
+        if (EntryResolver.isRunnableFile(entry.absolutePath) === false)
         {
             return new QueueLaunchReportRenderer(this.io).render(
                 { outcome: "entry-missing", attemptedPath: entry.absolutePath },

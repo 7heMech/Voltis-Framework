@@ -23,7 +23,10 @@ import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/P
  * Writes are atomic (a temporary file, then a rename), so a reader never
  * sees half a snapshot. The file is user-writable state, so a read
  * validates every field to its domain and rebuilds the snapshot field by
- * field, and anything else reads as `null`.
+ * field: a missing file, and contents that are not a snapshot this class
+ * could have written, read as `null`, while any other failure to read the
+ * file (a directory at its path, a file it may not read) is thrown, since
+ * `queue:stop` takes `null` to mean the supervisor removed its file.
  */
 export class QueueStatusFile
 {

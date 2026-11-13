@@ -60,6 +60,16 @@ export class QueueStartCheck
     }): Promise<QueueStartCheckReport>
     {
         const timeoutMs = options.timeoutMs ?? QueueStartCheck.CHECK_TIMEOUT_MS;
+
+        // Judged before the spawn, so a window the wait below would refuse
+        // never leaves a check process running unwatched.
+        if (Number.isSafeInteger(timeoutMs) === false || timeoutMs < 0 || timeoutMs > PromiseSettlement.MAX_WINDOW_MS)
+        {
+            throw new RangeError(
+                `timeoutMs must be a whole number of milliseconds from 0 to ${PromiseSettlement.MAX_WINDOW_MS}, got ${timeoutMs}.`
+            );
+        }
+
         const captureOffsetBeforeSpawn = this.captureLog.sizeNow();
         const checkProcess = this.spawnCheck(options.entry, options.startOptions);
 

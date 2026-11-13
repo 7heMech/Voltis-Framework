@@ -17,7 +17,22 @@ export type FailedJobRow = {
 
     readonly errorClass: string;
     readonly errorMessage: string;
-    readonly failedAt: Instant;
+
+    /**
+     * When the job failed, or `null` when the row holds a time no date can
+     * hold (one that is not finite, or past the date range), which only
+     * someone editing the row could have written.
+     */
+    readonly failedAt: Instant | null;
+};
+
+/**
+ * The failed jobs one read lists, newest first, and whether older ones
+ * were left out because the read reached its limit.
+ */
+export type FailedJobList = {
+    readonly jobs: readonly FailedJobRow[];
+    readonly hasMore: boolean;
 };
 
 /**

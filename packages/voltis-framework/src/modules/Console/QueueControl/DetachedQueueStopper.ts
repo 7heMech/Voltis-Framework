@@ -103,7 +103,19 @@ export class DetachedQueueStopper
         return termination.outcome === "already-gone" || termination.outcome === "exited";
     }
 
-    public async stop(options?: { readonly timeoutOverrideMs?: number }): Promise<QueueStopReport>
+    /**
+     * Stops the supervisor the lock names, then any worker its status file
+     * records that outlived it.
+     *
+     * `supervisorHasExited` is for a caller that saw the supervisor's own
+     * process exit, as `queue:start` does through the handle it spawned:
+     * the supervisor is then taken as not running and its pid is never
+     * signalled, since another process may have been given that pid since.
+     */
+    public async stop(options?: {
+        readonly timeoutOverrideMs?: number;
+        readonly supervisorHasExited?: boolean;
+    }): Promise<QueueStopReport>
     {
         const supervisorPid = this.pidFile.read();
         const snapshot = this.snapshotFor(supervisorPid);
@@ -112,7 +124,7 @@ export class DetachedQueueStopper
             && InstanceHeartbeat.isFresh(snapshot.heartbeatAt, DetachedQueueStopper.HEARTBEAT_FRESHNESS_WINDOW_MS);
         const hadInstanceFiles = existsSync(this.pidFile.path) || existsSync(this.statusFile.path);
 
-        if (supervisorPid === null || this.signaller.isAlive(supervisorPid) === false)
+        if (supervisorPid === null || options?.supervisorHasExited === true || this.signaller.isAlive(supervisorPid) === false)
         {
             const workers = await this.stopRemainingWorkers(snapshot, isVouchedFor);
             const report: QueueStopReport = {

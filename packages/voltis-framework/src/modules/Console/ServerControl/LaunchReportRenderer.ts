@@ -57,7 +57,7 @@ export class LaunchReportRenderer
             this.io.comment(`Log: ${this.io.sanitise(logFilePath)}`);
         }
 
-        this.io.comment(`Console capture: ${report.capturePath}`);
+        this.io.comment(`Console capture: ${this.io.sanitise(report.capturePath)}`);
         this.io.newline();
         this.io.commandHint(["bun voltis server:status", "bun voltis server:stop"], { lead: "Manage it with" });
 

@@ -3,12 +3,7 @@ import { closeSync, fstatSync, linkSync, lstatSync, openSync, renameSync, statSy
 import { Clock } from "voltis/datetime";
 
 import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
-
-/** A file told apart from any other on the same machine. */
-type FileIdentity = {
-    readonly device: number;
-    readonly inode: number;
-};
+import type { FileIdentity } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
 
 /**
  * One process's claim on rotating a log file that several processes share:
@@ -122,7 +117,9 @@ export class RotationLock
 
         try
         {
-            const stats = lstatSync(this.lockPath);
+            // Read as bigints: a file system whose inode numbers pass 2^53
+            // would otherwise give two files the same identity.
+            const stats = lstatSync(this.lockPath, { bigint: true });
 
             fileAtPath = { device: stats.dev, inode: stats.ino };
         }
@@ -161,7 +158,7 @@ export class RotationLock
 
         try
         {
-            const stats = fstatSync(lockDescriptor);
+            const stats = fstatSync(lockDescriptor, { bigint: true });
 
             lock = new RotationLock(lockPath, lockDescriptor, { device: stats.dev, inode: stats.ino });
         }

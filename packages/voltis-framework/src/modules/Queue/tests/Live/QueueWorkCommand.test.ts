@@ -18,8 +18,9 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { RunningProcesses } from "@voltis/modules/Testing/Internal/Process/RunningProcesses";
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessExit } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
 import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 import type { WorkerLogLine } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
@@ -43,14 +44,6 @@ import type { WorkerLogLine } from "@voltis/modules/Testing/Internal/Queue/Queue
  * Runs only under the open gate (`bun run test:queue:live`); under
  * `test:all` every case skips and the hooks return before any socket.
  */
-
-/** How one spawned command ended, with everything it wrote and how long it ran. */
-type CommandRun = {
-    readonly exit: SubprocessExit;
-    readonly standardOutput: string;
-    readonly standardError: string;
-    readonly elapsedMs: number;
-};
 
 /** An application booted in this process over a composed root, for queueing jobs and reading tables. */
 type BootedApp = {
@@ -147,38 +140,21 @@ async function bootApp(options: { readonly installTables: boolean; readonly over
  * Runs one command of the composed app as a real process, with its logs on
  * the console as JSON lines, and waits for it to exit.
  */
-async function runCommand(composedRoot: string, commandArguments: readonly string[]): Promise<CommandRun>
+async function runCommand(composedRoot: string, commandArguments: readonly string[]): Promise<SubprocessRun>
 {
-    const startedAt = performance.now();
-    const command = await SubprocessApp.start(composedRoot, {
+    return await SubprocessApp.runToExit(composedRoot, {
         arguments: commandArguments,
         env: QueueLiveApp.CONSOLE_LOGGING,
-        readiness: { kind: "spawned" },
+        exitTimeoutMs: 60_000,
     });
-    const exit = await command.waitForExit(60_000);
-
-    return {
-        exit: exit,
-        standardOutput: command.standardOutput,
-        standardError: command.standardError,
-        elapsedMs: performance.now() - startedAt,
-    };
 }
 
 /** Runs `queue:work` on the `database` connection with the arguments given, until it exits. */
-async function runWorker(composedRoot: string, workerArguments: readonly string[]): Promise<CommandRun & { readonly pid: number }>
+async function runWorker(composedRoot: string, workerArguments: readonly string[]): Promise<SubprocessRun>
 {
-    const startedAt = performance.now();
     const worker = await QueueLiveApp.startWorker(composedRoot, workerArguments);
-    const exit = await worker.waitForExit(60_000);
 
-    return {
-        exit: exit,
-        pid: worker.pid,
-        standardOutput: worker.standardOutput,
-        standardError: worker.standardError,
-        elapsedMs: performance.now() - startedAt,
-    };
+    return await worker.waitForFinishedRun(60_000);
 }
 
 /** The records on the `Queue` channel, in the order they were written to standard output. */
@@ -203,32 +179,6 @@ function timestampOf(record: WorkerLogLine | undefined): number
     }
 
     return Date.parse(record.ts);
-}
-
-/** Everything a command wrote to both streams, as an operator sees it on the terminal. */
-function terminalTextOf(run: CommandRun): string
-{
-    return `${run.standardOutput}\n${run.standardError}`;
-}
-
-/** Whether the process `pid` is still running, asked of the operating system with signal 0. */
-function isRunning(pid: number): boolean
-{
-    try
-    {
-        process.kill(pid, 0);
-
-        return true;
-    }
-    catch (signalError)
-    {
-        if ((signalError as { readonly code?: string }).code === "ESRCH")
-        {
-            return false;
-        }
-
-        throw signalError;
-    }
 }
 
 /** `text` with every character a regular expression gives a meaning to escaped, so it matches only itself. */
@@ -289,18 +239,6 @@ async function pushFrameworkJob(app: BootedApp): Promise<void>
     await frameworkJobQueue.push(PruneFinishedJobsJob, null, { connection: "database" });
 }
 
-/** Fails the case, showing what the process wrote, unless it exited with `exitCode` of its own accord. */
-function expectExitCode(run: CommandRun, exitCode: number): void
-{
-    if (run.exit.exitCode !== exitCode || run.exit.signalCode !== null)
-    {
-        throw new Error(
-            `Expected exit code ${exitCode}, got ${Bun.inspect(run.exit)}.\n` +
-            `stdout:\n${run.standardOutput.slice(-3_000)}\nstderr:\n${run.standardError.slice(-3_000)}`
-        );
-    }
-}
-
 beforeAll(async () =>
 {
     if (liveDatabaseTestsEnabled() === false)
@@ -346,7 +284,7 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: true });
             const run = await runCommand(app.composedRoot, ["queue:work", "--connection=sync"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain(
                 "QueueDriverNotWorkableError: Queue connection 'sync' runs its jobs inside the process that queues " +
                 "them, so it has no worker, tables or job history."
@@ -362,7 +300,7 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: true });
             const run = await runCommand(app.composedRoot, ["queue:work"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain(
                 "QueueDriverNotWorkableError: Queue connection 'sync' runs its jobs inside the process that queues them"
             );
@@ -374,14 +312,14 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: false });
             const run = await runCommand(app.composedRoot, ["queue:work", "--connection=database"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             // Finished jobs are not kept, so their table is not required.
             expect(run.standardError).toContain(
                 "QueueTablesMissingError: Queue connection 'database' is missing one or more of its tables: jobs, " +
                 "failed_jobs, job_schedules."
             );
             expect(run.standardError).toContain("Create them with 'queue:install-tables --connection=database'");
-            expect(terminalTextOf(run)).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
+            expect(run.terminalText).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
             expect(run.standardOutput).not.toContain(QueueLiveApp.WORKER_READY_LINE);
         }, CASE_TIMEOUT_MS);
 
@@ -396,13 +334,13 @@ describe("QueueWorkCommand", () =>
 
             const run = await runCommand(app.composedRoot, ["queue:work", "--connection=database"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain(
                 "QueueTableMismatchError: Queue connection 'database' cannot use the table 'jobs': it exists, but " +
                 "lacks the columns"
             );
             expect(run.standardError).toContain("Give the queue another table with the setting queue.connections.database.tables.jobs.");
-            expect(terminalTextOf(run)).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
+            expect(run.terminalText).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
 
             const ownRows = await harness.adminExecute(`select id::int as id, title from ${harness.schemaName}.jobs`);
 
@@ -421,7 +359,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runCommand(app.composedRoot, ["queue:work", "--connection=database", "--queue=voltis"]);
 
-            expectExitCode(run, 2);
+            run.expectExitCode(2);
             expect(run.standardError).toContain(
                 "--queue takes queue names separated by commas, and 'voltis' must be a non-empty name"
             );
@@ -445,7 +383,7 @@ describe("QueueWorkCommand", () =>
             {
                 const run = await runCommand(app.composedRoot, ["queue:work", "--connection=database", option]);
 
-                expectExitCode(run, 2);
+                run.expectExitCode(2);
                 expect(run.standardError).toContain(message);
                 expect(run.standardOutput).not.toContain(QueueLiveApp.WORKER_READY_LINE);
             }
@@ -467,7 +405,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runWorker(app.composedRoot, ["--max-jobs=1"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
 
             const notes = QueueLiveApp.notesIn(noteFile);
 
@@ -516,7 +454,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runWorker(app.composedRoot, ["--max-jobs=1"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
 
             const workerIds = new Set(QueueLiveApp.logLinesOf(run)
                 .filter((record) => record.channel === "Queue" && typeof record.context["worker"] === "string")
@@ -541,7 +479,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runWorker(app.composedRoot, ["--max-jobs=1"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
 
             const jobId = QueueLiveApp.notesIn(noteFile)[0]?.["jobId"];
             const queueLines = queueLinesOnStandardOutput(run);
@@ -567,7 +505,7 @@ describe("QueueWorkCommand", () =>
 
             for (const payloadText of [CONFIDENTIAL_PAYLOAD_VALUE, "confidentialValue", noteFile])
             {
-                expect(terminalTextOf(run)).not.toContain(payloadText);
+                expect(run.terminalText).not.toContain(payloadText);
             }
         }, CASE_TIMEOUT_MS);
 
@@ -582,7 +520,7 @@ describe("QueueWorkCommand", () =>
             const pushedByMs = Date.now();
             const run = await runWorker(app.composedRoot, ["--max-jobs=3"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
 
             const notes = QueueLiveApp.notesIn(noteFile);
             const jobLines = queueLinesOnStandardOutput(run).filter((record) => record.context["job"] === "CmdQueuedAtJob");
@@ -607,7 +545,7 @@ describe("QueueWorkCommand", () =>
             expect(queuedAtValues.size).toBe(1);
             expect(queuedAtMs).toBeGreaterThanOrEqual(pushedFromMs);
             expect(queuedAtMs).toBeLessThanOrEqual(pushedByMs);
-            expect(terminalTextOf(run)).not.toContain(CONFIDENTIAL_PAYLOAD_VALUE);
+            expect(run.terminalText).not.toContain(CONFIDENTIAL_PAYLOAD_VALUE);
         }, CASE_TIMEOUT_MS);
 
         liveTest("a failed job put back with queue:retry keeps its queuedAt, though it starts again from its first attempt", async () =>
@@ -619,7 +557,7 @@ describe("QueueWorkCommand", () =>
             await writeFile(failFlagFile, "fail while this file exists", "utf-8");
             await pushQueuedAtJob(app, noteFile, { failThroughAttempt: 0, failWhileFileExists: failFlagFile, maxAttempts: 1 });
 
-            expectExitCode(await runWorker(app.composedRoot, ["--max-jobs=1"]), 0);
+            (await runWorker(app.composedRoot, ["--max-jobs=1"])).expectExitCode(0);
             expect(await rowCountOf("failed_jobs")).toBe(1);
 
             await rm(failFlagFile);
@@ -627,9 +565,9 @@ describe("QueueWorkCommand", () =>
             const jobId = QueueLiveApp.notesIn(noteFile)[0]?.["jobId"] as string;
             const retry = await runCommand(app.composedRoot, ["queue:retry", jobId, "--connection=database"]);
 
-            expectExitCode(retry, 0);
+            retry.expectExitCode(0);
             expect(await rowCountOf("failed_jobs")).toBe(0);
-            expectExitCode(await runWorker(app.composedRoot, ["--max-jobs=1"]), 0);
+            (await runWorker(app.composedRoot, ["--max-jobs=1"])).expectExitCode(0);
 
             const notes = QueueLiveApp.notesIn(noteFile);
 
@@ -648,7 +586,7 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: true });
             const run = await runWorker(app.composedRoot, ["--max-jobs=1", "--max-seconds=1"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
             expect(QueueLiveApp.logLinesOf(run)).toContainEqual(expect.objectContaining({
                 level: "debug",
                 channel: "Kernel",
@@ -664,7 +602,7 @@ describe("QueueWorkCommand", () =>
             // floored at warn, so none of that narrative reaches it.
             const oneShot = await runCommand(app.composedRoot, ["queue:failed", "--connection=database"]);
 
-            expectExitCode(oneShot, 0);
+            oneShot.expectExitCode(0);
             expect(QueueLiveApp.logLinesOf(oneShot).filter((record) => record.level === "debug" || record.level === "info")).toEqual([]);
         }, CASE_TIMEOUT_MS);
 
@@ -686,7 +624,7 @@ describe("QueueWorkCommand", () =>
                 "--max-jobs=1",
             ]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
             expect(QueueLiveApp.notesIn(noteFile).map((note) => note["label"])).toEqual(["default"]);
             expect(QueueLiveApp.logLinesOf(run)).toEqual([]);
             // The first phase of the boot logger is silenced too.
@@ -711,7 +649,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runCommand(app.composedRoot, ["queue:work", "--detached", "--connection=database", "--max-jobs=1"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain("Detached mode would leave this app with no log sink");
             expect(run.standardError).toContain("a queue worker with 'bun voltis queue:work'");
             expect(QueueLiveApp.notesIn(noteFile)).toEqual([]);
@@ -732,7 +670,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runWorker(app.composedRoot, ["--max-jobs=3"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
             expect(finishedLinesOf(run).map((record) => [record.context["job"], record.context["queue"]])).toEqual([
                 ["NoteJob", "alpha"],
                 ["PruneFinishedJobsJob", QueueValueDomain.INTERNAL_QUEUE_NAME],
@@ -756,7 +694,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runWorker(app.composedRoot, ["--queue=alpha,beta", "--max-seconds=3"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
             expect(finishedLinesOf(run).map((record) => [record.context["job"], record.context["queue"]])).toEqual([
                 ["PruneFinishedJobsJob", QueueValueDomain.INTERNAL_QUEUE_NAME],
                 ["NoteJob", "alpha"],
@@ -784,7 +722,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runWorker(app.composedRoot, ["--max-jobs=2"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
             expect(QueueLiveApp.notesIn(noteFile).map((note) => note["label"])).toEqual(["one", "two"]);
             expect(await rowCountOf("jobs", "queue = 'three' and attempts = 0")).toBe(1);
             expect(QueueLiveApp.logLinesOf(run).find((record) => record.message.startsWith(WORKER_STOPPED_PREFIX))?.context)
@@ -797,7 +735,7 @@ describe("QueueWorkCommand", () =>
             const maxSeconds = 2;
             const run = await runWorker(app.composedRoot, [`--max-seconds=${maxSeconds}`]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
 
             const readyLine = QueueLiveApp.logLinesOf(run).find((record) => record.message === QueueLiveApp.WORKER_READY_LINE);
             const stoppedLine = QueueLiveApp.logLinesOf(run).find((record) => record.message.startsWith(WORKER_STOPPED_PREFIX));
@@ -823,7 +761,7 @@ describe("QueueWorkCommand", () =>
 
             const run = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=database"]);
 
-            expectExitCode(run, 0);
+            run.expectExitCode(0);
             expect(run.standardOutput).toContain(
                 "A queue worker can start on the 'database' connection: its tables are ready and its lease thread " +
                 "reached the database."
@@ -838,7 +776,7 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: true });
             const run = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=nosuch"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain(
                 "UnknownQueueConnectionError: No queue connection named 'nosuch' is configured. Configured " +
                 `connections: ${CONFIGURED_CONNECTIONS}.`
@@ -850,7 +788,7 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: true });
             const run = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=sync"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain(
                 "QueueDriverNotWorkableError: Queue connection 'sync' runs its jobs inside the process that queues them"
             );
@@ -862,7 +800,7 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: true });
             const run = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=missing"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain(
                 "QueueTablesMissingError: Queue connection 'missing' is missing one or more of its tables: cmd_missing_jobs, " +
                 "cmd_missing_failed_jobs, cmd_missing_job_schedules."
@@ -876,8 +814,8 @@ describe("QueueWorkCommand", () =>
             const ready = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=database"]);
             const unreachable = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=unreachable"]);
 
-            expectExitCode(ready, 0);
-            expectExitCode(unreachable, 1);
+            ready.expectExitCode(0);
+            unreachable.expectExitCode(1);
             // The address is shown with its password redacted. What follows
             // it differs by platform: Linux adds the socket's own error.
             expect(unreachable.standardError).toContain(
@@ -887,7 +825,7 @@ describe("QueueWorkCommand", () =>
                 `${LiveDatabaseHarness.USERNAME}:***@${LiveDatabaseHarness.HOST}:${UNREACHABLE_PORT}/${LiveDatabaseHarness.DATABASE_NAME}`
             );
             expect(unreachable.standardError).toContain("A worker started on this connection now would not fail");
-            expect(terminalTextOf(unreachable)).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
+            expect(unreachable.terminalText).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
             // A check that waited out even one backoff would take at least
             // that much longer than a check that passed, which also starts
             // a lease thread.
@@ -906,7 +844,7 @@ describe("QueueWorkCommand", () =>
                 "the worker on the unreachable connection says it takes no jobs until it can reach the database",
                 15_000
             );
-            expect(isRunning(waitingWorker.pid)).toBe(true);
+            expect(RunningProcesses.isRunning(waitingWorker.pid)).toBe(true);
         }, CASE_TIMEOUT_MS);
 
         liveTest("an entry that never hands the lease thread over exits 1, naming the lease thread and why its boot was refused", async () =>
@@ -917,7 +855,7 @@ describe("QueueWorkCommand", () =>
             });
             const run = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=database"]);
 
-            expectExitCode(run, 1);
+            run.expectExitCode(1);
             expect(run.standardError).toContain(
                 "LeaseThreadStartError: The worker for queue connection 'database' could not start the thread that " +
                 "keeps its jobs' leases, so it takes no job:"
@@ -937,7 +875,7 @@ describe("QueueWorkCommand", () =>
             {
                 const run = await runCommand(app.composedRoot, ["queue:work", "--check", "--connection=database", option]);
 
-                expectExitCode(run, 2);
+                run.expectExitCode(2);
                 expect(run.standardError).toContain(message);
                 expect(run.standardOutput).not.toContain("A queue worker can start");
             }

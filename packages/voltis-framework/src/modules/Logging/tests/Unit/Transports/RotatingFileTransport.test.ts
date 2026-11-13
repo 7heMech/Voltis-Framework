@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -119,6 +119,39 @@ describe("RotatingFileTransport (real disk writes)", () => {
             expect(strategy.afterRotationCalls).toBe(1);
         });
 
+        test("regression: a failed prune after an async rotation still writes the line whose write rotated the file, and reports the failure to stderr", async () => {
+            // The prune was awaited before the line was appended, so a prune
+            // that kept failing (an entry it cannot remove) lost the record
+            // that triggered every rotation.
+            const strategy = new ProgrammableStrategy();
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {});
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            try
+            {
+                await transport.handle(createTestLogRecord({ message: "before-rotate" }));
+                strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
+                strategy.armNextAfterRotationRejection(new Error("simulated-prune-failure"));
+
+                await transport.handle(createTestLogRecord({ message: "rotating-line" }));
+                await transport.close();
+
+                expect(strategy.afterRotationCalls).toBe(1);
+                expect(readFileSync(livePath, "utf8")).toContain("rotating-line");
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(String(consoleErrorSpy.mock.calls[0]?.[0])).toContain("The log line that caused the rotation was still written.");
+                expect((consoleErrorSpy.mock.calls[0]?.[1] as Error).message).toBe("simulated-prune-failure");
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         test("collision disambiguation uses basename-counter when archive path has no extension", async () => {
             const nestedDirectory = joinPath(temporaryDirectory, "logs");
             mkdirSync(nestedDirectory, { recursive: true });
@@ -210,8 +243,9 @@ describe("RotatingFileTransport (real disk writes)", () => {
             expect(readFileSync(livePath, "utf8")).toContain("first");
         });
 
-        test("sync rotation attaches rejection handling so a failing afterRotation does not become unhandled", async () => {
+        test("sync rotation attaches rejection handling so a failing afterRotation does not become unhandled, and reports it to stderr", async () => {
             const strategy = new ProgrammableStrategy();
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {});
             strategy.armNextAfterRotationRejection(new Error("simulated-prune-failure"));
 
             const transport = new RotatingFileTransport({
@@ -232,6 +266,9 @@ describe("RotatingFileTransport (real disk writes)", () => {
             });
 
             expect(strategy.afterRotationCalls).toBe(1);
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(String(consoleErrorSpy.mock.calls[0]?.[0])).toContain("Pruning the log archives after a rotation failed");
+            consoleErrorSpy.mockRestore();
 
             await transport.close();
         });

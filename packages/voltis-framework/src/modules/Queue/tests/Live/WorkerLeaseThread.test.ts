@@ -770,13 +770,13 @@ describe("WorkerLeaseThread", () =>
                 // The composed root has no node_modules, so `bun voltis`
                 // cannot resolve there: its main.ts imports the framework's
                 // own bin/voltis.ts instead, so the worker, and its thread
-                // re-entering main.ts, run that file's code.
+                // re-entering main.ts, run that file's code, which boots the
+                // app through the fixture's bootstrap/App.ts.
                 entry: "the voltis command's bin/voltis.ts, through ConsoleBootstrap.run()",
                 noteName: "hand-over-voltis-command",
                 overrides: () => ({
                     // Generated: it names this checkout's bin/voltis.ts by its absolute path.
                     "main.ts": { inlineSource: `await import(${JSON.stringify(VOLTIS_COMMAND_ENTRY)});\n` },
-                    "bootstrap/App.ts": fixtureFile("thread-bootstrap-app.ts"),
                 }),
             },
         ];

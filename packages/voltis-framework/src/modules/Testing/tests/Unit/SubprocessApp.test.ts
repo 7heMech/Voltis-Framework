@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 
@@ -19,7 +20,8 @@ import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/Subproce
 
 /**
  * A stand-in for an app's `main.ts`: it reports its arguments and the one
- * variable a case sets, then serves, exits or waits as its arguments say.
+ * variable a case sets, writes a line to stderr and sleeps when asked to,
+ * then serves, exits or waits as its arguments say.
  */
 const PROBE_MAIN = `
 const commandLine = process.argv.slice(2);
@@ -27,6 +29,21 @@ const commandLine = process.argv.slice(2);
 console.log("argv:" + JSON.stringify(commandLine));
 console.log("probe-variable:" + (process.env.VOLTIS_SUBPROCESS_PROBE ?? "<unset>"));
 console.log("path-inherited:" + (process.env.PATH !== undefined));
+console.log("environment-names:" + JSON.stringify(Object.keys(process.env).sort()));
+
+const stderrArgument = commandLine.find((argument) => argument.startsWith("--stderr-line="));
+
+if (stderrArgument !== undefined)
+{
+    console.error(stderrArgument.slice("--stderr-line=".length));
+}
+
+const sleepArgument = commandLine.find((argument) => argument.startsWith("--sleep-before-exit="));
+
+if (sleepArgument !== undefined)
+{
+    await Bun.sleep(Number(sleepArgument.slice("--sleep-before-exit=".length)));
+}
 
 const exitArgument = commandLine.find((argument) => argument.startsWith("--exit="));
 
@@ -257,6 +274,113 @@ describe("SubprocessApp", () =>
             process.kill(app.pid, "SIGKILL");
 
             expect(await app.waitForExit()).toEqual({ exitCode: null, signalCode: "SIGKILL" });
+        });
+    });
+
+    describe("runToExit() and waitForFinishedRun(): a command run until it exits", () =>
+    {
+        test("runToExit() passes the arguments and environment, waits for the exit, and hands back the exit, both streams and the pid", async () =>
+        {
+            const run = await SubprocessApp.runToExit(await composer.compose("probe-app"), {
+                arguments: ["--stderr-line=written-to-stderr", "--exit=4"],
+                env: { VOLTIS_SUBPROCESS_PROBE: "from-the-run" },
+            });
+
+            expect(run.exit).toEqual({ exitCode: 4, signalCode: null });
+            expect(run.standardOutput).toContain('argv:["--stderr-line=written-to-stderr","--exit=4"]');
+            expect(run.standardOutput).toContain("probe-variable:from-the-run");
+            expect(run.standardOutput).toContain("exiting");
+            expect(run.standardError).toContain("written-to-stderr");
+            // Its own line is on stderr only; stdout names it only inside the argv line.
+            expect(run.standardOutput.split("\n")).not.toContain("written-to-stderr");
+            expect(() => process.kill(run.pid, 0)).toThrow();
+        });
+
+        // A child inherits the environment the runner started with, never a
+        // variable set since, so the case reads the names the child got,
+        // which an inherited environment would fill with the runner's own.
+        test("runToExit() gives the child the same hermetic environment start() does: PATH, HOME and TMPDIR, and the variables the run names", async () =>
+        {
+            const run = await SubprocessApp.runToExit(await composer.compose("probe-app"), {
+                arguments: ["--exit=0"],
+                env: { VOLTIS_SUBPROCESS_PROBE: "from-the-run" },
+            });
+            const allowedNames = ["HOME", "PATH", "TMPDIR", "VOLTIS_SUBPROCESS_PROBE"];
+            const namesLine = run.standardOutput.split("\n").find((line) => line.startsWith("environment-names:")) ?? "";
+            const childNames = JSON.parse(namesLine.slice("environment-names:".length)) as readonly string[];
+
+            expect(Object.keys(Bun.env).some((name) => allowedNames.includes(name) === false)).toBe(true);
+            expect(childNames.filter((name) => allowedNames.includes(name) === false)).toEqual([]);
+            expect(childNames).toContain("PATH");
+            expect(childNames).toContain("VOLTIS_SUBPROCESS_PROBE");
+        });
+
+        test("the elapsed time runs from the spawn to the drained exit, so it covers everything the process did", async () =>
+        {
+            const applicationRoot = await composer.compose("probe-app");
+            const calledAtMs = performance.now();
+            const run = await SubprocessApp.runToExit(applicationRoot, {
+                arguments: ["--sleep-before-exit=300", "--exit=0"],
+            });
+            const returnedAtMs = performance.now();
+
+            expect(run.elapsedMs).toBeGreaterThanOrEqual(300);
+            expect(run.elapsedMs).toBeLessThanOrEqual(returnedAtMs - calledAtMs);
+        });
+
+        test("a run whose process outlives its exit timeout fails, naming the surviving pid and showing what it wrote", async () =>
+        {
+            const failure = await FailureCapture.rejection(
+                async () => await SubprocessApp.runToExit(await composer.compose("probe-app"), { exitTimeoutMs: 200 }),
+                Error
+            );
+
+            expect(failure.message).toMatch(/^Timed out waiting for the app to exit: pid \d+ had not exited/u);
+            expect(failure.message).toContain("waiting-for-a-signal");
+        });
+
+        test("a line written just before the exit is in the run, since the run is handed back only once the output has drained", async () =>
+        {
+            const run = await SubprocessApp.runToExit(await composer.compose("probe-app"), {
+                arguments: ["--exit-leaving-late-line=written-after-the-exit"],
+            });
+
+            expect(run.exit).toEqual({ exitCode: 0, signalCode: null });
+            expect(run.standardOutput).toContain("written-after-the-exit");
+        });
+
+        test("waitForFinishedRun() hands back the run of an app a case started and stopped itself, with its pid and the elapsed time since the spawn", async () =>
+        {
+            const app = await SubprocessApp.start(await composer.compose("probe-app"), {
+                readiness: { kind: "output", fragment: "waiting-for-a-signal" },
+            });
+
+            await Bun.sleep(150);
+            app.signal("SIGTERM");
+
+            const run = await app.waitForFinishedRun();
+
+            expect(run.pid).toBe(app.pid);
+            expect(run.exit).toEqual({ exitCode: 0, signalCode: null });
+            expect(run.standardOutput).toContain("heard SIGTERM");
+            expect(run.elapsedMs).toBeGreaterThanOrEqual(150);
+        });
+
+        test("the run's expectExitCode() fails for a process a signal ended, showing what it wrote", async () =>
+        {
+            const app = await SubprocessApp.start(await composer.compose("probe-app"), {
+                arguments: ["--stderr-line=last-words"],
+                readiness: { kind: "output", fragment: "waiting-for-a-signal" },
+            });
+
+            process.kill(app.pid, "SIGKILL");
+
+            const run = await app.waitForFinishedRun();
+            const failure = FailureCapture.thrown(() => run.expectExitCode(0), Error);
+
+            expect(run.exit).toEqual({ exitCode: null, signalCode: "SIGKILL" });
+            expect(failure.message).toContain("waiting-for-a-signal");
+            expect(failure.message).toContain("last-words");
         });
     });
 

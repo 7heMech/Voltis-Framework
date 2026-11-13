@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
+import type { ScriptedProcess } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 
 // Two cases genuinely elapse production wait constants with no
@@ -23,102 +24,21 @@ import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/Serve
 
 /**
  * The pid every fixture records. It never names a real process — the
- * scripted signaller below answers every probe and signal for it, so
- * no test can ever touch a live OS process.
+ * shared `ScriptedProcessSignaller` each case builds answers every probe
+ * and signal for it, so no test can ever touch a live OS process.
  */
 const RECORDED_PID = 424_242;
 
-/** How the scripted process reacts to the signals the stopper sends. */
-type LivenessScript = "dead-from-the-start" | "dies-on-terminate" | "dies-on-kill" | "always-alive";
-
-type SignallerScript = {
-    readonly liveness: LivenessScript;
-    /** `already-gone` makes `terminate()` report an undelivered signal (the ESRCH shape) instead of delivering. */
-    readonly terminateResult?: "delivered" | "already-gone";
-    readonly terminateThrows?: Error;
-    readonly killThrows?: Error;
-};
-
-/**
- * A `ProcessSignaller` stand-in driven entirely by a script: liveness
- * answers come from the scripted state machine (never the OS), and
- * every isAlive/terminate/kill call is recorded so tests can pin
- * exactly which signals were sent, to which pid, and how often.
- */
-class ScriptedProcessSignaller extends ProcessSignaller
-{
-    public readonly terminatedPids: number[] = [];
-    public readonly killedPids: number[] = [];
-    public readonly alivenessCheckedPids: number[] = [];
-
-    private currentlyAlive: boolean;
-    private readonly script: SignallerScript;
-
-    public constructor(script: SignallerScript)
-    {
-        super();
-        this.script = script;
-        this.currentlyAlive = script.liveness !== "dead-from-the-start";
-    }
-
-    public override isAlive(pid: number): boolean
-    {
-        this.alivenessCheckedPids.push(pid);
-
-        return this.currentlyAlive;
-    }
-
-    public override terminate(pid: number): boolean
-    {
-        this.terminatedPids.push(pid);
-
-        if (this.script.terminateThrows !== undefined)
-        {
-            throw this.script.terminateThrows;
-        }
-
-        if (this.script.terminateResult === "already-gone")
-        {
-            return false;
-        }
-
-        if (this.script.liveness === "dies-on-terminate")
-        {
-            this.currentlyAlive = false;
-        }
-
-        return true;
-    }
-
-    public override kill(pid: number): boolean
-    {
-        this.killedPids.push(pid);
-
-        if (this.script.killThrows !== undefined)
-        {
-            throw this.script.killThrows;
-        }
-
-        if (this.script.liveness === "dies-on-kill")
-        {
-            this.currentlyAlive = false;
-        }
-
-        return true;
-    }
-
-    /** Lets a test end the scripted process's life mid-wait, independent of any signal. */
-    public markDead(): void
-    {
-        this.currentlyAlive = false;
-    }
-}
-
 let tempBasePath: string;
 
-function createStopper(script: SignallerScript): { stopper: DetachedServerStopper; signaller: ScriptedProcessSignaller }
+/**
+ * A stopper whose signaller answers for {@link RECORDED_PID} as `script`
+ * says. The stopper only ever probes and signals the pid its pid file
+ * names, which every case records as `RECORDED_PID`.
+ */
+function createStopper(script: ScriptedProcess): { stopper: DetachedServerStopper; signaller: ScriptedProcessSignaller }
 {
-    const signaller = new ScriptedProcessSignaller(script);
+    const signaller = new ScriptedProcessSignaller().script(RECORDED_PID, script);
     const stopper = new DetachedServerStopper({ basePath: tempBasePath, signaller: signaller });
 
     return { stopper: stopper, signaller: signaller };
@@ -553,7 +473,7 @@ describe("DetachedServerStopper", () =>
             expect(existsSync(pidFilePath())).toBe(false);
             expect(existsSync(statusFilePath())).toBe(false);
 
-            signaller.markDead();
+            signaller.markDead(RECORDED_PID);
 
             const report = await stopPromise;
 

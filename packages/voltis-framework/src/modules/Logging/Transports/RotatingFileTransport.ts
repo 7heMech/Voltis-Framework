@@ -378,11 +378,29 @@ export class RotatingFileTransport extends AbstractTransport
             }
 
             this.startFreshLiveFile();
-            await this.rotationStrategy.afterRotation(this.rotationContext());
+            await this.runAfterRotation();
         }
         finally
         {
             lock.release();
+        }
+    }
+
+    /**
+     * Runs {@link RotationStrategy.afterRotation} (pruning) once the async
+     * path has rotated. A failure is written to stderr and goes no further,
+     * so the record whose write rotated the file is still written: pruning
+     * is housekeeping, and its failure never loses a log line.
+     */
+    private async runAfterRotation(): Promise<void>
+    {
+        try
+        {
+            await this.rotationStrategy.afterRotation(this.rotationContext());
+        }
+        catch (afterRotationError)
+        {
+            RotatingFileTransport.reportAfterRotationFailure(afterRotationError);
         }
     }
 
@@ -514,17 +532,25 @@ export class RotatingFileTransport extends AbstractTransport
 
     /**
      * Runs {@link RotationStrategy.afterRotation} without blocking the sync
-     * write path. Failures are logged once; pruning can run again on the next
-     * async rotation.
+     * write path. A failure is written to stderr, as on the async path.
      */
     private scheduleAfterRotationFollowingSyncRotation(): void
     {
-        void this.rotationStrategy.afterRotation(this.rotationContext()).catch((error: unknown) => {
-            console.error(
-                "[Voltis][Logging] afterRotation failed after sync rotation — pruning may be deferred until the next async write.",
-                error
-            );
-        });
+        void this.rotationStrategy.afterRotation(this.rotationContext()).catch(RotatingFileTransport.reportAfterRotationFailure);
+    }
+
+    /**
+     * Writes a failed {@link RotationStrategy.afterRotation} to stderr: the
+     * logger cannot log its own failure through itself. The archives it
+     * would have removed stay until a later rotation prunes them.
+     */
+    private static reportAfterRotationFailure(afterRotationError: unknown): void
+    {
+        console.error(
+            "[Voltis][Logging] Pruning the log archives after a rotation failed, so archives beyond the configured limit " +
+            "stay on disk until a later rotation prunes them. The log line that caused the rotation was still written.",
+            afterRotationError
+        );
     }
 
     private async resolveUniqueArchivePath(candidateArchivePath: string): Promise<string>

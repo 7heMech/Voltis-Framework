@@ -72,10 +72,11 @@ type SupervisedSlot = {
  * - **Stopping**, on SIGTERM or SIGINT, as `queue:stop` sends: every
  *   worker gets SIGTERM, which drains it, and they are waited for up to
  *   the longest stop budget any of them reported (a fallback budget for a
- *   worker that has not reported one), then SIGKILLed. Copies of one
- *   signal arriving inside {@link DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS}
- *   count as one, and a later signal is passed on to the workers as their
- *   own second signal, which stops their running jobs at once.
+ *   worker that has not reported one), then SIGKILLed. Any SIGTERM or
+ *   SIGINT arriving inside {@link DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS} of
+ *   the last one acted on is taken for a copy of it and ignored, and a
+ *   later signal is passed on to the workers as their own second signal,
+ *   which stops their running jobs at once.
  *
  * A worker whose supervisor is killed hears its IPC channel close and
  * stops itself (see `WorkerReporter`), so no worker outlives its
@@ -93,10 +94,10 @@ export class QueueSupervisor
     public static readonly HEARTBEAT_INTERVAL_MS: number = 10_000;
 
     /**
-     * Copies of one signal arriving inside this window count as one signal,
-     * as they do for an application: one `kill` of the supervisor's process
-     * group, or one press of Ctrl+C in a terminal running it, can deliver the
-     * same signal more than once.
+     * Any SIGTERM or SIGINT arriving inside this window of the last one
+     * acted on counts as a copy of it, as for an application: one `kill` of
+     * the supervisor's process group, or one press of Ctrl+C in a terminal
+     * running it, can deliver a signal more than once.
      */
     private static readonly DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS: number = 500;
 
@@ -655,8 +656,9 @@ export class QueueSupervisor
      * The first SIGTERM or SIGINT stops every worker, letting each drain its
      * running job. A later one is passed on to each worker still running as
      * SIGTERM, which is that worker's own second signal: it stops its running
-     * job at once. A copy of the last signal acted on, arriving inside
-     * {@link DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS}, is ignored.
+     * job at once. Any SIGTERM or SIGINT arriving inside
+     * {@link DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS} of the last one acted on,
+     * whichever of the two it is, is taken for a copy of it and ignored.
      */
     private stopWorkersOnSignal(signalName: "SIGTERM" | "SIGINT"): void
     {

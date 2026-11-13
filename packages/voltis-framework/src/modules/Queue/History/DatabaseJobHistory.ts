@@ -8,7 +8,7 @@ import type { DeclaredQueueTables } from "@voltis/modules/Queue/Drivers/Database
 import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { FailedJobRow, JobRetryReport } from "@voltis/modules/Queue/Types/FailedJobRow";
+import type { FailedJobList, JobRetryReport } from "@voltis/modules/Queue/Types/FailedJobRow";
 import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "@voltis/modules/Queue/Types/QueueStatsSnapshot";
 import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRunRecord";
 
@@ -43,11 +43,18 @@ export class DatabaseJobHistory
         this.tables = QueueTables.declare(names);
     }
 
-    /** The newest failures first, up to `limit`. */
+    /**
+     * The newest failures first, up to `limit`, and whether older ones were
+     * left out. One more row than the limit is read to tell.
+     *
+     * The failure time is read as epoch milliseconds in text, `null` when
+     * not finite, and judged here, so a hand-edited time no date can hold
+     * reads as `null` instead of failing the whole read.
+     */
     public async failedJobs(options: {
         readonly onlyOutcomeUnknown: boolean;
         readonly limit: number;
-    }): Promise<readonly FailedJobRow[]>
+    }): Promise<FailedJobList>
     {
         const failed = this.tables.failed;
         const selected = this.connection.write.from(failed).select(
@@ -60,13 +67,34 @@ export class DatabaseJobHistory
             failed.failureKind,
             failed.errorClass,
             failed.errorMessage,
-            failed.failedAt
+            sql<string | null>`case when isfinite(${failed.failedAt})
+                then round(extract(epoch from ${failed.failedAt}) * 1000)::bigint::text
+            end`.as("failedAtMs")
         );
         const filtered = options.onlyOutcomeUnknown
             ? selected.where(failed.failureKind.eq(JobFailureKind.OutcomeUnknown))
             : selected;
+        // One row past the largest safe integer cannot be asked for, and no
+        // table holds that many rows, so such a limit is read as it is.
+        const readLimit = Math.min(options.limit + 1, Number.MAX_SAFE_INTEGER);
+        const rows = await filtered.orderBy(failed.failedAt.desc(), failed.id.desc()).limit(readLimit).get();
+        const listedRows = rows.slice(0, options.limit);
 
-        return await filtered.orderBy(failed.failedAt.desc(), failed.id.desc()).limit(options.limit).get();
+        return {
+            jobs: listedRows.map((row) => ({
+                id: row.id,
+                queue: row.queue,
+                kind: row.kind,
+                job: row.job,
+                attempts: row.attempts,
+                runOnce: row.runOnce,
+                failureKind: row.failureKind,
+                errorClass: row.errorClass,
+                errorMessage: row.errorMessage,
+                failedAt: DatabaseJobHistory.instantFromEpochText(row.failedAtMs),
+            })),
+            hasMore: rows.length > options.limit,
+        };
     }
 
     /**
@@ -199,22 +227,30 @@ export class DatabaseJobHistory
         return records;
     }
 
-    /**
-     * A recorded time comes from a row, so it is judged: one that is not
-     * finite, or past what a date can hold, is unreadable rather than a time
-     * that would fail when it is shown.
-     */
     private static recordOf(lastRunDueAtMs: string | null): ScheduledRunRecord
     {
-        const epochMilliseconds = lastRunDueAtMs === null ? Number.NaN : Number(lastRunDueAtMs);
+        const lastRunDueAt = DatabaseJobHistory.instantFromEpochText(lastRunDueAtMs);
+
+        return lastRunDueAt === null ? { state: "unreadable" } : { state: "recorded", lastRunDueAt: lastRunDueAt };
+    }
+
+    /**
+     * A time read from a row as epoch milliseconds in text is judged, since
+     * a row comes from outside the process: one that is not finite (`null`),
+     * or past what a date can hold, answers `null` rather than a time that
+     * would fail when it is shown.
+     */
+    private static instantFromEpochText(epochMillisecondsText: string | null): Instant | null
+    {
+        const epochMilliseconds = epochMillisecondsText === null ? Number.NaN : Number(epochMillisecondsText);
 
         if (Number.isSafeInteger(epochMilliseconds) === false
             || Math.abs(epochMilliseconds) > QueueValueDomain.MAXIMUM_EPOCH_MS)
         {
-            return { state: "unreadable" };
+            return null;
         }
 
-        return { state: "recorded", lastRunDueAt: Instant.fromEpochMilliseconds(epochMilliseconds) };
+        return Instant.fromEpochMilliseconds(epochMilliseconds);
     }
 
     public async stats(): Promise<QueueStatsSnapshot>

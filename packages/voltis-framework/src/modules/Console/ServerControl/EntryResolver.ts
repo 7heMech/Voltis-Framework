@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { join as joinPath, resolve as resolvePath } from "node:path";
 
 export type ResolvedEntry = {
@@ -14,8 +15,9 @@ export type ResolvedEntry = {
  * canonical `dist/main.compiled.js`, or `--entry <path>` for anything
  * else.
  *
- * Pure path composition — existence is the launcher's pre-flight check,
- * so a missing entry surfaces inside its report.
+ * Resolving is pure path composition. Whether a file is there is the
+ * launchers' pre-flight check, {@link isRunnableFile}, so a missing entry
+ * surfaces inside their reports.
  */
 export class EntryResolver
 {
@@ -23,6 +25,16 @@ export class EntryResolver
 
     private static readonly DEFAULT_ENTRY_RELATIVE_PATH: string = "main.ts";
     private static readonly DIST_BUNDLE_RELATIVE_PATH: string = "dist/main.compiled.js";
+
+    /**
+     * Whether `absolutePath` is a file `bun` could run: a directory, an
+     * empty `--entry` (which resolves to the app's own directory) and a
+     * missing path are not.
+     */
+    public static isRunnableFile(absolutePath: string): boolean
+    {
+        return statSync(absolutePath, { throwIfNoEntry: false })?.isFile() === true;
+    }
 
     public resolve(basePath: string, explicitEntryPath: string | null, preferDistBundle: boolean): ResolvedEntry
     {

@@ -67,13 +67,22 @@ export class ProcessTerminator
             return { outcome: "kill-withheld", waitedMs: gracefulWait.elapsedMs };
         }
 
+        let isKillDelivered: boolean;
+
         try
         {
-            this.signaller.kill(pid);
+            isKillDelivered = this.signaller.kill(pid);
         }
         catch (killError)
         {
             return { outcome: "unsignallable", reason: ProcessTerminator.describeFailure(killError) };
+        }
+
+        // SIGKILL found no such process: it exited on its own, just as the
+        // graceful wait ran out, so it was never forced.
+        if (isKillDelivered === false)
+        {
+            return { outcome: "exited", forced: false, waitedMs: gracefulWait.elapsedMs };
         }
 
         const forcedWait = await this.waitUntilGone(pid, ProcessTerminator.FORCED_KILL_WAIT_MS);

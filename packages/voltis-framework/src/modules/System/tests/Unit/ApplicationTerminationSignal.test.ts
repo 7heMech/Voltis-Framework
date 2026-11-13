@@ -11,6 +11,8 @@ import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/Shutdow
 import type { TerminationSignalPress } from "@voltis/modules/System/Types/TerminationSignalPress";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { CapturingTransport, flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ProcessSignalListeners } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
+import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
@@ -48,12 +50,6 @@ const SYSTEM_FIXTURE_APP_PATH = fileURLToPath(new URL("../fixtures/app", import.
 const ALREADY_BOUND_MESSAGE =
     "SIGTERM and SIGINT are already handled by this application: run() and onTerminationSignal() each bind " +
     "them once, and never both.";
-
-type SignalName = "SIGTERM" | "SIGINT";
-
-type SignalListener = (...listenerArguments: unknown[]) => void;
-
-type SignalListeners = Readonly<Record<SignalName, readonly SignalListener[]>>;
 
 type Restorable = { readonly mockRestore: () => void };
 
@@ -111,22 +107,14 @@ class ForcedExitRecorder implements ShutdownObserver
 type BoundApplication = {
     readonly application: Application;
     readonly presses: TerminationSignalPress[];
-    readonly listeners: SignalListeners;
+    readonly listeners: SignalListenerSnapshot;
     readonly logs: CapturingTransport;
 };
 
 const applicationsToShutDown = new Set<Application>();
 const heldShutdownReleases: (() => void)[] = [];
 const exitCalls: (number | undefined)[] = [];
-let listenersBeforeCase: SignalListeners = { SIGTERM: [], SIGINT: [] };
-
-function signalListeners(): SignalListeners
-{
-    return {
-        SIGTERM: process.listeners("SIGTERM") as SignalListener[],
-        SIGINT: process.listeners("SIGINT") as SignalListener[],
-    };
-}
+let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [] };
 
 /**
  * Replaces `process.exit()` for the case, recording each call. It
@@ -165,22 +153,18 @@ function boundApplication(): BoundApplication
 {
     const { application, logs } = quietApplication();
     const presses: TerminationSignalPress[] = [];
-    const before = signalListeners();
-
-    application.onTerminationSignal((press) =>
+    const binding = ProcessSignalListeners.boundBy(() =>
     {
-        presses.push(press);
+        application.onTerminationSignal((press) =>
+        {
+            presses.push(press);
+        });
     });
-
-    const after = signalListeners();
 
     return {
         application: application,
         presses: presses,
-        listeners: {
-            SIGTERM: after.SIGTERM.filter((listener) => before.SIGTERM.includes(listener) === false),
-            SIGINT: after.SIGINT.filter((listener) => before.SIGINT.includes(listener) === false),
-        },
+        listeners: binding.listeners,
         logs: logs,
     };
 }
@@ -189,20 +173,9 @@ function boundApplication(): BoundApplication
  * Delivers `signalName` as the process would, through `process.emit()`,
  * once the process holds no listener for it but `bound`'s.
  */
-function deliver(bound: BoundApplication, signalName: SignalName): void
+function deliver(bound: BoundApplication, signalName: TerminationSignalName): void
 {
-    const current = signalListeners()[signalName];
-    const strangers = current.filter((listener) => bound.listeners[signalName].includes(listener) === false);
-
-    if (strangers.length > 0 || current.length === 0)
-    {
-        throw new Error(
-            `Refusing to emit ${signalName}: the process holds ${strangers.length} listener(s) the application ` +
-            `under test did not bind, and ${current.length} in all, so the delivery would not reach it alone.`
-        );
-    }
-
-    process.emit(signalName);
+    ProcessSignalListeners.deliver(signalName, bound.listeners, "the application under test");
 }
 
 /** A shutdown held at its app-callbacks step until `release()` is called. */
@@ -222,7 +195,7 @@ function heldShutdown(application: Application): { readonly running: Promise<Shu
 /** Whether every listener `bound` added is still on the process. */
 function isStillBound(bound: BoundApplication): boolean
 {
-    const current = signalListeners();
+    const current = ProcessSignalListeners.current();
 
     return bound.listeners.SIGTERM.every((listener) => current.SIGTERM.includes(listener))
         && bound.listeners.SIGINT.every((listener) => current.SIGINT.includes(listener));
@@ -260,25 +233,14 @@ afterEach(async () =>
 
     // A case that failed before its shutdown settled must still not leave
     // a listener behind for the next suite.
-    const current = signalListeners();
-
-    for (const signalName of ["SIGTERM", "SIGINT"] as const)
-    {
-        for (const listener of current[signalName])
-        {
-            if (listenersBeforeCase[signalName].includes(listener) === false)
-            {
-                process.off(signalName, listener);
-            }
-        }
-    }
+    ProcessSignalListeners.removeBoundSince(listenersBeforeCase);
 
     await rm(resolvePath(SYSTEM_FIXTURE_APP_PATH, "storage"), { recursive: true, force: true });
     resetFrameworkGlobals();
-    listenersBeforeCase = signalListeners();
+    listenersBeforeCase = ProcessSignalListeners.current();
 });
 
-listenersBeforeCase = signalListeners();
+listenersBeforeCase = ProcessSignalListeners.current();
 
 describe("Application.onTerminationSignal()", () =>
 {
@@ -287,9 +249,9 @@ describe("Application.onTerminationSignal()", () =>
         test("binds one listener to SIGTERM and one to SIGINT on the process, and returns the application", () =>
         {
             const { application } = quietApplication();
-            const before = signalListeners();
+            const before = ProcessSignalListeners.current();
             const returned = application.onTerminationSignal(() => {});
-            const after = signalListeners();
+            const after = ProcessSignalListeners.current();
 
             expect(returned).toBe(application);
             expect(after.SIGTERM.length - before.SIGTERM.length).toBe(1);
@@ -302,7 +264,7 @@ describe("Application.onTerminationSignal()", () =>
 
             const bound = boundApplication();
             const secondPresses: TerminationSignalPress[] = [];
-            const countsBefore = signalListeners();
+            const countsBefore = ProcessSignalListeners.current();
             const refusal = FailureCapture.thrown(() =>
                 bound.application.onTerminationSignal((press) =>
                 {
@@ -310,8 +272,8 @@ describe("Application.onTerminationSignal()", () =>
                 }), Error);
 
             expect(refusal.message).toBe(ALREADY_BOUND_MESSAGE);
-            expect(signalListeners().SIGTERM).toEqual(countsBefore.SIGTERM);
-            expect(signalListeners().SIGINT).toEqual(countsBefore.SIGINT);
+            expect(ProcessSignalListeners.current().SIGTERM).toEqual(countsBefore.SIGTERM);
+            expect(ProcessSignalListeners.current().SIGINT).toEqual(countsBefore.SIGINT);
 
             deliver(bound, "SIGTERM");
 
@@ -442,8 +404,8 @@ describe("Application.onTerminationSignal()", () =>
             shutdown.release();
             await shutdown.running;
 
-            expect(signalListeners().SIGTERM).toEqual(before.SIGTERM);
-            expect(signalListeners().SIGINT).toEqual(before.SIGINT);
+            expect(ProcessSignalListeners.current().SIGTERM).toEqual(before.SIGTERM);
+            expect(ProcessSignalListeners.current().SIGINT).toEqual(before.SIGINT);
         });
 
         test("they are gone once a shutdown that failed has settled, too", async () =>
@@ -470,14 +432,14 @@ describe("Application.onTerminationSignal()", () =>
         test("Regression: onTerminationSignal() is refused, since nothing would detach the listeners and SIGTERM would never again end the process", async () =>
         {
             const { application } = quietApplication();
-            const before = signalListeners();
+            const before = ProcessSignalListeners.current();
 
             await application.shutdown();
 
             const refusal = FailureCapture.thrown(() => application.onTerminationSignal(() => {}), Error);
 
             expect(refusal.message).toBe("Cannot hand termination signals to a command once shutdown has begun.");
-            expect(signalListeners()).toEqual(before);
+            expect(ProcessSignalListeners.current()).toEqual(before);
         });
     });
 
@@ -605,16 +567,16 @@ describe("Application.onTerminationSignal()", () =>
             await application.boot();
             application.run();
 
-            const afterRun = signalListeners();
+            const afterRun = ProcessSignalListeners.current();
             const refusal = FailureCapture.thrown(() => application.onTerminationSignal(() => {}), Error);
 
             expect(refusal.message).toBe(ALREADY_BOUND_MESSAGE);
-            expect(signalListeners()).toEqual(afterRun);
+            expect(ProcessSignalListeners.current()).toEqual(afterRun);
             expect(afterRun.SIGTERM.length - listenersBeforeCase.SIGTERM.length).toBe(1);
 
             await application.shutdown();
 
-            expect(signalListeners().SIGTERM).toEqual([...listenersBeforeCase.SIGTERM]);
+            expect(ProcessSignalListeners.current().SIGTERM).toEqual([...listenersBeforeCase.SIGTERM]);
         });
 
         test("run() on an application onTerminationSignal() has bound is refused, and only the command's listeners stay bound", async () =>
@@ -627,15 +589,15 @@ describe("Application.onTerminationSignal()", () =>
 
             await application.boot();
 
-            const before = signalListeners();
+            const before = ProcessSignalListeners.current();
 
             application.onTerminationSignal(() => {});
 
-            const afterBinding = signalListeners();
+            const afterBinding = ProcessSignalListeners.current();
             const refusal = FailureCapture.thrown(() => application.run(), Error);
 
             expect(refusal.message).toBe(ALREADY_BOUND_MESSAGE);
-            expect(signalListeners()).toEqual(afterBinding);
+            expect(ProcessSignalListeners.current()).toEqual(afterBinding);
             expect(afterBinding.SIGTERM.length - before.SIGTERM.length).toBe(1);
             expect(afterBinding.SIGINT.length - before.SIGINT.length).toBe(1);
 

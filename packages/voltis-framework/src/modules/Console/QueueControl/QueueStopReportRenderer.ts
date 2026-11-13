@@ -42,14 +42,23 @@ export class QueueStopReportRenderer
 
     /**
      * Workers survive only once their supervisor has gone, so the
-     * supervisor line says it has gone and that the stop did not finish:
+     * supervisor line says how it went and that the stop did not finish:
      * the workers' own lines follow.
      */
     private renderSupervisorBesideSurvivors(report: QueueStopReport, survivingWorkerCount: number): void
     {
-        const supervisorPart = report.supervisor.outcome === "not-running"
-            ? "The queue supervisor is not running"
-            : `The queue supervisor (pid ${report.supervisorPid}) has stopped`;
+        const supervisor = report.supervisor;
+        let supervisorPart = `The queue supervisor (pid ${report.supervisorPid}) has stopped`;
+
+        if (supervisor.outcome === "not-running")
+        {
+            supervisorPart = "The queue supervisor is not running";
+        }
+        else if (supervisor.outcome === "exited" && supervisor.forced)
+        {
+            supervisorPart = `The queue supervisor (pid ${report.supervisorPid}) did not stop within the wait and was force-killed ` +
+                `after ${supervisor.waitedMs}ms`;
+        }
 
         this.io.error(
             `${supervisorPart}, but ${survivingWorkerCount} of the workers it started could not be stopped, so ` +
@@ -65,11 +74,7 @@ export class QueueStopReportRenderer
         switch (supervisor.outcome)
         {
             case "not-running":
-                this.io.comment(
-                    report.cleanedStaleFiles
-                        ? "Queue workers are not running — removed the files a supervisor that was killed or crashed left behind."
-                        : "Queue workers are not running."
-                );
+                this.renderNoSupervisor(report);
 
                 return;
             case "already-gone":
@@ -113,6 +118,32 @@ export class QueueStopReportRenderer
 
                 return;
         }
+    }
+
+    /**
+     * No supervisor was running. Workers it left running, which this stop
+     * then stopped, are named after this line, so it never says the
+     * workers are not running beside one it stopped.
+     */
+    private renderNoSupervisor(report: QueueStopReport): void
+    {
+        const hasStoppedWorkers = report.workers.some((worker) => worker.termination.outcome === "exited");
+
+        if (hasStoppedWorkers)
+        {
+            this.io.comment(
+                "The queue supervisor is not running, as it was killed or crashed, so the workers it left running were " +
+                (report.cleanedStaleFiles ? "stopped, and the files it left behind removed." : "stopped.")
+            );
+
+            return;
+        }
+
+        this.io.comment(
+            report.cleanedStaleFiles
+                ? "Queue workers are not running — removed the files a supervisor that was killed or crashed left behind."
+                : "Queue workers are not running."
+        );
     }
 
     private renderWorker(worker: WorkerStopRecord): void

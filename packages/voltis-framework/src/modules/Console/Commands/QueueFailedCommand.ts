@@ -40,7 +40,7 @@ export class QueueFailedCommand extends QueueHistoryCommand
         const limit = this.parseLimit(input.option("limit"));
         const { connectionName, history } = await this.openHistory("queue:failed", input.option("connection"));
         const onlyOutcomeUnknown = input.option("unknown");
-        const failedJobs = await history.failedJobs({ onlyOutcomeUnknown: onlyOutcomeUnknown, limit: limit });
+        const { jobs: failedJobs, hasMore } = await history.failedJobs({ onlyOutcomeUnknown: onlyOutcomeUnknown, limit: limit });
         const safeConnectionName = this.io.sanitise(connectionName);
 
         if (failedJobs.length === 0)
@@ -57,7 +57,7 @@ export class QueueFailedCommand extends QueueHistoryCommand
             failedJobs.map((failedJob) => this.rowOf(failedJob))
         );
 
-        if (failedJobs.length === limit)
+        if (hasMore)
         {
             this.io.comment(`Showing the newest ${limit}. Pass --limit to see more.`);
         }
@@ -88,7 +88,8 @@ export class QueueFailedCommand extends QueueHistoryCommand
             this.io.sanitise(failedJob.queue),
             failedJob.runOnce ? `${failedJob.attempts} (runs once)` : String(failedJob.attempts),
             outcome,
-            failedJob.failedAt.toIso({ precision: "seconds" }),
+            // A time no date can hold reached the row only by hand.
+            failedJob.failedAt === null ? "unreadable" : failedJob.failedAt.toIso({ precision: "seconds" }),
             this.io.sanitise(errorPreview),
         ];
     }

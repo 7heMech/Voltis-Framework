@@ -161,6 +161,21 @@ describe("LaunchReportRenderer", () => {
             expect(harness.stdout()).not.toContain("\x07");
             expect(harness.stderr()).toBe("");
         });
+
+        test("regression: the capture path, which comes from the directory the command runs in, is sanitised before echo", () => {
+            const harness = createRendererHarness();
+
+            const report = {
+                ...createStartedReport({ outcome: "responded", statusCode: 200, latencyMs: 9 }),
+                capturePath: "/srv/app\x1B]0;owned\x07/storage/logs/server-console.log",
+            };
+
+            harness.renderer.render(report, SOURCE_ENTRY_CONTEXT);
+
+            expect(harness.stdout()).toContain("Console capture: /srv/app]0;owned/storage/logs/server-console.log");
+            expect(harness.stdout()).not.toContain("\x1B");
+            expect(harness.stdout()).not.toContain("\x07");
+        });
     });
 
     describe("started — unreachable probe", () => {

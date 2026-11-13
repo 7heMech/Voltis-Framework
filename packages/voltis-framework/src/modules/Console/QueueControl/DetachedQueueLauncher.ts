@@ -1,9 +1,9 @@
-import { closeSync, existsSync } from "node:fs";
+import { closeSync } from "node:fs";
 
 import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
 import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 import type { SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
 import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
@@ -118,7 +118,7 @@ export class DetachedQueueLauncher
         readonly readinessTimeoutMs?: number;
     }): Promise<QueueLaunchReport>
     {
-        if (existsSync(options.entry.absolutePath) === false)
+        if (EntryResolver.isRunnableFile(options.entry.absolutePath) === false)
         {
             return { outcome: "entry-missing", attemptedPath: options.entry.absolutePath };
         }
@@ -132,8 +132,52 @@ export class DetachedQueueLauncher
             return { outcome: "already-running", pid: existingPid };
         }
 
+        const readinessTimeoutMs = options.readinessTimeoutMs ?? DetachedQueueLauncher.START_READINESS_TIMEOUT_MS;
+
+        // Judged before the spawn: a window that is not a whole number of
+        // milliseconds would never end the wait, or end it at once.
+        if (Number.isSafeInteger(readinessTimeoutMs) === false
+            || readinessTimeoutMs < 0
+            || readinessTimeoutMs > PromiseSettlement.MAX_WINDOW_MS)
+        {
+            throw new RangeError(
+                `readinessTimeoutMs must be a whole number of milliseconds from 0 to ${PromiseSettlement.MAX_WINDOW_MS}, ` +
+                `got ${readinessTimeoutMs}.`
+            );
+        }
+
         const captureOffsetBeforeSpawn = this.captureLog.sizeNow();
         const supervisor = this.spawnSupervisor(options.entry, options.startOptions);
+
+        try
+        {
+            return await this.awaitReadiness(supervisor, options.entry, options.startOptions, readinessTimeoutMs, captureOffsetBeforeSpawn);
+        }
+        catch (readinessError)
+        {
+            // An instance file that cannot be read (a directory at its path,
+            // say) throws here, after the spawn: the supervisor is stopped
+            // through its process handle, which needs no file, so a failed
+            // start never leaves one running.
+            await this.stopThroughHandle(supervisor);
+
+            throw readinessError;
+        }
+    }
+
+    /**
+     * Waits for the supervisor just spawned to report every worker running,
+     * or to exit, or for the readiness window to end, and stops what it
+     * started unless every worker became ready.
+     */
+    private async awaitReadiness(
+        supervisor: SpawnedDetachedProcess,
+        entry: ResolvedEntry,
+        startOptions: QueueStartOptions,
+        readinessTimeoutMs: number,
+        captureOffsetBeforeSpawn: number
+    ): Promise<QueueLaunchReport>
+    {
         const supervisorExit: { hasSettled: boolean; code: number | null } = { hasSettled: false, code: null };
 
         supervisor.exited.then(
@@ -151,7 +195,6 @@ export class DetachedQueueLauncher
             }
         );
 
-        const readinessTimeoutMs = options.readinessTimeoutMs ?? DetachedQueueLauncher.START_READINESS_TIMEOUT_MS;
         const readinessDeadline = performance.now() + readinessTimeoutMs;
         let lastSnapshot: QueueStatusSnapshot | null = null;
 
@@ -182,7 +225,7 @@ export class DetachedQueueLauncher
                         outcome: "started",
                         pid: supervisor.pid,
                         workers: snapshot.workers,
-                        entryRelativePath: options.entry.relativePath,
+                        entryRelativePath: entry.relativePath,
                         capturePath: this.captureLog.path,
                     };
                 }
@@ -202,7 +245,7 @@ export class DetachedQueueLauncher
             outcome: "readiness-timed-out",
             waitedMs: readinessTimeoutMs,
             readyWorkers: lastSnapshot?.workers.filter((worker) => worker.state === WorkerSlotState.Running).length ?? 0,
-            totalWorkers: options.startOptions.workers,
+            totalWorkers: startOptions.workers,
             stoppedEverything: stoppedEverything,
             captureTail: this.captureLog.tailFrom(captureOffsetBeforeSpawn),
             capturePath: this.captureLog.path,
@@ -265,7 +308,7 @@ export class DetachedQueueLauncher
                 pidFile: this.pidFile,
                 statusFile: this.statusFile,
                 signaller: this.signaller,
-            }).stop();
+            }).stop({ supervisorHasExited: true });
 
             for (const worker of report.workers)
             {
@@ -308,6 +351,17 @@ export class DetachedQueueLauncher
             return DetachedQueueStopper.isFullyStopped(report);
         }
 
+        return await this.stopThroughHandle(supervisor);
+    }
+
+    /**
+     * SIGTERM to the supervisor's process handle, then SIGKILL once the
+     * fallback wait has passed. A supervisor stopped this way stops the
+     * workers it started as it exits, unless it is SIGKILLed, when they stop
+     * themselves once its IPC channel closes. True once it has exited.
+     */
+    private async stopThroughHandle(supervisor: SpawnedDetachedProcess): Promise<boolean>
+    {
         supervisor.kill("SIGTERM");
 
         if (await PromiseSettlement.settledWithin(supervisor.exited, DetachedQueueStopper.FALLBACK_WAIT_MS))

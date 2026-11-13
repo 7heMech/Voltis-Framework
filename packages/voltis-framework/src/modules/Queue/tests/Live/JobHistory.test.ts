@@ -307,8 +307,9 @@ describe("failedJobs(): what queue:failed lists", () =>
         await failThroughDriver(runOnceEnvelope(1), JobFailureKind.OutcomeUnknown, { claimsStart: true, errorMessage: "lost" });
         freezeClockAt(NOW);
 
-        const failedJobs = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 10 });
+        const { jobs: failedJobs, hasMore } = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 10 });
 
+        expect(hasMore).toBe(false);
         expect(failedJobs.map((failedJob) => failedJob.id)).toEqual([TestJobEnvelopes.idAt(1), TestJobEnvelopes.idAt(2)]);
         expect(failedJobs[1]).toMatchObject({
             id: TestJobEnvelopes.idAt(2),
@@ -322,8 +323,8 @@ describe("failedJobs(): what queue:failed lists", () =>
             errorMessage: "The parcel's label could not be printed.",
         });
         expect(failedJobs[0]).toMatchObject({ runOnce: true, failureKind: JobFailureKind.OutcomeUnknown, errorMessage: "lost" });
-        expect(failedJobs[1]?.failedAt.equals(beforeNow(60_000))).toBe(true);
-        expect(failedJobs[0]?.failedAt.equals(beforeNow(30_000))).toBe(true);
+        expect(failedJobs[1]?.failedAt?.equals(beforeNow(60_000))).toBe(true);
+        expect(failedJobs[0]?.failedAt?.equals(beforeNow(30_000))).toBe(true);
     });
 
     liveTest("failures recorded at the same instant are listed by id, the later id first, so the order never changes between reads", async () =>
@@ -332,7 +333,7 @@ describe("failedJobs(): what queue:failed lists", () =>
         await failThroughDriver(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(12) }), JobFailureKind.Failed);
         await failThroughDriver(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(11) }), JobFailureKind.Failed);
 
-        const failedJobs = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 10 });
+        const { jobs: failedJobs } = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 10 });
 
         expect(failedJobs.map((failedJob) => failedJob.id)).toEqual([
             TestJobEnvelopes.idAt(12),
@@ -350,13 +351,13 @@ describe("failedJobs(): what queue:failed lists", () =>
         freezeClockAt(beforeNow(1_000));
         await failThroughDriver(runOnceEnvelope(3), JobFailureKind.OutcomeUnknown, { claimsStart: true });
 
-        const unknownOutcomes = await requireHistory().failedJobs({ onlyOutcomeUnknown: true, limit: 10 });
+        const { jobs: unknownOutcomes } = await requireHistory().failedJobs({ onlyOutcomeUnknown: true, limit: 10 });
 
         expect(unknownOutcomes.map((failedJob) => failedJob.id)).toEqual([TestJobEnvelopes.idAt(3), TestJobEnvelopes.idAt(1)]);
         expect(unknownOutcomes.every((failedJob) => failedJob.failureKind === JobFailureKind.OutcomeUnknown)).toBe(true);
     });
 
-    liveTest("the limit keeps the newest failures and leaves the older ones out", async () =>
+    liveTest("the limit keeps the newest failures and says older ones were left out, and a limit the failures exactly fill says none were", async () =>
     {
         // Job 1 failed last and job 3 first, so the newest two are 1 and 2.
         for (const sequence of [1, 2, 3])
@@ -366,8 +367,56 @@ describe("failedJobs(): what queue:failed lists", () =>
         }
 
         const newestTwo = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 2 });
+        const exactlyAll = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 3 });
+        const largestLimit = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: Number.MAX_SAFE_INTEGER });
 
-        expect(newestTwo.map((failedJob) => failedJob.id)).toEqual([TestJobEnvelopes.idAt(1), TestJobEnvelopes.idAt(2)]);
+        expect(newestTwo.jobs.map((failedJob) => failedJob.id)).toEqual([TestJobEnvelopes.idAt(1), TestJobEnvelopes.idAt(2)]);
+        expect(newestTwo.hasMore).toBe(true);
+        expect(exactlyAll.jobs).toHaveLength(3);
+        expect(exactlyAll.hasMore).toBe(false);
+        expect(largestLimit.jobs).toHaveLength(3);
+        expect(largestLimit.hasMore).toBe(false);
+    });
+
+    // Regression: the failure time was read as an Instant, so one row whose
+    // time no date can hold failed the whole read, and queue:failed listed
+    // nothing.
+    liveTest.each([
+        ["infinity"],
+        ["-infinity"],
+        ["275760-09-13 00:00:00.001+00"],
+    ] as const)("a failure time edited to %s reads as null, and the rest of that row and every other row still read", async (rowTime) =>
+    {
+        freezeClockAt(beforeNow(2_000));
+        await failThroughDriver(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) }), JobFailureKind.Failed);
+        freezeClockAt(beforeNow(1_000));
+        await failThroughDriver(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(2), queue: "edited" }), JobFailureKind.Failed);
+        freezeClockAt(NOW);
+        await harness.adminExecute(
+            `update ${requireStore().qualifiedName("failed")} set failed_at = ${rowTimeSql(rowTime, 2)} where id = $1`,
+            [TestJobEnvelopes.idAt(2)]
+        );
+
+        const { jobs: failedJobs } = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 10 });
+        const editedJob = failedJobs.find((failedJob) => failedJob.id === TestJobEnvelopes.idAt(2));
+        const untouchedJob = failedJobs.find((failedJob) => failedJob.id === TestJobEnvelopes.idAt(1));
+
+        expect(failedJobs).toHaveLength(2);
+        expect(editedJob).toMatchObject({ queue: "edited", failureKind: JobFailureKind.Failed, failedAt: null });
+        expect(untouchedJob?.failedAt?.equals(beforeNow(2_000))).toBe(true);
+    });
+
+    liveTest("a failure time in 4713 BC, near the earliest Postgres stores, is read back as that instant, since a date can hold it", async () =>
+    {
+        await failThroughDriver(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1) }), JobFailureKind.Failed);
+        await harness.adminExecute(
+            `update ${requireStore().qualifiedName("failed")} set failed_at = ${rowTimeSql("4713-01-01 00:00:00+00 BC", 2)} where id = $1`,
+            [TestJobEnvelopes.idAt(1)]
+        );
+
+        const { jobs: failedJobs } = await requireHistory().failedJobs({ onlyOutcomeUnknown: false, limit: 10 });
+
+        expect(failedJobs[0]?.failedAt?.equals(Instant.fromIso("-004712-01-01T00:00:00.000Z"))).toBe(true);
     });
 });
 
