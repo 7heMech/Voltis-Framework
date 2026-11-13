@@ -239,6 +239,23 @@ describe("QueueStartCommand", () =>
             expect(anythingWasSpawned()).toBe(false);
         });
 
+        // Regression: a --connection of invisible characters alone passed the
+        // emptiness check, so queue:start spawned a supervisor whose every
+        // worker failed as it booted, naming a connection the terminal showed
+        // as nothing.
+        test("regression: a --connection of a zero-width space alone is refused, the space written as an escape, before anything is spawned", async () =>
+        {
+            await makeVoltisAppRoot();
+
+            const failure = await expectInvalidInput(createQueueStartHarness({ connection: "\u200B" }));
+
+            expect(failure.message).toStartWith(
+                "--connection takes the name of a queue connection from config/queue.ts, and '\\u{200B}' must be"
+            );
+            expect(failure.message).toContain("It holds U+200B, an invisible formatting character, at position 1.");
+            expect(anythingWasSpawned()).toBe(false);
+        });
+
         test("a bad option is refused with --supervise too, before the supervisor runs, so it never starts workers with it", async () =>
         {
             await makeVoltisAppRoot();

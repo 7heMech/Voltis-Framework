@@ -1,4 +1,4 @@
-import { appendFileSync, createWriteStream, fstatSync, mkdirSync } from "node:fs";
+import { appendFileSync, closeSync, createWriteStream, fstatSync, mkdirSync, openSync } from "node:fs";
 import type { WriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -26,8 +26,9 @@ export type FileTransportOptions = AbstractTransportOptions & {
  * always adds to the end of the file and never overwrites existing content.
  *
  * The sync path (used for `fatal()` and startup logs) uses `appendFileSync`
- * which also uses `O_APPEND` at the OS level. Both paths are safe to coexist
- * because `O_APPEND` writes are atomic at the filesystem layer.
+ * on a descriptor opened with `flags: 'a'`, so it also uses `O_APPEND` at the
+ * OS level. Both paths are safe to coexist because `O_APPEND` writes are
+ * atomic at the filesystem layer.
  *
  * Parent directories are created lazily on first write — userland does not
  * need to pre-create `storage/logs/`.
@@ -117,10 +118,30 @@ export class FileTransport extends AbstractTransport
         });
     }
 
-    public appendLineSync(formattedLine: string): void
+    /**
+     * Appends a pre-formatted line at once, through a descriptor opened for
+     * appending, and returns which file it went to, read from that
+     * descriptor, so {@link RotatingFileTransport} knows the file at the path
+     * is one its own lines go to, as the stream tells it on the async path.
+     */
+    public appendLineSync(formattedLine: string): FileIdentity
     {
         this.ensureDirectoryExistsSync();
-        appendFileSync(this.absolutePath, `${formattedLine}\n`, { encoding: "utf8" });
+
+        const descriptor = openSync(this.absolutePath, "a");
+
+        try
+        {
+            const writtenFile = fstatSync(descriptor, { bigint: true });
+
+            appendFileSync(descriptor, `${formattedLine}\n`, { encoding: "utf8" });
+
+            return { device: writtenFile.dev, inode: writtenFile.ino };
+        }
+        finally
+        {
+            closeSync(descriptor);
+        }
     }
 
     /**
@@ -176,8 +197,11 @@ export class FileTransport extends AbstractTransport
     /**
      * Which file the open write stream writes to, read from its descriptor,
      * so {@link RotatingFileTransport} can tell when another process has
-     * renamed it away. `null` when no stream is open, or it has not opened
-     * its file yet, when it will open whatever file is at the path.
+     * renamed it away. `null` when no stream is open, or the stream has not
+     * yet reported the descriptor it opened, which it does when the event
+     * loop next turns: its open may already have happened, on the file at
+     * the path when the stream was created, so `null` never says which file
+     * that is.
      */
     public openStreamIdentity(): FileIdentity | null
     {

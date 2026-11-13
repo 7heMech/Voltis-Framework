@@ -8,6 +8,7 @@ import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/Serve
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
 import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
 import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
 import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
 
@@ -46,7 +47,8 @@ export class QueueRestartCommand extends QueueLaunchCommand
         .option("entry", { description: "Entry file to run, relative to the app root (default: as before, else main.ts)." })
         .flag("dist", { description: "Run the compiled bundle at dist/main.compiled.js instead of main.ts." })
         .option("timeout", {
-            description: "Maximum milliseconds to wait for the running workers to stop before escalating to SIGKILL.",
+            description: "Maximum milliseconds to wait for the supervisor to stop its workers, and then for any worker " +
+                "left behind to stop, before escalating to SIGKILL.",
         });
 
     public static readonly description = "Restart the queue workers — stop the running ones, then start them again.";
@@ -57,7 +59,8 @@ export class QueueRestartCommand extends QueueLaunchCommand
     {
         await this.assertVoltisAppRoot();
 
-        const runningSnapshot = new QueueStatusFile(this.context.basePath).read();
+        const statusReading = new QueueStatusFile(this.context.basePath).read();
+        const runningSnapshot = statusReading.outcome === "read" ? statusReading.snapshot : null;
         const startOptions = this.readStartOptions({
             workers: input.option("workers"),
             connection: input.option("connection"),
@@ -77,7 +80,7 @@ export class QueueRestartCommand extends QueueLaunchCommand
             );
         }
 
-        if (this.workersMayBeRunning(runningSnapshot))
+        if (this.workersMayBeRunning(statusReading))
         {
             this.io.info("Checking that the new queue workers can start, before the running ones are stopped...");
 
@@ -106,15 +109,15 @@ export class QueueRestartCommand extends QueueLaunchCommand
 
     /**
      * Whether there may be workers a failed start would leave the queue
-     * without: a status file, or a supervisor lock naming a live process.
-     * With neither, a restart is a start, which stops nothing, so there is
-     * nothing to check first.
+     * without: a status file, whether or not it can be read, or a
+     * supervisor lock naming a live process. With neither, a restart is a
+     * start, which stops nothing, so there is nothing to check first.
      */
-    private workersMayBeRunning(runningSnapshot: QueueStatusSnapshot | null): boolean
+    private workersMayBeRunning(statusReading: QueueStatusFileReading): boolean
     {
         const supervisorPid = new QueuePidFile(this.context.basePath).read();
 
-        return runningSnapshot !== null || (supervisorPid !== null && new ProcessSignaller().isAlive(supervisorPid));
+        return statusReading.outcome !== "missing" || (supervisorPid !== null && new ProcessSignaller().isAlive(supervisorPid));
     }
 
     /**

@@ -39,12 +39,7 @@ export abstract class QueueLaunchCommand extends DetachedControlCommand
         );
         const rawQueues = raw.queue ?? fallback?.queues ?? undefined;
         const selection = options.queueSelection(rawQueues);
-        const connection = raw.connection ?? fallback?.connection ?? null;
-
-        if (connection !== null && connection.trim() === "")
-        {
-            this.fail("--connection must name a queue connection from config/queue.ts.", Command.INVALID);
-        }
+        const connection = options.connectionName(raw.connection ?? fallback?.connection ?? undefined);
 
         return {
             workers: options.positiveWholeNumber("workers", raw.workers ?? QueueLaunchCommand.textOf(fallback?.workers)) ?? 1,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
@@ -11,6 +11,7 @@ import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
 import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueInstanceFileError } from "@voltis/modules/Queue/Errors/QueueInstanceFileError";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
 import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
 import { QueueSupervisor } from "@voltis/modules/Queue/Supervisor/QueueSupervisor";
@@ -21,6 +22,7 @@ import type { TerminationOutcome } from "@voltis/modules/Server/Instance/Process
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
 import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQueueSnapshots";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 
 /**
@@ -29,7 +31,11 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
  * status file vouches for the pid, since pids are reused. Once the
  * supervisor has gone, it stops any worker the supervisor could not, all at
  * once, and removes the instance files only when nothing they name is still
- * running, so `queue:status` keeps showing a worker that survived.
+ * running, so `queue:status` keeps showing a worker that survived. With no
+ * usable lock, the status file's pid stands for the supervisor only while
+ * its heartbeat vouches for it. A status file it cannot read, or one that
+ * names another supervisor, is never removed, and never reported as a
+ * finished stop, since the workers it records were not checked.
  *
  * Every process here is scripted (`ScriptedProcessSignaller`), so no real
  * process is ever signalled, and the framework clock is frozen, so a
@@ -121,8 +127,16 @@ function writeSnapshot(snapshot: QueueStatusSnapshot): void
 {
     statusFile.write(snapshot);
 
-    expect(statusFile.read()).not.toBeNull();
+    expect(statusFile.read().outcome).toBe("read");
 }
+
+/** The status file's text, so a case can show the stop left it as it was. */
+function statusFileText(): string
+{
+    return readFileSync(statusFile.path, "utf-8");
+}
+
+const ACCOUNTED_FOR: QueueStopReport["statusFile"] = { standing: "accounted-for" };
 
 function writeLock(pid: number = SUPERVISOR_PID): void
 {
@@ -198,7 +212,13 @@ describe("DetachedQueueStopper", () =>
         {
             const report = await createStopper().stop();
 
-            expect(report).toEqual({ supervisorPid: null, supervisor: { outcome: "not-running" }, workers: [], cleanedStaleFiles: false });
+            expect(report).toEqual({
+                supervisorPid: null,
+                supervisor: { outcome: "not-running" },
+                workers: [],
+                cleanedStaleFiles: false,
+                statusFile: ACCOUNTED_FOR,
+            });
             expect([signaller.alivenessCheckedPids, signaller.terminatedPids, signaller.killedPids]).toEqual([[], [], []]);
         });
 
@@ -208,7 +228,13 @@ describe("DetachedQueueStopper", () =>
 
             const report = await createStopper().stop();
 
-            expect(report).toEqual({ supervisorPid: SUPERVISOR_PID, supervisor: { outcome: "not-running" }, workers: [], cleanedStaleFiles: true });
+            expect(report).toEqual({
+                supervisorPid: SUPERVISOR_PID,
+                supervisor: { outcome: "not-running" },
+                workers: [],
+                cleanedStaleFiles: true,
+                statusFile: ACCOUNTED_FOR,
+            });
             expect(signaller.alivenessCheckedPids).toEqual([SUPERVISOR_PID]);
             expect([signaller.terminatedPids, signaller.killedPids]).toEqual([[], []]);
             expect(instanceFilesLeft()).toEqual({ lock: false, status: false });
@@ -234,13 +260,14 @@ describe("DetachedQueueStopper", () =>
             expect(instanceFilesLeft()).toEqual({ lock: false, status: false });
         });
 
-        test("a status file left beside no lock is swept on its own, and reported as cleaned", async () =>
+        test("a status file left beside no lock, naming a supervisor that is not alive, is swept on its own, and reported as cleaned", async () =>
         {
             writeSnapshot(snapshotOf(1));
 
             const report = await createStopper().stop();
 
-            expect(report).toMatchObject({ supervisorPid: null, supervisor: { outcome: "not-running" }, workers: [], cleanedStaleFiles: true });
+            expect(report).toMatchObject({ supervisorPid: SUPERVISOR_PID, supervisor: { outcome: "not-running" }, workers: [], cleanedStaleFiles: true });
+            expect(signaller.terminatedPids).toEqual([]);
             expect(instanceFilesLeft()).toEqual({ lock: false, status: false });
         });
 
@@ -330,15 +357,17 @@ describe("DetachedQueueStopper", () =>
             expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
         });
 
-        test("with no lock beside a fresh status file, nothing ties the snapshot to this app's supervisor, so its workers get SIGTERM only", async () =>
+        test("with no lock beside a fresh status file whose supervisor is not alive, nothing ties the snapshot to this app's supervisor, so its workers get SIGTERM only", async () =>
         {
             writeSnapshot(snapshotOf(1));
             signaller.script(WORKER_ONE_PID, { liveness: "dies-on-kill" });
 
             const report = await createStopper().stop();
 
-            expect(report.supervisorPid).toBeNull();
+            expect(report).toMatchObject({ supervisorPid: SUPERVISOR_PID, supervisor: { outcome: "not-running" } });
+            expect(checksOf([SUPERVISOR_PID])).toEqual([SUPERVISOR_PID]);
             expect(workerOutcomesOf(report)).toEqual([{ pid: WORKER_ONE_PID, outcome: "kill-withheld" }]);
+            expect(signaller.terminatedPids).toEqual([WORKER_ONE_PID]);
             expect(signaller.killedPids).toEqual([]);
             expect(instanceFilesLeft()).toEqual({ lock: false, status: true });
         });
@@ -351,7 +380,7 @@ describe("DetachedQueueStopper", () =>
             ["a pid past 2^53", "9007199254740993"],
             ["a pid in exponent notation", "4.24242e5"],
             ["a pid followed by an escape sequence", "424242\x1b[2J"],
-        ])("a lock holding %s is no lock: no supervisor is signalled, and the status file's workers get SIGTERM only", async (_, rawLock) =>
+        ])("a lock holding %s is no lock: the status file's supervisor, not alive, is not signalled, and its workers get SIGTERM only", async (_, rawLock) =>
         {
             writeRawFile(pidFile.path, rawLock);
             writeSnapshot(snapshotOf(1));
@@ -359,23 +388,51 @@ describe("DetachedQueueStopper", () =>
 
             const report = await createStopper().stop();
 
-            expect(report).toMatchObject({ supervisorPid: null, supervisor: { outcome: "not-running" } });
+            expect(report).toMatchObject({ supervisorPid: SUPERVISOR_PID, supervisor: { outcome: "not-running" } });
             expect(workerOutcomesOf(report)).toEqual([{ pid: WORKER_ONE_PID, outcome: "kill-withheld" }]);
             expect(signaller.terminatedPids).toEqual([WORKER_ONE_PID]);
             expect(signaller.killedPids).toEqual([]);
         });
 
-        test("a status file naming another supervisor's pid is ignored: its workers are neither checked nor signalled", async () =>
+        // Regression: a status file naming another supervisor was removed with
+        // the dead lock's files, without that supervisor's workers ever being
+        // checked, so a worker it recorded was left running unreported.
+        test("regression: a status file naming another supervisor's pid is left in place, its workers neither checked nor signalled, the dead lock removed, and the stop not reported as finished", async () =>
         {
             writeLock(OTHER_SUPERVISOR_PID);
             writeSnapshot(snapshotOf(1));
             signaller.script(WORKER_ONE_PID, { liveness: "dies-on-terminate" });
 
+            const textBefore = statusFileText();
             const report = await createStopper().stop();
 
-            expect(report).toMatchObject({ supervisorPid: OTHER_SUPERVISOR_PID, supervisor: { outcome: "not-running" }, workers: [] });
+            expect(report).toEqual({
+                supervisorPid: OTHER_SUPERVISOR_PID,
+                supervisor: { outcome: "not-running" },
+                workers: [],
+                cleanedStaleFiles: false,
+                statusFile: { standing: "names-another-supervisor", path: statusFile.path, pid: SUPERVISOR_PID },
+            });
             expect(signaller.alivenessCheckedPids).toEqual([OTHER_SUPERVISOR_PID]);
             expect(signaller.terminatedPids).toEqual([]);
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(false);
+            expect(instanceFilesLeft()).toEqual({ lock: false, status: true });
+            expect(statusFileText()).toBe(textBefore);
+        });
+
+        test("a second stop then finds no lock, and the status file's own supervisor, not alive, has its workers stopped and the file swept", async () =>
+        {
+            writeLock(OTHER_SUPERVISOR_PID);
+            writeSnapshot(snapshotOf(1));
+            signaller.script(WORKER_ONE_PID, { liveness: "dies-on-terminate" });
+
+            await createStopper().stop();
+
+            const secondReport = await createStopper().stop();
+
+            expect(secondReport).toMatchObject({ supervisorPid: SUPERVISOR_PID, supervisor: { outcome: "not-running" }, statusFile: ACCOUNTED_FOR });
+            expect(workerOutcomesOf(secondReport)).toEqual([{ pid: WORKER_ONE_PID, outcome: "exited" }]);
+            expect(instanceFilesLeft()).toEqual({ lock: false, status: false });
         });
 
         test("a worker that cannot be signalled is reported with the reason, and the files stay, while the others are still stopped", async () =>
@@ -432,34 +489,70 @@ describe("DetachedQueueStopper", () =>
             ["records a worker pid of 0, which kill(2) reads as this process group", (snapshotText: string): string => snapshotText.replace(`"pid": ${WORKER_ONE_PID}`, "\"pid\": 0")],
             ["records a worker pid past 2^53", (snapshotText: string): string => snapshotText.replace(`"pid": ${WORKER_ONE_PID}`, "\"pid\": 9007199254740993")],
             ["records a worker pid as text", (snapshotText: string): string => snapshotText.replace(`"pid": ${WORKER_ONE_PID}`, `"pid": "${WORKER_ONE_PID}"`)],
-        ])("a status file that %s is not the supervisor's writing: no pid in it is signalled, and it is swept with the lock", async (_, corrupt) =>
+        ])("regression: a status file that %s is unreadable: no pid in it is signalled, both files are kept, and the stop is not reported as finished", async (_, corrupt) =>
         {
+            // A file that could not be read used to read as a missing one,
+            // and both were swept, so a worker the file recorded was left
+            // running with no file left to show it.
             writeLock();
             writeSnapshot(snapshotOf(1));
 
-            const corruptedText = corrupt(JSON.stringify(statusFile.read(), null, 4));
+            const corruptedText = corrupt(statusFileText());
 
             writeRawFile(statusFile.path, corruptedText);
-            expect(statusFile.read()).toBeNull();
+
+            const reading = statusFile.read();
+
+            if (reading.outcome !== "unreadable")
+            {
+                throw new Error(`The corrupted status file still reads: ${Bun.inspect(reading)}.`);
+            }
+
             signaller.script(WORKER_ONE_PID, { liveness: "always-alive" });
 
             const report = await createStopper().stop();
 
-            expect(report).toEqual({ supervisorPid: SUPERVISOR_PID, supervisor: { outcome: "not-running" }, workers: [], cleanedStaleFiles: true });
+            expect(report).toEqual({
+                supervisorPid: SUPERVISOR_PID,
+                supervisor: { outcome: "not-running" },
+                workers: [],
+                cleanedStaleFiles: false,
+                statusFile: { standing: "unreadable", path: statusFile.path, reason: reading.reason },
+            });
             expect([signaller.terminatedPids, signaller.killedPids]).toEqual([[], []]);
-            expect(instanceFilesLeft()).toEqual({ lock: false, status: false });
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(false);
+            expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
+            expect(statusFileText()).toBe(corruptedText);
+        });
+
+        test("an unreadable status file beside no lock is kept too, with nothing signalled", async () =>
+        {
+            writeRawFile(statusFile.path, "{ \"pid\": ");
+
+            const report = await createStopper().stop();
+
+            expect(report).toEqual({
+                supervisorPid: null,
+                supervisor: { outcome: "not-running" },
+                workers: [],
+                cleanedStaleFiles: false,
+                statusFile: { standing: "unreadable", path: statusFile.path, reason: "its contents are not valid JSON" },
+            });
+            expect([signaller.alivenessCheckedPids, signaller.terminatedPids]).toEqual([[], []]);
+            expect(instanceFilesLeft()).toEqual({ lock: false, status: true });
         });
 
         test.each([
             ["the status file", (): string => statusFile.path],
             ["the lock", (): string => pidFile.path],
-        ])("a directory where %s should be fails the stop loudly, before any process is checked or signalled", async (_, pathOf) =>
+        ])("regression: a directory where %s should be fails the stop with QueueInstanceFileError naming the path, before any process is checked or signalled", async (_, pathOf) =>
         {
+            // A directory failed the stop with a bare EISDIR naming no path.
             mkdirSync(pathOf(), { recursive: true });
 
-            const failure = await FailureCapture.rejection(() => createStopper().stop());
+            const failure = await FailureCapture.rejection(() => createStopper().stop(), QueueInstanceFileError);
 
-            expect((failure as NodeJS.ErrnoException).code).toBe("EISDIR");
+            expect([failure.path, failure.problem]).toEqual([pathOf(), { problem: "not-a-file", found: "a directory" }]);
             expect([signaller.alivenessCheckedPids, signaller.terminatedPids, signaller.killedPids]).toEqual([[], [], []]);
         });
     });
@@ -533,9 +626,31 @@ describe("DetachedQueueStopper", () =>
 
             const report = await createStopper().stop({ timeoutOverrideMs: SHORT_SUPERVISOR_WAIT_MS });
 
-            expect(report).toMatchObject({ supervisorPid: OTHER_SUPERVISOR_PID, supervisor: { outcome: "kill-withheld" }, workers: [] });
+            expect(report).toMatchObject({
+                supervisorPid: OTHER_SUPERVISOR_PID,
+                supervisor: { outcome: "kill-withheld" },
+                workers: [],
+                statusFile: { standing: "names-another-supervisor", pid: SUPERVISOR_PID },
+            });
             expect(signaller.terminatedPids).toEqual([OTHER_SUPERVISOR_PID]);
             expect(signaller.killedPids).toEqual([]);
+            expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
+        });
+
+        test("once the lock's supervisor has gone beside another supervisor's status file, only the lock is removed, and the status file is kept unread by any signal", async () =>
+        {
+            writeLock(OTHER_SUPERVISOR_PID);
+            writeSnapshot(snapshotOf(1));
+            signaller.script(OTHER_SUPERVISOR_PID, { liveness: "dies-on-terminate" }).script(WORKER_ONE_PID, { liveness: "always-alive" });
+
+            const report = await createStopper().stop({ timeoutOverrideMs: SHORT_SUPERVISOR_WAIT_MS });
+
+            expect(report.supervisor).toMatchObject({ outcome: "exited", forced: false });
+            expect(report.statusFile).toEqual({ standing: "names-another-supervisor", path: statusFile.path, pid: SUPERVISOR_PID });
+            expect(report.workers).toEqual([]);
+            expect(checksOf([WORKER_ONE_PID])).toEqual([]);
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(false);
+            expect(instanceFilesLeft()).toEqual({ lock: false, status: true });
         });
 
         test.each([
@@ -603,13 +718,43 @@ describe("DetachedQueueStopper", () =>
             expect((report.supervisor as { readonly waitedMs: number }).waitedMs).toBeLessThan(1_000);
         }, FAST_CASE_TIMEOUT_MS);
 
-        test("timeoutOverrideMs is the supervisor's wait alone: a worker that outlived it still waits its recorded budget", async () =>
+        // Regression: --timeout limited the wait for the supervisor alone, so a
+        // worker left behind still waited the whole recorded budget, which can
+        // be minutes, however short a --timeout was asked for.
+        test("regression: timeoutOverrideMs limits the wait for a worker that outlived the supervisor too, in place of the recorded budget", async () =>
         {
             writeLock();
-            writeSnapshot(snapshotOf(1, { stopBudgetMs: 300 }));
+            writeSnapshot(snapshotOf(1, { stopBudgetMs: 60_000 }));
             signaller.script(SUPERVISOR_PID, { liveness: "dies-on-kill" }).script(WORKER_ONE_PID, { liveness: "dies-on-kill" });
 
             const report = await createStopper().stop({ timeoutOverrideMs: SHORT_SUPERVISOR_WAIT_MS });
+            const workerTermination = report.workers[0]!.termination as { readonly outcome: string; readonly forced: boolean; readonly waitedMs: number };
+
+            expect([workerTermination.outcome, workerTermination.forced]).toEqual(["exited", true]);
+            expect(workerTermination.waitedMs).toBeLessThan(1_000);
+            expect(signaller.killedPids).toEqual([SUPERVISOR_PID, WORKER_ONE_PID]);
+        }, FAST_CASE_TIMEOUT_MS);
+
+        test("timeoutOverrideMs limits a dead supervisor's leftover workers' wait as well", async () =>
+        {
+            writeLock();
+            writeSnapshot(snapshotOf(1, { stopBudgetMs: 60_000 }));
+            signaller.script(WORKER_ONE_PID, { liveness: "dies-on-kill" });
+
+            const report = await createStopper().stop({ timeoutOverrideMs: SHORT_SUPERVISOR_WAIT_MS });
+
+            expect(report.supervisor).toEqual({ outcome: "not-running" });
+            expect(report.workers[0]!.termination).toMatchObject({ outcome: "exited", forced: true });
+            expect((report.workers[0]!.termination as { readonly waitedMs: number }).waitedMs).toBeLessThan(1_000);
+        }, FAST_CASE_TIMEOUT_MS);
+
+        test("without an override, a worker that outlived the supervisor waits its recorded budget", async () =>
+        {
+            writeLock();
+            writeSnapshot(snapshotOf(1, { stopBudgetMs: 300 }));
+            signaller.script(WORKER_ONE_PID, { liveness: "dies-on-kill" });
+
+            const report = await createStopper().stop();
             const workerTermination = report.workers[0]!.termination as { readonly outcome: string; readonly waitedMs: number };
 
             expect(workerTermination.outcome).toBe("exited");
@@ -674,6 +819,7 @@ describe("DetachedQueueStopper", () =>
                 supervisor: { outcome: "exited", forced: false, waitedMs: expect.any(Number) },
                 workers: [],
                 cleanedStaleFiles: false,
+                statusFile: ACCOUNTED_FOR,
             });
             expect(checksOf([WORKER_ONE_PID])).toEqual([]);
             expect(signaller.terminatedPids).toEqual([SUPERVISOR_PID]);
@@ -810,6 +956,7 @@ describe("DetachedQueueStopper", () =>
                 supervisor: { outcome: "kill-withheld", waitedMs: expect.any(Number) },
                 workers: [],
                 cleanedStaleFiles: false,
+                statusFile: ACCOUNTED_FOR,
             });
             expect(checksOf([WORKER_ONE_PID])).toEqual([]);
             expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
@@ -830,6 +977,7 @@ describe("DetachedQueueStopper", () =>
                 supervisor: { outcome: "unsignallable", reason: "EPERM: operation not permitted, kill" },
                 workers: [],
                 cleanedStaleFiles: false,
+                statusFile: ACCOUNTED_FOR,
             });
             expect([signaller.terminatedPids, signaller.killedPids]).toEqual([[SUPERVISOR_PID], []]);
             expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
@@ -846,6 +994,199 @@ describe("DetachedQueueStopper", () =>
             expect(report.supervisor).toEqual({ outcome: "unsignallable", reason: "EPERM: operation not permitted, kill" });
             expect(signaller.killedPids).toEqual([SUPERVISOR_PID]);
             expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
+        });
+    });
+
+    describe("with no usable lock, beside a status file naming a running process", () =>
+    {
+        // Regression: with no usable lock the status file's own pid was never
+        // checked, so its workers were sent SIGTERM while their live
+        // supervisor replaced them, the files were removed, and the
+        // supervisor was left running, unreported.
+        test("regression: a fresh heartbeat vouches for its pid as the supervisor's, which is stopped first, SIGKILL allowed, its workers left to it", async () =>
+        {
+            writeSnapshot(snapshotOf(1));
+            signaller.script(SUPERVISOR_PID, { liveness: "dies-on-kill" }).script(WORKER_ONE_PID, { liveness: "always-alive" });
+
+            const stopping = createStopper().stop({ timeoutOverrideMs: SHORT_SUPERVISOR_WAIT_MS });
+
+            expect(signaller.terminatedPids).toEqual([SUPERVISOR_PID]);
+
+            // The supervisor stops its own worker and removes its file.
+            statusFile.remove();
+
+            const report = await stopping;
+
+            expect(report).toEqual({
+                supervisorPid: SUPERVISOR_PID,
+                supervisor: { outcome: "exited", forced: true, waitedMs: expect.any(Number) },
+                workers: [],
+                cleanedStaleFiles: false,
+                statusFile: ACCOUNTED_FOR,
+            });
+            expect(signaller.killedPids).toEqual([SUPERVISOR_PID]);
+            expect(checksOf([WORKER_ONE_PID])).toEqual([]);
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(true);
+        }, FAST_CASE_TIMEOUT_MS);
+
+        test("a supervisor found through its fresh status file that leaves the file behind has its recorded workers stopped by the usual rule, SIGKILL allowed, and both files removed", async () =>
+        {
+            writeRawFile(pidFile.path, "not a pid\n");
+            writeSnapshot(snapshotOf(1));
+            signaller.script(SUPERVISOR_PID, { liveness: "dies-on-terminate" }).script(WORKER_ONE_PID, { liveness: "dies-on-kill" });
+
+            const report = await createStopper().stop();
+
+            expect(report.supervisorPid).toBe(SUPERVISOR_PID);
+            expect(report.supervisor).toMatchObject({ outcome: "exited", forced: false });
+            expect(workerOutcomesOf(report)).toEqual([{ pid: WORKER_ONE_PID, outcome: "exited" }]);
+            expect(signaller.terminatedPids).toEqual([SUPERVISOR_PID, WORKER_ONE_PID]);
+            expect(signaller.killedPids).toEqual([WORKER_ONE_PID]);
+            expect(instanceFilesLeft()).toEqual({ lock: false, status: false });
+        });
+
+        test.each([
+            ["a millisecond past the window", FRESHNESS_WINDOW_MS + 1],
+            ["an hour old", 3_600_000],
+            ["further in the future than the window reaches", -(FRESHNESS_WINDOW_MS + 1)],
+        ])("a heartbeat %s cannot vouch that the pid is still the supervisor's: nothing is signalled, neither it nor its workers, and both files are kept", async (_, heartbeatAgeMs) =>
+        {
+            writeSnapshot(snapshotOf(2, {}, heartbeatAgeMs));
+            signaller
+                .script(SUPERVISOR_PID, { liveness: "always-alive" })
+                .script(WORKER_ONE_PID, { liveness: "always-alive" })
+                .script(WORKER_TWO_PID, { liveness: "always-alive" });
+
+            const textBefore = statusFileText();
+            const report = await createStopper().stop();
+
+            expect(report).toEqual({
+                supervisorPid: SUPERVISOR_PID,
+                supervisor: { outcome: "not-signalled" },
+                workers: [],
+                cleanedStaleFiles: false,
+                statusFile: ACCOUNTED_FOR,
+            });
+            expect([signaller.terminatedPids, signaller.killedPids]).toEqual([[], []]);
+            expect(checksOf([WORKER_ONE_PID, WORKER_TWO_PID])).toEqual([]);
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(false);
+            expect(instanceFilesLeft()).toEqual({ lock: false, status: true });
+            expect(statusFileText()).toBe(textBefore);
+        });
+
+        test("a heartbeat that is not a time proves nothing either, so nothing is signalled", async () =>
+        {
+            writeSnapshot(snapshotOf(1, { heartbeatAt: "not a time" }));
+            signaller.script(SUPERVISOR_PID, { liveness: "always-alive" });
+
+            const report = await createStopper().stop();
+
+            expect(report.supervisor).toEqual({ outcome: "not-signalled" });
+            expect(signaller.terminatedPids).toEqual([]);
+        });
+
+        test("a caller that saw its supervisor exit gets no supervisor signalled, though the status file's pid answers and its heartbeat is fresh", async () =>
+        {
+            writeSnapshot(snapshotOf(1));
+            signaller.script(SUPERVISOR_PID, { liveness: "always-alive" }).script(WORKER_ONE_PID, { liveness: "dies-on-terminate" });
+
+            const report = await createStopper().stop({ supervisorHasExited: true });
+
+            expect(report.supervisor).toEqual({ outcome: "not-running" });
+            expect(signaller.terminatedPids).toEqual([WORKER_ONE_PID]);
+            expect(signaller.killedPids).toEqual([]);
+        });
+    });
+
+    describe("a status file that cannot be read beside a running supervisor", () =>
+    {
+        test("the supervisor is sent SIGTERM only, since nothing vouches for its pid, and a supervisor that then removes its own file leaves a finished stop", async () =>
+        {
+            writeLock();
+            writeRawFile(statusFile.path, "{ \"pid\": ");
+            signaller.script(SUPERVISOR_PID, { liveness: "always-alive" });
+
+            const stopping = createStopper().stop();
+
+            expect(signaller.terminatedPids).toEqual([SUPERVISOR_PID]);
+            statusFile.remove();
+            pidFile.remove();
+            signaller.markDead(SUPERVISOR_PID);
+
+            const report = await stopping;
+
+            expect(report.supervisor).toMatchObject({ outcome: "exited", forced: false });
+            expect(report.statusFile).toEqual(ACCOUNTED_FOR);
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(true);
+        }, FAST_CASE_TIMEOUT_MS);
+
+        test("a supervisor that exits leaving the file still unreadable leaves the stop unconfirmed, with both files kept", async () =>
+        {
+            writeLock();
+            writeRawFile(statusFile.path, "{ \"pid\": ");
+            signaller.script(SUPERVISOR_PID, { liveness: "dies-on-terminate" });
+
+            const report = await createStopper().stop();
+
+            expect(report).toEqual({
+                supervisorPid: SUPERVISOR_PID,
+                supervisor: { outcome: "exited", forced: false, waitedMs: expect.any(Number) },
+                workers: [],
+                cleanedStaleFiles: false,
+                statusFile: { standing: "unreadable", path: statusFile.path, reason: "its contents are not valid JSON" },
+            });
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(false);
+            expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
+        });
+
+        test("one that outlives SIGTERM is reported beside the file it could not read, and nothing more is signalled", async () =>
+        {
+            writeLock();
+            writeRawFile(statusFile.path, "{ \"pid\": ");
+            signaller.script(SUPERVISOR_PID, { liveness: "dies-on-kill" });
+
+            const report = await createStopper().stop({ timeoutOverrideMs: SHORT_SUPERVISOR_WAIT_MS });
+
+            expect(report.supervisor).toEqual({ outcome: "kill-withheld", waitedMs: expect.any(Number) });
+            expect(report.statusFile).toMatchObject({ standing: "unreadable" });
+            expect(signaller.killedPids).toEqual([]);
+        });
+    });
+
+    describe("timeoutOverrideMs, judged before anything is read or signalled", () =>
+    {
+        // Regression: the override was passed on unchecked, so NaN made the
+        // wait never end and a fraction or a negative number end it at once.
+        test.each([
+            ["0, which --timeout refuses too", 0],
+            ["a negative wait", -1],
+            ["a fraction of a millisecond", 1.5],
+            ["NaN, which would never end the wait", Number.NaN],
+            ["Infinity", Number.POSITIVE_INFINITY],
+            ["2^53, past the safe integers", 2 ** 53],
+        ])("regression: %s is refused with a RangeError naming it, before any file is touched or process signalled", async (_, timeoutOverrideMs) =>
+        {
+            writeLock();
+            writeSnapshot(snapshotOf(1));
+            signaller.script(SUPERVISOR_PID, { liveness: "always-alive" });
+
+            const failure = await FailureCapture.rejection(() => createStopper().stop({ timeoutOverrideMs: timeoutOverrideMs }), RangeError);
+
+            expect(failure.message).toBe(`timeoutOverrideMs must be a positive safe integer of milliseconds, got ${timeoutOverrideMs}.`);
+            expect([signaller.alivenessCheckedPids, signaller.terminatedPids, signaller.killedPids]).toEqual([[], [], []]);
+            expect(instanceFilesLeft()).toEqual({ lock: true, status: true });
+        });
+
+        // Each wait is polled in short steps rather than armed as one timer,
+        // so a wait past the longest a timer can arm is taken as it is.
+        test("1, and a wait past the longest a timer can arm, are taken", async () =>
+        {
+            for (const timeoutOverrideMs of [1, PromiseSettlement.MAX_WINDOW_MS + 1, Number.MAX_SAFE_INTEGER])
+            {
+                const report = await createStopper().stop({ timeoutOverrideMs: timeoutOverrideMs });
+
+                expect(report.supervisor).toEqual({ outcome: "not-running" });
+            }
         });
     });
 
@@ -869,6 +1210,7 @@ describe("DetachedQueueStopper", () =>
                 supervisor: supervisor,
                 workers: workerTerminations.map((termination, index) => ({ slot: index + 1, pid: WORKER_ONE_PID + index, termination: termination })),
                 cleanedStaleFiles: false,
+                statusFile: ACCOUNTED_FOR,
             };
         }
 
@@ -904,6 +1246,25 @@ describe("DetachedQueueStopper", () =>
 
             expect(DetachedQueueStopper.isFullyStopped(reportOf({ outcome: "not-running" }, workers))).toBe(false);
             expect(DetachedQueueStopper.isFullyStopped(reportOf({ outcome: "exited", forced: true, waitedMs: 10 }, workers))).toBe(false);
+        });
+
+        test("a supervisor the stop did not signal, since nothing vouched for its pid, is not fully stopped, nor known to have gone", () =>
+        {
+            const report = reportOf({ outcome: "not-signalled" }, []);
+
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(false);
+            expect(DetachedQueueStopper.hasSupervisorGone(report)).toBe(false);
+        });
+
+        test.each([
+            ["could not be read", { standing: "unreadable", path: "/srv/app/storage/framework/queue.status.json", reason: "its contents are not valid JSON" } as const],
+            ["names another supervisor", { standing: "names-another-supervisor", path: "/srv/app/storage/framework/queue.status.json", pid: 111_111 } as const],
+        ])("a status file that %s leaves the queue not fully stopped, though the supervisor has gone and no worker was left", (_, statusFileStanding) =>
+        {
+            const report: QueueStopReport = { ...reportOf({ outcome: "not-running" }, []), statusFile: statusFileStanding };
+
+            expect(DetachedQueueStopper.hasSupervisorGone(report)).toBe(true);
+            expect(DetachedQueueStopper.isFullyStopped(report)).toBe(false);
         });
     });
 });

@@ -344,6 +344,32 @@ describe("ServerStatusFile.read — numeric fields are bounded to their honest d
     });
 });
 
+describe("ServerStatusFile.read — the file's bytes are decoded as UTF-8, fatally", () =>
+{
+    // Regression: the bytes were decoded leniently, so a byte that is not
+    // UTF-8 became a replacement character and the snapshot read as valid.
+    test("regression: a byte that is not UTF-8 inside a text field reads as null, rather than as text with a replacement character", () =>
+    {
+        const contents = Buffer.from(JSON.stringify(buildSnapshot({ appName: "Fixture PLACEHOLDER" })), "utf8");
+
+        contents[contents.indexOf("PLACEHOLDER")] = 0xFF;
+        mkdirSync(dirname(statusFile.path), { recursive: true });
+        writeFileSync(statusFile.path, contents);
+
+        expect(statusFile.read()).toBeNull();
+    });
+
+    test("multi-byte characters written as UTF-8 read back as written, and a leading byte order mark is dropped", () =>
+    {
+        const snapshot = buildSnapshot({ appName: "Caf\u00e9 \u{1F680}" });
+
+        mkdirSync(dirname(statusFile.path), { recursive: true });
+        writeFileSync(statusFile.path, Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(JSON.stringify(snapshot), "utf8")]));
+
+        expect(statusFile.read()?.appName).toBe("Caf\u00e9 \u{1F680}");
+    });
+});
+
 describe("ServerStatusFile.read — failures other than absence fail loud", () =>
 {
     test("an unreadable status file rethrows the filesystem error instead of null-ing — a directory squatting on the path surfaces as EISDIR", () =>

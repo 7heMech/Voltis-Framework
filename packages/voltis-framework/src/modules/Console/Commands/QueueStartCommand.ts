@@ -1,5 +1,4 @@
 import type { Input } from "@voltis/modules/Console/Input/Input";
-import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
 import { QueueLaunchCommand } from "@voltis/modules/Console/QueueControl/QueueLaunchCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
@@ -48,37 +47,6 @@ export class QueueStartCommand extends QueueLaunchCommand
     // The supervisor runs for as long as its process does, and holds no
     // state a request scope would own.
     public static override readonly runsInRequestScope: boolean = false;
-
-    /**
-     * Whether argv runs the supervisor, read from the raw argv as
-     * `ConsoleBootLoggingPolicy` reads it: `runFromCommandLine()` asks
-     * before anything boots. Tokens after a `--` separator are positional
-     * values, never flags, so the scan stops there.
-     */
-    public static isSupervisorInvocation(argumentVector: readonly string[]): boolean
-    {
-        const extraction = new GlobalFlagExtractor().extract(argumentVector);
-
-        if (extraction.remainingArgv[0] !== QueueStartCommand.signature.commandName)
-        {
-            return false;
-        }
-
-        for (const argumentToken of extraction.remainingArgv.slice(1))
-        {
-            if (argumentToken === "--")
-            {
-                return false;
-            }
-
-            if (argumentToken === "--supervise")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     public async handle(input: Input<typeof QueueStartCommand.signature>): Promise<number>
     {

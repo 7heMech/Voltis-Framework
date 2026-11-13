@@ -34,7 +34,12 @@ export class InstanceTimeDescriber
         return `${ageSeconds}s ago`;
     }
 
-    /** How long since `startedAtIso`, as `2h 14m`. */
+    /**
+     * How long since `startedAtIso`, as `2h 14m`, or, for a start time in
+     * the future, how far ahead it is, with the mark {@link describeAge}
+     * gives a future heartbeat, since the clock moved after the start was
+     * written. A sub-second skew rounds to zero, as it does there.
+     */
     public static describeUptime(startedAtIso: string): string
     {
         const uptimeMs = InstanceHeartbeat.ageMsOf(startedAtIso);
@@ -44,7 +49,19 @@ export class InstanceTimeDescriber
             return "unknown";
         }
 
-        const totalSeconds = Math.max(0, Math.floor(uptimeMs / 1000));
+        const roundedSeconds = Math.round(uptimeMs / 1000);
+
+        if (roundedSeconds < 0)
+        {
+            return `${InstanceTimeDescriber.describeWholeSeconds(-roundedSeconds)} in the future (Warning: clock moved)`;
+        }
+
+        return InstanceTimeDescriber.describeWholeSeconds(Math.max(0, Math.floor(uptimeMs / 1000)));
+    }
+
+    /** Whole elapsed units of `totalSeconds`, as `1d 2h 3m`, `2h 14m`, `3m 12s` or `42s`, never rounded up. */
+    private static describeWholeSeconds(totalSeconds: number): string
+    {
         const days = Math.floor(totalSeconds / 86_400);
         const hours = Math.floor((totalSeconds % 86_400) / 3_600);
         const minutes = Math.floor((totalSeconds % 3_600) / 60);

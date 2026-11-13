@@ -17,8 +17,9 @@ import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQ
 
 /**
  * How the queue's process suites read a supervisor's instance files from
- * an app root: what each read answers when the file is there, absent, or
- * holds something no supervisor writes, and the worker pids, which must
+ * an app root: what each read answers when the file is there or absent,
+ * that a status file holding something no supervisor writes fails the
+ * case naming why, never reading as absent, and the worker pids, which must
  * never be made up for a slot with no worker, since a signal sent to pid
  * 0 reaches the test runner's whole process group. Each case writes the
  * files in a temporary root of its own, through the classes the
@@ -69,26 +70,29 @@ describe("QueueInstanceFiles", () =>
             const failure = FailureCapture.thrown(() => QueueInstanceFiles.requireStatusOf(applicationRoot), Error);
 
             expect(QueueInstanceFiles.statusOf(applicationRoot)).toBeNull();
-            expect(failure.message).toBe(
-                `The queue status file at '${statusPath}' is missing, or does not read as a status the supervisor writes.`
-            );
+            expect(failure.message).toBe(`The queue status file at '${statusPath}' is missing.`);
         });
 
-        test("a status file holding what no supervisor writes reads as absent, as it does for the commands", () =>
+        test("a status file holding what no supervisor writes fails the case naming the path and the field refused, rather than reading as absent", () =>
         {
+            // A suite polling for a status must never take a file the commands
+            // refuse for one not written yet.
             const statusPath = new QueueStatusFile(applicationRoot).path;
 
             writeFileCreatingDirectory(statusPath, JSON.stringify({ ...TestQueueSnapshots.of(), pid: -3 }));
 
-            expect(QueueInstanceFiles.statusOf(applicationRoot)).toBeNull();
-            expect(() => QueueInstanceFiles.requireStatusOf(applicationRoot)).toThrow(statusPath);
+            const expectedMessage = `The queue status file at '${statusPath}' cannot be read: its 'pid' must be a process id: ` +
+                "a whole number from 1 to 9007199254740991.";
+
+            expect(FailureCapture.thrown(() => QueueInstanceFiles.statusOf(applicationRoot), Error).message).toBe(expectedMessage);
+            expect(FailureCapture.thrown(() => QueueInstanceFiles.requireStatusOf(applicationRoot), Error).message).toBe(expectedMessage);
         });
 
-        test("a status file that is not JSON at all reads as absent too", () =>
+        test("a status file that is not JSON at all fails the case too, saying so", () =>
         {
             writeFileCreatingDirectory(new QueueStatusFile(applicationRoot).path, "{ \"pid\": 12");
 
-            expect(QueueInstanceFiles.statusOf(applicationRoot)).toBeNull();
+            expect(() => QueueInstanceFiles.statusOf(applicationRoot)).toThrow("cannot be read: its contents are not valid JSON.");
         });
     });
 

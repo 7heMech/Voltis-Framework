@@ -53,6 +53,16 @@ describe("QueueHistoryCommand.describeSpan", () =>
         expect(command.spanOf(durationMs)).toBe(expectedText);
     });
 
+    // Regression: the unit was chosen before the span was rounded, so a
+    // span just under a second rounded up inside the millisecond unit.
+    test("regression: a span just under a second that rounds up to one is shown as 1s, never as 1000ms, and one that rounds down stays in milliseconds", () =>
+    {
+        expect(command.spanOf(999.5)).toBe("1s");
+        expect(command.spanOf(999.6)).toBe("1s");
+        expect(command.spanOf(999.4)).toBe("999ms");
+        expect(command.spanOf(0.4)).toBe("0ms");
+    });
+
     test("a negative span, from a clock that moved back between two reads, is shown as 0ms, never with a minus sign", () =>
     {
         expect(command.spanOf(-250)).toBe("0ms");

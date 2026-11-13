@@ -2,6 +2,7 @@ import { closeSync, fstatSync, linkSync, lstatSync, openSync, renameSync, statSy
 
 import { Clock } from "voltis/datetime";
 
+import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
 import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
 import type { FileIdentity } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
 
@@ -37,7 +38,12 @@ export class RotationLock
         private readonly lockIdentity: FileIdentity
     ) {}
 
-    /** The lock, or `null` when another process holds it. */
+    /**
+     * The lock, or `null` when another process holds it. Throws
+     * {@link RotationLockSetAsideError} when a stale entry at the lock path
+     * was moved aside but could not then be removed: it is no longer at the
+     * lock path, so the next attempt can take the lock.
+     */
     public static tryAcquire(lockPath: string, staleAfterMs: number): RotationLock | null
     {
         const createdLock = RotationLock.tryCreate(lockPath);
@@ -209,7 +215,8 @@ export class RotationLock
      * Moves a stale lock aside so it can be taken. False when another process
      * moved it first, or when the lock moved aside was a fresh one, created
      * after this process judged the old one stale, which goes back unless yet
-     * another lock has been created since.
+     * another lock has been created since. Either way the entry moved aside
+     * is then removed.
      */
     private static setAsideStale(lockPath: string, staleAfterMs: number): boolean
     {
@@ -229,27 +236,47 @@ export class RotationLock
             throw renameFailure;
         }
 
-        const wasStale = RotationLock.isStale(asidePath, staleAfterMs);
-
-        if (wasStale === false)
+        if (RotationLock.isStale(asidePath, staleAfterMs))
         {
-            try
+            RotationLock.removeStaleSetAside(lockPath, asidePath);
+
+            return true;
+        }
+
+        try
+        {
+            linkSync(asidePath, lockPath);
+        }
+        catch (restoreFailure)
+        {
+            // EEXIST: a lock has been created since, which stands, and
+            // the one moved aside is not needed back.
+            if (fileSystemErrorCodeOf(restoreFailure) !== "EEXIST")
             {
-                linkSync(asidePath, lockPath);
-            }
-            catch (restoreFailure)
-            {
-                // EEXIST: a lock has been created since, which stands, and
-                // the one moved aside is not needed back.
-                if (fileSystemErrorCodeOf(restoreFailure) !== "EEXIST")
-                {
-                    throw restoreFailure;
-                }
+                throw restoreFailure;
             }
         }
 
         unlinkSync(asidePath);
 
-        return wasStale;
+        return false;
+    }
+
+    /**
+     * Removes a stale entry {@link setAsideStale} moved aside. One that
+     * cannot be removed, such as a directory left at the lock path, stays
+     * where it was moved, and the error names that path, so it is never
+     * left there unexplained.
+     */
+    private static removeStaleSetAside(lockPath: string, asidePath: string): void
+    {
+        try
+        {
+            unlinkSync(asidePath);
+        }
+        catch (removalFailure)
+        {
+            throw new RotationLockSetAsideError(lockPath, asidePath, removalFailure);
+        }
     }
 }

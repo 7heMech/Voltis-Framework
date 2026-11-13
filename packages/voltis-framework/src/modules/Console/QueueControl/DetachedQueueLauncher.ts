@@ -67,6 +67,10 @@ export type DetachedQueueLauncherOptions = {
  * entry, wait until its status file shows every worker taking jobs, and
  * report a checklist-ready result.
  *
+ * Something other than a regular file at the lock's or the status file's
+ * path, such as a directory, is refused with `QueueInstanceFileError`
+ * before anything is spawned, since a supervisor could not write there.
+ *
  * All or nothing, as `server:start` is: a supervisor that exits during the
  * start (a worker failed before it was ready, and the supervisor stopped
  * the rest) is reported with its captured output, and one that has not
@@ -123,6 +127,12 @@ export class DetachedQueueLauncher
             return { outcome: "entry-missing", attemptedPath: options.entry.absolutePath };
         }
 
+        // Something other than a file at either instance file's path, such
+        // as a directory, would fail the supervisor at its first write,
+        // after the spawn: it is refused here, before anything is spawned.
+        this.pidFile.assertPathHoldsAFileOrNothing();
+        this.statusFile.assertPathHoldsAFileOrNothing();
+
         const existingPid = this.pidFile.read();
 
         if (existingPid !== null && this.signaller.isAlive(existingPid))
@@ -155,10 +165,10 @@ export class DetachedQueueLauncher
         }
         catch (readinessError)
         {
-            // An instance file that cannot be read (a directory at its path,
-            // say) throws here, after the spawn: the supervisor is stopped
-            // through its process handle, which needs no file, so a failed
-            // start never leaves one running.
+            // An instance file that cannot be read (a directory made at its
+            // path after the checks above, say) throws here, after the
+            // spawn: the supervisor is stopped through its process handle,
+            // which needs no file, so a failed start never leaves one running.
             await this.stopThroughHandle(supervisor);
 
             throw readinessError;
@@ -211,12 +221,16 @@ export class DetachedQueueLauncher
                 };
             }
 
-            const snapshot = this.statusFile.read();
+            const statusReading = this.statusFile.read();
 
             // Never trust a snapshot from an earlier supervisor: readiness
             // means OUR supervisor reported every one of its workers running.
-            if (snapshot !== null && snapshot.pid === supervisor.pid)
+            // A file that cannot be read is no snapshot, and the wait goes
+            // on to the supervisor's next write.
+            if (statusReading.outcome === "read" && statusReading.snapshot.pid === supervisor.pid)
             {
+                const snapshot = statusReading.snapshot;
+
                 lastSnapshot = snapshot;
 
                 if (snapshot.workers.every((worker) => worker.state === WorkerSlotState.Running))

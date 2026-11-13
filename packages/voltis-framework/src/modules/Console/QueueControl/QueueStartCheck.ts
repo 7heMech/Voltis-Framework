@@ -8,12 +8,21 @@ import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/Q
 import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
+/**
+ * How a check that cannot start ended: it exited with a code, or a signal
+ * ended it. `unknown` is for a process the runtime reported neither for,
+ * which an exited process never is, so the report never invents one.
+ */
+export type QueueStartCheckEnding =
+    | { readonly kind: "exited"; readonly exitCode: number }
+    | { readonly kind: "signalled"; readonly signal: NodeJS.Signals }
+    | { readonly kind: "unknown" };
+
 export type QueueStartCheckReport =
     | { readonly outcome: "can-start" }
     | {
         readonly outcome: "cannot-start";
-        /** `null` when the check was ended by a signal rather than exiting. */
-        readonly exitCode: number | null;
+        readonly ending: QueueStartCheckEnding;
         readonly captureTail: string;
         readonly capturePath: string;
     }
@@ -93,10 +102,25 @@ export class QueueStartCheck
 
         return {
             outcome: "cannot-start",
-            exitCode: checkProcess.exitCode,
+            ending: QueueStartCheck.endingOf(checkProcess),
             captureTail: this.captureLog.tailFrom(captureOffsetBeforeSpawn),
             capturePath: this.captureLog.path,
         };
+    }
+
+    private static endingOf(checkProcess: Bun.Subprocess): QueueStartCheckEnding
+    {
+        if (checkProcess.exitCode !== null)
+        {
+            return { kind: "exited", exitCode: checkProcess.exitCode };
+        }
+
+        if (checkProcess.signalCode !== null)
+        {
+            return { kind: "signalled", signal: checkProcess.signalCode };
+        }
+
+        return { kind: "unknown" };
     }
 
     private spawnCheck(entry: ResolvedEntry, startOptions: QueueStartOptions): Bun.Subprocess

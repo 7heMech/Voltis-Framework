@@ -15,6 +15,7 @@ import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfi
 import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
 import { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
 import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueInstanceFileError } from "@voltis/modules/Queue/Errors/QueueInstanceFileError";
 import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
 import { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
 import { QueueStoreUnreachableError } from "@voltis/modules/Queue/Errors/QueueStoreUnreachableError";
@@ -108,6 +109,17 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: QueueDriverNotWorkableError,
         expectedCode: "queue-driver-not-workable",
         construct: (options) => new QueueDriverNotWorkableError("sync", ["database"], options),
+    },
+    {
+        className: "QueueInstanceFileError",
+        errorClass: QueueInstanceFileError,
+        expectedCode: "queue-instance-file-unusable",
+        construct: (options) => new QueueInstanceFileError(
+            "status-file",
+            "/srv/app/storage/framework/queue.status.json",
+            { problem: "not-a-file", found: "a directory" },
+            options
+        ),
     },
     {
         className: "QueueOptionInvalidError",
@@ -494,7 +506,7 @@ describe("Queue module errors", () =>
             const classNamesInCatalogue = ERROR_CATALOGUE.map((entry) => entry.className).toSorted();
 
             expect(classNamesInCatalogue).toEqual(classNamesInDirectory);
-            expect(classNamesInCatalogue.length).toBe(18);
+            expect(classNamesInCatalogue.length).toBe(19);
         });
 
         test("the base is abstract, so every error the queue throws is one of the classes above", () =>
@@ -643,6 +655,31 @@ describe("Queue module errors", () =>
             expect(error.configuredConnectionNames).toEqual(["sync", "database"]);
         });
 
+        // Regression: the name was written into the message raw, and the
+        // console renders an error keeping its line breaks, so a name typed
+        // with a line break started a new line in the operator's terminal,
+        // and an invisible character in a mistyped name was not shown.
+        test("regression: UnknownQueueConnectionError writes every character a queue name cannot hold as an escape, a line break included, and keeps the name as given", () =>
+        {
+            const connectionName = "data\nbase\u200B \x1B[2J\uD800";
+            const error = new UnknownQueueConnectionError(connectionName, ["sync", "database"]);
+
+            expect(error.message).toBe(
+                "No queue connection named 'data\\u{000A}base\\u{200B}\\u{0020}\\u{001B}[2J\\u{D800}' is configured. " +
+                "Configured connections: sync, database."
+            );
+            expect(error.message).not.toMatch(/[\x00-\x1F\x7F-\x9F\p{Cf}]/u);
+            expect(error.message.isWellFormed()).toBe(true);
+            expect(error.connectionName).toBe(connectionName);
+        });
+
+        test("UnknownQueueConnectionError keeps an emoji or an accented letter in a name as it is, since a terminal shows each as itself", () =>
+        {
+            const error = new UnknownQueueConnectionError("caf\u00E9\u{1F4E8}", ["sync"]);
+
+            expect(error.message).toBe("No queue connection named 'caf\u00E9\u{1F4E8}' is configured. Configured connections: sync.");
+        });
+
         test("QueueDriverNotWorkableError names the connections that do have workers, or says none is configured", () =>
         {
             const withWorkable = new QueueDriverNotWorkableError("sync", ["database", "archive"]);
@@ -657,6 +694,48 @@ describe("Queue module errors", () =>
                 "or job history. None is configured in config/queue.ts."
             );
             expect([withWorkable.connectionName, withWorkable.workableConnections]).toEqual(["sync", ["database", "archive"]]);
+        });
+    });
+
+    describe("QueueInstanceFileError — the supervisor's lock and status file, and what to do about them", () =>
+    {
+        const LOCK_PATH = "/srv/app/storage/framework/queue.pid";
+        const STATUS_PATH = "/srv/app/storage/framework/queue.status.json";
+
+        test("something other than a file at the path names the file, the path, what is there, and that it is to be removed", () =>
+        {
+            const error = new QueueInstanceFileError("status-file", STATUS_PATH, { problem: "not-a-file", found: "a directory" });
+
+            expect(error.message).toBe(
+                `The queue supervisor's status file cannot be used: '${STATUS_PATH}' holds a directory where the status ` +
+                "file should be, so queue:status, queue:stop, queue:restart and queue:start cannot read it, and a queue " +
+                `supervisor cannot write it. Remove what is at '${STATUS_PATH}', then run the command again: a queue ` +
+                "supervisor writes its status file itself when it starts."
+            );
+            expect([error.file, error.path, error.problem]).toEqual(["status-file", STATUS_PATH, { problem: "not-a-file", found: "a directory" }]);
+        });
+
+        test("the lock is named as the lock, with the same advice", () =>
+        {
+            const error = new QueueInstanceFileError("lock", LOCK_PATH, { problem: "not-a-file", found: "a named pipe" });
+
+            expect(error.message).toBe(
+                `The queue supervisor's lock cannot be used: '${LOCK_PATH}' holds a named pipe where the lock should be, ` +
+                "so queue:status, queue:stop, queue:restart and queue:start cannot read it, and a queue supervisor cannot " +
+                `write it. Remove what is at '${LOCK_PATH}', then run the command again: a queue supervisor writes its ` +
+                "lock itself when it starts."
+            );
+        });
+
+        test("a path the filesystem refuses to read names the path and the filesystem's reason, and says to check its permissions", () =>
+        {
+            const reason = `EACCES: permission denied, open '${STATUS_PATH}'`;
+            const error = new QueueInstanceFileError("status-file", STATUS_PATH, { problem: "unreadable", reason: reason });
+
+            expect(error.message).toBe(
+                `The queue supervisor's status file at '${STATUS_PATH}' cannot be read: ${reason}. Check that this user ` +
+                "can read the file and the directories above it, then run the command again."
+            );
         });
     });
 

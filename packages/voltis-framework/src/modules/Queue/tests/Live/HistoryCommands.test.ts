@@ -542,17 +542,19 @@ describe("HistoryCommands", () =>
             expect(run.standardOutput).toBe("");
         }, CASE_TIMEOUT_MS);
 
-        // The name an operator typed is echoed back inside the error, so its
-        // control characters are removed where the error is rendered.
-        liveTest.each(EVERY_HISTORY_COMMAND)("%s with an unknown --connection exits 1, naming it with its control characters removed, and the configured connections", async (_commandLine, commandArguments) =>
+        // The name an operator typed is echoed back inside the error, which
+        // the console renders keeping its line breaks, so the error writes
+        // each character a queue name cannot hold as an escape: a line break
+        // in the name cannot start a new line, and none reaches the terminal.
+        liveTest.each(EVERY_HISTORY_COMMAND)("%s with an unknown --connection exits 1, naming it with its control characters and line breaks written as escapes, and the configured connections", async (_commandLine, commandArguments) =>
         {
             const app = await bootApp({ installTables: true });
-            const run = await runCommand(app.composedRoot, [...commandArguments, "--connection=data\u001b[31mbase\u0007"]);
+            const run = await runCommand(app.composedRoot, [...commandArguments, "--connection=data\u001b[31mbase\u0007\nspoofed"]);
 
             run.expectExitCode(1);
             expect(run.standardError).toContain(
-                "UnknownQueueConnectionError: No queue connection named 'data[31mbase' is configured. " +
-                "Configured connections: sync, database, reports."
+                "UnknownQueueConnectionError: No queue connection named 'data\\u{001B}[31mbase\\u{0007}\\u{000A}spoofed' " +
+                "is configured. Configured connections: sync, database, reports."
             );
             expectNoControlCharacters(run);
         }, CASE_TIMEOUT_MS);
@@ -861,7 +863,7 @@ describe("HistoryCommands", () =>
         // worker fails it as unrunnable. An error message is whatever the
         // job's own exception said, a lone surrogate included. None of it
         // may move the cursor, recolour the terminal or end the row's line
-        // early.
+        // early: a line break or tab in the error is shown as a space.
         liveTest("every value read from a row reaches the terminal with its control characters removed, while an emoji and an error's lone surrogate, stored as the replacement character, pass through as text", async () =>
         {
             const app = await bootApp({ installTables: true });
@@ -889,7 +891,28 @@ describe("HistoryCommands", () =>
             expectNoControlCharacters(run);
             expect(table.rows).toHaveLength(1);
             expect(table.rows[0]?.slice(1, 3)).toEqual([`Hist[31mJob${EMOJI}`, "in]0;ownedbox"]);
-            expect(table.rows[0]?.[6]).toBe(`HistError: clear[2Jback ${REPLACEMENT_CHARACTER} firstsecondtab ${EMOJI}`);
+            expect(table.rows[0]?.[6]).toBe(`HistError: clear[2J back ${REPLACEMENT_CHARACTER} first second tab ${EMOJI}`);
+        }, CASE_TIMEOUT_MS);
+
+        // Regression: the row removed line breaks and tabs with the other
+        // control characters, so `first\nsecond` was shown as `firstsecond`.
+        liveTest("an error over several lines is shown on its row's one line, each run of line breaks and tabs written as one space, so the words either side stay apart", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1) }), failedAt, {
+                kind: JobFailureKind.Failed,
+                errorClass: "HistError",
+                errorMessage: "first line\nsecond line\r\nthird\r\n\t\tindented\ttabbed\rreturned",
+            });
+
+            const run = await runCommand(app.composedRoot, ["queue:failed", "--connection=database"]);
+            const table = tableWithHeaders(run.standardOutput, FAILED_TABLE_HEADERS);
+
+            run.expectExitCode(0);
+            expect(table.rows).toHaveLength(1);
+            expect(table.rows[0]?.[6]).toBe("HistError: first line second line third indented tabbed returned");
         }, CASE_TIMEOUT_MS);
 
         // Cut by code units, the emoji that is the 120th code point would be

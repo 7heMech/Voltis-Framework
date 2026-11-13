@@ -1,5 +1,17 @@
-import { chmodSync, closeSync, existsSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { join as joinPath } from "node:path";
+import {
+    chmodSync,
+    closeSync,
+    existsSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    readdirSync,
+    renameSync,
+    statSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
+import { basename, dirname, join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
@@ -8,6 +20,7 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import type { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
+import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
 import { RotationLock } from "@voltis/modules/Logging/Transports/Rotation/RotationLock";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FileStamps } from "@voltis/modules/Testing/Internal/FileSystem/FileStamps";
@@ -284,6 +297,32 @@ describe("RotationLock", () => {
             // The next rotation can simply take it; this one skips.
             expect(RotationLock.tryAcquire(lockPath, STALE_AFTER_MS)).toBeNull();
             expect(readdirSync(temporaryDirectory)).toEqual([]);
+        });
+
+        test("regression: a stale directory at the lock path, which can be moved aside but not removed, throws a RotationLockSetAsideError naming where it went, and leaves the lock path free for the next attempt", () => {
+            // Only files are removed once set aside. The failure to remove a
+            // directory escaped as a bare file-system error, which named
+            // neither path, so the directory was left renamed beside the
+            // log with nothing to say why.
+            mkdirSync(lockPath);
+            FileStamps.setModifiedAt(lockPath, LOCK_TAKEN_AT);
+            Clock.freeze(LOCK_TAKEN_AT.plus({ milliseconds: STALE_AFTER_MS + 1 }));
+
+            const failure = FailureCapture.thrown(() => RotationLock.tryAcquire(lockPath, STALE_AFTER_MS), RotationLockSetAsideError);
+            const setAsideNames = readdirSync(temporaryDirectory).filter((fileName) => fileName.startsWith("app.log.rotating.stale-"));
+
+            expect(failure.lockPath).toBe(lockPath);
+            expect(setAsideNames).toEqual([basename(failure.setAsidePath)]);
+            expect(dirname(failure.setAsidePath)).toBe(temporaryDirectory);
+            expect(statSync(failure.setAsidePath).isDirectory()).toBe(true);
+            expect(failure.message).toContain(`moved aside to ${failure.setAsidePath}`);
+            expect(failure.message).toContain("removed by hand");
+
+            // macOS refuses to unlink a directory with EPERM, Linux with EISDIR.
+            expect(["EPERM", "EISDIR"]).toContain(Reflect.get(failure.cause as Error, "code"));
+            expect(existsSync(lockPath)).toBe(false);
+
+            acquireUnheldLock(lockPath).release();
         });
 
         unprivilegedTest("fails loud when a stale lock cannot be set aside, rather than reporting it held for ever", () => {

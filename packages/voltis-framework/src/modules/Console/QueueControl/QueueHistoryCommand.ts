@@ -67,12 +67,17 @@ export abstract class QueueHistoryCommand extends Command
     /** A span of time as a person reads it: `850ms`, `42s`, `3m 12s`, `5h 4m`, `2d 3h`. */
     protected describeSpan(durationMs: number): string
     {
-        if (durationMs < QueueHistoryCommand.MS_PER_SECOND)
+        // Rounded to a whole millisecond before the unit is chosen, so a
+        // span just under a second that rounds up to one is shown as `1s`,
+        // never as `1000ms`.
+        const wholeMs = Math.max(0, Math.round(durationMs));
+
+        if (wholeMs < QueueHistoryCommand.MS_PER_SECOND)
         {
-            return `${Math.max(0, Math.round(durationMs))}ms`;
+            return `${wholeMs}ms`;
         }
 
-        const totalSeconds = Math.floor(durationMs / QueueHistoryCommand.MS_PER_SECOND);
+        const totalSeconds = Math.floor(wholeMs / QueueHistoryCommand.MS_PER_SECOND);
 
         if (totalSeconds < QueueHistoryCommand.SECONDS_PER_MINUTE)
         {

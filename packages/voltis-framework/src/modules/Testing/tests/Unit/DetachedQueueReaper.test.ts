@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -125,6 +125,35 @@ describe("DetachedQueueReaper", () =>
         expect(signaller.isAlive(standIn.supervisorPid)).toBe(false);
         expect(signaller.isAlive(standIn.recordedWorkerPid)).toBe(false);
         expect(existsSync(new QueuePidFile(applicationRoot).path)).toBe(false);
+    }, 15_000);
+
+    test("a status file that holds no snapshot still has the supervisor's process group killed, and the reap warns that it could not read the workers from it", async () =>
+    {
+        const standIn = await startStandIn();
+        const warnSpy = spyOn(console, "warn").mockImplementation(() => undefined);
+
+        try
+        {
+            new QueuePidFile(applicationRoot).write(standIn.supervisorPid);
+            await writeFile(new QueueStatusFile(applicationRoot).path, "{ half a snapshot", "utf-8");
+            DetachedQueueReaper.registerRoot(applicationRoot);
+
+            const killedPids = await DetachedQueueReaper.reapAll();
+
+            await waitUntil(() => signaller.isAlive(standIn.unrecordedWorkerPid) === false, "the group's other process has gone");
+
+            expect(killedPids).toEqual([standIn.supervisorPid]);
+            expect(signaller.isAlive(standIn.recordedWorkerPid)).toBe(false);
+            expect(warnSpy.mock.calls.map((call) => String(call[0]))).toEqual([
+                expect.stringContaining("could not kill the workers the status file records") as unknown as string,
+            ]);
+            expect(String(warnSpy.mock.calls[0]?.[0])).toContain("the status file cannot be read: its contents are not valid JSON");
+            expect(existsSync(new QueueStatusFile(applicationRoot).path)).toBe(false);
+        }
+        finally
+        {
+            warnSpy.mockRestore();
+        }
     }, 15_000);
 
     test("a root whose files name processes that have gone is cleared, killing nothing", async () =>

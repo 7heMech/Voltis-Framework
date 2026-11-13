@@ -11,6 +11,7 @@ import type {
     RotationDecision,
     RotationStrategy,
 } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 import {
     createTempLogDirectory,
     createTestLogRecord,
@@ -21,6 +22,11 @@ import {
  * Test strategy that rotates on demand via {@link triggerNextRotation}. Avoids
  * having to manipulate timestamps or file sizes — the transport is exercised
  * end-to-end against the real filesystem.
+ *
+ * Once armed, it decides to rotate on every `decide()` until the rotation has
+ * run its `afterRotation()`: the transport asks again under the rotation lock
+ * before it rotates, so a decision must hold for as long as the rotation it
+ * asks for has not happened.
  */
 class ProgrammableStrategy implements RotationStrategy
 {
@@ -40,13 +46,12 @@ class ProgrammableStrategy implements RotationStrategy
 
     public decide(_record: LogRecord, _context: RotationContext): RotationDecision
     {
-        const decision = this.nextDecision;
-        this.nextDecision = { shouldRotate: false, archivePath: null };
-        return decision;
+        return this.nextDecision;
     }
 
     public afterRotation(_context: RotationContext): Promise<void>
     {
+        this.nextDecision = { shouldRotate: false, archivePath: null };
         this.afterRotationCalls++;
 
         if (this.nextAfterRotationError !== null)
@@ -174,6 +179,33 @@ describe("RotatingFileTransport (real disk writes)", () => {
             expect(existsSync(archiveTarget)).toBe(true);
             expect(existsSync(joinPath(nestedDirectory, "collision-1"))).toBe(true);
             expect(existsSync(liveNoExtension)).toBe(true);
+        });
+
+        test("a size rotation happens at the line that crosses maxBytes though the lines before it are still buffered in the stream, which is flushed before the file is judged under the lock", async () => {
+            // Written without the event loop turning, the lines sit in the
+            // stream, not on disk, when the fifth line's write decides to
+            // rotate; judged by its real size before they are flushed, the
+            // file would not be due yet, and would grow past maxBytes.
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: new SizeRotationStrategy({ maxBytes: 4096, maxFiles: 0 }),
+            });
+
+            for (let lineNumber = 0; lineNumber < 6; lineNumber++)
+            {
+                await transport.handle(createTestLogRecord({ message: `line ${lineNumber} ${"x".repeat(1000)}` }));
+            }
+
+            await transport.close();
+
+            const archiveNames = readdirSync(temporaryDirectory).filter((fileName) => fileName !== "app.log");
+            const shortMessagesIn = (path: string): readonly string[] =>
+                readFileSync(path, "utf8").split("\n").filter((line) => line.length > 0).map((line) => String(JSON.parse(line).message).slice(0, 6));
+
+            expect(archiveNames).toHaveLength(1);
+            expect(shortMessagesIn(joinPath(temporaryDirectory, archiveNames[0] ?? ""))).toEqual(["line 0", "line 1", "line 2", "line 3"]);
+            expect(shortMessagesIn(livePath)).toEqual(["line 4", "line 5"]);
         });
 
         test("does not rename when the strategy returns shouldRotate: false", async () => {

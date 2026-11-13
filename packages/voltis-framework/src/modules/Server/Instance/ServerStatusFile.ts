@@ -44,11 +44,16 @@ export type ServerStatusSnapshot = {
  *
  * Writes are atomic (temp file + rename) so a reader can never observe
  * a torn snapshot; reads tolerate garbage by returning `null` — the
- * file is user-writable state, never trusted blindly.
+ * file is user-writable state, never trusted blindly. Its bytes are
+ * decoded with a fatal UTF-8 decoder, so bytes that are not UTF-8 read
+ * as `null` rather than as text with replacement characters in it (a
+ * leading byte order mark is dropped).
  */
 export class ServerStatusFile
 {
     public static readonly displayName: string = "ServerStatusFile";
+
+    private static readonly UTF8_DECODER: TextDecoder = new TextDecoder("utf-8", { fatal: true });
 
     private readonly absolutePath: string;
 
@@ -64,11 +69,11 @@ export class ServerStatusFile
 
     public read(): ServerStatusSnapshot | null
     {
-        let rawContents: string;
+        let rawBytes: Buffer;
 
         try
         {
-            rawContents = readFileSync(this.absolutePath, "utf-8");
+            rawBytes = readFileSync(this.absolutePath);
         }
         catch (readError)
         {
@@ -78,6 +83,19 @@ export class ServerStatusFile
             }
 
             throw readError;
+        }
+
+        let rawContents: string;
+
+        try
+        {
+            rawContents = ServerStatusFile.UTF8_DECODER.decode(rawBytes);
+        }
+        catch
+        {
+            // Bytes that are not UTF-8 are as expected here as torn JSON:
+            // `null` IS the reported outcome, as it is for garbage below.
+            return null;
         }
 
         let parsedContents: unknown;

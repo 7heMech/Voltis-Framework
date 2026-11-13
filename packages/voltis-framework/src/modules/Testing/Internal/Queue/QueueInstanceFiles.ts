@@ -13,9 +13,10 @@ import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Qu
  * `QueueStatusFile`, `QueuePidFile` and `QueueCaptureLog`, so a suite
  * reads exactly the files the commands read.
  *
- * The status file and the lock are read through those classes too, so a
- * file the commands would read as absent, such as a status no supervisor
- * could have written, reads as absent here.
+ * The status file and the lock are read through those classes too. A
+ * status file that is there but cannot be read as a status fails the
+ * case, naming why, as the commands refuse to act on one; a lock that
+ * names no plausible pid reads as no lock, as it does for the commands.
  */
 export class QueueInstanceFiles
 {
@@ -23,11 +24,23 @@ export class QueueInstanceFiles
 
     /**
      * The status file as the supervisor last wrote it, or `null` when
-     * there is none, or it does not read as a status.
+     * there is none. One that is there but does not read as a status
+     * fails the case, naming why: no supervisor writes one.
      */
     public static statusOf(applicationRoot: string): QueueStatusSnapshot | null
     {
-        return new QueueStatusFile(applicationRoot).read();
+        const statusFile = new QueueStatusFile(applicationRoot);
+        const statusReading = statusFile.read();
+
+        switch (statusReading.outcome)
+        {
+            case "missing":
+                return null;
+            case "unreadable":
+                throw new Error(`The queue status file at '${statusFile.path}' cannot be read: ${statusReading.reason}.`);
+            case "read":
+                return statusReading.snapshot;
+        }
     }
 
     /** The status file, failing the case when there is none, or it does not read as a status. */
@@ -37,10 +50,7 @@ export class QueueInstanceFiles
 
         if (snapshot === null)
         {
-            throw new Error(
-                `The queue status file at '${new QueueStatusFile(applicationRoot).path}' is missing, ` +
-                "or does not read as a status the supervisor writes."
-            );
+            throw new Error(`The queue status file at '${new QueueStatusFile(applicationRoot).path}' is missing.`);
         }
 
         return snapshot;

@@ -169,6 +169,31 @@ describe("FrameworkCommandRegistry", () => {
         });
     });
 
+    // `bun voltis` and an entry file's runFromCommandLine() both decide
+    // through this check, so a command runs bootless through both or
+    // through neither.
+    describe("isBootlessInvocation()", () => {
+        test.each([
+            ["a bootless command alone", ["queue:stop"]],
+            ["a bootless command with its own options", ["queue:start", "--workers=2", "--supervise"]],
+            ["a bootless command after a global flag", ["--no-ansi", "server:status"]],
+            ["a bootless command between global flags", ["-q", "key:generate", "--no-interaction"]],
+        ])("is true for %s", (_label, argumentVector) => {
+            expect(FrameworkCommandRegistry.standard().isBootlessInvocation(argumentVector)).toBe(true);
+        });
+
+        test.each([
+            ["an application-tier command", ["queue:work"]],
+            ["serve, which the registry knows but on the application tier", ["serve"]],
+            ["a userland command name", ["calendar:sync"]],
+            ["an empty command line", []],
+            ["global flags with no command", ["--no-ansi", "-q"]],
+            ["a bootless command name that is not the first word", ["queue:work", "queue:stop"]],
+        ])("is false for %s", (_label, argumentVector) => {
+            expect(FrameworkCommandRegistry.standard().isBootlessInvocation(argumentVector)).toBe(false);
+        });
+    });
+
     describe("create() factories", () => {
         test("every entry's create() returns an instance of its own commandClass, given the minimal bootless context", () => {
             const registry = FrameworkCommandRegistry.standard();

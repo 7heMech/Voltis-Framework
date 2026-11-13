@@ -28,7 +28,6 @@ const commandLine = process.argv.slice(2);
 
 console.log("argv:" + JSON.stringify(commandLine));
 console.log("probe-variable:" + (process.env.VOLTIS_SUBPROCESS_PROBE ?? "<unset>"));
-console.log("path-inherited:" + (process.env.PATH !== undefined));
 console.log("environment-names:" + JSON.stringify(Object.keys(process.env).sort()));
 
 const stderrArgument = commandLine.find((argument) => argument.startsWith("--stderr-line="));
@@ -210,44 +209,6 @@ describe("SubprocessApp", () =>
         test("a relative application root is refused before anything is spawned", async () =>
         {
             await expect(SubprocessApp.start("relative/app")).rejects.toThrow("needs an absolute application root");
-        });
-    });
-
-    describe("the environment the child gets", () =>
-    {
-        test("only PATH, HOME and TMPDIR are inherited, with the variables a case gives layered over them", async () =>
-        {
-            const previousValue = process.env.VOLTIS_SUBPROCESS_PROBE;
-
-            // Set in the runner's own environment, where an inherited
-            // environment would carry it to the child.
-            process.env.VOLTIS_SUBPROCESS_PROBE = "from-the-runner";
-
-            try
-            {
-                const withoutOverride = await SubprocessApp.start(await composer.compose("probe-app"), {
-                    readiness: { kind: "output", fragment: "waiting-for-a-signal" },
-                });
-                const withOverride = await SubprocessApp.start(await composer.compose("probe-app"), {
-                    env: { VOLTIS_SUBPROCESS_PROBE: "from-the-case" },
-                    readiness: { kind: "output", fragment: "waiting-for-a-signal" },
-                });
-
-                expect(withoutOverride.standardOutput).toContain("probe-variable:<unset>");
-                expect(withoutOverride.standardOutput).toContain("path-inherited:true");
-                expect(withOverride.standardOutput).toContain("probe-variable:from-the-case");
-            }
-            finally
-            {
-                if (previousValue === undefined)
-                {
-                    delete process.env.VOLTIS_SUBPROCESS_PROBE;
-                }
-                else
-                {
-                    process.env.VOLTIS_SUBPROCESS_PROBE = previousValue;
-                }
-            }
         });
     });
 

@@ -12,6 +12,13 @@ import type { WorkerMessage } from "@voltis/modules/Queue/Supervisor/Types/Worke
  * A worker whose supervisor has gone (killed, or crashed) treats that as
  * a request to stop: nothing would replace it once it recycled, and
  * nothing would stop it when the others are stopped.
+ *
+ * Under Bun 1.4.2, `process.connected` turns false when the supervisor
+ * dies only while a `disconnect` listener is registered; with none, it
+ * stays true, and a dead supervisor's channel reads as open. The listener
+ * {@link onSupervisorGone} adds is that listener, so `queue:work` adds it
+ * before the worker can report ready, and {@link reportReady}'s check of
+ * the channel depends on it.
  */
 export class WorkerReporter
 {

@@ -52,10 +52,13 @@ function failingCheckExitingWith(exitCode: number): string
         `process.exit(${exitCode});\n`;
 }
 
-/** Writes, then ends itself with SIGKILL, so it never exits with a code. */
-const SIGNALLED_CHECK: string = STAND_IN_IMPORTS +
-    "writeSync(1, \"About to be ended by a signal.\\n\");\n" +
-    "process.kill(process.pid, \"SIGKILL\");\n";
+/** Writes, then ends itself with `signalName`, which it has no handler for, so it never exits with a code. */
+function checkEndedBy(signalName: "SIGKILL" | "SIGTERM"): string
+{
+    return STAND_IN_IMPORTS +
+        "writeSync(1, \"About to be ended by a signal.\\n\");\n" +
+        `process.kill(process.pid, ${JSON.stringify(signalName)});\n`;
+}
 
 /**
  * Ignores SIGTERM, records its pid, and never exits, as an entry whose
@@ -192,7 +195,7 @@ describe("QueueStartCheck", () =>
             "cannot-start"
         );
 
-        expect(report.exitCode).toBe(1);
+        expect(report.ending).toEqual({ kind: "exited", exitCode: 1 });
         expect(report.captureTail).toBe(
             "Booting the app to check the worker can start.\n" +
             "The queue connection 'reports' is not declared in config/queue.ts."
@@ -209,19 +212,19 @@ describe("QueueStartCheck", () =>
             "cannot-start"
         );
 
-        expect(report.exitCode).toBe(exitCode);
+        expect(report.ending).toEqual({ kind: "exited", exitCode: exitCode });
     });
 
-    test("a check ended by a signal cannot start, with no exit code, since it never exited with one, and its output is in the tail", async () =>
+    test.each(["SIGKILL", "SIGTERM"] as const)("a check ended by %s cannot start, carrying that signal and no exit code, since it never exited with one, and its output is in the tail", async (signalName) =>
     {
-        const entry = writeStandInEntry("main.ts", SIGNALLED_CHECK);
+        const entry = writeStandInEntry("main.ts", checkEndedBy(signalName));
 
         const report = expectOutcome(
             await new QueueStartCheck({ basePath: appRoot }).check({ entry: entry, startOptions: NO_OPTIONS, timeoutMs: 10_000 }),
             "cannot-start"
         );
 
-        expect(report.exitCode).toBeNull();
+        expect(report.ending).toEqual({ kind: "signalled", signal: signalName });
         expect(report.captureTail).toBe("About to be ended by a signal.");
     });
 
@@ -234,7 +237,7 @@ describe("QueueStartCheck", () =>
             "cannot-start"
         );
 
-        expect(report.exitCode).toBe(1);
+        expect(report.ending).toEqual({ kind: "exited", exitCode: 1 });
         expect(report.captureTail).toContain("error:");
         expect(report.captureTail).toContain("main.ts");
     });

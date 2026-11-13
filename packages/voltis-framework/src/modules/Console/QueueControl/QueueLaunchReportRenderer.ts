@@ -72,9 +72,8 @@ export class QueueLaunchReportRenderer
         {
             case "cannot-start":
                 this.io.error(
-                    "The new queue workers could not start" +
-                    (report.exitCode !== null ? ` (the check exited with code ${report.exitCode})` : "") +
-                    ", so the running workers were not stopped, and keep taking jobs."
+                    `The new queue workers could not start${QueueLaunchReportRenderer.describeCheckEnding(report)}, ` +
+                    "so the running workers were not stopped, and keep taking jobs."
                 );
 
                 break;
@@ -90,6 +89,26 @@ export class QueueLaunchReportRenderer
         this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
 
         return ExitCode.Failure;
+    }
+
+    /**
+     * How the check ended, as a parenthesis for the refusal: the code it
+     * exited with, or the signal that ended it, or nothing when the
+     * runtime reported neither.
+     */
+    private static describeCheckEnding(report: Extract<QueueStartCheckReport, { outcome: "cannot-start" }>): string
+    {
+        switch (report.ending.kind)
+        {
+            case "exited":
+                return ` (the check exited with code ${report.ending.exitCode})`;
+
+            case "signalled":
+                return ` (the check was ended by ${report.ending.signal})`;
+
+            case "unknown":
+                return "";
+        }
     }
 
     private renderStartFailed(report: Extract<QueueLaunchReport, { outcome: "start-failed" }>): void

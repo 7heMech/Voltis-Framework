@@ -33,7 +33,10 @@ import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQ
  * workers on Postgres. What only real processes and the files they share
  * can show is pinned here: what each command refuses before it spawns or
  * stops anything, a stop that lets a running job finish, how
- * `queue:status` renders a status file another process wrote, and the
+ * `queue:status` renders a status file another process wrote, what every
+ * command does with a status file it cannot read, one naming another
+ * supervisor, a supervisor whose lock is missing, and a directory where a
+ * file should be, and the
  * check `queue:restart` runs before it stops the running workers, so a
  * restart that cannot start new workers leaves the running ones taking
  * jobs. The supervisor's own restarts, recycling, orphaned workers and
@@ -126,6 +129,7 @@ const ENTRY_WITHOUT_HAND_OVER: string = "thread-custom-entry.ts";
 const NEVER_ALLOCATED_SUPERVISOR_PID: number = 4_194_305;
 const NEVER_ALLOCATED_WORKER_PID: number = 4_194_306;
 const NEVER_ALLOCATED_SECOND_WORKER_PID: number = 4_194_307;
+const NEVER_ALLOCATED_OTHER_SUPERVISOR_PID: number = 4_194_308;
 
 /**
  * How long a whole case may take: several processes boot the app one
@@ -167,8 +171,11 @@ const PHRASES = {
     alreadyRunning: "Queue workers are already running from this directory (supervisor pid",
     entryMissing: "Entry file not found at '",
     bundleMissing: "The compiled bundle was not found at '",
-    detailsUnavailable:
-        "Worker details are unavailable — the status file is missing or does not match the running supervisor.",
+    detailsUnavailable: "Worker details are unavailable — ",
+    instanceFileError: "QueueInstanceFileError: The queue supervisor's",
+    statusUnreadableAdvice:
+        "Remove the status file once no queue worker started from this app is still running: 'queue:stop' keeps a " +
+        "status file it cannot read.",
     hangingCheck: "This check never finishes: it runs until it is killed.",
 } as const;
 
@@ -353,6 +360,22 @@ function writeStatus(composedRoot: string, snapshot: QueueStatusSnapshot): void
 {
     new QueueStatusFile(composedRoot).write(snapshot);
 }
+
+/**
+ * Writes a status file naming `workerPid` that no supervisor could have
+ * written, its stop budget being 0, so a command that reads it must say it
+ * cannot read it, never take it for a missing one.
+ */
+function writeUnreadableStatus(composedRoot: string, supervisorPid: number, workerPid: number): void
+{
+    writeStatusText(composedRoot, `${JSON.stringify({
+        ...TestQueueSnapshots.of({ pid: supervisorPid, workers: [TestQueueSnapshots.worker(1, { pid: workerPid })] }),
+        stopBudgetMs: 0,
+    })}\n`);
+}
+
+/** Why `writeUnreadableStatus`'s file cannot be read, as every command words it. */
+const UNREADABLE_STATUS_REASON: string = "its 'stopBudgetMs' must be a whole number of milliseconds from 1 to 2147483647";
 
 function writeFileCreatingDirectory(absolutePath: string, contents: string): void
 {
@@ -823,20 +846,27 @@ describe("ControlCommands", () =>
             expect(afterStop.standardOutput).not.toContain(PHRASES.staleFilesHint);
         }, CASE_TIMEOUT_MS);
 
-        liveTest("a live supervisor whose status file is missing, malformed or another supervisor's exits 0 naming the supervisor, and says the worker details are unavailable rather than showing another supervisor's workers", async () =>
+        liveTest("a live supervisor whose status file is missing, unreadable or another supervisor's exits 0 naming the supervisor, and says which of the three keeps the worker details unavailable, never showing another supervisor's workers", async () =>
         {
             const composedRoot = await composeApp();
             const supervisorPid = startStandInProcess();
+            const statusPath = statusPathOf(composedRoot);
             const otherSupervisorStatus = `${JSON.stringify(TestQueueSnapshots.of({
                 pid: NEVER_ALLOCATED_SUPERVISOR_PID,
                 workers: [TestQueueSnapshots.worker(1, { pid: NEVER_ALLOCATED_WORKER_PID })],
             }))}\n`;
+            const variants: readonly (readonly [string | null, string])[] = [
+                [null, "the status file is missing."],
+                ["", `the status file at '${statusPath}' cannot be read: its contents are not valid JSON.`],
+                ["{\"pid\": ", `the status file at '${statusPath}' cannot be read: its contents are not valid JSON.`],
+                [otherSupervisorStatus, `the status file names another supervisor, pid ${NEVER_ALLOCATED_SUPERVISOR_PID}.`],
+            ];
 
             writeLock(composedRoot, supervisorPid);
 
-            for (const statusContents of [null, "", "{\"pid\": ", otherSupervisorStatus])
+            for (const [statusContents, why] of variants)
             {
-                rmSync(statusPathOf(composedRoot), { force: true });
+                rmSync(statusPath, { force: true });
 
                 if (statusContents !== null)
                 {
@@ -847,28 +877,188 @@ describe("ControlCommands", () =>
 
                 run.expectExitCode(0);
                 expect(run.standardOutput).toContain(`Queue workers are supervised — supervisor pid ${supervisorPid}.`);
-                expect(run.standardError).toContain(PHRASES.detailsUnavailable);
+                expect(run.standardError).toContain(`${PHRASES.detailsUnavailable}${why}`);
                 expect(run.terminalText).not.toContain("Voltis Queue");
                 expect(run.terminalText).not.toContain(String(NEVER_ALLOCATED_WORKER_PID));
             }
         }, CASE_TIMEOUT_MS);
 
-        liveTest("a directory where the status file should be fails the command loud with exit 1, rather than being read as no status", async () =>
+        // Regression: each command failed with a bare EISDIR that named no
+        // path, and queue:start found the directory only after it had
+        // spawned a supervisor, which failed at its first status write.
+        liveTest("regression: a directory where the status file should be fails queue:status, queue:stop, queue:restart and queue:start with exit 1, naming the path and what to remove, signalling nothing and spawning nothing", async () =>
         {
             const composedRoot = await composeApp();
+            const supervisorPid = startStandInProcess();
+            const statusPath = statusPathOf(composedRoot);
 
-            writeLock(composedRoot, startStandInProcess());
-            mkdirSync(statusPathOf(composedRoot), { recursive: true });
+            writeLock(composedRoot, supervisorPid);
+            mkdirSync(statusPath, { recursive: true });
 
-            const run = await runCommand(composedRoot, ["queue:status", "--no-ansi"]);
+            for (const command of ["queue:status", "queue:stop", "queue:restart", "queue:start"])
+            {
+                const run = await runCommand(composedRoot, [command, "--no-ansi"]);
 
-            run.expectExitCode(1);
-            expect(run.standardError).toContain("EISDIR");
-            expect(run.terminalText).not.toContain("Queue workers are supervised");
-            expect(run.terminalText).not.toContain(PHRASES.notRunning);
+                run.expectExitCode(1);
+                expect(run.standardError).toContain(
+                    `${PHRASES.instanceFileError} status file cannot be used: '${statusPath}' holds a directory where the status ` +
+                    "file should be"
+                );
+                expect(run.standardError).toContain(`Remove what is at '${statusPath}', then run the command again`);
+                expect(run.terminalText).not.toContain("EISDIR");
+                expect(run.terminalText).not.toContain("Queue workers are supervised");
+                expect(run.terminalText).not.toContain(PHRASES.notRunning);
+                expect(run.terminalText).not.toContain(PHRASES.checking);
+            }
+
+            expect(RunningProcesses.isRunning(supervisorPid)).toBe(true);
+            expect(instanceFilesOf(composedRoot).captureLog).toBe(false);
+            expect(RunningProcesses.startedFrom(composedRoot)).toEqual([]);
 
             // The reaper reads the status file too, and would stop at the directory.
-            rmSync(statusPathOf(composedRoot), { recursive: true });
+            rmSync(statusPath, { recursive: true });
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("a directory where the lock should be fails queue:start with exit 1 before it spawns anything, naming the lock's path", async () =>
+        {
+            const composedRoot = await composeApp();
+            const lockPath = lockPathOf(composedRoot);
+
+            mkdirSync(lockPath, { recursive: true });
+
+            const run = await runCommand(composedRoot, ["queue:start", "--no-ansi"]);
+
+            run.expectExitCode(1);
+            expect(run.standardError).toContain(`${PHRASES.instanceFileError} lock cannot be used: '${lockPath}' holds a directory`);
+            expect(instanceFilesOf(composedRoot).captureLog).toBe(false);
+            expect(RunningProcesses.startedFrom(composedRoot)).toEqual([]);
+
+            rmSync(lockPath, { recursive: true });
+        }, CASE_TIMEOUT_MS);
+
+        // Regression: a status file that could not be read was taken for a
+        // missing one, so queue:stop took it that the supervisor had stopped
+        // its own workers, removed the files and left the worker running.
+        liveTest("regression: a status file that cannot be read, beside a lock naming a dead supervisor, is named with why by queue:status, and queue:stop exits 1 keeping both files and the worker it records untouched", async () =>
+        {
+            const composedRoot = await composeApp();
+            const workerPid = startStandInProcess();
+            const statusPath = statusPathOf(composedRoot);
+
+            writeLock(composedRoot, NEVER_ALLOCATED_SUPERVISOR_PID);
+            writeUnreadableStatus(composedRoot, NEVER_ALLOCATED_SUPERVISOR_PID, workerPid);
+
+            const filesBefore = instanceFileContentsOf(composedRoot);
+            const status = await runCommand(composedRoot, ["queue:status", "--no-ansi"]);
+
+            status.expectExitCode(1);
+            expect(status.standardError).toContain(
+                `${PHRASES.detailsUnavailable}the status file at '${statusPath}' cannot be read: ${UNREADABLE_STATUS_REASON}.`
+            );
+            expect(status.standardOutput).toContain(PHRASES.statusUnreadableAdvice);
+            expect(status.standardOutput).not.toContain("bun voltis queue:stop");
+
+            const stop = await runCommand(composedRoot, ["queue:stop"]);
+
+            stop.expectExitCode(1);
+            expect(stop.standardError).toContain(
+                `The queue supervisor the lock names (pid ${NEVER_ALLOCATED_SUPERVISOR_PID}) is not running, but the status ` +
+                `file at '${statusPath}' cannot be read: ${UNREADABLE_STATUS_REASON}. The workers it records could not be ` +
+                "found, so whether they have stopped is not confirmed, and the instance files were kept."
+            );
+            expect(stop.terminalText).not.toContain(PHRASES.notRunning);
+            expect(RunningProcesses.isRunning(workerPid)).toBe(true);
+            expect(instanceFileContentsOf(composedRoot)).toEqual(filesBefore);
+
+            // The reaper reads the status file too, and would warn of it.
+            rmSync(statusPath);
+        }, CASE_TIMEOUT_MS);
+
+        // Regression: a status file naming another supervisor was removed
+        // with the dead lock, its workers never checked.
+        liveTest("regression: a status file naming another supervisor than the dead one the lock names is kept as it was by queue:stop, which exits 1 naming that supervisor, removes the lock, and signals none of its workers", async () =>
+        {
+            const composedRoot = await composeApp();
+            const workerPid = startStandInProcess();
+
+            writeLock(composedRoot, NEVER_ALLOCATED_SUPERVISOR_PID);
+            writeStatus(composedRoot, TestQueueSnapshots.of({
+                pid: NEVER_ALLOCATED_OTHER_SUPERVISOR_PID,
+                workers: [TestQueueSnapshots.worker(1, { pid: workerPid })],
+            }));
+
+            const statusBefore = instanceFileContentsOf(composedRoot).status;
+            const stop = await runCommand(composedRoot, ["queue:stop"]);
+
+            stop.expectExitCode(1);
+            expect(stop.standardError).toContain(
+                `names another supervisor, pid ${NEVER_ALLOCATED_OTHER_SUPERVISOR_PID}, so it was left in place, and the ` +
+                "workers it records were neither checked nor stopped."
+            );
+            expect(stop.standardOutput).toContain("bun voltis queue:status");
+            expect(RunningProcesses.isRunning(workerPid)).toBe(true);
+            expect(instanceFileContentsOf(composedRoot)).toEqual({ lock: null, status: statusBefore });
+        }, CASE_TIMEOUT_MS);
+
+        // Regression: with no usable lock the status file's own supervisor
+        // was never checked, so its workers were signalled while it ran on,
+        // the files were removed, and the live supervisor went unreported.
+        liveTest("regression: with no lock, a running supervisor whose status file's heartbeat is fresh is reported by queue:status as running without its lock, and queue:stop stops it and then the worker it left, removing both files", async () =>
+        {
+            const composedRoot = await composeApp();
+            const supervisorPid = startStandInProcess();
+            const workerPid = startStandInProcess();
+
+            writeStatus(composedRoot, TestQueueSnapshots.of({
+                pid: supervisorPid,
+                workers: [TestQueueSnapshots.worker(1, { pid: workerPid })],
+            }));
+
+            const status = await runCommand(composedRoot, ["queue:status", "--no-ansi"]);
+
+            status.expectExitCode(1);
+            expect(status.standardError).toContain(
+                `the status file names pid ${supervisorPid}, which is running and wrote its heartbeat recently: the ` +
+                "supervisor is running without its lock."
+            );
+            expect(status.terminalText).not.toContain(PHRASES.notRunning);
+
+            const stop = await runCommand(composedRoot, ["queue:stop"]);
+
+            stop.expectExitCode(0);
+            expect(stop.standardOutput).toMatch(new RegExp(`${PHRASES.stopped} ${supervisorPid}, \\d+ms\\.`, "u"));
+            expect(stop.standardError).toContain(`Worker 1 (pid ${workerPid}) outlived its supervisor, and was stopped.`);
+            await waitUntilGone([supervisorPid, workerPid], "the stand-in supervisor and worker stop");
+            expect(instanceFilesOf(composedRoot)).toMatchObject({ lock: false, status: false });
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("with no lock, a running process named by a status file whose heartbeat is stale is signalled by nothing: queue:status and queue:stop exit 1 with a ps -p hint, and the files and both processes are left as they were", async () =>
+        {
+            const composedRoot = await composeApp();
+            const supervisorPid = startStandInProcess();
+            const workerPid = startStandInProcess();
+
+            writeStatus(composedRoot, TestQueueSnapshots.of({
+                pid: supervisorPid,
+                workers: [TestQueueSnapshots.worker(1, { pid: workerPid })],
+            }, 3_600_000));
+
+            const filesBefore = instanceFileContentsOf(composedRoot);
+            const status = await runCommand(composedRoot, ["queue:status", "--no-ansi"]);
+            const stop = await runCommand(composedRoot, ["queue:stop"]);
+
+            status.expectExitCode(1);
+            expect(status.standardError).toContain(`but its heartbeat is too old to show that pid ${supervisorPid} is still the supervisor`);
+            expect(status.standardOutput).toContain(`ps -p ${supervisorPid}`);
+            stop.expectExitCode(1);
+            expect(stop.standardError).toContain("Nothing was signalled and the instance files were kept");
+            expect(stop.standardOutput).toContain(`ps -p ${supervisorPid}`);
+            expect(RunningProcesses.isRunning(supervisorPid)).toBe(true);
+            expect(RunningProcesses.isRunning(workerPid)).toBe(true);
+            expect(instanceFileContentsOf(composedRoot)).toEqual(filesBefore);
+
+            // The reaper stops only what a lock names, so the status file goes here.
+            rmSync(statusPathOf(composedRoot));
         }, CASE_TIMEOUT_MS);
 
         liveTest("with no lock it exits 1 saying the workers are not running, pointing at queue:stop only when a malformed lock or a status file is left, and removing neither", async () =>
@@ -900,6 +1090,19 @@ describe("ControlCommands", () =>
             orphanedStatus.expectExitCode(1);
             expect(orphanedStatus.standardOutput).toContain(PHRASES.staleFilesHint);
             expect(instanceFilesOf(composedRoot)).toMatchObject({ lock: false, status: true });
+
+            writeUnreadableStatus(composedRoot, NEVER_ALLOCATED_SUPERVISOR_PID, NEVER_ALLOCATED_WORKER_PID);
+
+            const unreadableStatus = await runCommand(composedRoot, ["queue:status", "--no-ansi"]);
+
+            unreadableStatus.expectExitCode(1);
+            expect(unreadableStatus.standardError).toContain(
+                `The status file at '${statusPathOf(composedRoot)}' cannot be read: ${UNREADABLE_STATUS_REASON}.`
+            );
+            expect(unreadableStatus.standardOutput).toContain(PHRASES.statusUnreadableAdvice);
+            expect(unreadableStatus.standardOutput).not.toContain(PHRASES.staleFilesHint);
+
+            rmSync(statusPathOf(composedRoot));
         }, CASE_TIMEOUT_MS);
     });
 
@@ -1201,15 +1404,17 @@ describe("ControlCommands", () =>
             expectSameSupervisorRunning(app.composedRoot, running);
         }, CASE_TIMEOUT_MS);
 
-        liveTest("a connection name written to spoof the terminal reaches it as plain text, from the check's own error onwards", async () =>
+        liveTest("a connection name written to spoof the terminal is refused with exit 2 before any check, its escapes shown as code points and never written raw, and the same supervisor runs on", async () =>
         {
             const app = await bootApp();
             const running = await startQueue(app.composedRoot, ["--workers=1"]);
             const restart = await runCommand(app.composedRoot, ["queue:restart", "--connection=nosu\u001B]0;spoofed\u0007ch"]);
 
-            restart.expectExitCode(1);
-            expect(restart.standardError).toContain(PHRASES.checkRefused);
-            expect(restart.standardError).toContain("No queue connection named 'nosu]0;spoofedch' is configured.");
+            restart.expectExitCode(2);
+            expect(restart.standardError).toContain(
+                "--connection takes the name of a queue connection from config/queue.ts, and 'nosu\\u{001B}]0;spoofed\\u{0007}ch' must be"
+            );
+            expect(restart.terminalText).not.toContain(PHRASES.checking);
             expect(restart.terminalText).not.toMatch(CONTROL_CHARACTER_PATTERN);
             expectSameSupervisorRunning(app.composedRoot, running);
         }, CASE_TIMEOUT_MS);
@@ -1252,6 +1457,22 @@ describe("ControlCommands", () =>
             expect(restart.standardError).toContain(PHRASES.checkRefused);
             expect(RunningProcesses.isRunning(recordedWorkerPid)).toBe(true);
             expect(instanceFileContentsOf(composedRoot)).toEqual(filesBefore);
+
+            // A status file that cannot be read may still name running
+            // workers, so it counts the same.
+            writeUnreadableStatus(composedRoot, NEVER_ALLOCATED_SUPERVISOR_PID, recordedWorkerPid);
+
+            const unreadableFilesBefore = instanceFileContentsOf(composedRoot);
+            const unreadableRestart = await runCommand(composedRoot, ["queue:restart", "--connection=nosuch"]);
+
+            unreadableRestart.expectExitCode(1);
+            expect(unreadableRestart.standardOutput).toContain(PHRASES.checking);
+            expect(unreadableRestart.standardError).toContain(PHRASES.checkRefused);
+            expect(RunningProcesses.isRunning(recordedWorkerPid)).toBe(true);
+            expect(instanceFileContentsOf(composedRoot)).toEqual(unreadableFilesBefore);
+
+            // The reaper reads the status file too, and would warn of it.
+            rmSync(statusPathOf(composedRoot));
         }, CASE_TIMEOUT_MS);
 
         liveTest("a lock naming a live process, with no status file, counts as workers that may be running, so the check runs and its refusal signals nothing", async () =>

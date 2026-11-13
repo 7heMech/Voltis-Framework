@@ -120,6 +120,18 @@ function maxSecondsRefusalOf(rawValue: string): string
     return refusalOf(recordingParser(), (parser) => parser.maxSeconds(rawValue));
 }
 
+/** The message refusing `--connection=<rawConnection>`, read through a fresh parser over the console's own sanitiser. */
+function connectionRefusalOf(rawConnection: string): string
+{
+    return refusalOf(recordingParser(), (parser) => parser.connectionName(rawConnection));
+}
+
+/** The message refusing an empty `--connection`, or one of whitespace alone. */
+const EMPTY_CONNECTION_REFUSAL: string = "--connection must name a queue connection from config/queue.ts.";
+
+/** The phrase every `--connection` refused for its characters starts with. */
+const CONNECTION_REFUSAL_PREFIX: string = "--connection takes the name of a queue connection from config/queue.ts, and ";
+
 /** What a refused entry's message adds for an empty name. */
 const EMPTY_NAME_DETAIL: string =
     " The name is empty: two commas in a row, or a comma at the start or end of the list, leave an empty name.";
@@ -141,6 +153,16 @@ function refusedCharactersDetail(...namedCharacters: readonly string[]): string
 function entryRefusalMessageFor(shownEntry: string, detail: string = ""): string
 {
     return `${QUEUE_ENTRY_REFUSAL_PREFIX}'${shownEntry}' ${QueueValueDomain.APP_QUEUE_NAME.requirement}${detail}`;
+}
+
+/**
+ * The message refusing a `--connection` for its characters, as the console
+ * shows it: judged by the rule for any queue name, the framework's own
+ * included, since a connection may be called anything a queue can.
+ */
+function connectionRefusalMessageFor(shownName: string, detail: string = ""): string
+{
+    return `${CONNECTION_REFUSAL_PREFIX}'${shownName}' ${QueueValueDomain.QUEUE_NAME.requirement}${detail}`;
 }
 
 describe("QueueWorkerOptionParser", () =>
@@ -447,6 +469,99 @@ describe("QueueWorkerOptionParser", () =>
         test("names that differ only in case are two queues, not a repeat", () =>
         {
             expect(recordingParser().parser.queueSelection("mail,Mail")).toEqual({ kind: "named", queues: ["mail", "Mail"] });
+        });
+    });
+
+    describe("connectionName (--connection)", () =>
+    {
+        test("an absent option is null, so the worker takes the default connection", () =>
+        {
+            expect(recordingParser().parser.connectionName(undefined)).toBeNull();
+        });
+
+        test("a name of any characters a queue name can hold is accepted as it is, the framework's own queue name and an emoji included", () =>
+        {
+            // Whether config/queue.ts declares the name is the worker's to
+            // find once the app boots; the parser judges only its characters.
+            for (const connection of ["database", "reports-2", "voltis", "Caf\u00E9", "\u{1F4E8}queue", "constructor"])
+            {
+                const recording = recordingParser();
+
+                expect(recording.parser.connectionName(connection)).toBe(connection);
+                expect(recording.refusals).toEqual([]);
+            }
+        });
+
+        test("an empty name, or one of whitespace alone, names no connection, so it is refused, never read as the default", () =>
+        {
+            for (const connection of ["", "   ", "\t", "\u00A0", "\u2028", "\uFEFF", " \n "])
+            {
+                expect(connectionRefusalOf(connection)).toBe(EMPTY_CONNECTION_REFUSAL);
+            }
+        });
+
+        // Regression: only an empty name was refused, so a name of
+        // invisible characters alone passed queue:start, which spawned a
+        // supervisor whose every worker then failed as it booted.
+        test("regression: a name of invisible formatting characters alone is refused, each written as an escape and named, since the terminal would show it as nothing", () =>
+        {
+            const message = connectionRefusalOf("\u200B\u2060");
+
+            expect(message).toBe(connectionRefusalMessageFor(
+                "\\u{200B}\\u{2060}",
+                refusedCharactersDetail(
+                    "U+200B, an invisible formatting character, at position 1",
+                    "U+2060, an invisible formatting character, at position 2"
+                )
+            ));
+            expect(message).not.toMatch(/\p{Cf}/u);
+        });
+
+        test("a name holding a control character, a line break or a lone surrogate is refused, the character written as an escape, so none reaches the terminal", () =>
+        {
+            const cases: readonly (readonly [string, string, string])[] = [
+                ["data\x1B[31mbase", "data\\u{001B}[31mbase", "U+001B, a control character, at position 5"],
+                ["data\nbase", "data\\u{000A}base", "U+000A, a control character, at position 5"],
+                ["data\x9Bbase", "data\\u{009B}base", "U+009B, a control character, at position 5"],
+                ["data\uD800", "data\\u{D800}", "U+D800, half of a surrogate pair with no other half, at position 5"],
+            ];
+
+            for (const [connection, shownName, namedCharacter] of cases)
+            {
+                const message = connectionRefusalOf(connection);
+
+                expect(message).toBe(connectionRefusalMessageFor(shownName, refusedCharactersDetail(namedCharacter)));
+                expect(message).not.toMatch(/[\x00-\x1F\x7F-\x9F]/u);
+            }
+        });
+
+        test("whitespace around or inside a name is refused rather than dropped, so a stray space is shown where it stands", () =>
+        {
+            expect(connectionRefusalOf(" database")).toBe(connectionRefusalMessageFor(
+                "\\u{0020}database",
+                refusedCharactersDetail("U+0020, a whitespace character, at position 1")
+            ));
+            expect(connectionRefusalOf("data base")).toBe(connectionRefusalMessageFor(
+                "data\\u{0020}base",
+                refusedCharactersDetail("U+0020, a whitespace character, at position 5")
+            ));
+        });
+
+        test("a comma is refused by the rule, which names commas, with no character listed, since a comma shows as itself", () =>
+        {
+            expect(connectionRefusalOf("database,reports")).toBe(connectionRefusalMessageFor("database,reports"));
+        });
+
+        test("the name, with its escapes, is what is sanitised for the echo", () =>
+        {
+            const recording = recordingParser(markSanitised);
+            const message = refusalOf(recording, (parser) => parser.connectionName("data\x07base"));
+
+            expect(recording.sanitisedTexts).toEqual(["data\\u{0007}base"]);
+            expect(message).toBe(connectionRefusalMessageFor(
+                "[sanitised:data\\u{0007}base]",
+                refusedCharactersDetail("U+0007, a control character, at position 5")
+            ));
         });
     });
 

@@ -90,6 +90,7 @@ const INTERNAL_NAMES = [
     "QueuePidFile",
     "QueueCaptureLog",
     "QueueStatusFile",
+    "QueueInstanceFileGuard",
     "WorkerSlotState",
     // The schedule's machinery; its two builders are exported as types only.
     "ScheduleRegistry",
@@ -102,6 +103,9 @@ const INTERNAL_NAMES = [
     "LeaseKeeperMisuseError",
     "LeaseRenewalUnconfirmedError",
     "LeaseThreadBootRefusedError",
+    // Met only by the queue's control commands, which run outside any
+    // application, so no handler an application declares ever sees it.
+    "QueueInstanceFileError",
 ];
 
 /** The slot's accessor functions, which only the facade, the helper and the gateway read. */

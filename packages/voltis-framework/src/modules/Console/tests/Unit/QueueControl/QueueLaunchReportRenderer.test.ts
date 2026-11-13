@@ -34,7 +34,7 @@ type RendererHarness = {
 
 type StartFailedReport = Extract<QueueLaunchReport, { outcome: "start-failed" }>;
 type ReadinessTimedOutReport = Extract<QueueLaunchReport, { outcome: "readiness-timed-out" }>;
-type StartCheckFailure = Exclude<QueueStartCheckReport, { outcome: "can-start" }>;
+type CannotStartReport = Extract<QueueStartCheckReport, { outcome: "cannot-start" }>;
 
 const CAPTURE_PATH: string = "/srv/app/storage/logs/queue-console.log";
 
@@ -85,9 +85,16 @@ function readinessTimedOutReport(overrides: Partial<ReadinessTimedOutReport> = {
     };
 }
 
-function cannotStartReport(exitCode: number | null, captureTail: string = ""): StartCheckFailure
+/** A check that exited with `exitCode`. */
+function cannotStartReport(exitCode: number, captureTail: string = ""): CannotStartReport
 {
-    return { outcome: "cannot-start", exitCode: exitCode, captureTail: captureTail, capturePath: CAPTURE_PATH };
+    return { outcome: "cannot-start", ending: { kind: "exited", exitCode: exitCode }, captureTail: captureTail, capturePath: CAPTURE_PATH };
+}
+
+/** A check that `signal` ended, so it carries no exit code. */
+function signalledCheckReport(signal: NodeJS.Signals): CannotStartReport
+{
+    return { outcome: "cannot-start", ending: { kind: "signalled", signal: signal }, captureTail: "", capturePath: CAPTURE_PATH };
 }
 
 /** The lines written to a stream, each as the operator reads it. */
@@ -396,16 +403,32 @@ describe("QueueLaunchReportRenderer", () =>
             );
         });
 
-        test("a check ended by a signal, with no exit code, is a check that could not start, with no code invented", () =>
+        // Regression: a check ended by a signal was reported as only "could
+        // not start", hiding that something killed it rather than the app
+        // failing to boot.
+        test.each(["SIGKILL", "SIGTERM"] as const)("regression: a check ended by %s names the signal, with no exit code invented, and exits 1", (signal) =>
         {
             const harness = createRendererHarness();
 
-            harness.renderer.renderStartCheckFailure(cannotStartReport(null));
+            const exitCode = harness.renderer.renderStartCheckFailure(signalledCheckReport(signal));
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(harness.stderr()).toContain(
+                `The new queue workers could not start (the check was ended by ${signal}), so the running workers were ` +
+                "not stopped, and keep taking jobs."
+            );
+            expect(harness.stderr()).not.toContain("exited with code");
+        });
+
+        test("a check whose ending the runtime did not report still says the workers could not start, with nothing invented", () =>
+        {
+            const harness = createRendererHarness();
+
+            harness.renderer.renderStartCheckFailure({ ...signalledCheckReport("SIGKILL"), ending: { kind: "unknown" } });
 
             expect(harness.stderr()).toContain(
                 "The new queue workers could not start, so the running workers were not stopped, and keep taking jobs."
             );
-            expect(harness.stderr()).not.toContain("exited with code");
         });
 
         test("a check that timed out names its wait, says it was stopped, and that the running workers were not", () =>

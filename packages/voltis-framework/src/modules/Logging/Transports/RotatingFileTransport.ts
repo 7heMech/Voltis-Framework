@@ -5,6 +5,7 @@ import { basename, dirname, extname, join as joinPath } from "node:path";
 
 import { Clock, Instant } from "voltis/datetime";
 
+import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
@@ -20,6 +21,7 @@ import type {
     FileIdentity,
     LiveFileObservation,
     ObservedLiveFile,
+    ObservedLiveFileState,
 } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
 
 export type RotatingFileTransportOptions = AbstractTransportOptions & {
@@ -37,6 +39,16 @@ type LiveFileChange = {
     /** The open stream writes to a file no longer at the path. */
     readonly isStreamStale: boolean;
 };
+
+/**
+ * How one attempt at the rotation lock went: taken, held by another
+ * process, or not taken because a stale entry at the lock path was moved
+ * aside but could not be removed, which the attempt has already reported.
+ */
+type RotationLockAttempt =
+    | { readonly outcome: "acquired"; readonly lock: RotationLock }
+    | { readonly outcome: "held-elsewhere" }
+    | { readonly outcome: "stale-entry-not-removed" };
 
 /**
  * File transport that consults a {@link RotationStrategy} on every write to
@@ -66,17 +78,29 @@ type LiveFileChange = {
  *   the live file. So it never goes on writing into an archive past the next
  *   check.
  * - **One rotation across all processes.** A process rotates only holding a
- *   {@link RotationLock} beside the log, and only after checking the file
- *   again under the lock: a file another process has already rotated is
- *   left alone. A process that finds the lock held waits for the holder, up
- *   to {@link ROTATION_ELSEWHERE_WAIT_MS} and once per lock, and then
- *   follows its rotation. So each crossing makes one archive, and the
- *   strategy's `maxFiles` keeps what it says.
- * - **The open time is the file's own.** At the first check, and when
- *   another process has replaced the file, an existing, non-empty file's
- *   modification time stands for when it was opened, unless it lies in the
- *   future, so a restart just after midnight does not carry yesterday's
- *   lines into today's archive.
+ *   {@link RotationLock} beside the log, and only after looking at the file
+ *   again under the lock and asking the strategy again, about the file as
+ *   it is then: its real size, and its open time, read from the file itself
+ *   unless the transport judged that time for this very file or its own
+ *   lines already go to it. So a file another process has already rotated is
+ *   left alone, and so is a fresh file another process has just rotated
+ *   into, which a transport that last saw no file at the path cannot tell
+ *   from one it created itself. A process that finds the lock held waits
+ *   for the holder, up to {@link ROTATION_ELSEWHERE_WAIT_MS} and once per
+ *   lock, then tries the lock again and decides the same way under it,
+ *   which follows the holder's rotation; a lock still held after the wait
+ *   is stuck, and the write goes on into the live file. So each crossing
+ *   makes one archive, and the strategy's `maxFiles` keeps what it says.
+ * - **The open time is the file's own.** At the first check, when another
+ *   process has replaced the file, and under the lock for a file whose open
+ *   time the transport has not judged and has not written to since, an
+ *   existing, non-empty file's modification time stands for when it was
+ *   opened, unless it lies in the future, so a restart just after midnight
+ *   does not carry yesterday's lines into today's archive.
+ * - **A stale entry at the lock path that cannot be removed**, such as a
+ *   directory, is moved aside and reported on stderr, with where it now
+ *   is, and the line is written without rotating. The lock path is free
+ *   again, so the next write that needs a rotation makes it.
  *
  * Writes stay `O_APPEND`, so processes never overwrite each other.
  */
@@ -90,8 +114,9 @@ export class RotatingFileTransport extends AbstractTransport
 
     /**
      * How long a write waits for another process's rotation of the same file
-     * to finish before writing anyway. A rotation is a rename and a prune, so
-     * a lock held longer than this is stuck, and is not waited on again.
+     * to finish before trying the lock again, and writing without rotating
+     * when it is still held. A rotation is a rename and a prune, so a lock
+     * held longer than this is stuck, and is not waited on again.
      */
     public static readonly ROTATION_ELSEWHERE_WAIT_MS: number = 250;
 
@@ -104,6 +129,13 @@ export class RotatingFileTransport extends AbstractTransport
     private liveFile: LiveFileObservation = { state: "unobserved" };
     private lastCheckedLiveFileAtMs: number = 0;
     private bytesAppendedSinceCheck: number = 0;
+
+    /**
+     * The file this transport's last sync write went to, read from the
+     * descriptor it wrote with, as its stream tells it for the async path;
+     * `null` before its first sync write.
+     */
+    private lastSyncWriteFile: FileIdentity | null = null;
 
     /**
      * When the lock this transport last gave up waiting on was taken, so a
@@ -152,7 +184,7 @@ export class RotatingFileTransport extends AbstractTransport
 
         if (decision.shouldRotate)
         {
-            await this.rotate(decision);
+            await this.rotate(record);
         }
 
         await this.fileTransport.appendLine(formattedLine);
@@ -170,10 +202,10 @@ export class RotatingFileTransport extends AbstractTransport
 
         if (decision.shouldRotate)
         {
-            this.rotateSync(decision);
+            this.rotateSync(record);
         }
 
-        this.fileTransport.appendLineSync(formattedLine);
+        this.lastSyncWriteFile = this.fileTransport.appendLineSync(formattedLine);
         this.bytesAppendedSinceCheck += Buffer.byteLength(`${formattedLine}\n`, "utf8");
     }
 
@@ -210,23 +242,118 @@ export class RotatingFileTransport extends AbstractTransport
             || performance.now() - this.lastCheckedLiveFileAtMs >= RotatingFileTransport.LIVE_FILE_CHECK_INTERVAL_MS;
     }
 
-    private rotationContext(): RotationContext
+    private observedLiveFile(): ObservedLiveFileState
     {
         if (this.liveFile.state === "unobserved")
         {
             throw new Error("A rotating file transport decides only after it has checked its live file.");
         }
 
+        return this.liveFile;
+    }
+
+    private rotationContext(): RotationContext
+    {
+        const liveFile = this.observedLiveFile();
+
         return {
             absolutePath: this.absolutePath,
-            bytesWrittenSinceOpen: (this.liveFile.file?.sizeBytes ?? 0) + this.bytesAppendedSinceCheck,
-            openTimestamp: this.liveFile.openTimestamp,
+            bytesWrittenSinceOpen: (liveFile.file?.sizeBytes ?? 0) + this.bytesAppendedSinceCheck,
+            openTimestamp: liveFile.openTimestamp,
             currentTimestamp: Clock.now(),
         };
     }
 
-    /** True when another process changed the live file since the last check. */
-    private async checkLiveFile(): Promise<boolean>
+    /**
+     * Asks the strategy about the live file as the look just made found it,
+     * with {@link judgedContext}, and keeps the answer when no rotation is
+     * due, so the next writes judge the file the same way rather than take
+     * the lock again for it. A write whose decision was to rotate comes
+     * through here before it goes on, whether it takes the lock or not, so
+     * the transport never writes into a file found at the path by an open
+     * time taken before that file was there: its own lines in the file would
+     * then make that open time count as the file's.
+     */
+    private decideOnLiveFile(record: LogRecord, streamFile: FileIdentity | null): RotationDecision
+    {
+        const judgedContext = this.judgedContext(streamFile);
+        const decision = this.rotationStrategy.decide(record, judgedContext);
+
+        if (decision.shouldRotate === false)
+        {
+            this.adoptJudgedContext(judgedContext);
+        }
+
+        return decision;
+    }
+
+    /**
+     * What the strategy decides by again after the look that follows any
+     * rotation another process made: the live file as it is now, not as
+     * this transport last knew it.
+     *
+     * The size is the file's real size, never this transport's own count,
+     * which can hold bytes that went to a file since rotated away: counting
+     * those is what would rotate a fresh file another process has just
+     * rotated into.
+     *
+     * The open time is the transport's own when it was judged for this very
+     * file, or when the transport's own lines already go to the file, as
+     * `streamFile`, the file its stream had open, or the file its last sync
+     * write went to shows: it wrote them there only after deciding, by that
+     * same open time, that the file needed no rotation. Otherwise the open
+     * time is read from the file, by {@link openTimestampOf}, since the file
+     * may be one another process has just rotated into.
+     */
+    private judgedContext(streamFile: FileIdentity | null): RotationContext
+    {
+        const context = this.rotationContext();
+        const file = this.observedLiveFile().file;
+
+        if (file === null)
+        {
+            return context;
+        }
+
+        return {
+            ...context,
+            bytesWrittenSinceOpen: file.sizeBytes,
+            openTimestamp: this.isOpenTimestampJudgedFor(file, streamFile) ? context.openTimestamp : this.openTimestampOf(file),
+        };
+    }
+
+    private isOpenTimestampJudgedFor(file: ObservedLiveFile, streamFile: FileIdentity | null): boolean
+    {
+        const isThisFile = (knownFile: FileIdentity | null): boolean =>
+            knownFile !== null && RotatingFileTransport.isSameFile(knownFile, file.identity);
+
+        return isThisFile(streamFile)
+            || isThisFile(this.lastSyncWriteFile)
+            || isThisFile(this.observedLiveFile().openTimestampBelongsTo);
+    }
+
+    /** Keeps the open time the strategy was told, as judged for the file at the path. */
+    private adoptJudgedContext(judgedContext: RotationContext): void
+    {
+        const liveFile = this.observedLiveFile();
+
+        if (liveFile.file === null)
+        {
+            return;
+        }
+
+        this.liveFile = {
+            ...liveFile,
+            openTimestamp: judgedContext.openTimestamp,
+            openTimestampBelongsTo: liveFile.file.identity,
+        };
+    }
+
+    /**
+     * Looks at the live file again and follows any change another process
+     * made to it since the last look.
+     */
+    private async checkLiveFile(): Promise<void>
     {
         let observedFile: ObservedLiveFile | null;
 
@@ -254,12 +381,10 @@ export class RotatingFileTransport extends AbstractTransport
         }
 
         this.adopt(observedFile, change);
-
-        return change.wasReplaced || change.isStreamStale;
     }
 
     /** The sync twin of {@link checkLiveFile}, for the `fatal()` path. */
-    private checkLiveFileSync(): boolean
+    private checkLiveFileSync(): void
     {
         let observedFile: ObservedLiveFile | null;
 
@@ -285,14 +410,15 @@ export class RotatingFileTransport extends AbstractTransport
         }
 
         this.adopt(observedFile, change);
-
-        return change.wasReplaced || change.isStreamStale;
     }
 
     /**
-     * A file the transport has only just created by writing to it is no
-     * change: only a file replaced at the path, or a stream left writing to a
-     * file moved away, is.
+     * A file found where the transport last saw none is no change, since it
+     * may be one the transport has only just created by writing to it: only
+     * a file replaced at the path, or a stream left writing to a file moved
+     * away, is. The decision under the rotation lock reads such a file's
+     * open time from the file itself, since it may instead be one another
+     * process has rotated into.
      */
     private changeOf(observedFile: ObservedLiveFile | null): LiveFileChange
     {
@@ -311,18 +437,25 @@ export class RotatingFileTransport extends AbstractTransport
 
     private adopt(observedFile: ObservedLiveFile | null, change: LiveFileChange): void
     {
+        const previous = this.liveFile;
         const keepsOpenTimestamp = change.isFirstCheck === false
             && change.wasReplaced === false
-            && change.isStreamStale === false
-            && this.liveFile.state === "observed";
+            && change.isStreamStale === false;
 
-        this.liveFile = {
-            state: "observed",
-            file: observedFile,
-            openTimestamp: keepsOpenTimestamp && this.liveFile.state === "observed"
-                ? this.liveFile.openTimestamp
-                : this.openTimestampOf(observedFile),
-        };
+        if (keepsOpenTimestamp && previous.state === "observed")
+        {
+            this.liveFile = { ...previous, file: observedFile };
+        }
+        else
+        {
+            this.liveFile = {
+                state: "observed",
+                file: observedFile,
+                openTimestamp: this.openTimestampOf(observedFile),
+                openTimestampBelongsTo: observedFile?.identity ?? null,
+            };
+        }
+
         this.lastCheckedLiveFileAtMs = performance.now();
         this.bytesAppendedSinceCheck = 0;
     }
@@ -345,34 +478,60 @@ export class RotatingFileTransport extends AbstractTransport
         return observedFile.modifiedAt.toEpochMilliseconds() <= now.toEpochMilliseconds() ? observedFile.modifiedAt : now;
     }
 
-    private async rotate(decision: RotationDecision): Promise<void>
+    /**
+     * Rotates the live file for the write of `record`, which the strategy
+     * decided needs it, once this transport holds the rotation lock and the
+     * strategy, asked again about the live file as it is then, still says so.
+     */
+    private async rotate(record: LogRecord): Promise<void>
     {
-        const lock = RotationLock.tryAcquire(this.rotationLockPath, RotatingFileTransport.STALE_ROTATION_LOCK_AGE_MS);
+        let lockAttempt = this.attemptRotationLock();
 
-        // Another process is rotating the same file: wait for it, then follow
-        // what it did, rather than write on into the file it is archiving.
-        if (lock === null)
+        // Another process is rotating the same file: wait for it, then take
+        // the lock and decide again, which follows what it did, rather than
+        // write on into the file it is archiving.
+        if (lockAttempt.outcome === "held-elsewhere")
         {
             await this.waitForRotationElsewhere();
+            lockAttempt = this.attemptRotationLock();
+        }
+
+        // Still held after the wait, the holder being stuck, or not taken
+        // at all: this write follows what the look can see and goes on into
+        // the live file without rotating.
+        if (lockAttempt.outcome !== "acquired")
+        {
             await this.checkLiveFile();
+            this.decideOnLiveFile(record, this.fileTransport.openStreamIdentity());
 
             return;
         }
 
         try
         {
-            // Another process rotated first: this file is not the one the
-            // decision was about.
-            if (await this.checkLiveFile())
+            // Closing flushes the stream first, so this transport's own lines
+            // are on disk, in the file they were written for, before the
+            // look reads the live file's real size, and the file holds
+            // everything written to it before it is archived. The next write
+            // opens a stream again, whether or not the file is rotated.
+            const streamFile = this.fileTransport.openStreamIdentity();
+
+            await this.fileTransport.closeWriterForRotation();
+            await this.checkLiveFile();
+
+            const decision = this.decideOnLiveFile(record, streamFile);
+
+            // Another process rotated first, or the file at the path is a
+            // fresh one: the look has followed it, and it is written into.
+            if (decision.shouldRotate === false)
             {
                 return;
             }
 
-            // Closing flushes the stream, so the file holds everything written
-            // to it before it is archived.
-            await this.fileTransport.closeWriterForRotation();
-
-            if (decision.archivePath !== null)
+            // Only a file the look found is archived: one that appears at the
+            // path after the look is another process's, created just after
+            // its own rotation.
+            if (decision.archivePath !== null && this.observedLiveFile().file !== null)
             {
                 await this.archiveLiveFile(decision.archivePath);
             }
@@ -382,7 +541,34 @@ export class RotatingFileTransport extends AbstractTransport
         }
         finally
         {
-            lock.release();
+            lockAttempt.lock.release();
+        }
+    }
+
+    /**
+     * Tries the rotation lock once. A stale entry at the lock path that was
+     * moved aside but could not be removed, such as a directory, is reported
+     * on stderr, and the write goes on without rotating; the entry is no
+     * longer at the lock path, so the next attempt can take the lock.
+     */
+    private attemptRotationLock(): RotationLockAttempt
+    {
+        try
+        {
+            const lock = RotationLock.tryAcquire(this.rotationLockPath, RotatingFileTransport.STALE_ROTATION_LOCK_AGE_MS);
+
+            return lock === null ? { outcome: "held-elsewhere" } : { outcome: "acquired", lock: lock };
+        }
+        catch (lockFailure)
+        {
+            if (lockFailure instanceof RotationLockSetAsideError === false)
+            {
+                throw lockFailure;
+            }
+
+            RotatingFileTransport.reportStaleLockEntryNotRemoved(lockFailure);
+
+            return { outcome: "stale-entry-not-removed" };
         }
     }
 
@@ -404,28 +590,44 @@ export class RotatingFileTransport extends AbstractTransport
         }
     }
 
-    private rotateSync(decision: RotationDecision): void
+    /** The sync twin of {@link rotate}, for the `fatal()` path. */
+    private rotateSync(record: LogRecord): void
     {
-        const lock = RotationLock.tryAcquire(this.rotationLockPath, RotatingFileTransport.STALE_ROTATION_LOCK_AGE_MS);
+        let lockAttempt = this.attemptRotationLock();
 
-        if (lock === null)
+        if (lockAttempt.outcome === "held-elsewhere")
         {
             this.waitForRotationElsewhereSync();
+            lockAttempt = this.attemptRotationLock();
+        }
+
+        if (lockAttempt.outcome !== "acquired")
+        {
             this.checkLiveFileSync();
+            this.decideOnLiveFile(record, this.fileTransport.openStreamIdentity());
 
             return;
         }
 
         try
         {
-            if (this.checkLiveFileSync())
+            // The sync path cannot wait for the stream to flush, so lines
+            // still buffered in it are not in the real size the strategy is
+            // told; the look closes a stream left writing to a file another
+            // process rotated away, so one still open writes to the live
+            // file, or has not told which file it opened yet.
+            this.checkLiveFileSync();
+
+            const decision = this.decideOnLiveFile(record, this.fileTransport.openStreamIdentity());
+
+            if (decision.shouldRotate === false)
             {
                 return;
             }
 
             this.fileTransport.closeWriterForRotationSync();
 
-            if (decision.archivePath !== null)
+            if (decision.archivePath !== null && this.observedLiveFile().file !== null)
             {
                 this.archiveLiveFileSync(decision.archivePath);
             }
@@ -434,7 +636,7 @@ export class RotatingFileTransport extends AbstractTransport
         }
         finally
         {
-            lock.release();
+            lockAttempt.lock.release();
         }
 
         // afterRotation is async (pruning); for the sync escape hatch we must
@@ -490,15 +692,15 @@ export class RotatingFileTransport extends AbstractTransport
     /** No file is at the path now, and the next write opens one, today. */
     private startFreshLiveFile(): void
     {
-        this.liveFile = { state: "observed", file: null, openTimestamp: Clock.now() };
+        this.liveFile = { state: "observed", file: null, openTimestamp: Clock.now(), openTimestampBelongsTo: null };
         this.lastCheckedLiveFileAtMs = performance.now();
         this.bytesAppendedSinceCheck = 0;
     }
 
     /**
-     * No live file yet, or one removed meanwhile, leaves nothing to archive.
-     * The rename is tried rather than checked first, since a stream that has
-     * not opened its file yet creates it only as it flushes.
+     * A live file removed since the look, by an external `logrotate` say,
+     * leaves nothing to archive, so a rename that finds no file is no
+     * failure.
      */
     private async archiveLiveFile(archivePath: string): Promise<void>
     {
@@ -550,6 +752,23 @@ export class RotatingFileTransport extends AbstractTransport
             "[Voltis][Logging] Pruning the log archives after a rotation failed, so archives beyond the configured limit " +
             "stay on disk until a later rotation prunes them. The log line that caused the rotation was still written.",
             afterRotationError
+        );
+    }
+
+    /**
+     * Writes to stderr that a rotation was skipped because the stale entry at
+     * the rotation lock path could not be removed once moved aside: the
+     * logger cannot log its own failure through itself. The error names the
+     * path the entry was moved to.
+     */
+    private static reportStaleLockEntryNotRemoved(setAsideError: RotationLockSetAsideError): void
+    {
+        console.error(
+            "[Voltis][Logging] Rotating the log file was skipped: the stale entry at the rotation lock path was moved aside " +
+            "so the lock could be taken, but could not be removed, so it stays where the error below says until it is removed " +
+            "by hand. The log line that would have caused the rotation was still written, to the live file, and the next " +
+            "write that needs a rotation makes it.",
+            setAsideError
         );
     }
 

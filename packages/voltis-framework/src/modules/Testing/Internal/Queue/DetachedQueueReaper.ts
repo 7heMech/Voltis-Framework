@@ -99,7 +99,15 @@ export class DetachedQueueReaper
         });
         DetachedQueueReaper.attempt(applicationRoot, "kill the workers the status file records", DetachedQueueReaper.LEFT_RUNNING, () =>
         {
-            const workerPids = (statusFile.read()?.workers ?? []).flatMap((worker) => worker.pid === null ? [] : [worker.pid]);
+            const statusReading = statusFile.read();
+
+            if (statusReading.outcome === "unreadable")
+            {
+                throw new Error(`the status file cannot be read: ${statusReading.reason}`);
+            }
+
+            const recordedWorkers = statusReading.outcome === "read" ? statusReading.snapshot.workers : [];
+            const workerPids = recordedWorkers.flatMap((worker) => worker.pid === null ? [] : [worker.pid]);
 
             for (const workerPid of workerPids)
             {

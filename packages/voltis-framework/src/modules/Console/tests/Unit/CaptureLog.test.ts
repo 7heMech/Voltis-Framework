@@ -165,6 +165,20 @@ describe("CaptureLog — failures other than a missing file fail loud", () =>
 
         expect(thrownBy(() => captureLog.tailFrom(0)).code).toBe("EISDIR");
     });
+
+    // Regression: the size read off a directory's own entry (64 bytes on
+    // macOS, 4096 on many Linux filesystems) was taken for earlier output
+    // to skip.
+    test("regression: sizeNow on a directory at the path is 0, never the size of the directory's own entry, since it holds no output", () =>
+    {
+        const captureLog = captureLogAt("queue-console.log");
+
+        mkdirSync(captureLog.path);
+        writeFileSync(joinPath(captureLog.path, "inside.txt"), "x".repeat(10_000), "utf-8");
+
+        expect(statSync(captureLog.path).size).toBeGreaterThan(0);
+        expect(captureLog.sizeNow()).toBe(0);
+    });
 });
 
 describe("CaptureLog.tailFrom — an offset that lands inside a multi-byte character", () =>

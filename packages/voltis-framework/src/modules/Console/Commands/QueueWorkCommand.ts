@@ -84,7 +84,7 @@ export class QueueWorkCommand extends Command
             (text) => this.io.sanitise(text)
         );
         const queues = await application.container.resolve(QueueManager);
-        const connectionName = input.option("connection") ?? queues.defaultConnection().connectionName;
+        const connectionName = options.connectionName(input.option("connection")) ?? queues.defaultConnection().connectionName;
         const maxSeconds = options.maxSeconds(input.option("max-seconds"));
         const worker = await queues.createWorker({
             connectionName: connectionName,

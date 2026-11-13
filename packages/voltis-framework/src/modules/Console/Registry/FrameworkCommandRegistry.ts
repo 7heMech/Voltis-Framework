@@ -18,6 +18,7 @@ import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStart
 import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStatusCommand";
 import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
 import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
+import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
 import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
@@ -250,6 +251,20 @@ export class FrameworkCommandRegistry
         const entry = this.find(commandName);
 
         return entry !== null && entry.tier === FrameworkCommandTier.Bootless ? entry : null;
+    }
+
+    /**
+     * Whether a command line names a bootless framework command, read as
+     * the console reads it: the global flags taken out first, wherever
+     * they are, then the first word left. `bun voltis` and an entry
+     * file's `runFromCommandLine()` both decide through this, so a
+     * command runs bootless through either or through neither.
+     */
+    public isBootlessInvocation(argumentVector: readonly string[]): boolean
+    {
+        const commandName = new GlobalFlagExtractor().extract(argumentVector).remainingArgv[0];
+
+        return commandName !== undefined && this.findBootless(commandName) !== null;
     }
 
     public listEntries(): readonly FrameworkCommandEntry[]

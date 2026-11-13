@@ -1,12 +1,6 @@
+import { QueueNameCharacterEscaper } from "@voltis/modules/Queue/Internal/QueueNameCharacterEscaper";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
-
-/** A character a queue name cannot hold, where it stands, and what kind of character it is. */
-type RefusedQueueNameCharacter = {
-    readonly codePoint: number;
-    readonly position: number;
-    readonly kind: string;
-};
 
 /**
  * The rules for the options a queue worker is started with, shared by
@@ -15,11 +9,12 @@ type RefusedQueueNameCharacter = {
  * and `queue:start` refuses it before it spawns anything. A refusal goes
  * through the command's own `refuse`, which fails it as invalid input.
  *
- * A refused queue name is shown with every character a name cannot hold
- * written as an escape (`\u{200B}`), and each is named by its code point,
- * its kind and its position in the name, counted in characters from 1,
- * since a terminal shows an invisible formatting character as nothing at
- * all, and strips a control character from the echo.
+ * A refused queue or connection name is shown with every character a
+ * name cannot hold written as an escape (`\u{200B}`), and each is named
+ * by its code point, its kind and its position in the name, counted in
+ * characters from 1, since a terminal shows an invisible formatting
+ * character as nothing at all, and strips a control character from the
+ * echo.
  */
 export class QueueWorkerOptionParser
 {
@@ -27,6 +22,10 @@ export class QueueWorkerOptionParser
 
     /** How many of a refused name's characters its message names; the rest are counted. */
     public static readonly NAMED_CHARACTERS_LIMIT: number = 5;
+
+    /** What a refused `--queue` entry's message adds when the entry is empty. */
+    private static readonly EMPTY_QUEUE_NAME_DETAIL: string =
+        " The name is empty: two commas in a row, or a comma at the start or end of the list, leave an empty name.";
 
     public constructor(
         private readonly refuse: (message: string) => never,
@@ -52,11 +51,14 @@ export class QueueWorkerOptionParser
         {
             if (QueueValueDomain.APP_QUEUE_NAME.accepts(queueName) === false)
             {
-                const shownName = this.sanitise(QueueWorkerOptionParser.escaped(queueName));
+                const shownName = this.sanitise(QueueNameCharacterEscaper.escape(queueName));
+                const detail = queueName === ""
+                    ? QueueWorkerOptionParser.EMPTY_QUEUE_NAME_DETAIL
+                    : QueueWorkerOptionParser.describeRefusedCharacters(queueName);
 
                 this.refuse(
                     `--queue takes queue names separated by commas, and '${shownName}' ` +
-                    `${QueueValueDomain.APP_QUEUE_NAME.requirement}${QueueWorkerOptionParser.describeRefusedName(queueName)}`
+                    `${QueueValueDomain.APP_QUEUE_NAME.requirement}${detail}`
                 );
             }
         }
@@ -72,91 +74,47 @@ export class QueueWorkerOptionParser
     }
 
     /**
-     * The characters of `queueName` a queue name cannot hold, in order:
-     * whitespace, control characters, invisible formatting characters
-     * (`\p{Cf}`) and lone surrogates. Counted by character, so an emoji
-     * is one position.
+     * `null` when the option is absent, so the worker takes the default
+     * connection; otherwise the name as given, judged by the characters a
+     * queue name can hold, since a connection name travels on the command
+     * line and in terminal output as a queue name does. Whether
+     * `config/queue.ts` declares it is found only once the app boots, in the
+     * worker. An empty name, or one of whitespace alone, names no
+     * connection at all.
      */
-    private static refusedCharactersOf(queueName: string): readonly RefusedQueueNameCharacter[]
+    public connectionName(rawConnection: string | undefined): string | null
     {
-        const refusedCharacters: RefusedQueueNameCharacter[] = [];
-        let position = 0;
-
-        for (const character of queueName)
+        if (rawConnection === undefined)
         {
-            position += 1;
-
-            const kind = QueueWorkerOptionParser.refusedKindOf(character);
-
-            if (kind !== null)
-            {
-                refusedCharacters.push({ codePoint: character.codePointAt(0) ?? 0, position: position, kind: kind });
-            }
+            return null;
         }
 
-        return refusedCharacters;
-    }
-
-    private static refusedKindOf(character: string): string | null
-    {
-        if (character.isWellFormed() === false)
+        if (rawConnection.trim() === "")
         {
-            return "half of a surrogate pair with no other half";
+            this.refuse("--connection must name a queue connection from config/queue.ts.");
         }
 
-        if (/\p{Cc}/u.test(character))
+        if (QueueValueDomain.QUEUE_NAME.accepts(rawConnection) === false)
         {
-            return "a control character";
+            const shownName = this.sanitise(QueueNameCharacterEscaper.escape(rawConnection));
+
+            this.refuse(
+                `--connection takes the name of a queue connection from config/queue.ts, and '${shownName}' ` +
+                `${QueueValueDomain.QUEUE_NAME.requirement}${QueueWorkerOptionParser.describeRefusedCharacters(rawConnection)}`
+            );
         }
 
-        if (/\p{Cf}/u.test(character))
-        {
-            return "an invisible formatting character";
-        }
-
-        if (/\s/u.test(character))
-        {
-            return "a whitespace character";
-        }
-
-        return null;
-    }
-
-    /** `queueName` with every character a name cannot hold written as `\u{XXXX}`, so the terminal shows each one. */
-    private static escaped(queueName: string): string
-    {
-        let shown = "";
-
-        for (const character of queueName)
-        {
-            shown += QueueWorkerOptionParser.refusedKindOf(character) === null
-                ? character
-                : `\\u{${QueueWorkerOptionParser.hexOf(character.codePointAt(0) ?? 0)}}`;
-        }
-
-        return shown;
-    }
-
-    private static hexOf(codePoint: number): string
-    {
-        return codePoint.toString(16).toUpperCase().padStart(4, "0");
+        return rawConnection;
     }
 
     /**
-     * What is wrong with a refused name, beyond the rule: that it is
-     * empty, or which characters it cannot hold, and where. Nothing for a
-     * name refused for being the framework's own queue, which the rule
-     * names.
+     * Which characters a refused name cannot hold, and where, or nothing
+     * when it holds none of them: a name refused for a comma, or for being
+     * the framework's own queue, which the rule names.
      */
-    private static describeRefusedName(queueName: string): string
+    private static describeRefusedCharacters(name: string): string
     {
-        if (queueName === "")
-        {
-            return " The name is empty: two commas in a row, or a comma at the start or end of the list, leave an " +
-                "empty name.";
-        }
-
-        const refusedCharacters = QueueWorkerOptionParser.refusedCharactersOf(queueName);
+        const refusedCharacters = QueueNameCharacterEscaper.refusedCharactersOf(name);
 
         if (refusedCharacters.length === 0)
         {
@@ -164,7 +122,7 @@ export class QueueWorkerOptionParser
         }
 
         const namedCharacters = refusedCharacters.slice(0, QueueWorkerOptionParser.NAMED_CHARACTERS_LIMIT).map(
-            (refused) => `U+${QueueWorkerOptionParser.hexOf(refused.codePoint)}, ${refused.kind}, at position ${refused.position}`
+            (refused) => `U+${QueueNameCharacterEscaper.hexOf(refused.codePoint)}, ${refused.kind}, at position ${refused.position}`
         );
         const unnamedCount = refusedCharacters.length - namedCharacters.length;
         const listed = unnamedCount > 0

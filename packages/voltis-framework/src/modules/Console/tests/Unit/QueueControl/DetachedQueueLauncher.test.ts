@@ -15,10 +15,12 @@ import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryR
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
 import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueInstanceFileError } from "@voltis/modules/Queue/Errors/QueueInstanceFileError";
 import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
 import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
 import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
 import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
 import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -82,9 +84,9 @@ class ObservedQueueStatusFile extends QueueStatusFile
 
     private readonly readWaiters: { readonly readCount: number; readonly resolve: () => void }[] = [];
 
-    public override read(): QueueStatusSnapshot | null
+    public override read(): QueueStatusFileReading
     {
-        const snapshot = super.read();
+        const statusReading = super.read();
 
         this.readCount += 1;
 
@@ -94,7 +96,7 @@ class ObservedQueueStatusFile extends QueueStatusFile
             waiter.resolve();
         }
 
-        return snapshot;
+        return statusReading;
     }
 
     /** Settles at the next read of the file, by anyone. */
@@ -354,16 +356,38 @@ describe("DetachedQueueLauncher", () =>
             expect(harness.signaller.alivenessCheckedPids).toEqual([]);
         });
 
-        test("a directory where the lock should be fails the start loud before anything is spawned, never read as no lock", async () =>
+        test.each([
+            ["the lock", "lock", (harness: LauncherHarness): string => harness.pidFile.path],
+            ["the status file", "status-file", (harness: LauncherHarness): string => harness.statusFile.path],
+        ])("regression: a directory where %s should be fails the start with QueueInstanceFileError naming the path, before anything is spawned or the capture log is opened", async (_, file, pathOf) =>
+        {
+            // A directory at the status file's path was found only by the
+            // supervisor's first write, after the spawn, and by the wait for
+            // readiness, with a bare EISDIR that named no path.
+            const harness = createHarness();
+
+            mkdirSync(pathOf(harness), { recursive: true });
+
+            const failure = await FailureCapture.rejection(async () => await launch(harness), QueueInstanceFileError);
+
+            expect([failure.file, failure.path, failure.problem]).toEqual([file, pathOf(harness), { problem: "not-a-file", found: "a directory" }]);
+            expect(harness.spawner.spawnAttemptCount).toBe(0);
+            expect(existsSync(harness.captureLog.path)).toBe(false);
+        });
+
+        test("a status file that cannot be read as a snapshot does not stop the start, since the supervisor writes a new one", async () =>
         {
             const harness = createHarness();
 
-            mkdirSync(harness.pidFile.path, { recursive: true });
+            mkdirSync(dirnamePath(harness.statusFile.path), { recursive: true });
+            writeFileSync(harness.statusFile.path, "{ half a snapshot", "utf-8");
 
-            const failure = await FailureCapture.rejection(async () => await launch(harness), Error);
+            const pendingReport = launch(harness, { readinessTimeoutMs: 5_000 });
 
-            expect((failure as NodeJS.ErrnoException).code).toBe("EISDIR");
-            expect(harness.spawner.spawnAttemptCount).toBe(0);
+            await harness.statusFile.nextRead();
+            harness.statusFile.write(ourSnapshotOf([workerIn(1, WorkerSlotState.Running)]));
+
+            expect(expectOutcome(await pendingReport, "started").pid).toBe(SUPERVISOR_PID);
         });
     });
 
@@ -558,7 +582,7 @@ describe("DetachedQueueLauncher", () =>
             expect(harness.spawner.latest.killSignalsReceived).toEqual(["SIGTERM"]);
             expect(harness.signaller.terminatedPids).toEqual([]);
             expect(harness.pidFile.read()).toBe(FOREIGN_SUPERVISOR_PID);
-            expect(harness.statusFile.read()).toEqual(foreignSnapshot);
+            expect(harness.statusFile.read()).toEqual({ outcome: "read", snapshot: foreignSnapshot });
         });
 
         test("a start waits up to a minute for its workers by default, since each one boots the app and opens its lease thread's connection", () =>
@@ -667,7 +691,7 @@ describe("DetachedQueueLauncher", () =>
             expect(report.survivingWorkerPids).toEqual([FIRST_WORKER_PID]);
             expect(harness.signaller.terminatedPids).toEqual([FIRST_WORKER_PID]);
             expect(harness.signaller.killedPids).toEqual([]);
-            expect(harness.statusFile.read()?.workers[0]?.pid).toBe(FIRST_WORKER_PID);
+            expect(harness.statusFile.read()).toMatchObject({ outcome: "read", snapshot: { workers: [{ pid: FIRST_WORKER_PID }] } });
             expect(harness.pidFile.read()).toBe(SUPERVISOR_PID);
             expect(renderedText).toContain(`could not be stopped: pid ${FIRST_WORKER_PID}.`);
             expect(renderedText).toContain(`ps -p ${FIRST_WORKER_PID}`);
@@ -768,7 +792,7 @@ describe("DetachedQueueLauncher", () =>
             expect(report.survivingWorkerPids).toEqual([]);
             expect(harness.signaller.terminatedPids).toEqual([]);
             expect(harness.pidFile.read()).toBe(FOREIGN_SUPERVISOR_PID);
-            expect(harness.statusFile.read()?.pid).toBe(FOREIGN_SUPERVISOR_PID);
+            expect(harness.statusFile.read()).toMatchObject({ outcome: "read", snapshot: { pid: FOREIGN_SUPERVISOR_PID } });
         });
     });
 
@@ -776,19 +800,19 @@ describe("DetachedQueueLauncher", () =>
     {
         // Regression: the error was passed on with the supervisor still
         // running, so a failed start left workers taking jobs.
-        test("regression: a directory at the status file's path stops the supervisor through its handle before the error is passed on", async () =>
+        test("regression: a directory made at the status file's path after the spawn stops the supervisor through its handle before the error is passed on", async () =>
         {
             const harness = createHarness();
-
-            mkdirSync(harness.statusFile.path, { recursive: true });
-
             const pendingReport = launch(harness);
 
+            // The path is judged once before the spawn, finding nothing, so it
+            // turns into a directory only after.
+            mkdirSync(harness.statusFile.path, { recursive: true });
             exitOnFirstSignal(harness.spawner.latest);
 
-            const failure = await FailureCapture.rejection(async () => await pendingReport, Error);
+            const failure = await FailureCapture.rejection(async () => await pendingReport, QueueInstanceFileError);
 
-            expect((failure as NodeJS.ErrnoException).code).toBe("EISDIR");
+            expect(failure.path).toBe(harness.statusFile.path);
             expect(harness.spawner.latest.killSignalsReceived).toEqual(["SIGTERM"]);
             expect(harness.signaller.terminatedPids).toEqual([]);
         });
@@ -803,9 +827,9 @@ describe("DetachedQueueLauncher", () =>
             mkdirSync(harness.pidFile.path, { recursive: true });
             exitOnFirstSignal(harness.spawner.latest);
 
-            const failure = await FailureCapture.rejection(async () => await pendingReport, Error);
+            const failure = await FailureCapture.rejection(async () => await pendingReport, QueueInstanceFileError);
 
-            expect((failure as NodeJS.ErrnoException).code).toBe("EISDIR");
+            expect([failure.file, failure.path]).toEqual(["lock", harness.pidFile.path]);
             expect(harness.spawner.latest.killSignalsReceived).toEqual(["SIGTERM"]);
         });
     });
@@ -862,7 +886,7 @@ describe("DetachedQueueLauncher", () =>
             expect(report.stoppedEverything).toBe(false);
             expect(report.readyWorkers).toBe(0);
             expect(harness.pidFile.read()).toBe(SUPERVISOR_PID);
-            expect(harness.statusFile.read()?.pid).toBe(SUPERVISOR_PID);
+            expect(harness.statusFile.read()).toMatchObject({ outcome: "read", snapshot: { pid: SUPERVISOR_PID } });
         });
 
         test("a supervisor that stops but leaves a worker running that cannot be stopped is not confirmed stopped, and its files are kept", async () =>

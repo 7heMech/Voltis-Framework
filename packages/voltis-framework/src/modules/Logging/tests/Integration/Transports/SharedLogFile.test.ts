@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,11 +7,17 @@ import type { Mock } from "bun:test";
 
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
+import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
 import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { RotationLock } from "@voltis/modules/Logging/Transports/Rotation/RotationLock";
-import type { RotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import type {
+    RotationContext,
+    RotationDecision,
+    RotationStrategy,
+} from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
 import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 import { SharedLogControl } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogControl";
 import { SharedLogLine } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogLine";
@@ -39,6 +45,7 @@ const SHARED_LOG_WRITER_ROOT = fileURLToPath(new URL("../../fixtures/shared-log-
 const DAY_ONE_EVENING = Instant.fromIso("2026-03-01T22:00:00.000Z");
 const DAY_ONE_LATE = Instant.fromIso("2026-03-01T23:00:00.000Z");
 const DAY_TWO_JUST_AFTER_MIDNIGHT = Instant.fromIso("2026-03-02T00:00:01.000Z");
+const DAY_THREE_JUST_AFTER_MIDNIGHT = Instant.fromIso("2026-03-03T00:00:01.000Z");
 
 /**
  * A path a transport writes on: the async one most records take, or the sync
@@ -97,6 +104,18 @@ function messagesIn(path: string): readonly string[]
 function filesIn(directory: string): readonly string[]
 {
     return readdirSync(directory).sort();
+}
+
+/** The archives in `directory`, sorted: every file but the live file and the rotation lock's. */
+function archivesIn(directory: string): readonly string[]
+{
+    return filesIn(directory).filter((fileName) => fileName !== "app.log" && fileName.startsWith("app.log.rotating") === false);
+}
+
+/** How many bytes the file at `path` holds. */
+function byteSizeOf(path: string): number
+{
+    return statSync(path).size;
 }
 
 /**
@@ -197,6 +216,57 @@ class PollingSleeps
             const step = this.stepAtFirstSleep;
 
             this.stepAtFirstSleep = null;
+            step();
+        }
+    }
+}
+
+/**
+ * Decides as the strategy it wraps does, and runs a step at a chosen
+ * decision, counted from when the step is armed. The transport asks its
+ * strategy once for a write and again under the rotation lock, after its
+ * look at the live file, so a step at that second decision stands in for
+ * another process acting between the look and the rename.
+ */
+class StrategyWithStepAtDecision implements RotationStrategy
+{
+    private decisionsUntilStep: number = 0;
+    private stepAtDecision: (() => void) | null = null;
+
+    public constructor(private readonly decidingStrategy: RotationStrategy) {}
+
+    public runAtDecision(decisionNumber: number, step: () => void): void
+    {
+        this.decisionsUntilStep = decisionNumber;
+        this.stepAtDecision = step;
+    }
+
+    public decide(record: LogRecord, context: RotationContext): RotationDecision
+    {
+        this.runStepIfDue();
+
+        return this.decidingStrategy.decide(record, context);
+    }
+
+    public afterRotation(context: RotationContext): Promise<void>
+    {
+        return this.decidingStrategy.afterRotation(context);
+    }
+
+    private runStepIfDue(): void
+    {
+        if (this.stepAtDecision === null)
+        {
+            return;
+        }
+
+        this.decisionsUntilStep -= 1;
+
+        if (this.decisionsUntilStep === 0)
+        {
+            const step = this.stepAtDecision;
+
+            this.stepAtDecision = null;
             step();
         }
     }
@@ -377,6 +447,184 @@ describe("RotatingFileTransport sharing one log file", () => {
             });
         });
 
+        describe("a transport whose last look found no file at the path", () => {
+            // Such a transport cannot tell, from its own looks, a file it
+            // created by writing from a fresh one another process has just
+            // rotated into: both are a file found where none was. So under
+            // the lock it asks the strategy about the file as it is on disk,
+            // its real size and, unless its own lines go to it, its own
+            // modification time, and never by bytes it counted into a file
+            // since rotated away, or by an open time it took before the file
+            // was there.
+
+            test.each(["sync", "async"] as const)("regression: after another process's size rotation, it follows on the %s path rather than rotating the fresh file left behind, which would make an archive below maxBytes", async (followerPath) => {
+                // The follower's first look finds no file, and its first
+                // line goes on the sync path, so it has no stream on the file
+                // the rotator archives: only its count holds the bytes it
+                // wrote there. With its next two lines that count, about
+                // 4.9 KB, crosses maxBytes; the fresh file, about 2.5 KB with
+                // those lines, does not.
+                const follower = openTransport(new SizeRotationStrategy({ maxBytes: 4096, maxFiles: 0 }));
+                const rotator = openTransport(new SizeRotationStrategy({ maxBytes: 4096, maxFiles: 0 }));
+                const longLine = (label: string): string => `${label} ${"x".repeat(2400)}`;
+
+                await writeLine(follower, "sync", longLine("follower one"));
+                await writeLine(rotator, "sync", longLine("rotator one"));
+                await writeLine(rotator, "sync", "rotator two");
+
+                expect(archivesIn(temporaryDirectory)).toHaveLength(1);
+
+                await writeLine(follower, followerPath, longLine("follower two"));
+                await writeLine(follower, followerPath, "follower three");
+                await follower.close();
+                await rotator.close();
+
+                const archives = archivesIn(temporaryDirectory);
+                const archivePath = joinPath(temporaryDirectory, archives[0] ?? "");
+
+                expect(archives).toHaveLength(1);
+                expect(byteSizeOf(archivePath)).toBeGreaterThanOrEqual(4096);
+                expect(messagesIn(archivePath)).toEqual([longLine("follower one"), longLine("rotator one")]);
+                expect(messagesIn(livePath)).toEqual(["rotator two", longLine("follower two"), "follower three"]);
+            });
+
+            test.each(["sync", "async"] as const)("regression: after rotating at one midnight on the sync path and writing nothing for a day, it follows another process's rotation at the next midnight on the %s path, rather than archiving the fresh file left behind as a second archive of the day before", async (dayThreePath) => {
+                // The quiet transport's first look finds no file, and its own
+                // rotation on the second day leaves it having seen none: at
+                // the third midnight its last look found no file, and it has
+                // written only on the sync path, so no stream tells it which
+                // file it writes to.
+                Clock.freeze(DAY_ONE_LATE);
+
+                const quiet = openTransport(new DailyRotationStrategy({ maxFiles: 0 }));
+                const busy = openTransport(new DailyRotationStrategy({ maxFiles: 0 }));
+
+                await writeLine(quiet, "sync", "quiet day one");
+                await writeLine(busy, "sync", "busy day one");
+
+                Clock.freeze(DAY_TWO_JUST_AFTER_MIDNIGHT);
+
+                await writeLine(quiet, "sync", "quiet day two");
+                await writeLine(busy, "sync", "busy day two");
+
+                Clock.freeze(DAY_THREE_JUST_AFTER_MIDNIGHT);
+
+                await writeLine(busy, "sync", "busy day three");
+                await writeLine(quiet, dayThreePath, "quiet day three");
+                await quiet.close();
+                await busy.close();
+
+                expect(filesIn(temporaryDirectory)).toEqual(["app-2026-03-01.log", "app-2026-03-02.log", "app.log"]);
+                expect(messagesIn(joinPath(temporaryDirectory, "app-2026-03-01.log"))).toEqual(["quiet day one", "busy day one"]);
+                expect(messagesIn(joinPath(temporaryDirectory, "app-2026-03-02.log"))).toEqual(["quiet day two", "busy day two"]);
+                expect(messagesIn(livePath)).toEqual(["busy day three", "quiet day three"]);
+            });
+
+            describe("a file another process wrote, found where the transport's own last line did not go", () => {
+                // The transport writes its line of the first day, and another
+                // process then renames that file away, as logrotate would,
+                // and writes a file of its own at the path. Nothing the
+                // transport knows is about that file, so its modification
+                // time is all that says which day it holds.
+
+                /**
+                 * The transport's own line of the first day, the other
+                 * process's file at the path, last written at `modifiedAt`,
+                 * then the transport's first line of the second day, on
+                 * `writePath`. Hands back the transport, still open.
+                 */
+                async function writeAcrossMidnightAfterAnotherProcessesFile(writePath: WritePath, modifiedAt: Instant): Promise<RotatingFileTransport>
+                {
+                    Clock.freeze(DAY_ONE_EVENING);
+
+                    const transport = openTransport(new DailyRotationStrategy({ maxFiles: 0 }));
+
+                    await writeLine(transport, "sync", "own line of day one");
+                    renameSync(livePath, joinPath(temporaryDirectory, "app.log.1"));
+                    writeEarlierLiveFile(livePath, "another process's line", modifiedAt);
+                    Clock.freeze(DAY_TWO_JUST_AFTER_MIDNIGHT);
+
+                    await writeLine(transport, writePath, "first line of day two");
+
+                    return transport;
+                }
+
+                test.each(["sync", "async"] as const)("one last written the day before is rotated under the lock on the %s path, into an archive named for the day it holds", async (writePath) => {
+                    const transport = await writeAcrossMidnightAfterAnotherProcessesFile(writePath, DAY_ONE_LATE);
+
+                    await transport.close();
+
+                    expect(filesIn(temporaryDirectory)).toEqual(["app-2026-03-01.log", "app.log", "app.log.1"]);
+                    expect(messagesIn(joinPath(temporaryDirectory, "app-2026-03-01.log"))).toEqual(["another process's line"]);
+                    expect(messagesIn(livePath)).toEqual(["first line of day two"]);
+                });
+
+                test.each(["sync", "async"] as const)("one already written today is written into on the %s path, since its own time says another process opened it today", async (writePath) => {
+                    // The transport took its open time on the first day, so
+                    // by its own knowledge the file is due a rotation.
+                    const transport = await writeAcrossMidnightAfterAnotherProcessesFile(writePath, DAY_TWO_JUST_AFTER_MIDNIGHT.minus({ milliseconds: 500 }));
+
+                    await transport.close();
+
+                    expect(filesIn(temporaryDirectory)).toEqual(["app.log", "app.log.1"]);
+                    expect(messagesIn(livePath)).toEqual(["another process's line", "first line of day two"]);
+                });
+
+                test.each(["sync", "async"] as const)("having judged one already written today under the lock on the %s path, the transport keeps the open time it read, so its next line of the day takes no lock", async (writePath) => {
+                    // Kept, the open time it took on the first day would have
+                    // every later line of the day take the lock to be told
+                    // again that the file needs no rotation.
+                    const tryAcquireSpy = spyOn(RotationLock, "tryAcquire");
+
+                    try
+                    {
+                        const transport = await writeAcrossMidnightAfterAnotherProcessesFile(writePath, DAY_TWO_JUST_AFTER_MIDNIGHT.minus({ milliseconds: 500 }));
+
+                        expect(tryAcquireSpy).toHaveBeenCalledTimes(1);
+
+                        await writeLine(transport, writePath, "second line of day two");
+                        await transport.close();
+
+                        expect(tryAcquireSpy).toHaveBeenCalledTimes(1);
+                        expect(messagesIn(livePath)).toEqual(["another process's line", "first line of day two", "second line of day two"]);
+                    }
+                    finally
+                    {
+                        tryAcquireSpy.mockRestore();
+                    }
+                });
+            });
+
+            test.each(["sync", "async"] as const)("a file that appears at the path after its look under the lock, another process's just created, is never archived on the %s path", async (writePath) => {
+                // The look finds no file, since another process has just
+                // rotated it away, and that process creates the next one
+                // before this transport renames. Renaming whatever is at the
+                // path then would make the other process's fresh file a
+                // second archive of the day before.
+                Clock.freeze(DAY_ONE_LATE);
+
+                const strategy = new StrategyWithStepAtDecision(new DailyRotationStrategy({ maxFiles: 0 }));
+                const transport = openTransport(strategy);
+
+                await writeLine(transport, "sync", "own line of day one");
+                renameSync(livePath, joinPath(temporaryDirectory, "app-2026-03-01.log"));
+                Clock.freeze(DAY_TWO_JUST_AFTER_MIDNIGHT);
+
+                // The first decision is the write's own; the second is under
+                // the lock, after the look.
+                strategy.runAtDecision(2, function() {
+                    writeEarlierLiveFile(livePath, "another process's line of day two", DAY_TWO_JUST_AFTER_MIDNIGHT);
+                });
+
+                await writeLine(transport, writePath, "first line of day two");
+                await transport.close();
+
+                expect(filesIn(temporaryDirectory)).toEqual(["app-2026-03-01.log", "app.log"]);
+                expect(messagesIn(joinPath(temporaryDirectory, "app-2026-03-01.log"))).toEqual(["own line of day one"]);
+                expect(messagesIn(livePath)).toEqual(["another process's line of day two", "first line of day two"]);
+            });
+        });
+
         describe("following another process's rotation", () => {
             test("a transport rotates by size on the bytes every process wrote, which it reads from the file at its next look, a second on", async () => {
                 // Each transport's own count undercounts a shared file. The
@@ -541,6 +789,39 @@ describe("RotatingFileTransport sharing one log file", () => {
                 expect(pollingSleeps.requestedSleepsMs).toHaveLength(1);
             });
 
+            test.each(["async", "sync"] as const)("a holder that releases the lock without rotating leaves the waiter on the %s path to take the lock and decide for itself, so its first line of the new day goes to a new live file", async (writePath) => {
+                // A holder decides again under the lock by what it knows of
+                // the file, and may find no rotation due; this transport has
+                // known the file since the day before, and rotates it.
+                writeEarlierLiveFile(livePath, "from yesterday", DAY_ONE_EVENING);
+                Clock.freeze(DAY_ONE_LATE);
+
+                const transport = openTransport(new DailyRotationStrategy({ maxFiles: 0 }));
+
+                await writeLine(transport, "sync", "late yesterday");
+
+                Clock.freeze(DAY_TWO_JUST_AFTER_MIDNIGHT);
+                steadyTime.install();
+                pollingSleeps.install();
+
+                const holdersLock = RotationLock.tryAcquire(lockPath, 30_000);
+                const archivePath = joinPath(temporaryDirectory, "app-2026-03-01.log");
+
+                expect(holdersLock).not.toBeNull();
+
+                pollingSleeps.runAtFirstSleep(function() {
+                    holdersLock?.release();
+                });
+
+                await writeLine(transport, writePath, "first line today");
+                await transport.close();
+
+                expect(filesIn(temporaryDirectory)).toEqual(["app-2026-03-01.log", "app.log"]);
+                expect(messagesIn(archivePath)).toEqual(["from yesterday", "late yesterday"]);
+                expect(messagesIn(livePath)).toEqual(["first line today"]);
+                expect(pollingSleeps.requestedSleepsMs).toHaveLength(1);
+            });
+
             test.each(["async", "sync"] as const)("a stuck lock is waited on once, for 250 ms, on the %s path, and the transport then writes on into the live file", async (writePath) => {
                 // A rotation is a rename and a prune, so a lock held past the
                 // wait is stuck, and waiting on it at every write would slow
@@ -573,6 +854,48 @@ describe("RotatingFileTransport sharing one log file", () => {
                 expect(messagesIn(livePath)).toEqual(["from yesterday", "first line today", "second line today"]);
                 expect(FileStamps.identityOf(lockPath)).toBe(identityOfStuckLock);
                 expect(readFileSync(lockPath, "utf8")).toBe("4242\n");
+            });
+
+            test.each(["async", "sync"] as const)("regression: a transport that writes on past a stuck lock on the %s path first judges the file it writes into, so a fresh file another process rotated into is not archived later as the day before's", async (writePath) => {
+                // The transport's last look found no file, so its open time
+                // is the first day's, taken before the file now at the path
+                // was there. Written into on that open time, the file would
+                // be its own by its lines, and rotated as the first day's by
+                // the transport's next write, once the lock was free.
+                Clock.freeze(DAY_ONE_LATE);
+
+                const transport = openTransport(new DailyRotationStrategy({ maxFiles: 0 }));
+
+                await writeLine(transport, "sync", "own line of day one");
+                renameSync(livePath, joinPath(temporaryDirectory, "app-2026-03-01.log"));
+                writeEarlierLiveFile(livePath, "another process's line of day two", DAY_TWO_JUST_AFTER_MIDNIGHT.minus({ milliseconds: 500 }));
+                writeFileSync(lockPath, "4242\n", "utf8");
+                FileStamps.setModifiedAt(lockPath, DAY_TWO_JUST_AFTER_MIDNIGHT.minus({ seconds: 1 }));
+                Clock.freeze(DAY_TWO_JUST_AFTER_MIDNIGHT);
+                steadyTime.install();
+                pollingSleeps.install();
+
+                await writeLine(transport, writePath, "first line of day two");
+
+                // It waited on the lock, which stayed held.
+                expect(pollingSleeps.requestedSleepsMs.length).toBeGreaterThan(0);
+
+                // Real sleeps again, so the wait for the line on disk waits.
+                pollingSleeps.restore();
+                steadyTime.restore();
+
+                await waitForMessagesOnDisk(livePath, ["first line of day two"]);
+
+                expect(filesIn(temporaryDirectory)).toEqual(["app-2026-03-01.log", "app.log", "app.log.rotating"]);
+
+                unlinkSync(lockPath);
+
+                await writeLine(transport, writePath, "second line of day two");
+                await transport.close();
+
+                expect(filesIn(temporaryDirectory)).toEqual(["app-2026-03-01.log", "app.log"]);
+                expect(messagesIn(joinPath(temporaryDirectory, "app-2026-03-01.log"))).toEqual(["own line of day one"]);
+                expect(messagesIn(livePath)).toEqual(["another process's line of day two", "first line of day two", "second line of day two"]);
             });
 
             test("a different stuck lock, told apart by when it was taken, is waited on again, for 250 ms of the transport's steady time", async () => {
@@ -653,6 +976,55 @@ describe("RotatingFileTransport sharing one log file", () => {
 
                 // It waited for the holder, as it waits for any live one.
                 expect(pollingSleeps.requestedSleepsMs.length).toBeGreaterThan(0);
+            });
+
+            test.each(["async", "sync"] as const)("regression: a stale directory at the lock path costs the line its rotation on the %s path, not the line itself: it is written to the live file, stderr says where the directory was moved, and the next write rotates", async (writePath) => {
+                // A directory can be moved aside like a stale lock file, but
+                // not removed: that failure escaped the write, which lost its
+                // line, and left the directory renamed beside the log with
+                // nothing to say why.
+                writeEarlierLiveFile(livePath, "from yesterday", DAY_ONE_EVENING);
+                mkdirSync(lockPath);
+                FileStamps.setModifiedAt(lockPath, Instant.fromIso("2026-03-02T00:00:00.000Z"));
+                Clock.freeze(Instant.fromIso("2026-03-02T00:00:30.001Z"));
+
+                const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {});
+                const transport = openTransport(new DailyRotationStrategy({ maxFiles: 0 }));
+
+                try
+                {
+                    await writeLine(transport, writePath, "first line today");
+                    await waitForMessagesOnDisk(livePath, ["first line today"]);
+
+                    const setAsideNames = filesIn(temporaryDirectory).filter((fileName) => fileName.startsWith("app.log.rotating.stale-"));
+                    const setAsidePath = joinPath(temporaryDirectory, setAsideNames[0] ?? "");
+                    const reportedError: unknown = consoleErrorSpy.mock.calls[0]?.[1];
+
+                    expect(setAsideNames).toHaveLength(1);
+                    expect(statSync(setAsidePath).isDirectory()).toBe(true);
+                    expect(existsSync(lockPath)).toBe(false);
+                    expect(filesIn(temporaryDirectory)).toEqual(["app.log", setAsideNames[0]]);
+                    expect(messagesIn(livePath)).toEqual(["from yesterday", "first line today"]);
+                    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                    expect(String(consoleErrorSpy.mock.calls[0]?.[0])).toContain("Rotating the log file was skipped");
+                    expect(String(consoleErrorSpy.mock.calls[0]?.[0])).toContain("The log line that would have caused the rotation was still written");
+                    expect(reportedError).toBeInstanceOf(RotationLockSetAsideError);
+                    expect((reportedError as RotationLockSetAsideError).setAsidePath).toBe(setAsidePath);
+
+                    // The lock path is free, so the next write takes the lock
+                    // and makes the rotation the first one could not.
+                    await writeLine(transport, writePath, "second line today");
+                    await transport.close();
+
+                    expect(filesIn(temporaryDirectory)).toEqual(["app-2026-03-01.log", "app.log", setAsideNames[0]]);
+                    expect(messagesIn(joinPath(temporaryDirectory, "app-2026-03-01.log"))).toEqual(["from yesterday", "first line today"]);
+                    expect(messagesIn(livePath)).toEqual(["second line today"]);
+                    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                }
+                finally
+                {
+                    consoleErrorSpy.mockRestore();
+                }
             });
         });
 
@@ -898,13 +1270,24 @@ describe("RotatingFileTransport sharing one log file", () => {
             expect(foundMessages).toEqual(expectedMessages.sort());
         }
 
-        slowTest("size rotation across four processes rotates the shared file again and again, and tears, merges, duplicates and loses no line", async () => {
-            const runningWriters = await startWriters(4, ["--strategy=size", "--max-bytes=16384", "--max-files=0", "--lines=300", "--sync-every=25", "--padding=100"]);
+        slowTest.each([
+            { paths: "both paths", syncEvery: 25 },
+            { paths: "the sync path alone", syncEvery: 1 },
+        ])("size rotation across four processes writing on $paths rotates the shared file again and again, makes no archive below maxBytes, and tears, merges, duplicates and loses no line", async ({ syncEvery }) => {
+            // An archive below maxBytes is a second rotation of one
+            // crossing: a process that rotated a fresh file another had
+            // just rotated into, on bytes it counted into the archive.
+            const runningWriters = await startWriters(4, ["--strategy=size", "--max-bytes=16384", "--max-files=0", "--lines=300", `--sync-every=${syncEvery}`, "--padding=100"]);
             const writtenLineCounts = await linesWrittenBy(runningWriters);
             const fileLines = linesByFile();
+            const archiveSizes = archivesIn(logDirectory).map((archiveName) => ({
+                archiveName: archiveName,
+                isAtLeastMaxBytes: byteSizeOf(joinPath(logDirectory, archiveName)) >= 16384,
+            }));
 
             expectEveryLineOnceAndWhole(fileLines, writtenLineCounts, 100);
-            expect([...fileLines.keys()].filter((fileName) => fileName !== "app.log").length).toBeGreaterThanOrEqual(5);
+            expect(archiveSizes.length).toBeGreaterThanOrEqual(5);
+            expect(archiveSizes).toEqual(archiveSizes.map((archiveSize) => ({ archiveName: archiveSize.archiveName, isAtLeastMaxBytes: true })));
         }, 30_000);
 
         slowTest("size rotation across four processes keeps exactly maxFiles archives", async () => {
@@ -939,14 +1322,19 @@ describe("RotatingFileTransport sharing one log file", () => {
             expectEveryLineOnceAndWhole(fileLines, writtenLineCounts, 40);
         }, 30_000);
 
-        slowTest("daily rotation across four processes over several midnights keeps maxFiles archives, one per day, each holding only its day", async () => {
+        slowTest.each([
+            { paths: "both paths", syncEvery: 10 },
+            { paths: "the sync path alone", syncEvery: 1 },
+        ])("daily rotation across four processes writing on $paths over several midnights keeps maxFiles archives, one per day, each holding only its day", async ({ syncEvery }) => {
             // Each writer writes its lines of a day, then waits for the next,
             // so all four meet each midnight together with their first line
-            // of the new day.
+            // of the new day. On the sync path alone no writer has a stream
+            // to tell it which file it writes, so after a midnight another
+            // writer rotated, only the file it finds says that.
             writeFileSync(joinPath(logDirectory, "app.log"), "", "utf8");
             SharedLogControl.write(controlPath, { now: "2026-03-01T00:00:01.000Z", stop: false });
 
-            const runningWriters = await startWriters(4, ["--strategy=daily", "--max-files=2", `--control=${controlPath}`, "--per-day=25", "--pause-after-day=true", "--sync-every=10", "--padding=40"]);
+            const runningWriters = await startWriters(4, ["--strategy=daily", "--max-files=2", `--control=${controlPath}`, "--per-day=25", "--pause-after-day=true", `--sync-every=${syncEvery}`, "--padding=40"]);
 
             for (const [day, nextDay] of [["2026-03-01", "2026-03-02"], ["2026-03-02", "2026-03-03"], ["2026-03-03", "2026-03-04"], ["2026-03-04", "2026-03-05"]] as const)
             {

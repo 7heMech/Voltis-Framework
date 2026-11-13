@@ -10,6 +10,7 @@ import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
 import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
 import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
 import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
 import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
 import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
@@ -28,6 +29,13 @@ import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignall
  * - **exited uncleanly** — the lock names a dead supervisor: it was
  *   killed or crashed, so its workers stopped themselves, or are still
  *   stopping. Each one still alive is named; exit 1.
+ *
+ * A status file it cannot read is never taken for a missing one: the
+ * command names its path and why it cannot be read. With no usable lock,
+ * a status file naming a running process is reported as a supervisor that
+ * may be running without its lock, never as workers that are not running.
+ * Something other than a file at either path fails the command with
+ * `QueueInstanceFileError`, naming the path.
  *
  * Every value read from the status file is sanitised at the echo.
  */
@@ -50,26 +58,50 @@ export class QueueStatusCommand extends DetachedControlCommand
         const pidFile = new QueuePidFile(this.context.basePath);
         const statusFile = new QueueStatusFile(this.context.basePath);
         const supervisorPid = pidFile.read();
+        const statusReading = statusFile.read();
 
         if (supervisorPid === null)
         {
-            return this.renderStoppedCleanly(pidFile, statusFile);
+            return this.renderWithoutLock(pidFile, statusFile, statusReading);
         }
 
-        const recordedSnapshot = statusFile.read();
-        const snapshot = recordedSnapshot !== null && recordedSnapshot.pid === supervisorPid ? recordedSnapshot : null;
+        const snapshot = statusReading.outcome === "read" && statusReading.snapshot.pid === supervisorPid
+            ? statusReading.snapshot
+            : null;
 
         if (this.signaller.isAlive(supervisorPid) === false)
         {
-            return this.renderUncleanExit(supervisorPid, snapshot);
+            return this.renderUncleanExit(supervisorPid, statusFile, statusReading, snapshot);
         }
 
-        return this.renderRunning(supervisorPid, snapshot);
+        return this.renderRunning(supervisorPid, statusFile, statusReading, snapshot);
     }
 
-    private renderStoppedCleanly(pidFile: QueuePidFile, statusFile: QueueStatusFile): number
+    /**
+     * No usable lock. A status file naming a running process may be a
+     * supervisor whose lock was removed by hand, so it is reported as one,
+     * with whether its heartbeat vouches for the pid; otherwise the workers
+     * are not running, and a status file that cannot be read is named.
+     */
+    private renderWithoutLock(pidFile: QueuePidFile, statusFile: QueueStatusFile, statusReading: QueueStatusFileReading): number
     {
+        if (statusReading.outcome === "read" && this.signaller.isAlive(statusReading.snapshot.pid))
+        {
+            return this.renderSupervisorWithoutLock(statusReading.snapshot);
+        }
+
         this.io.comment("Queue workers are not running.");
+
+        if (statusReading.outcome === "unreadable")
+        {
+            this.io.warn(
+                `The status file at '${this.io.sanitise(statusFile.path)}' cannot be read: ` +
+                `${this.io.sanitise(statusReading.reason)}.`
+            );
+            this.renderUnreadableStatusFileAdvice();
+
+            return Command.FAILURE;
+        }
 
         // A malformed lock or an orphaned status file is leftover state
         // worth pointing at — but removing it is stop's job.
@@ -81,13 +113,75 @@ export class QueueStatusCommand extends DetachedControlCommand
         return Command.FAILURE;
     }
 
-    private renderUncleanExit(supervisorPid: number, snapshot: QueueStatusSnapshot | null): number
+    private renderSupervisorWithoutLock(snapshot: QueueStatusSnapshot): number
+    {
+        const pid = snapshot.pid;
+
+        if (InstanceHeartbeat.isFresh(snapshot.heartbeatAt, DetachedQueueStopper.HEARTBEAT_FRESHNESS_WINDOW_MS))
+        {
+            this.io.warn(
+                `The queue supervisor lock is missing or does not name a pid, but the status file names pid ${pid}, ` +
+                "which is running and wrote its heartbeat recently: the supervisor is running without its lock."
+            );
+            this.io.commandHint("bun voltis queue:stop", { lead: "Stop it, and remove its files, with" });
+
+            return Command.FAILURE;
+        }
+
+        this.io.warn(
+            `The queue supervisor lock is missing or does not name a pid, and the status file names pid ${pid}, which ` +
+            `is running, but its heartbeat is too old to show that pid ${pid} is still the supervisor: the pid may now ` +
+            "belong to an unrelated process."
+        );
+        this.io.commandHint(`ps -p ${pid}`, { lead: "Check what the pid is with" });
+
+        return Command.FAILURE;
+    }
+
+    /** `queue:stop` keeps a status file it cannot read, so removing it is left to the operator. */
+    private renderUnreadableStatusFileAdvice(): void
+    {
+        this.io.comment(
+            "Remove the status file once no queue worker started from this app is still running: 'queue:stop' keeps " +
+            "a status file it cannot read."
+        );
+    }
+
+    /**
+     * Why there are no worker details for the supervisor the lock names:
+     * no status file, one that cannot be read, or one another supervisor
+     * wrote.
+     */
+    private describeMissingDetails(statusFile: QueueStatusFile, statusReading: QueueStatusFileReading): string
+    {
+        switch (statusReading.outcome)
+        {
+            case "missing":
+                return "the status file is missing";
+            case "unreadable":
+                return `the status file at '${this.io.sanitise(statusFile.path)}' cannot be read: ${this.io.sanitise(statusReading.reason)}`;
+            case "read":
+                return `the status file names another supervisor, pid ${statusReading.snapshot.pid}`;
+        }
+    }
+
+    private renderUncleanExit(
+        supervisorPid: number,
+        statusFile: QueueStatusFile,
+        statusReading: QueueStatusFileReading,
+        snapshot: QueueStatusSnapshot | null
+    ): number
     {
         this.io.warn(`Queue workers are not supervised — the supervisor lock names pid ${supervisorPid}, which is dead.`);
         this.io.comment(
             "A supervisor that stops removes its instance files, so the last one was killed or crashed. Its " +
             "workers stop themselves once their supervisor has gone."
         );
+
+        if (snapshot === null && statusReading.outcome !== "missing")
+        {
+            this.io.warn(`Worker details are unavailable — ${this.describeMissingDetails(statusFile, statusReading)}.`);
+        }
 
         if (snapshot !== null)
         {
@@ -104,21 +198,32 @@ export class QueueStatusCommand extends DetachedControlCommand
             }
         }
 
-        this.io.comment(`Console capture: ${new QueueCaptureLog(this.context.basePath).path}`);
+        this.io.comment(`Console capture: ${this.io.sanitise(new QueueCaptureLog(this.context.basePath).path)}`);
         this.io.newline();
-        this.io.commandHint("bun voltis queue:stop", { lead: "Stop any worker still running and clean up with" });
+
+        if (statusReading.outcome === "unreadable")
+        {
+            this.renderUnreadableStatusFileAdvice();
+        }
+        else
+        {
+            this.io.commandHint("bun voltis queue:stop", { lead: "Stop any worker still running and clean up with" });
+        }
 
         return Command.FAILURE;
     }
 
-    private renderRunning(supervisorPid: number, snapshot: QueueStatusSnapshot | null): number
+    private renderRunning(
+        supervisorPid: number,
+        statusFile: QueueStatusFile,
+        statusReading: QueueStatusFileReading,
+        snapshot: QueueStatusSnapshot | null
+    ): number
     {
         if (snapshot === null)
         {
             this.io.success(`Queue workers are supervised — supervisor pid ${supervisorPid}.`);
-            this.io.warn(
-                "Worker details are unavailable — the status file is missing or does not match the running supervisor."
-            );
+            this.io.warn(`Worker details are unavailable — ${this.describeMissingDetails(statusFile, statusReading)}.`);
 
             return Command.SUCCESS;
         }
@@ -140,7 +245,7 @@ export class QueueStatusCommand extends DetachedControlCommand
             statusLines.push({ label: `Worker ${worker.slot}`, value: this.describeWorker(worker) });
         }
 
-        statusLines.push({ label: "Capture", value: new QueueCaptureLog(this.context.basePath).path });
+        statusLines.push({ label: "Capture", value: this.io.sanitise(new QueueCaptureLog(this.context.basePath).path) });
 
         this.io.newline();
         this.io.box("Voltis Queue", statusLines);

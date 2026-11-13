@@ -16,7 +16,6 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
 import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
-import { QueueStartCommand } from "@voltis/modules/Console/Commands/QueueStartCommand";
 import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
 import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
@@ -703,6 +702,15 @@ export class Application
      *     signal handlers own teardown and process exit), so the
      *     `process.exit` wrapping this only ever fires for one-shot
      *     commands.
+     *   - A framework command on the bootless tier (such as `queue:stop`,
+     *     `server:status`, `key:generate`, `build`, or
+     *     `queue:start --supervise`, which runs the queue supervisor)
+     *     dispatches on the bootless console kernel before anything boots,
+     *     as `bun voltis` dispatches it, so it works when the app's config
+     *     or code would fail to boot. Nothing has booted, so nothing is
+     *     shut down after it, and a failure in it meets only the
+     *     framework's default exception handler, never the handlers the
+     *     app's console kernel declares.
      *   - A boot failure returns `ExitCode.Failure` with nothing to
      *     tear down. `boot()` renders the fatal banner via
      *     `FatalBootErrorReporter` for failures inside its lifecycle
@@ -741,13 +749,17 @@ export class Application
             return await LeaseThread.serve();
         }
 
-        // `queue:start` spawns the queue supervisor from this entry, so a
-        // deploy that has only the bundle can run it. It runs without
-        // booting: it needs neither the config nor the env, and each worker
-        // it starts boots the app itself.
-        if (QueueStartCommand.isSupervisorInvocation(argumentVector))
+        // The framework's bootless commands run without booting, found by
+        // name as `bun voltis` finds them, so `queue:stop` and `server:stop`
+        // can stop processes whose app no longer boots, and the supervisor
+        // `queue:start` spawns from this entry runs from a deploy that has
+        // only the bundle: it needs neither the config nor the env, and
+        // each worker it starts boots the app itself.
+        const frameworkCommandRegistry = FrameworkCommandRegistry.standard();
+
+        if (frameworkCommandRegistry.isBootlessInvocation(argumentVector))
         {
-            return await this.runOnBootlessKernel(argumentVector);
+            return await this.runOnBootlessKernel(argumentVector, frameworkCommandRegistry);
         }
 
         const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ["serve"];
@@ -816,11 +828,14 @@ export class Application
      * container and nothing booted, as `bin/voltis` dispatches a bootless
      * command.
      */
-    private async runOnBootlessKernel(argumentVector: readonly string[]): Promise<number>
+    private async runOnBootlessKernel(
+        argumentVector: readonly string[],
+        frameworkCommandRegistry: FrameworkCommandRegistry
+    ): Promise<number>
     {
         return await new ConsoleKernel({
             basePath: this.basePath,
-            frameworkCommandRegistry: FrameworkCommandRegistry.standard(),
+            frameworkCommandRegistry: frameworkCommandRegistry,
             consoleConfig: defaultConsoleConfig,
         }).handle(argumentVector);
     }

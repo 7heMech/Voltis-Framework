@@ -117,6 +117,40 @@ describe("PidFile at any path", () =>
     });
 });
 
+describe("PidFile.write refuses anything that is not a process id", () =>
+{
+    // Regression: write() recorded any number it was given, so a lock could
+    // name 0 or -1, which `kill $(cat file)` reads as a process group.
+    test.each([
+        ["0, which kill reads as the caller's own process group", 0],
+        ["-1, which kill reads as every process the caller may signal", -1],
+        ["a negative pid, which kill reads as a process group", -4242],
+        ["-0", -0],
+        ["a fraction", 1.5],
+        ["NaN", Number.NaN],
+        ["Infinity", Number.POSITIVE_INFINITY],
+        ["2^53, past the safe integers", 2 ** 53],
+    ])("regression: %s is refused with a RangeError naming it, and no file is written", (_, pid) =>
+    {
+        const pidFile = pidFileAt("framework", "lock.pid");
+
+        expect(() => pidFile.write(pid)).toThrow(RangeError);
+        expect(() => pidFile.write(pid)).toThrow(`A pid file records a process id, a whole number from 1 to 9007199254740991, got ${pid}.`);
+        expect(existsSync(dirname(pidFile.path))).toBe(false);
+    });
+
+    test("1 and the largest safe integer, the edges of the domain, are written", () =>
+    {
+        const pidFile = pidFileAt("lock.pid");
+
+        pidFile.write(1);
+        expect(pidFile.read()).toBe(1);
+
+        pidFile.write(Number.MAX_SAFE_INTEGER);
+        expect(pidFile.read()).toBe(Number.MAX_SAFE_INTEGER);
+    });
+});
+
 describe("PidFile.write and PidFile.remove are idempotent", () =>
 {
     test("writing the same pid twice leaves the file byte-identical, so a repeated write never appends a second line", () =>
@@ -217,7 +251,8 @@ describe("PidFile.read — contents no real pid file holds each read as null", (
         ["fullwidth digits", FULLWIDTH_FORTY_TWO],
         ["a lone surrogate between two digits", `4${LONE_HIGH_SURROGATE}2`],
         ["an emoji after the digits", "4242\u{1F642}"],
-        ["bytes that are not valid UTF-8, decoded to replacement characters", Buffer.from([0x34, 0xFF, 0x32])],
+        ["bytes that are not valid UTF-8, which the fatal decoder refuses", Buffer.from([0x34, 0xFF, 0x32])],
+        ["a pid cut short by a two-byte character's first byte", Buffer.from([0x34, 0x32, 0xC3])],
     ];
 
     for (const [description, contents] of implausibleContents)

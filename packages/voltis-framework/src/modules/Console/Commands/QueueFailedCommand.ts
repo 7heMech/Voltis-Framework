@@ -22,6 +22,9 @@ export class QueueFailedCommand extends QueueHistoryCommand
     /** The most of an error message one row shows. */
     private static readonly ERROR_PREVIEW_LENGTH: number = 120;
 
+    /** A run of line breaks and tabs, which a row shows as one space, so the words either side stay apart. */
+    private static readonly LINE_LAYOUT_RUN_PATTERN: RegExp = /[\r\n\t]+/gu;
+
     public static readonly signature = defineSignature("queue:failed")
         .option("connection", {
             description: "The queue connection to read, from config/queue.ts (default: the default connection)",
@@ -76,8 +79,14 @@ export class QueueFailedCommand extends QueueHistoryCommand
     private rowOf(failedJob: FailedJobRow): readonly string[]
     {
         const outcome = failedJob.failureKind === JobFailureKind.OutcomeUnknown ? "unknown" : "failed";
-        // Cut by code point, so the cut never splits a character in two.
-        const errorCharacters = Array.from(`${failedJob.errorClass}: ${failedJob.errorMessage}`);
+        // A row is one line, so each run of line breaks and tabs in the error
+        // is shown as one space, before the sanitising below removes the
+        // other control characters; removing them outright would join
+        // `first\nsecond` into `firstsecond`. Cut by code point, so the cut
+        // never splits a character in two.
+        const errorText = `${failedJob.errorClass}: ${failedJob.errorMessage}`
+            .replace(QueueFailedCommand.LINE_LAYOUT_RUN_PATTERN, " ");
+        const errorCharacters = Array.from(errorText);
         const errorPreview = errorCharacters.length > QueueFailedCommand.ERROR_PREVIEW_LENGTH
             ? `${errorCharacters.slice(0, QueueFailedCommand.ERROR_PREVIEW_LENGTH).join("")}…`
             : errorCharacters.join("");

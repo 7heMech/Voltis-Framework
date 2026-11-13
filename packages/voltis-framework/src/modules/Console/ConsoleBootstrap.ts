@@ -86,7 +86,7 @@ export class ConsoleBootstrap
         // commands must work precisely when the app or a userland
         // command declaration is broken — and they never consult the
         // manifest.
-        if (commandName !== undefined && frameworkCommandRegistry.findBootless(commandName) !== null)
+        if (frameworkCommandRegistry.isBootlessInvocation(options.argumentVector))
         {
             return this.runBootlessKernel(options, frameworkCommandRegistry, null);
         }

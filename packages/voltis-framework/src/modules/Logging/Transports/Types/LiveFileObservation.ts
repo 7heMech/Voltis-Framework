@@ -17,10 +17,24 @@ export type ObservedLiveFile = {
 };
 
 /**
- * What a rotating transport last knew of its live file: nothing yet, or what
- * its last look found, `file` being `null` when no file was at the path, and
- * when the file it writes was opened, for the strategy to judge by.
+ * What a rotating transport knows of its live file once it has looked:
+ * what its last look found, `file` being `null` when no file was at the
+ * path, and when the file it writes was opened, for the strategy to judge by.
  */
-export type LiveFileObservation =
-    | { readonly state: "unobserved" }
-    | { readonly state: "observed"; readonly file: ObservedLiveFile | null; readonly openTimestamp: Instant };
+export type ObservedLiveFileState = {
+    readonly state: "observed";
+    readonly file: ObservedLiveFile | null;
+    readonly openTimestamp: Instant;
+
+    /**
+     * The file `openTimestamp` was judged for, or `null` when it was taken
+     * at a look that found no file at the path. A file found there since may
+     * be one this process created just after, or one another process created
+     * later, after rotating, so `openTimestamp` does not tell when that file
+     * was opened.
+     */
+    readonly openTimestampBelongsTo: FileIdentity | null;
+};
+
+/** What a rotating transport last knew of its live file: nothing yet, or what its last look found. */
+export type LiveFileObservation = { readonly state: "unobserved" } | ObservedLiveFileState;

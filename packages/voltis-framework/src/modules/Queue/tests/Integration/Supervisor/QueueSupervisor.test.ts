@@ -328,14 +328,14 @@ function isoAfterStart(milliseconds: number): string
 
 function currentStatus(run: SupervisorRun): QueueStatusSnapshot
 {
-    const snapshot = run.statusFile.read();
+    const statusReading = run.statusFile.read();
 
-    if (snapshot === null)
+    if (statusReading.outcome !== "read")
     {
-        throw new Error(`No readable status file at ${run.statusFile.path}.`);
+        throw new Error(`No readable status file at ${run.statusFile.path}: ${Bun.inspect(statusReading)}.`);
     }
 
-    return snapshot;
+    return statusReading.snapshot;
 }
 
 function slotOf(snapshot: QueueStatusSnapshot, slotNumber: number): WorkerSlotSnapshot
@@ -629,6 +629,8 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
                 [WorkerSlotState.Stopped, null, null],
             ]);
             expect(instanceFilesAreGone(run)).toBe(true);
+            // Regression: with no worker running, the capture still said
+            // "Stopping 0 queue worker(s).", a step that stopped nothing.
             expect(await queueLines()).toEqual([
                 ["INFO", "The queue supervisor is starting 3 worker(s)."],
                 ["ERROR", "Worker 1 could not be started."],
@@ -637,7 +639,6 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
                     "Worker 1 could not be started before it was ready, so the queue workers could not start, and the other " +
                     "workers are stopped.",
                 ],
-                ["INFO", "Stopping 0 queue worker(s)."],
                 ["ERROR", FAILED_START_LINE],
             ]);
             expect((await queueRecordsStartingWith("Worker 1 could not be started.")).map((record) => record.context)).toEqual([
@@ -1047,9 +1048,11 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
 
             expect(run.spawner.spawnAttemptCount).toBe(2);
             expect(run.hasSettled()).toBe(false);
+            // The replacement never started, so it is not counted as a restart.
             expect(slotOf(currentStatus(run), 1)).toMatchObject({
                 pid: null,
                 state: WorkerSlotState.Failing,
+                restarts: 0,
                 restartsAt: isoAfterStart(1_000 + 2_000),
             });
             expect((await queueLines()).slice(-2)).toEqual([
@@ -1059,7 +1062,39 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
 
             await advanceTime(2_000);
 
-            expect(slotOf(currentStatus(run), 1)).toMatchObject({ pid: workerAt(run, 1).pid, state: WorkerSlotState.Starting });
+            expect(slotOf(currentStatus(run), 1)).toMatchObject({
+                pid: workerAt(run, 1).pid,
+                state: WorkerSlotState.Starting,
+                restarts: 1,
+            });
+
+            deliverSignal(run, "SIGTERM");
+
+            expect(await run.exitCode).toBe(0);
+        });
+
+        // Regression: a recycle counted its replacement before spawning it,
+        // so a replacement whose spawn threw was counted as a restart that
+        // never happened.
+        test("regression: a recycled worker's replacement that cannot be spawned is not counted, the slot waits out a backoff, and the replacement that starts is counted once", async () =>
+        {
+            const run = startSupervisor();
+            const firstWorker = workerAt(run, 0);
+
+            firstWorker.reportReady(REPORTED_STOP_BUDGET_MS);
+            run.spawner.failNextSpawn(new Error("EMFILE: too many open files, posix_spawn"));
+            firstWorker.exitWith({ code: 0, signal: null });
+
+            expect(run.spawner.spawnAttemptCount).toBe(2);
+            expect(slotOf(run.statusFile.lastWritten, 1)).toMatchObject({ pid: null, state: WorkerSlotState.Failing, restarts: 0 });
+
+            await advanceTime(RestartPolicy.MAXIMUM_RESTART_DELAY_MS);
+
+            expect(slotOf(run.statusFile.lastWritten, 1)).toMatchObject({
+                pid: workerAt(run, 1).pid,
+                state: WorkerSlotState.Starting,
+                restarts: 1,
+            });
 
             deliverSignal(run, "SIGTERM");
 
@@ -1078,6 +1113,8 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
             expect(await run.exitCode).toBe(0);
             expect(slotOf(run.statusFile.lastWritten, 1)).toMatchObject({ pid: null, state: WorkerSlotState.Stopped, restartsAt: null });
             expect(jest.getTimerCount()).toBe(0);
+            // No worker was running, so no line says workers are being stopped.
+            expect(await queueRecordsStartingWith("Stopping")).toEqual([]);
 
             await advanceTime(RestartPolicy.MAXIMUM_RESTART_DELAY_MS);
 

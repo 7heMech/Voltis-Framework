@@ -24,7 +24,11 @@ export type RotationContext = {
  * Encapsulates the policy used by {@link RotatingFileTransport} to decide when
  * to roll over the active log file and how to name the archived copy.
  *
- * Implementations are expected to be cheap — `decide` runs once per write.
+ * Implementations are expected to be cheap — `decide` runs once per write,
+ * and once more before each rotation, under the rotation lock, with the
+ * live file as it is then, so the transport rotates only a file that still
+ * needs it. A decision must therefore follow from its arguments alone: the
+ * same record and context always give the same decision.
  */
 export interface RotationStrategy
 {

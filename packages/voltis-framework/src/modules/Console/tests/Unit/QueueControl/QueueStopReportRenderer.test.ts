@@ -25,10 +25,11 @@ import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQ
 /**
  * How `queue:stop` and `queue:restart` show a stop: the exit code, and the
  * lines an operator reads to know whether anything is still running. A stop
- * that leaves a worker running fails, and says so first, as an error, so a
- * script reading the exit code and a person reading the first line reach
- * the same conclusion, and `--quiet` cannot hide it. A stop that stopped
- * everything still succeeds, whatever it had to force on the way.
+ * that leaves a worker running, or a status file whose workers it could not
+ * check, fails, and says so first, as an error, so a script reading the
+ * exit code and a person reading the first line reach the same conclusion,
+ * and `--quiet` cannot hide it. A stop that stopped everything still
+ * succeeds, whatever it had to force on the way.
  *
  * Driven over a real `ConsoleIo` on captured, non-TTY streams with ANSI off,
  * so each line reads as an operator piping the command would see it. The
@@ -54,6 +55,8 @@ const WORKER_THREE_PID: number = TestQueueSnapshots.FIRST_WORKER_PID + 2;
  * from outside the process.
  */
 const CONTROL_CHARACTER_PATTERN: RegExp = /[\u0000-\u001F\u007F-\u009F]/;
+
+const STATUS_PATH: string = "/srv/app/storage/framework/queue.status.json";
 
 const STOPPED_ON_SIGTERM: TerminationOutcome = { outcome: "exited", forced: false, waitedMs: 120 };
 const KILL_WITHHELD: TerminationOutcome = { outcome: "kill-withheld", waitedMs: 65_000 };
@@ -132,6 +135,7 @@ function reportOf(overrides: Partial<QueueStopReport> = {}): QueueStopReport
         supervisor: { outcome: "exited", forced: false, waitedMs: 310 },
         workers: [],
         cleanedStaleFiles: false,
+        statusFile: { standing: "accounted-for" },
         ...overrides,
     };
 }
@@ -389,6 +393,127 @@ describe("QueueStopReportRenderer", () =>
         });
     });
 
+    describe("a status file the stop could not check", () =>
+    {
+        const UNREADABLE = { standing: "unreadable", path: STATUS_PATH, reason: "its contents are not valid JSON" } as const;
+        const ANOTHER_SUPERVISORS = { standing: "names-another-supervisor", path: STATUS_PATH, pid: 111_111 } as const;
+
+        // Regression: an unreadable status file read as a missing one, so the
+        // stop said the workers had stopped beside workers it never checked.
+        test("regression: an unreadable one beside a supervisor that stopped fails, says the stop is not confirmed and why, and never that the workers stopped", () =>
+        {
+            const rendered = renderStop(reportOf({ statusFile: UNREADABLE }));
+
+            expect(rendered.exitCode).toBe(ExitCode.Failure);
+            expect(wordedLinesOf(rendered)).toEqual([
+                {
+                    stream: "stderr",
+                    text: `The queue supervisor (pid ${SUPERVISOR_PID}) has stopped, but the status file at '${STATUS_PATH}' cannot ` +
+                        "be read: its contents are not valid JSON. The workers it records could not be found, so whether they " +
+                        "have stopped is not confirmed, and the instance files were kept.",
+                },
+                {
+                    stream: "stdout",
+                    text: "Check that no queue worker started from this app is still running, then remove the status file and " +
+                        "run 'queue:stop' again.",
+                },
+            ]);
+            expect(rendered.text).not.toContain("Queue workers stopped");
+        });
+
+        test("an unreadable one with no lock says the lock names no running supervisor, and still fails", () =>
+        {
+            const rendered = renderStop(reportOf({ supervisorPid: null, supervisor: { outcome: "not-running" }, statusFile: UNREADABLE }));
+
+            expect(rendered.exitCode).toBe(ExitCode.Failure);
+            expect(wordedLinesOf(rendered)[0]!.text).toStartWith(
+                `The queue supervisor lock names no running supervisor, but the status file at '${STATUS_PATH}' cannot be read`
+            );
+            expect(rendered.text).not.toContain("Queue workers are not running");
+        });
+
+        test("an unreadable one beside a force-killed supervisor says it was force-killed, in the same first line", () =>
+        {
+            const rendered = renderStop(reportOf({ supervisor: { outcome: "exited", forced: true, waitedMs: 72_010 }, statusFile: UNREADABLE }));
+
+            expect(wordedLinesOf(rendered)[0]!.text).toStartWith(
+                `The queue supervisor (pid ${SUPERVISOR_PID}) did not stop within the wait and was force-killed after 72010ms, but the status file`
+            );
+        });
+
+        // Regression: a status file naming another supervisor was removed
+        // without a word, and the stop reported the workers not running.
+        test("regression: one naming another supervisor beside the lock's dead one fails, names that supervisor's pid, and points at queue:status and queue:stop", () =>
+        {
+            const rendered = renderStop(reportOf({ supervisor: { outcome: "not-running" }, statusFile: ANOTHER_SUPERVISORS }));
+
+            expect(rendered.exitCode).toBe(ExitCode.Failure);
+            expect(wordedLinesOf(rendered).map((line) => line.text.trim())).toEqual([
+                `The queue supervisor the lock names (pid ${SUPERVISOR_PID}) is not running, but the status file at ` +
+                    `'${STATUS_PATH}' names another supervisor, pid 111111, so it was left in place, and the workers it ` +
+                    "records were neither checked nor stopped.",
+                "See that supervisor, then stop it, with",
+                "bun voltis queue:status",
+                "bun voltis queue:stop",
+            ]);
+            expect(rendered.text).not.toContain("Queue workers are not running");
+        });
+
+        test("beside a supervisor that could not be stopped, the supervisor's line comes first, then the status file's", () =>
+        {
+            const rendered = renderStop(reportOf({ supervisor: { outcome: "kill-withheld", waitedMs: 72_000 }, statusFile: UNREADABLE }));
+            const errorLines = rendered.lines.filter((line) => line.stream === "stderr").map((line) => line.text);
+
+            expect(rendered.exitCode).toBe(ExitCode.Failure);
+            expect(errorLines[0]).toStartWith(`The supervisor (pid ${SUPERVISOR_PID}) survived SIGTERM for 72000ms`);
+            expect(errorLines[1]).toBe(
+                `The status file at '${STATUS_PATH}' cannot be read: its contents are not valid JSON, so the workers it records ` +
+                "could not be checked."
+            );
+
+            const anotherRendered = renderStop(reportOf({ supervisor: { outcome: "kill-withheld", waitedMs: 72_000 }, statusFile: ANOTHER_SUPERVISORS }));
+
+            expect(anotherRendered.text).toContain(
+                `The status file at '${STATUS_PATH}' names another supervisor, pid 111111, so it was left in place, and the workers ` +
+                "it records were not checked."
+            );
+        });
+
+        test("the path and the reason come from outside the process, so every control character is stripped from them", () =>
+        {
+            const rendered = renderStop(reportOf({
+                statusFile: { standing: "unreadable", path: "/srv/app\x1b]0;owned\x07/queue.status.json", reason: HOSTILE_REASON },
+            }));
+
+            expect(linesCarryingControlCharacters(rendered)).toEqual([]);
+            expect(rendered.text).not.toContain("\x1b");
+            expect(wordedLinesOf(rendered)[0]!.text).toContain("'/srv/app]0;owned/queue.status.json' cannot be read: EPERM[2J]0;owned");
+        });
+    });
+
+    describe("a supervisor found through its status file whose heartbeat could not vouch for its pid", () =>
+    {
+        test("fails, says nothing was signalled and why, and hints at ps to check the pid and kill to stop it", () =>
+        {
+            const rendered = renderStop(reportOf({ supervisor: { outcome: "not-signalled" } }));
+            const wordedLines = wordedLinesOf(rendered);
+
+            expect(rendered.exitCode).toBe(ExitCode.Failure);
+            expect(wordedLines[0]).toEqual({
+                stream: "stderr",
+                text: `The queue supervisor lock is missing or does not name a pid, and the status file names pid ${SUPERVISOR_PID}, ` +
+                    `which is running, but its heartbeat is too old to vouch that pid ${SUPERVISOR_PID} is still the supervisor. ` +
+                    "Nothing was signalled and the instance files were kept, since the pid may now belong to an unrelated process.",
+            });
+            expect(wordedLines.slice(1).map((line) => line.text.trim())).toEqual([
+                "Check what the pid is with",
+                `ps -p ${SUPERVISOR_PID}`,
+                "If it is the supervisor, stop it, letting its workers finish their jobs, with",
+                `kill ${SUPERVISOR_PID}`,
+            ]);
+        });
+    });
+
     describe("each worker that outlived its supervisor", () =>
     {
         test("one that survived SIGTERM unvouched for is an error, with a hint naming its own pid", () =>
@@ -496,29 +621,33 @@ describe("QueueStopReportRenderer", () =>
 
                 writeRawFile(new QueuePidFile(basePath).path, `${SUPERVISOR_PID}\x1b]0;owned\x07\n`);
                 statusFile.write(snapshot);
-                expect(statusFile.read()).not.toBeNull();
+                expect(statusFile.read().outcome).toBe("read");
 
                 const report = await new DetachedQueueStopper({ basePath: basePath, signaller: signaller }).stop();
                 const rendered = renderStop(report);
 
-                expect(report.supervisorPid).toBeNull();
+                // No usable lock, so the status file's pid stands for the
+                // supervisor, which is not alive.
+                expect(report.supervisor).toEqual({ outcome: "not-running" });
                 expect(linesCarryingControlCharacters(rendered)).toEqual([]);
                 expect(rendered.text).not.toContain("owned");
                 expect(rendered.text).toContain(`Worker 1 (pid ${WORKER_ONE_PID}) outlived its supervisor and survived SIGTERM`);
                 expect(rendered.exitCode).toBe(ExitCode.Failure);
             });
 
-            test("a status file whose worker pid is text carrying an escape is not read, so nothing from it is named", async () =>
+            test("regression: a status file whose worker pid is text carrying an escape is not read, nothing from it is named or signalled, and the stop fails saying why", async () =>
             {
+                // A file that could not be read was taken for a missing one,
+                // and the stop succeeded with the worker it recorded running.
                 const statusFile = new QueueStatusFile(basePath);
 
                 new QueuePidFile(basePath).write(SUPERVISOR_PID);
                 statusFile.write(TestQueueSnapshots.of());
                 writeRawFile(
                     statusFile.path,
-                    JSON.stringify(statusFile.read(), null, 4).replace(`"pid": ${WORKER_ONE_PID}`, `"pid": "${WORKER_ONE_PID}\\u001b[2J"`)
+                    JSON.stringify(TestQueueSnapshots.of(), null, 4).replace(`"pid": ${WORKER_ONE_PID}`, `"pid": "${WORKER_ONE_PID}\\u001b[2J"`)
                 );
-                expect(statusFile.read()).toBeNull();
+                expect(statusFile.read().outcome).toBe("unreadable");
 
                 const signaller = new ScriptedProcessSignaller().script(WORKER_ONE_PID, { liveness: "always-alive" });
                 const report = await new DetachedQueueStopper({ basePath: basePath, signaller: signaller }).stop();
@@ -528,7 +657,10 @@ describe("QueueStopReportRenderer", () =>
                 expect(signaller.terminatedPids).toEqual([]);
                 expect(linesCarryingControlCharacters(rendered)).toEqual([]);
                 expect(rendered.text).not.toContain("Worker");
-                expect(rendered.exitCode).toBe(ExitCode.Success);
+                expect(rendered.text).toContain(
+                    `cannot be read: its 'workers[0].pid' must be null or a process id: a whole number from 1 to 9007199254740991.`
+                );
+                expect(rendered.exitCode).toBe(ExitCode.Failure);
             });
         });
     });

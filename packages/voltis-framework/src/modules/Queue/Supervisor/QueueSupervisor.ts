@@ -46,6 +46,12 @@ type SupervisedSlot = {
 
     worker: SpawnedWorkerProcess | null;
     state: WorkerSlotState;
+
+    /**
+     * How many replacement workers have been started in the slot, after a
+     * recycle or a crash. A replacement whose spawn threw never started, so
+     * it is not counted.
+     */
     restarts: number;
     restartTimer: ReturnType<typeof setTimeout> | null;
     restartsAt: string | null;
@@ -215,7 +221,7 @@ export class QueueSupervisor
 
         for (const slot of this.slots)
         {
-            this.startWorker(slot);
+            this.startWorker(slot, { isReplacement: false });
         }
 
         const ending = await this.finished.promise;
@@ -341,8 +347,10 @@ export class QueueSupervisor
     /**
      * Starts no worker once a stop has begun: a worker that failed to spawn
      * can fail the start while `run()` is still starting the other slots.
+     * A replacement, for a worker that recycled or crashed, is counted in
+     * the slot's restarts only once it has been spawned.
      */
-    private startWorker(slot: SupervisedSlot): void
+    private startWorker(slot: SupervisedSlot, start: { readonly isReplacement: boolean }): void
     {
         if (this.stopRequest !== null)
         {
@@ -382,6 +390,12 @@ export class QueueSupervisor
 
         slot.worker = worker;
         slot.state = WorkerSlotState.Starting;
+
+        if (start.isReplacement)
+        {
+            slot.restarts += 1;
+        }
+
         this.channel().debug(`Worker ${slot.slot} was started.`, { pid: worker.pid });
         this.writeStatus();
     }
@@ -506,9 +520,8 @@ export class QueueSupervisor
 
                 return;
             case "replace-now":
-                slot.restarts += 1;
                 this.channel().info(`Worker ${slot.slot} recycled itself as planned, and is replaced.`, logContext);
-                this.startWorker(slot);
+                this.startWorker(slot, { isReplacement: true });
 
                 return;
             case "restart-after":
@@ -529,8 +542,7 @@ export class QueueSupervisor
         slot.restartsAt = Clock.now().plus(Duration.ofMilliseconds(delayMs)).toIso({ precision: IsoPrecision.Milliseconds });
         slot.restartTimer = setTimeout(() =>
         {
-            slot.restarts += 1;
-            this.startWorker(slot);
+            this.startWorker(slot, { isReplacement: true });
         }, delayMs);
 
         this.channel().warn(
@@ -580,7 +592,14 @@ export class QueueSupervisor
 
         const stopBudgetMs = this.longestWorkerStopBudgetMs(runningWorkers.map((running) => running.slot));
 
-        this.channel().info(`Stopping ${runningWorkers.length} queue worker(s).`, { stopBudgetMs: stopBudgetMs });
+        // With no worker running (a start whose first spawn failed, or a
+        // stop while every slot waits to restart) there is nothing to stop,
+        // so no line says the supervisor is stopping workers.
+        if (runningWorkers.length > 0)
+        {
+            this.channel().info(`Stopping ${runningWorkers.length} queue worker(s).`, { stopBudgetMs: stopBudgetMs });
+        }
+
         this.writeStatus();
 
         const stopped = await Promise.all(runningWorkers.map(async (running) =>

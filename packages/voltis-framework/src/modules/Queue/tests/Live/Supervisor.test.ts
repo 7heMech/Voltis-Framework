@@ -501,8 +501,9 @@ describe("the queue supervisor as a process", () =>
                     "'queue:install-tables --connection=missing'",
             },
             {
-                // queue:start refuses only an empty --connection: one it
-                // cannot judge without booting the app fails at the worker.
+                // queue:start refuses a --connection only for its characters:
+                // whether config/queue.ts declares the name is found only
+                // once the app boots, so an undeclared one fails at the worker.
                 connection: "nonexistent",
                 cause: "UnknownQueueConnectionError: No queue connection named 'nonexistent' is configured. " +
                     "Configured connections: sync, database, missing.",

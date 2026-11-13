@@ -111,11 +111,21 @@ describe("InstanceTimeDescriber.describeUptime — whole elapsed units, never ro
         });
     }
 
-    test("a start time in the future renders \"0s\", never a negative uptime", () =>
+    // Regression: a start time in the future was clamped to "0s", a
+    // reassuring uptime for a status file whose clock had moved.
+    test("regression: a start time in the future renders how far ahead it is, with the marker that the clock moved, never \"0s\" or a negative uptime", () =>
     {
-        // Without the clamp at zero, a start five and a half minutes ahead
-        // would render as "-30s".
-        expect(InstanceTimeDescriber.describeUptime(isoAgedBy(-(5 * MINUTE_MS + 30 * SECOND_MS)))).toBe("0s");
+        expect(InstanceTimeDescriber.describeUptime(isoAgedBy(-(5 * MINUTE_MS + 30 * SECOND_MS))))
+            .toBe("5m 30s in the future (Warning: clock moved)");
+        expect(InstanceTimeDescriber.describeUptime(isoAgedBy(-(DAY_MS + HOUR_MS))))
+            .toBe("1d 1h 0m in the future (Warning: clock moved)");
+    });
+
+    test("a sub-second skew into the future rounds to zero and renders \"0s\", as a heartbeat's age does, and just over half a second ahead is marked", () =>
+    {
+        expect(InstanceTimeDescriber.describeUptime(isoAgedBy(-1))).toBe("0s");
+        expect(InstanceTimeDescriber.describeUptime(isoAgedBy(-500))).toBe("0s");
+        expect(InstanceTimeDescriber.describeUptime(isoAgedBy(-501))).toBe("1s in the future (Warning: clock moved)");
     });
 
     test("a start time that does not parse renders \"unknown\", and nothing of the timestamp reaches the text", () =>

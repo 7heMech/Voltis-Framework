@@ -279,6 +279,22 @@ describe("QueueWorkCommand", () =>
 
     describe("refusing to start", () =>
     {
+        // queue:work judges --connection with the parser queue:start uses,
+        // so a name no connection can have is refused as a bad option
+        // (exit 2) before the worker is created, and is shown escaped.
+        liveTest("a --connection of only invisible characters exits 2 as a bad option, naming the characters, before any worker is created", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const run = await runCommand(app.composedRoot, ["queue:work", "--connection=\u200B\u200B"]);
+
+            run.expectExitCode(2);
+            expect(run.standardError).toContain(
+                "--connection takes the name of a queue connection from config/queue.ts, and '\\u{200B}\\u{200B}'"
+            );
+            expect(run.standardError).not.toContain("UnknownQueueConnectionError");
+            expect(run.standardOutput).not.toContain(QueueLiveApp.WORKER_READY_LINE);
+        }, CASE_TIMEOUT_MS);
+
         liveTest("on a sync connection it exits 1, saying the connection has no worker and naming QUEUE_CONNECTION and the connections that do", async () =>
         {
             const app = await bootApp({ installTables: true });

@@ -33,13 +33,18 @@ export class CaptureLog
     /**
      * The current size in bytes — captured before a spawn so failure
      * output can be tailed from this launch attempt only, never from a
-     * previous run's accumulation.
+     * previous run's accumulation. 0 when there is no file yet, and when
+     * something other than a regular file, such as a directory, is at the
+     * path: it holds no earlier output to skip, and opening it for the
+     * child's output then fails before any spawn.
      */
     public sizeNow(): number
     {
         try
         {
-            return statSync(this.absolutePath).size;
+            const entry = statSync(this.absolutePath);
+
+            return entry.isFile() ? entry.size : 0;
         }
         catch (statError)
         {
