@@ -1,5 +1,6 @@
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { QueueLaunchReport } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import type { StatusFileStanding } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
 import type { QueueStartCheckReport } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
 import { LaunchFailureRenderer } from "@voltis/modules/Console/ServerControl/LaunchFailureRenderer";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
@@ -115,11 +116,7 @@ export class QueueLaunchReportRenderer
     {
         const exitPart = report.exitCode !== null ? ` (the supervisor exited with code ${report.exitCode})` : "";
 
-        if (report.survivingWorkerPids.length === 0)
-        {
-            this.io.error(`The queue workers could not start${exitPart} — nothing is left running.`);
-        }
-        else
+        if (report.survivingWorkerPids.length > 0)
         {
             this.io.error(
                 `The queue workers could not start${exitPart}, and ${report.survivingWorkerPids.length} of the ` +
@@ -130,8 +127,52 @@ export class QueueLaunchReportRenderer
                 { lead: "Inspect them with" }
             );
         }
+        else if (report.statusFile.standing === "accounted-for")
+        {
+            this.io.error(`The queue workers could not start${exitPart} — nothing is left running.`);
+        }
+        else
+        {
+            this.io.error(`The queue workers could not start${exitPart}.`);
+        }
 
+        this.renderUncheckedStatusFile(report.statusFile);
         this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
+    }
+
+    /**
+     * A status file the stop could not use, which leaves the workers it
+     * would record unchecked: whether they have stopped is not confirmed.
+     */
+    private renderUncheckedStatusFile(statusFile: StatusFileStanding): void
+    {
+        switch (statusFile.standing)
+        {
+            case "accounted-for":
+                return;
+
+            case "unreadable":
+                this.io.error(
+                    `The status file at '${this.io.sanitise(statusFile.path)}' cannot be read: ` +
+                    `${this.io.sanitise(statusFile.reason)}. The workers the supervisor started could not all be ` +
+                    "checked, so whether they have stopped is not confirmed, and the instance files were kept."
+                );
+                this.io.comment(
+                    "Check that no queue worker started from this app is still running, then remove the status file."
+                );
+
+                return;
+
+            case "names-another-supervisor":
+                this.io.error(
+                    `The status file at '${this.io.sanitise(statusFile.path)}' names another supervisor, pid ` +
+                    `${statusFile.pid}, so it was left in place, and the workers the supervisor started could not all ` +
+                    "be checked."
+                );
+                this.io.commandHint("bun voltis queue:status", { lead: "See what is still running with" });
+
+                return;
+        }
     }
 
     private renderReadinessTimedOut(report: Extract<QueueLaunchReport, { outcome: "readiness-timed-out" }>): number

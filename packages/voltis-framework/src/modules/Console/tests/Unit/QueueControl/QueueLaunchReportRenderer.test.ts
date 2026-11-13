@@ -38,6 +38,8 @@ type CannotStartReport = Extract<QueueStartCheckReport, { outcome: "cannot-start
 
 const CAPTURE_PATH: string = "/srv/app/storage/logs/queue-console.log";
 
+const STATUS_PATH: string = "/srv/app/storage/framework/queue.status.json";
+
 /** Output a crashing worker writes: coloured, retitling the window, and with a line ending a Windows tool wrote. */
 const HOSTILE_CAPTURE_TAIL: string =
     "\x1B[31mWorker 1 crashed\x1B[0m\n\x1B]0;owned\x07title changed\nprogress\r\nC1 \x9B2Jcleared";
@@ -65,6 +67,7 @@ function startFailedReport(overrides: Partial<StartFailedReport> = {}): StartFai
         outcome: "start-failed",
         exitCode: 1,
         survivingWorkerPids: [],
+        statusFile: { standing: "accounted-for" },
         captureTail: "",
         capturePath: CAPTURE_PATH,
         ...overrides,
@@ -307,6 +310,82 @@ describe("QueueLaunchReportRenderer", () =>
             expect(harness.stderr()).toContain(
                 "The queue workers could not start, and 1 of the workers the supervisor started could not be stopped: pid 525252."
             );
+        });
+
+        // Regression: a status file the stop could not read gave it no
+        // workers to check, and the report said nothing was left running.
+        test("regression: a status file that cannot be read is named with its reason, says the workers could not all be checked and the files were kept, and never says nothing is left running", () =>
+        {
+            const harness = createRendererHarness();
+
+            const exitCode = harness.renderer.render(startFailedReport({
+                exitCode: 1,
+                statusFile: { standing: "unreadable", path: STATUS_PATH, reason: "its contents are not a JSON object" },
+            }), false);
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(linesOf(harness.stderr())).toContain("The queue workers could not start (the supervisor exited with code 1).");
+            expect(harness.stderr()).toContain(
+                `The status file at '${STATUS_PATH}' cannot be read: its contents are not a JSON object. The workers the ` +
+                "supervisor started could not all be checked, so whether they have stopped is not confirmed, and the " +
+                "instance files were kept."
+            );
+            expect(harness.stdout()).toContain(
+                "Check that no queue worker started from this app is still running, then remove the status file."
+            );
+            expect(`${harness.stdout()}${harness.stderr()}`).not.toContain("nothing is left running");
+        });
+
+        test("workers that could not be stopped and a status file that cannot be read are both reported", () =>
+        {
+            const harness = createRendererHarness();
+
+            harness.renderer.render(startFailedReport({
+                survivingWorkerPids: [525_252],
+                statusFile: { standing: "unreadable", path: STATUS_PATH, reason: "its contents are not valid UTF-8" },
+            }), false);
+
+            expect(harness.stderr()).toContain("could not be stopped: pid 525252.");
+            expect(harness.stderr()).toContain(`The status file at '${STATUS_PATH}' cannot be read: its contents are not valid UTF-8.`);
+            expect(linesOf(harness.stdout())).toContain("  ps -p 525252");
+        });
+
+        test("a status file naming another supervisor names its pid, says this start's workers could not all be checked, points at queue:status, and never says nothing is left running", () =>
+        {
+            const harness = createRendererHarness();
+
+            const exitCode = harness.renderer.render(startFailedReport({
+                exitCode: null,
+                statusFile: { standing: "names-another-supervisor", path: STATUS_PATH, pid: 71_000 },
+            }), false);
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(linesOf(harness.stderr())).toContain("The queue workers could not start.");
+            expect(harness.stderr()).toContain(
+                `The status file at '${STATUS_PATH}' names another supervisor, pid 71000, so it was left in place, and the ` +
+                "workers the supervisor started could not all be checked."
+            );
+            expect(harness.stdout()).toContain("See what is still running with");
+            expect(harness.stdout()).toContain("bun voltis queue:status");
+            expect(`${harness.stdout()}${harness.stderr()}`).not.toContain("nothing is left running");
+        });
+
+        test("the status file's path and the reason it cannot be read are sanitised before they are echoed", () =>
+        {
+            const harness = createRendererHarness();
+
+            harness.renderer.render(startFailedReport({
+                statusFile: {
+                    standing: "unreadable",
+                    path: "/srv/app\x1B]0;owned\x07/storage/framework/queue.status.json",
+                    reason: "its 'entryPath' is \x1B[2Jnot a path",
+                },
+            }), false);
+
+            expect(harness.stderr()).toContain(
+                "The status file at '/srv/app]0;owned/storage/framework/queue.status.json' cannot be read: its 'entryPath' is [2Jnot a path."
+            );
+            expect(harness.stderr()).not.toMatch(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/u);
         });
 
         test("the captured output is echoed line by line under 'Child output:', each line sanitised, then the path of the full log", () =>

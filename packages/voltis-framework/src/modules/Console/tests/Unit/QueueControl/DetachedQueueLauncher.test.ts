@@ -620,6 +620,7 @@ describe("DetachedQueueLauncher", () =>
 
             expect(report.exitCode).toBe(1);
             expect(report.survivingWorkerPids).toEqual([]);
+            expect(report.statusFile).toEqual({ standing: "accounted-for" });
             expect(report.captureTail).toBe("Worker 2 exited with code 1 before it was ready.\nStopping the other workers.");
             expect(report.capturePath).toBe(harness.captureLog.path);
             expect(harness.signaller.terminatedPids).toEqual([]);
@@ -664,10 +665,90 @@ describe("DetachedQueueLauncher", () =>
             const report = expectOutcome(await pendingReport, "start-failed");
 
             expect(report.survivingWorkerPids).toEqual([]);
+            expect(report.statusFile).toEqual({ standing: "accounted-for" });
             expect(harness.signaller.terminatedPids).toEqual([FIRST_WORKER_PID]);
             expect(existsSync(harness.pidFile.path)).toBe(false);
             expect(existsSync(harness.statusFile.path)).toBe(false);
             expect(renderedTextOf(report)).toContain("The queue workers could not start (the supervisor exited with code 1) — nothing is left running.");
+        });
+
+        // Regression: the stop found no workers in a status file it could
+        // not read, and the report took that as none left running.
+        test("regression: after a supervisor that crashed leaving a status file that cannot be read, the report names the file and its reason, keeps both files, and never says nothing is left running", async () =>
+        {
+            const harness = createHarness();
+            const pendingReport = launch(harness);
+
+            harness.pidFile.write(SUPERVISOR_PID);
+            mkdirSync(dirnamePath(harness.statusFile.path), { recursive: true });
+            writeFileSync(harness.statusFile.path, "[]", "utf-8");
+            harness.spawner.latest.exitWith(1);
+
+            const report = expectOutcome(await pendingReport, "start-failed");
+            const renderedText = renderedTextOf(report);
+
+            expect(report.survivingWorkerPids).toEqual([]);
+            expect(report.statusFile).toEqual({
+                standing: "unreadable",
+                path: harness.statusFile.path,
+                reason: "its contents are not a JSON object",
+            });
+            expect(harness.signaller.terminatedPids).toEqual([]);
+            expect(harness.pidFile.read()).toBe(SUPERVISOR_PID);
+            expect(existsSync(harness.statusFile.path)).toBe(true);
+            expect(renderedText).toContain(`The status file at '${harness.statusFile.path}' cannot be read: its contents are not a JSON object.`);
+            expect(renderedText.includes("nothing is left running")).toBe(false);
+        });
+
+        test("a status file that cannot be read when the supervisor exits is still reported, though every worker in the snapshot read while waiting has gone", async () =>
+        {
+            const harness = createHarness();
+
+            harness.pidFile.write(SUPERVISOR_PID);
+            harness.statusFile.write(ourSnapshotOf([
+                workerIn(1, WorkerSlotState.Running),
+                workerIn(2, WorkerSlotState.Starting),
+            ]));
+
+            const pendingReport = launch(harness, { readinessTimeoutMs: 5_000 });
+
+            // The snapshot read while waiting names both workers, which have
+            // gone; a worker started after it is recorded only in the file,
+            // which can no longer be read.
+            await harness.statusFile.nextRead();
+            writeFileSync(harness.statusFile.path, "{ half a snapshot", "utf-8");
+            harness.spawner.latest.exitWith(1);
+
+            const report = expectOutcome(await pendingReport, "start-failed");
+
+            expect(report.survivingWorkerPids).toEqual([]);
+            expect(report.statusFile).toMatchObject({ standing: "unreadable", path: harness.statusFile.path });
+            expect(renderedTextOf(report).includes("nothing is left running")).toBe(false);
+        });
+
+        test("after a supervisor that crashed beside a status file naming another supervisor, that supervisor's workers are never signalled, its file is kept, and the report says this start's workers could not all be checked", async () =>
+        {
+            const harness = createHarness();
+            const pendingReport = launch(harness);
+
+            harness.pidFile.write(SUPERVISOR_PID);
+            harness.statusFile.write(TestQueueSnapshots.of({ pid: FOREIGN_SUPERVISOR_PID }));
+            harness.signaller.script(FIRST_WORKER_PID, { liveness: "dies-on-terminate" });
+            harness.spawner.latest.exitWith(1);
+
+            const report = expectOutcome(await pendingReport, "start-failed");
+            const renderedText = renderedTextOf(report);
+
+            expect(report.survivingWorkerPids).toEqual([]);
+            expect(report.statusFile).toEqual({
+                standing: "names-another-supervisor",
+                path: harness.statusFile.path,
+                pid: FOREIGN_SUPERVISOR_PID,
+            });
+            expect(harness.signaller.terminatedPids).toEqual([]);
+            expect(harness.statusFile.read()).toMatchObject({ outcome: "read", snapshot: { pid: FOREIGN_SUPERVISOR_PID } });
+            expect(renderedText).toContain(`names another supervisor, pid ${FOREIGN_SUPERVISOR_PID}`);
+            expect(renderedText.includes("nothing is left running")).toBe(false);
         });
 
         test("regression: a worker that ignores SIGTERM, with a heartbeat too old to vouch for its pid, is named by pid with a ps -p hint and the files are kept, never reported as nothing left running", async () =>
@@ -789,7 +870,10 @@ describe("DetachedQueueLauncher", () =>
 
             const report = expectOutcome(await pendingReport, "start-failed");
 
+            // This start's supervisor never took the lock, so it started no
+            // worker, and nothing in the files is this start's to check.
             expect(report.survivingWorkerPids).toEqual([]);
+            expect(report.statusFile).toEqual({ standing: "accounted-for" });
             expect(harness.signaller.terminatedPids).toEqual([]);
             expect(harness.pidFile.read()).toBe(FOREIGN_SUPERVISOR_PID);
             expect(harness.statusFile.read()).toMatchObject({ outcome: "read", snapshot: { pid: FOREIGN_SUPERVISOR_PID } });

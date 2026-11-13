@@ -1,6 +1,6 @@
 import { closeSync } from "node:fs";
 
-import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import { DetachedQueueStopper, type StatusFileStanding } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
 import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 import type { SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
@@ -39,6 +39,14 @@ export type QueueLaunchReport =
          * recorded has gone.
          */
         readonly survivingWorkerPids: readonly number[];
+        /**
+         * What the stop found at the status file the supervisor left.
+         * `accounted-for` when every worker the file records was checked,
+         * or when the supervisor never took the lock and so started no
+         * worker. Anything else means the workers it records could not be
+         * found, so `survivingWorkerPids` may be missing some.
+         */
+        readonly statusFile: StatusFileStanding;
         readonly captureTail: string;
         readonly capturePath: string;
     }
@@ -52,6 +60,12 @@ export type QueueLaunchReport =
         readonly captureTail: string;
         readonly capturePath: string;
     };
+
+/** What the launcher found after a supervisor exited during the start. */
+type WorkersLeftBehind = {
+    readonly survivingWorkerPids: readonly number[];
+    readonly statusFile: StatusFileStanding;
+};
 
 export type DetachedQueueLauncherOptions = {
     readonly basePath: string;
@@ -78,7 +92,10 @@ export type DetachedQueueLauncherOptions = {
  * workers and all. `queue:start` either hands back running workers or
  * stops what it started, and checks that it has: a worker the supervisor
  * recorded that is still running is stopped, and one that cannot be is
- * named in the report.
+ * named in the report. A status file that cannot be read, or that names
+ * another supervisor, is named in the report too, since the workers it
+ * would record could not be checked, and the report then never says that
+ * nothing is left running.
  *
  * The check covers every worker the supervisor recorded in its status
  * file. A worker it had started but not yet recorded, when it crashed,
@@ -212,10 +229,13 @@ export class DetachedQueueLauncher
         {
             if (supervisorExit.hasSettled)
             {
+                const workersLeftBehind = await this.stopWorkersLeftBehind(supervisor.pid, lastSnapshot);
+
                 return {
                     outcome: "start-failed",
                     exitCode: supervisorExit.code,
-                    survivingWorkerPids: await this.stopWorkersLeftBehind(supervisor.pid, lastSnapshot),
+                    survivingWorkerPids: workersLeftBehind.survivingWorkerPids,
+                    statusFile: workersLeftBehind.statusFile,
                     captureTail: this.captureLog.tailFrom(captureOffsetBeforeSpawn),
                     capturePath: this.captureLog.path,
                 };
@@ -306,30 +326,34 @@ export class DetachedQueueLauncher
      * stop a worker, left them, and `queue:stop`'s engine then stops each
      * worker they record that is still running. The pids are also checked
      * against the last snapshot read while waiting, in case the files went
-     * while a worker it named still runs. Answers the pids still running.
+     * while a worker it named still runs. Answers the pids still running,
+     * and what the stop found at the status file: one it could not read, or
+     * one naming another supervisor, leaves the workers it would record
+     * unchecked.
      */
     private async stopWorkersLeftBehind(
         supervisorPid: number,
         lastSnapshot: QueueStatusSnapshot | null
-    ): Promise<readonly number[]>
+    ): Promise<WorkersLeftBehind>
     {
         const survivingWorkerPids = new Set<number>();
 
-        if (this.pidFile.read() === supervisorPid)
-        {
-            const report = await new DetachedQueueStopper({
+        // A supervisor that never took the lock started no worker, so there
+        // is nothing in the files for this start to check.
+        const stopReport = this.pidFile.read() === supervisorPid
+            ? await new DetachedQueueStopper({
                 basePath: this.basePath,
                 pidFile: this.pidFile,
                 statusFile: this.statusFile,
                 signaller: this.signaller,
-            }).stop({ supervisorHasExited: true });
+            }).stop({ supervisorHasExited: true })
+            : null;
 
-            for (const worker of report.workers)
+        for (const worker of stopReport?.workers ?? [])
+        {
+            if (DetachedQueueStopper.hasGone(worker.termination) === false)
             {
-                if (DetachedQueueStopper.hasGone(worker.termination) === false)
-                {
-                    survivingWorkerPids.add(worker.pid);
-                }
+                survivingWorkerPids.add(worker.pid);
             }
         }
 
@@ -341,7 +365,10 @@ export class DetachedQueueLauncher
             }
         }
 
-        return [...survivingWorkerPids];
+        return {
+            survivingWorkerPids: [...survivingWorkerPids],
+            statusFile: stopReport === null ? { standing: "accounted-for" } : stopReport.statusFile,
+        };
     }
 
     /**
