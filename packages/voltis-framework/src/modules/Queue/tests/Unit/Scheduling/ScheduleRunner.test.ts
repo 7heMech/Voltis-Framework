@@ -4,17 +4,13 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { ScheduleTaskKey } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleTaskKey";
-import { ScheduleOccurrences } from "@voltis/modules/Queue/Scheduling/ScheduleOccurrences";
 import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
 import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
 import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
 import type { ScheduleBeginning, ScheduledRunPush } from "@voltis/modules/Queue/Types/ScheduledRunPush";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -23,6 +19,7 @@ import { InMemoryQueueDriver } from "@voltis/modules/Testing/Internal/Queue/InMe
 import { RecordingScheduleTimers } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
 import type { RecordedScheduleTimer } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
 import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { TestScheduleEntries } from "@voltis/modules/Testing/Internal/Queue/TestScheduleEntries";
 import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
 
 /**
@@ -43,7 +40,6 @@ import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerReco
  */
 
 const WORKER_ID = "worker-a";
-const DECLARED_BY = "modules/Reports/ReportsModule.ts";
 
 /** Monday 2 November 2026, thirty seconds before 09:00 UTC (Greenwich Mean Time in London). */
 const BEFORE_NINE = "2026-11-02T08:59:30.000Z";
@@ -111,30 +107,6 @@ let restoreLogger: () => void = () => {};
 function freezeAt(iso: string): void
 {
     Clock.bind(new FrozenClock(Instant.fromIso(iso)));
-}
-
-/** An entry queueing the report job with `{ label }`, on `expression` read in `timeZone`. */
-function scheduleEntry(label: string, expression: string, timeZone: string = "UTC", delayMs: number = 0): ScheduleEntry
-{
-    const work: QueueableWork = {
-        kind: "job",
-        classKey: "modules/Reports/Application/Jobs/CompileReportJob.ts#CompileReportJob",
-        className: "CompileReportJob",
-        encodedPayload: { label: label },
-        options: {
-            connection: "database",
-            queue: "default",
-            delayMs: delayMs,
-            maxAttempts: 3,
-            timeoutMs: null,
-            backoff: { kind: "fixed", everyMs: 1_000 },
-            onLeaseLost: LeaseLost.Retry,
-            runOnce: false,
-        },
-    };
-    const occurrences = new ScheduleOccurrences(expression, timeZone);
-
-    return { taskKey: ScheduleTaskKey.of(work, occurrences), work: work, occurrences: occurrences, declaredBy: DECLARED_BY };
 }
 
 /** A runner of `entries` over `driver`, waiting through `timers`. */
@@ -220,9 +192,9 @@ describe("arming: one timer per entry, for the time left until its next run", ()
     {
         const timers = new RecordingScheduleTimers();
         const entries = [
-            scheduleEntry("minute", "* * * * *"),
-            scheduleEntry("daily", "0 9 * * *", "Europe/London"),
-            scheduleEntry("monthly", "0 3 1 * *"),
+            TestScheduleEntries.reportEntry("minute", "* * * * *"),
+            TestScheduleEntries.reportEntry("daily", "0 9 * * *", "Europe/London"),
+            TestScheduleEntries.reportEntry("monthly", "0 3 1 * *"),
         ];
 
         await runnerOver(entries, new InMemoryQueueDriver(), timers).start();
@@ -240,7 +212,7 @@ describe("arming: one timer per entry, for the time left until its next run", ()
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const minute = scheduleEntry("minute", "* * * * *");
+        const minute = TestScheduleEntries.reportEntry("minute", "* * * * *");
 
         await runnerOver([minute], driver, timers).start();
         await fireAt(timers.latest(), "2026-11-02T09:00:00.050Z");
@@ -261,7 +233,7 @@ describe("arming: one timer per entry, for the time left until its next run", ()
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         await runnerOver([daily], driver, timers).start();
         await fireAt(timers.latest(), "2026-11-02T09:00:00.000Z");
@@ -281,7 +253,7 @@ describe("arming: one timer per entry, for the time left until its next run", ()
 
     test("a start with entries says so once, naming the worker and how many entries it runs", async () =>
     {
-        const entries = [scheduleEntry("minute", "* * * * *"), scheduleEntry("hourly", "0 * * * *")];
+        const entries = [TestScheduleEntries.reportEntry("minute", "* * * * *"), TestScheduleEntries.reportEntry("hourly", "0 * * * *")];
 
         await runnerOver(entries, new InMemoryQueueDriver(), new RecordingScheduleTimers()).start();
 
@@ -304,7 +276,7 @@ describe("arming: one timer per entry, for the time left until its next run", ()
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const runner = runnerOver([scheduleEntry("minute", "* * * * *")], driver, timers);
+        const runner = runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers);
 
         await runner.start();
         await runner.start();
@@ -320,7 +292,7 @@ describe("a fire works out its run from the clock, never from the time it was ar
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const minute = scheduleEntry("minute", "* * * * *");
+        const minute = TestScheduleEntries.reportEntry("minute", "* * * * *");
 
         await runnerOver([minute], driver, timers).start();
         await fireAt(timers.latest(), "2026-11-02T09:03:20.000Z");
@@ -336,7 +308,7 @@ describe("a fire works out its run from the clock, never from the time it was ar
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const minute = scheduleEntry("minute", "* * * * *");
+        const minute = TestScheduleEntries.reportEntry("minute", "* * * * *");
 
         await runnerOver([minute], driver, timers).start();
 
@@ -360,7 +332,7 @@ describe("a fire works out its run from the clock, never from the time it was ar
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
 
-        await runnerOver([scheduleEntry("minute", "* * * * *")], driver, timers).start();
+        await runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers).start();
         await fireAt(timers.latest(), "2026-11-02T09:00:00.000Z");
 
         expect(queuedLabels(driver)).toEqual(["minute"]);
@@ -370,7 +342,7 @@ describe("a fire works out its run from the clock, never from the time it was ar
     test("two workers firing one run queue one job; each says at debug whether it queued it or another worker had", async () =>
     {
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
         const firstTimers = new RecordingScheduleTimers();
         const secondTimers = new RecordingScheduleTimers();
 
@@ -399,7 +371,7 @@ describe("stopping the runner's timers", () =>
     {
         const timers = new RecordingScheduleTimers();
         const runner = runnerOver(
-            [scheduleEntry("minute", "* * * * *"), scheduleEntry("hourly", "0 * * * *"), scheduleEntry("daily", "0 9 * * *")],
+            [TestScheduleEntries.reportEntry("minute", "* * * * *"), TestScheduleEntries.reportEntry("hourly", "0 * * * *"), TestScheduleEntries.reportEntry("daily", "0 9 * * *")],
             new InMemoryQueueDriver(),
             timers
         );
@@ -415,7 +387,7 @@ describe("stopping the runner's timers", () =>
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const runner = runnerOver([scheduleEntry("minute", "* * * * *")], driver, timers);
+        const runner = runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers);
 
         await runner.start();
         runner.stopAllTimers();
@@ -429,7 +401,7 @@ describe("stopping the runner's timers", () =>
     {
         const timers = new RecordingScheduleTimers();
         const driver = new ScriptedScheduleDriver();
-        const runner = runnerOver([scheduleEntry("minute", "* * * * *")], driver, timers);
+        const runner = runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers);
 
         await runner.start();
         driver.holdCalls();
@@ -448,7 +420,7 @@ describe("stopping the runner's timers", () =>
     {
         const timers = new RecordingScheduleTimers();
         const driver = new ScriptedScheduleDriver();
-        const runner = runnerOver([scheduleEntry("minute", "* * * * *"), scheduleEntry("hourly", "0 * * * *")], driver, timers);
+        const runner = runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *"), TestScheduleEntries.reportEntry("hourly", "0 * * * *")], driver, timers);
 
         driver.holdCalls();
 
@@ -467,7 +439,7 @@ describe("stopping the runner's timers", () =>
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const runner = runnerOver([scheduleEntry("minute", "* * * * *")], driver, timers);
+        const runner = runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers);
 
         runner.stopAllTimers();
         await runner.start();
@@ -520,7 +492,7 @@ describe("the stepped timer a worker waits with", () =>
         const driver = new InMemoryQueueDriver();
         const runner = new ScheduleRunner({
             workerId: WORKER_ID,
-            entries: [scheduleEntry("new-year", "0 9 1 1 *")],
+            entries: [TestScheduleEntries.reportEntry("new-year", "0 9 1 1 *")],
             driver: driver,
             startTimer: ScheduleRunner.startSteppedTimer,
         });
@@ -542,7 +514,7 @@ describe("the stepped timer a worker waits with", () =>
                 .toEqual([PromiseSettlement.MAX_WINDOW_MS, PromiseSettlement.MAX_WINDOW_MS, remainderMs]);
             expect(steps.every((timer) => (timer.handle as unknown as { hasRef: () => boolean }).hasRef() === false)).toBe(true);
             expect(driver.callsOf("pushForScheduledRun")).toBe(1);
-            expect(lastRunOf(driver, scheduleEntry("new-year", "0 9 1 1 *"))).toBe("2027-01-01T09:00:00.000Z");
+            expect(lastRunOf(driver, TestScheduleEntries.reportEntry("new-year", "0 9 1 1 *"))).toBe("2027-01-01T09:00:00.000Z");
             // The step pending when the timers stopped, of the next year's wait, was cleared.
             expect(steps.at(-1)?.isCleared()).toBe(true);
         }
@@ -561,7 +533,7 @@ describe("a fire never rejects: every failure is logged, and the next run armed 
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
 
-        await runnerOver([scheduleEntry("minute", "* * * * *")], driver, timers).start();
+        await runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers).start();
         driver.failNext("pushForScheduledRun", new Error("the store is unreachable"));
         await fireAt(timers.latest(), "2026-11-02T09:00:00.000Z");
 
@@ -588,7 +560,7 @@ describe("a fire never rejects: every failure is logged, and the next run armed 
         const timers = new RecordingScheduleTimers();
         const driver = new ScriptedScheduleDriver();
 
-        await runnerOver([scheduleEntry("minute", "* * * * *")], driver, timers).start();
+        await runnerOver([TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers).start();
         driver.throwOnNextClaim("connection reset");
         await fireAt(timers.latest(), "2026-11-02T09:00:00.000Z");
 
@@ -605,7 +577,7 @@ describe("a fire never rejects: every failure is logged, and the next run armed 
         const dueAtMs = Date.UTC(2026, 10, 2, 9);
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const delayedEntry = scheduleEntry("delayed", "0 9 * * *", "UTC", Instant.LATEST.toEpochMilliseconds() - dueAtMs + 1);
+        const delayedEntry = TestScheduleEntries.reportEntry("delayed", "0 9 * * *", "UTC", Instant.LATEST.toEpochMilliseconds() - dueAtMs + 1);
 
         await runnerOver([delayedEntry], driver, timers).start();
         await fireAt(timers.latest(), "2026-11-02T09:00:00.000Z");
@@ -622,7 +594,7 @@ describe("a fire never rejects: every failure is logged, and the next run armed 
     test("an entry whose timer cannot be armed is logged at error and passed over, while every other entry is armed", async () =>
     {
         const timers = new RecordingScheduleTimers({ refusesCall: 2 });
-        const entries = [scheduleEntry("minute", "* * * * *"), scheduleEntry("hourly", "0 * * * *"), scheduleEntry("daily", "0 9 * * *")];
+        const entries = [TestScheduleEntries.reportEntry("minute", "* * * * *"), TestScheduleEntries.reportEntry("hourly", "0 * * * *"), TestScheduleEntries.reportEntry("daily", "0 9 * * *")];
 
         await runnerOver(entries, new InMemoryQueueDriver(), timers).start();
 
@@ -641,9 +613,9 @@ describe("a fire never rejects: every failure is logged, and the next run armed 
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const unreadable = scheduleEntry("unreadable", "0 9 * * *", "Mars/Olympus");
+        const unreadable = TestScheduleEntries.reportEntry("unreadable", "0 9 * * *", "Mars/Olympus");
 
-        await runnerOver([unreadable, scheduleEntry("minute", "* * * * *")], driver, timers).start();
+        await runnerOver([unreadable, TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers).start();
 
         const [catchUpWarning] = await queueRecordsAt(LogLevel.WARN);
         const [armingError] = await queueRecordsAt(LogLevel.ERROR);
@@ -662,9 +634,9 @@ describe("a fire never rejects: every failure is logged, and the next run armed 
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const never = scheduleEntry("never", "0 0 30 2 *");
+        const never = TestScheduleEntries.reportEntry("never", "0 0 30 2 *");
 
-        await runnerOver([never, scheduleEntry("minute", "* * * * *")], driver, timers).start();
+        await runnerOver([never, TestScheduleEntries.reportEntry("minute", "* * * * *")], driver, timers).start();
 
         const warnings = await queueRecordsAt(LogLevel.WARN);
 
@@ -679,7 +651,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
     test("an entry seen for the first time gets its record at its most recent run and queues nothing for the past", async () =>
     {
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
 
@@ -695,7 +667,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
     test("an entry whose most recent run came due while no worker ran queues that run once, and says so", async () =>
     {
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-10-31T09:00:00.000Z") }));
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
@@ -718,7 +690,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
     test("a daily entry that missed three days queues one job, for the most recent day, never a backlog", async () =>
     {
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-11-02T09:00:00.000Z") }));
         freezeAt("2026-11-05T12:00:00.000Z");
@@ -731,7 +703,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
     test("an entry whose most recent run is already queued queues nothing, and logs nothing of a catch-up", async () =>
     {
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({ taskKey: daily.taskKey, jobKey: daily.work.classKey, dueAt: Instant.fromIso("2026-11-01T09:00:00.000Z") }));
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
@@ -746,7 +718,7 @@ describe("catching up at the start: a run missed while no worker ran is queued o
         const driver = new InMemoryQueueDriver();
 
         driver.failNext("beginSchedule", new Error("the store is unreachable"));
-        await runnerOver([scheduleEntry("daily", "0 9 * * *")], driver, timers).start();
+        await runnerOver([TestScheduleEntries.reportEntry("daily", "0 9 * * *")], driver, timers).start();
 
         const [warning] = await queueRecordsAt(LogLevel.WARN);
 
@@ -781,7 +753,7 @@ describe("a record dated ahead of the clock: a worker whose clock ran fast, or a
     test("at the start, a record a year ahead is replaced: the most recent run is queued, the record moved back to it, and a warning logged", async () =>
     {
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         await recordRunAt(driver, daily, "2027-11-01T09:00:00.000Z");
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();
@@ -806,7 +778,7 @@ describe("a record dated ahead of the clock: a worker whose clock ran fast, or a
     {
         const timers = new RecordingScheduleTimers();
         const driver = new InMemoryQueueDriver();
-        const everyMinute = scheduleEntry("minutely", "* * * * *");
+        const everyMinute = TestScheduleEntries.reportEntry("minutely", "* * * * *");
 
         await runnerOver([everyMinute], driver, timers).start();
         // A worker whose clock ran an hour fast claimed a run due at 10:00.
@@ -831,7 +803,7 @@ describe("a record dated ahead of the clock: a worker whose clock ran fast, or a
 
     test("a record ahead by the margin exactly, or by less, still holds the claims: nothing is queued and nothing warned", async () =>
     {
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         for (const recordedRun of ["2026-11-02T09:04:30.000Z", "2026-11-02T09:00:00.000Z"])
         {
@@ -851,7 +823,7 @@ describe("a record dated ahead of the clock: a worker whose clock ran fast, or a
     test("a record one millisecond past the margin is stale", async () =>
     {
         const driver = new InMemoryQueueDriver();
-        const daily = scheduleEntry("daily", "0 9 * * *");
+        const daily = TestScheduleEntries.reportEntry("daily", "0 9 * * *");
 
         await recordRunAt(driver, daily, "2026-11-02T09:04:30.001Z");
         await runnerOver([daily], driver, new RecordingScheduleTimers()).start();

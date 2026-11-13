@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import type { LabelledReference } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -53,32 +54,11 @@ const REPORT_FAILURE_MAPPING: JobExceptionHandlerMapping = {
     handler: MappedJobExceptionHandler,
 };
 
-/** A weak reference to one object an attempt made, named for a failure message: "run 2's store". */
-type LabelledReference = {
-    readonly label: string;
-    readonly reference: WeakRef<object>;
-};
-
 /** How many times each case runs the attempt. */
 const RUNS = 5;
 
 let fixtureTree: ScannedFixtureTree;
 let restoreLogger: () => void = () => {};
-
-/**
- * The objects of every run but the last still held once the probe's
- * window has closed, by label: empty when every one was collected. Each
- * object of a run is asked about at once, so one probe covers them all.
- */
-async function stillHeldAfterEveryRunButTheLast(runs: readonly (readonly LabelledReference[])[]): Promise<readonly string[]>
-{
-    const askedAbout = runs.slice(0, -1).flat();
-    const heldPositions = await GarbageCollectionProbe.stillHeld(askedAbout.map((labelled) => labelled.reference), {
-        withinMs: COLLECTION_WINDOW_MS,
-    });
-
-    return heldPositions.map((position) => askedAbout[position]?.label ?? `position ${position}`);
-}
 
 /**
  * Labelled weak references to run `run`'s job and context, and to the
@@ -95,9 +75,9 @@ function attemptObjectsOf(run: number, job: object, context: object): readonly L
     }
 
     return [
-        { label: `run ${run}'s job`, reference: new WeakRef(job) },
-        { label: `run ${run}'s store`, reference: new WeakRef(store) },
-        { label: `run ${run}'s context`, reference: new WeakRef(context) },
+        GarbageCollectionProbe.labelled(`run ${run}'s job`, job),
+        GarbageCollectionProbe.labelled(`run ${run}'s store`, store),
+        GarbageCollectionProbe.labelled(`run ${run}'s context`, context),
     ];
 }
 
@@ -141,7 +121,7 @@ describe("what an ended attempt leaves behind", () =>
         }
 
         expect(runs).toHaveLength(RUNS);
-        expect(await stillHeldAfterEveryRunButTheLast(runs)).toEqual([]);
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: COLLECTION_WINDOW_MS })).toEqual([]);
         // Read after the probe, so every collection ran with the kernel and its container held.
         expect(container.isDisposed).toBe(false);
         expect((await kernel.runAttempt(JobKernelHarness.attemptAt(fixtureTree.classKeyOf("ProbeJob")))).outcome).toBe("finished");
@@ -162,7 +142,7 @@ describe("what an ended attempt leaves behind", () =>
         FixtureBehaviour.mappedHandlerBehaves({ render: () => null });
         FixtureBehaviour.whenFailedHookRuns((call) =>
         {
-            runs.at(-1)?.push({ label: `run ${runs.length - 1}'s failed() hook job`, reference: new WeakRef(call.job) });
+            runs.at(-1)?.push(GarbageCollectionProbe.labelled(`run ${runs.length - 1}'s failed() hook job`, call.job));
         });
 
         for (let run = 0; run < RUNS; run += 1)
@@ -178,7 +158,7 @@ describe("what an ended attempt leaves behind", () =>
         }
 
         expect(runs.map((objects) => objects.length)).toEqual([4, 4, 4, 4, 4]);
-        expect(await stillHeldAfterEveryRunButTheLast(runs)).toEqual([]);
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: COLLECTION_WINDOW_MS })).toEqual([]);
         expect(container.isDisposed).toBe(false);
     }, LEAK_CASE_TIMEOUT_MS);
 });

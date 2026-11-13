@@ -252,3 +252,52 @@ describe("GarbageCollectionProbe.earlierRunsStillHeld()", () => {
         expect(ranTheWork).toBe(false);
     });
 });
+
+describe("GarbageCollectionProbe.earlierRunsObjectsStillHeld()", () => {
+    test("names, by label, only the objects of earlier runs something still holds, never the last run's", async () => {
+        const keptByTheWork: object[] = [];
+        const runs = [0, 1, 2].map((run) =>
+        {
+            const store = { payload: new Array(1_000).fill(`run ${run}'s store`) };
+            const context = { payload: new Array(1_000).fill(`run ${run}'s context`) };
+
+            // Run 1's store is kept, and so is every object of the last
+            // run, which is never asked about, so only run 1's store is named.
+            if (run === 1)
+            {
+                keptByTheWork.push(store);
+            }
+
+            if (run === 2)
+            {
+                keptByTheWork.push(store, context);
+            }
+
+            return [
+                GarbageCollectionProbe.labelled(`run ${run}'s store`, store),
+                GarbageCollectionProbe.labelled(`run ${run}'s context`, context),
+            ];
+        });
+
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: 300 })).toEqual(["run 1's store"]);
+        expect(keptByTheWork).toHaveLength(3);
+    });
+
+    test("finds every earlier run's objects gone when nothing holds them", async () => {
+        const runs = [0, 1, 2].map((run) => [GarbageCollectionProbe.labelled(`run ${run}'s job`, { payload: new Array(1_000).fill(run) })]);
+
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs)).toEqual([]);
+    }, 15_000);
+
+    test.each([
+        ["no runs", 0],
+        ["one run", 1],
+    ])("refuses %s, naming the count, before forcing any collection", async (_label, runCount) => {
+        const forcedCollections = countForcedCollections();
+        const runs = Array.from({ length: runCount }, (_, run) => [GarbageCollectionProbe.labelled(`run ${run}'s job`, {})]);
+        const refusal = await FailureCapture.rejection(() => GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs), Error);
+
+        expect(refusal.message).toBe(`The probe asks about every run but the last, so it needs at least two runs, not ${runCount}.`);
+        expect(forcedCollections.calls()).toBe(0);
+    });
+});

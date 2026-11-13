@@ -3,11 +3,18 @@ import { fileURLToPath } from "node:url";
 
 import { Job } from "@voltis/modules/Application/Job";
 import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
+import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
 import { Events } from "@voltis/modules/Events/Events";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
@@ -24,18 +31,23 @@ import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError"
 import { getGlobalQueueManager, hasGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
+import { Queue } from "@voltis/modules/Queue/Queue";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { InvoiceIssuedEvent } from "../fixtures/queue-manager-app/modules/Billing/Application/Events/InvoiceIssuedEvent";
 import { RefundDeclinedException } from "../fixtures/queue-manager-app/modules/Billing/Application/Exceptions/RefundDeclinedException";
 import { DeclinedRefundJobExceptionHandler } from "../fixtures/queue-manager-app/modules/Billing/Application/Jobs/Exceptions/DeclinedRefundJobExceptionHandler";
 import { RebuildLedgerJob } from "../fixtures/queue-manager-app/modules/Billing/Application/Jobs/RebuildLedgerJob";
 import { RefundPaymentJob } from "../fixtures/queue-manager-app/modules/Billing/Application/Jobs/RefundPaymentJob";
+import { SendInvoiceJob } from "../fixtures/queue-manager-app/modules/Billing/Application/Jobs/SendInvoiceJob";
+import type { SendInvoicePayload } from "../fixtures/queue-manager-app/modules/Billing/Application/Jobs/SendInvoiceJob";
 import { auditInvoicesListenerClass } from "../fixtures/queue-manager-app/modules/Billing/Application/Listeners/AuditInvoices";
 import { NotifyAccountsTeam } from "../fixtures/queue-manager-app/modules/Billing/Application/Listeners/NotifyAccountsTeam";
 import { QueuedWorkLog } from "../fixtures/queue-manager-app/modules/Billing/Application/Services/QueuedWorkLog";
@@ -52,6 +64,10 @@ import { QueuedWorkLog } from "../fixtures/queue-manager-app/modules/Billing/App
  *   database driver whose database connection `config/database.ts` does
  *   not declare;
  * - `shutdown()` closes this boot's manager.
+ *
+ * Through the booted modules, a row another request read is refused
+ * where a job carrying it is queued, or an event carrying it is
+ * dispatched, from an HTTP request's frame and a command's alike.
  *
  * The hooks run as the system kernel runs them, over a container from
  * the queue manager suite's scanned fixture. Where in the framework
@@ -108,10 +124,42 @@ class PurgeExportsJob extends Job
     }
 }
 
+/** The reference the fake database's one invoice holds, which no refusal may name. */
+const INVOICE_REFERENCE = "INV-SECRET-1";
+
+const invoices = table("invoices", { id: idPrimaryKey(), reference: text() });
+
+class InvoiceRepository extends TableRepository<typeof invoices>
+{
+    protected readonly table = invoices;
+}
+
+/** The channels application code queues jobs and dispatches events from. */
+const CALLING_CHANNELS = [
+    ["an HTTP request", RequestScopeChannel.HTTP],
+    ["a command", RequestScopeChannel.CONSOLE],
+] as const;
+
+/** A payload of the shape the job declares, carrying a row in a field it does not declare. */
+type PayloadCarryingRow = SendInvoicePayload & { readonly invoice: object };
+
 let fixtureTree: ScannedFixtureTree;
 let configRepository: ConfigRepository;
 let logTransport: CapturingTransport;
 const fakeDatabases: FakeDatabase[] = [];
+const fakeOrmDatabases: FakeOrmDatabase[] = [];
+
+/**
+ * A row of `invoices` read through a fake database by a request of its
+ * own, opened before the case's own request, so the row is another
+ * request's there.
+ */
+async function invoiceReadByAnotherRequest(): Promise<object>
+{
+    fakeOrmDatabases.push(FakeOrmDatabase.bind().hold("invoices", [{ id: 1, reference: INVOICE_REFERENCE }]));
+
+    return await runInTestRequestScope(async () => await new InvoiceRepository().findOrFail(1));
+}
 
 /**
  * A container over the fixture's scan with the Events module
@@ -196,6 +244,11 @@ afterEach(async () =>
     for (const fakeDatabase of fakeDatabases.splice(0))
     {
         await fakeDatabase.release();
+    }
+
+    for (const fakeOrmDatabase of fakeOrmDatabases.splice(0))
+    {
+        await fakeOrmDatabase.release();
     }
 
     resetFrameworkGlobals();
@@ -397,6 +450,72 @@ describe("register(): deliveries to queued listeners go through this boot's mana
         expect(unplaceableListener.cause).toMatchObject({ className: "AuditInvoices", reason: "unexported", role: "listener" });
         expect(inlineListenerRuns).toEqual(["inv-1001"]);
         expect(QueuedWorkLog.runs.map((run) => [run.workName, run.context?.queue])).toEqual([["NotifyAccountsTeam", "notifications"]]);
+    });
+});
+
+describe("through this boot's queue and dispatcher, a row another request read is refused where it would leave its request", () =>
+{
+    // Reading the row from the calling request would throw
+    // RequestOwnedObjectError, naming nothing of the job or the event:
+    // each refusal below is the queue's or the event system's own, so it
+    // came before anything read the row.
+    test("the row is refused when read from another request's frame, which is what the refusals below must come before", async () =>
+    {
+        const invoice = await invoiceReadByAnotherRequest();
+
+        const refusal = await runInTestRequestScope(
+            () => FailureCapture.thrown(() => (invoice as { readonly reference: string }).reference, RequestOwnedObjectError),
+            { channel: RequestScopeChannel.HTTP }
+        );
+
+        expect(refusal.reason).toBe("other-request");
+    });
+
+    test.each(CALLING_CHANNELS)("a job queued from %s whose payload holds the row is refused at the push, naming where it sits, and the job never runs", async (_label, channel) =>
+    {
+        installQueueConfig(SYNC_ONLY_CONFIG);
+        await registerAndBoot(bootContainer());
+
+        const invoice = await invoiceReadByAnotherRequest();
+        const payload: PayloadCarryingRow = { invoiceId: "inv-1001", amountPence: 12_50, invoice: invoice };
+
+        const refusal = await runInTestRequestScope(
+            async () => await FailureCapture.rejection(async () => await Queue.push(SendInvoiceJob, payload), JobPayloadError),
+            { channel: channel }
+        );
+
+        expect(refusal).toMatchObject({ path: "payload.invoice", reason: "request-owned", kind: "job" });
+        expect(refusal.message).not.toContain(INVOICE_REFERENCE);
+        expect(QueuedWorkLog.runs).toEqual([]);
+    });
+
+    test.each(CALLING_CHANNELS)("an event dispatched from %s holding the row is refused at the dispatch, naming the field, before its inline or queued listener runs", async (_label, channel) =>
+    {
+        installQueueConfig(SYNC_ONLY_CONFIG);
+        await registerAndBoot(bootContainer());
+
+        const inlineListenerRuns: string[] = [];
+        const registration = Events.current().openRegistration();
+
+        registration.registrarFor("Billing").listen(InvoiceIssuedEvent, async (event) =>
+        {
+            inlineListenerRuns.push(event.invoiceId);
+        });
+        registration.registrarFor("Billing").listen(InvoiceIssuedEvent, NotifyAccountsTeam);
+        registration.close();
+
+        const invoice = await invoiceReadByAnotherRequest();
+        const event = Object.assign(new InvoiceIssuedEvent("inv-1001", 12_50), { invoice: invoice });
+
+        const refusal = await runInTestRequestScope(
+            async () => await FailureCapture.rejection(async () => await Events.current().dispatch(event), EventPayloadError),
+            { channel: channel }
+        );
+
+        expect(refusal).toMatchObject({ eventName: "InvoiceIssuedEvent", fieldPath: "invoice" });
+        expect(refusal.message).not.toContain(INVOICE_REFERENCE);
+        expect(inlineListenerRuns).toEqual([]);
+        expect(QueuedWorkLog.runs).toEqual([]);
     });
 });
 
