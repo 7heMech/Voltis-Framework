@@ -32,8 +32,21 @@ import { FixtureBehaviour } from "../fixtures/queued-work-app/modules/Reports/Ap
 
 const FIXTURE_ROOT = fileURLToPath(new URL("../fixtures/queued-work-app", import.meta.url));
 
-/** Longer than the probe's own ten-second window, so a leak fails on its assertion rather than the runner's timeout. */
-const LEAK_CASE_TIMEOUT_MS = 15_000;
+/**
+ * How long each case's probe waits for the earlier runs' objects to go.
+ * The suites before this one have already run attempts, so one of the
+ * runs asked about can be the one that starts a JIT compilation of the
+ * kernel's code, and a compilation holds that run's objects until the
+ * compiler threads reach it. In the whole slow suite, behind the
+ * compilations the earlier suites had queued, that took thirteen
+ * seconds in every failure seen, past the probe's own ten-second
+ * window, though nothing leaked. Thirty seconds is more than twice
+ * that; a leak still fails, once the window closes.
+ */
+const COLLECTION_WINDOW_MS = 30_000;
+
+/** Longer than the probe's window, so a leak fails on its assertion rather than the runner's timeout. */
+const LEAK_CASE_TIMEOUT_MS = 40_000;
 
 const REPORT_FAILURE_MAPPING: JobExceptionHandlerMapping = {
     exceptions: [ReportFailure],
@@ -60,7 +73,9 @@ let restoreLogger: () => void = () => {};
 async function stillHeldAfterEveryRunButTheLast(runs: readonly (readonly LabelledReference[])[]): Promise<readonly string[]>
 {
     const askedAbout = runs.slice(0, -1).flat();
-    const heldPositions = await GarbageCollectionProbe.stillHeld(askedAbout.map((labelled) => labelled.reference));
+    const heldPositions = await GarbageCollectionProbe.stillHeld(askedAbout.map((labelled) => labelled.reference), {
+        withinMs: COLLECTION_WINDOW_MS,
+    });
 
     return heldPositions.map((position) => askedAbout[position]?.label ?? `position ${position}`);
 }
