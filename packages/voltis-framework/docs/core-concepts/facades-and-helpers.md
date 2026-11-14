@@ -19,9 +19,10 @@ This page covers what ships built in, when to reach for one instead of construct
 | `clock()` / `now()` / `today()` / `Clock` | `voltis/datetime` | The bound `Clock` and its shortcuts — freezable in tests via `Clock.freeze(...)`. |
 | `db()` / `DB` | `voltis/database` | The default `DatabaseConnection` (or a named one via `db('analytics')`) — `DB.select`, `DB.transaction`, `DB.sql`, `DB.stats`, and the [query builder's](../database/query-builder/index.md) entry points `DB.from`, `DB.insert(table)`, `DB.update(table)`, `DB.delete(table)`, `DB.with`, `DB.merge`, `DB.truncate`, … |
 | `events()` / `Events` | `voltis/events` | The `EventDispatcher` — `Events.dispatch`, `Events.hasListeners` ([Dispatching](../events/dispatching.md)). |
+| `queue()` / `Queue` | `voltis/queue` | The `QueueManager` — `Queue.push(Job, payload, options)` queues a job ([Queueing](../queue/queueing.md)). |
 | `v` | `voltis/validation` | The schema-building namespace — `v.string()`, `v.schema({ ... })`, … |
 
-A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`).
+A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`, `Events` ↔ `events()`, `Queue` ↔ `queue()`).
 
 ## When to use one
 
@@ -269,7 +270,7 @@ The console channel has the same shape: one command invocation is the console ch
 
 A command called in-process — from an HTTP handler, another command or out-of-band work, through `app().callCommand(...)` — opens a frame of its own, with its own store, so its request-scoped services and its unit of work are its own. Its frame names its caller's as its `parentFrame`, because the command belongs to its caller's request: the state a whole request shares — the database's sticky read-your-writes flags, its refusal of a commit while a manual transaction is open on the commit's connection, and the objects the ORM hands out — spans the command and its caller ([The frame API](#the-frame-api) below; [Where state lives](../database/orm/where-state-lives.md) for the ORM's side). A command declaring `runsInRequestScope = false` stays frameless even when called in-process: it never reaches its caller's frame, though the objects its caller's ORM handed out stay usable in it ([`runOutside()`](#the-frame-api) below).
 
-The job channel opens one frame per attempt at a job, with no parent, carrying the attempt's `JobContext`, so a request-scoped facade works inside a job as it does in a request.
+The job channel opens one frame per attempt at a job, with no parent, carrying the attempt's `JobContext`, so a request-scoped facade works inside a job as it does in a request ([Where jobs run](../queue/where-jobs-run.md)).
 
 ### The validity window — fail loud, never leak
 
@@ -470,3 +471,4 @@ test('the visit token is stable within one scope', async () => {
 - [Password hashing](../hashing/passwords.md) — the `Hash` facade in depth, the pattern singleton facades mirror.
 - [The Lockbox facade](../encryption/lockbox.md) — the richest built-in facade surface.
 - [Clock and testing](../datetime/clock-and-testing.md) — the `Clock` facade's freeze / travel / restore story.
+- [Queueing](../queue/queueing.md) — the `Queue` facade and `queue()` helper beside `this.queue()` and an injected `QueueManager`.

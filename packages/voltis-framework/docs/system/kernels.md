@@ -123,7 +123,7 @@ A fourth field, `discoverCommands`, defaults to `true` and disables the auto-dis
 
 ## `JobKernel`
 
-The job channel's definition. Each attempt at a job runs in a request scope of its own, and the `JobKernel` declares how the channel answers a job's failure, through the same `exceptionHandlers` field the other kernels have. An empty subclass is a valid kernel.
+The job channel's definition. Each attempt at a job runs in a request scope of its own, and the `JobKernel` declares how the channel answers a failed job, or a failed delivery to a queued listener, through the same `exceptionHandlers` field the other kernels have. An empty subclass is a valid kernel.
 
 ```typescript
 // bootstrap/JobKernel.ts
@@ -148,9 +148,7 @@ export class JobKernel extends JobKernelDefinition
 }
 ```
 
-A handler's `render()` returns a `JobOutcome` — `JobOutcome.retry()`, `JobOutcome.fail()` or `JobOutcome.drop()` — or `null` to pass through. A job can also name a handler of its own. With no handler claiming a failure, the job retries until its attempts are used, then fails.
-
-A job is queued with `this.queue()`, and on the shipped `sync` connection it runs at once. Queue workers are *Not yet implemented*, so background work that must not hold up a request runs as a [console command](../console/commands.md) instead, called by a cron entry or a deploy script as `bun voltis <command>`, whose `handle()` runs in a request scope of its own (unless the command declares `runsInRequestScope = false`), so the unit of work's `commit()` and the request-scoped services work there as in an HTTP request. Work the app starts itself outside any request, such as a warm-up at boot, opens a scope with `container.runInScope(work)` (see [Facades & Helpers](../core-concepts/facades-and-helpers.md#out-of-band-work-containerruninscope) and [ORM — Where state lives](../database/orm/where-state-lives.md)).
+A handler's `render()` returns a `JobOutcome`, or `null` to pass the failure on. What each outcome does, the order the layers run in, and the framework's default are taught on [Failures and retries](../queue/failures-and-retries.md).
 
 ## Wiring it up — `App.ts`
 
@@ -210,6 +208,8 @@ Most apps never override this. Default to leaving it alone unless you have a spe
 - [Middleware](../core-concepts/middleware.md) — how middleware references registered on `HttpKernel.globalBeforeMiddleware` and `globalAfterMiddleware` are resolved.
 - [Exception handling](../core-concepts/exception-handling.md) — the handler types you can register on `HttpKernel.exceptionHandlers`.
 - [Console](../console/index.md) — the channel the `ConsoleKernel` definition configures.
+- [Failures and retries](../queue/failures-and-retries.md) — what the mappings on `JobKernel.exceptionHandlers` decide, and the default that runs after them.
+- [Jobs and Queues](../queue/index.md) — the channel the `JobKernel` definition configures.
 - [Request logging](../logging/request-logging.md) — where `RequestLoggingMiddleware` typically lives in a real app.
 - [Request lifecycle](../architecture/request-lifecycle.md) — what the runtime kernel does on every request once boot is complete.
 - [Application boot](./application-boot.md) — where kernel definitions' `register()` and `boot()` run in the overall boot sequence.

@@ -239,7 +239,7 @@ How each channel records it:
   `threw` when it throws, `timed-out` when it passes its timeout, and `shutdown`
   when a worker's drain interrupts it. The store is disposed as soon as the
   attempt ends, so a job's code still running after a timeout meets the ended
-  scope.
+  scope ([Where jobs run](../queue/where-jobs-run.md)).
 - **Out-of-band work** run through `container.runInScope(work)` ends
   `completed` when `work` returns and `failed` with `threw` when it throws; the
   recipe is on [Facades & Helpers](../core-concepts/facades-and-helpers.md#out-of-band-work-containerruninscope).
@@ -262,3 +262,4 @@ leaves the request `completed`. Recording it is *Not yet implemented*.
 - [ORM — The unit of work](../database/orm/unit-of-work.md) — the request-end report, which reads the scope's outcome.
 - [ORM — Where state lives](../database/orm/where-state-lives.md) — what the ORM keeps per scope, and `container.runInScope()` for work outside a request.
 - [Events](../events/index.md) — what a request's listeners do, and when they run.
+- [Where jobs run](../queue/where-jobs-run.md) — the request scope each attempt at a job opens, on a worker or inside its caller under `sync`.

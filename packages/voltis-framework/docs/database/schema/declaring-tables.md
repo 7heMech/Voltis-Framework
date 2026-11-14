@@ -8,7 +8,7 @@ Every declaration check runs inside `table()`, the column builders and the const
 
 ## The database must match the declaration
 
-A declaration describes a table; nothing creates it. Voltis emits no DDL for your tables, only for the queue's own through `queue:install-tables`, and has no migrations yet, so the Postgres tables are kept in step with the `table()` declarations **by hand**, and nothing checks them against a live database — `schema:validate` checks declarations against each other only ([Validating schemas](./validating-schemas.md)). A declaration that disagrees with the table surfaces later, as a server error or a failed decode, or not at all ([What the declaration does not do](#what-the-declaration-does-not-do)).
+A declaration describes a table; nothing creates it. Voltis emits no DDL for your tables, only for the queue's own through `queue:install-tables` ([Connections and drivers](../../queue/connections-and-drivers.md)), and has no migrations yet, so the Postgres tables are kept in step with the `table()` declarations **by hand**, and nothing checks them against a live database — `schema:validate` checks declarations against each other only ([Validating schemas](./validating-schemas.md)). A declaration that disagrees with the table surfaces later, as a server error or a failed decode, or not at all ([What the declaration does not do](#what-the-declaration-does-not-do)).
 
 What to verify against the database for every declared table, since the declaration records each of these and the builder relies on them:
 
@@ -480,3 +480,4 @@ The reference entry for the class, with its `code`, is on [Errors](../errors.md#
 - [Values and types — Typing your rows](../values-and-types.md#typing-your-rows) — the cell type behind every column and the `type`-alias rule for row shapes.
 - [Table repositories](../orm/table-repositories.md) — a repository over a declared table: its finders, `make()` and the staging verbs, typed by the shapes and marks on this page.
 - [Errors — `SchemaDefinitionError`](../errors.md#schemadefinitionerror) — the reference entry, its `code`, and the rest of the builder's error family.
+- [Connections and drivers](../../queue/connections-and-drivers.md) — `queue:install-tables`, the one command that creates tables, for the queue's own.

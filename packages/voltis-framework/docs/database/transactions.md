@@ -230,7 +230,7 @@ A connection-class failure (socket death, a terminated backend) aborts beyond ev
 
 ## Hooks — `afterCommit` and `afterRollback`
 
-Side effects that must only happen once the transaction is real — emails, cache invalidation, event publishing — belong in hooks. A job needs none: queued inside a transaction, it already stands or falls with it.
+Side effects that must only happen once the transaction is real — emails, cache invalidation, event publishing — belong in hooks. A job needs none: queued inside a transaction, it already stands or falls with it ([Queueing](../queue/queueing.md)).
 
 ```typescript
 // Illustrative — assumes an order id in hand, and a mailer and metrics of your own
@@ -392,3 +392,4 @@ The app-wide defaults live in [`config/database.ts`](./configuration.md): `datab
 - [The unit of work](./orm/unit-of-work.md) — how a `commit()` writes into a transaction as a flush, what a transaction does with work staged inside it, and the commit's own transaction shapes.
 - [The application layer](../core-concepts/application-layer.md) — `transactional()` and the other commit methods on the bases that run application work.
 - [Events after a commit](../events/events-after-a-commit.md) — events delivered as hooks of a transaction's COMMIT.
+- [Queueing](../queue/queueing.md) — a job queued inside a transaction: when it joins the transaction, when it waits for the COMMIT, and the refusals.

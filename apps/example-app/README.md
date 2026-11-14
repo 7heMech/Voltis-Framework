@@ -27,6 +27,8 @@ bun voltis queue:start --workers=3   # or several, in the background
 bun voltis queue:stats               # what is waiting, running, failed and scheduled
 ```
 
+`SyncCalendarJob` goes on a queue of its own, `calendar`, which a plain `queue:work` serves with every other queue, and also runs on a timetable from `CalendarModule`'s `schedule()` hook, which only a worker on the `database` connection runs. The queue is documented in [Jobs and Queues](../../packages/voltis-framework/docs/queue/index.md).
+
 The package scripts (`bun run dev`, `bun run start`) remain as thin wrappers over the same entry points.
 
 The server starts on `http://localhost:80` by default. Test routes:
@@ -41,7 +43,7 @@ The server starts on `http://localhost:80` by default. Test routes:
 - `POST /api/calendar`
 - `GET /api/calendar/:id`
 - `GET /api/calendar/export`
-- `POST /api/calendar/sync/:provider` (queues `SyncCalendarJob`: `google` syncs, `outlook` is dropped, `unavailable` fails and is retried)
+- `POST /api/calendar/sync/:provider` (queues `SyncCalendarJob`: `google` syncs, `outlook` is dropped, `unavailable` fails: a worker retries it, and under the `sync` driver the request answers 503)
 - `DELETE /api/calendar/:id`
 - `GET /database/repository`
 - `GET /database/repository/teams/:team`

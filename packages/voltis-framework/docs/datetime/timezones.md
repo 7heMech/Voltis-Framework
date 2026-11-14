@@ -174,7 +174,7 @@ ZonedDateTime.of(2024, 3, 31, 1, 30, LONDON, { disambiguation: 'reject' });
 |---|---|
 | Calendar app, meeting scheduler, default UI | `'compatible'` (the framework default) |
 | Audit log that must surface DST anomalies | `'reject'` — catch the throw and log the conflict |
-| Recurring job that fires once per local hour ("daily at 01:30") | `'reject'` at the *job-definition* layer; let userland decide how to handle the once-a-year skip |
+| A scheduled job, such as one daily at 01:30 | None to choose: the queue's scheduler runs a time the clocks skip once, later by the length of the gap, and a time the clocks repeat once, the first time it comes ([Scheduling](../queue/scheduling.md)) |
 | Migration path from a system that always picked one side | `'earlier'` or `'later'` as appropriate, until callers explicitly choose |
 
 The `'compatible'` default mirrors Java `java.time` and TC39 Temporal — picking the same behaviour as those ecosystems keeps user expectations aligned across languages.
@@ -357,3 +357,4 @@ if (nextShift !== null)
 - [Configuration](./configuration.md) — for `config('app.timezone')` and the default-zone resolution chain
 - [Clock and testing](./clock-and-testing.md) — for freezing instants that fall on DST boundaries
 - [Formatting](./formatting.md) — for `toIso()` / `toIsoExtended()` and the `[Zone]` bracket suffix
+- [Scheduling](../queue/scheduling.md) — for the zone a scheduled job is read in, and how its runs fall on a day the clocks change

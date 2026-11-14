@@ -323,7 +323,7 @@ Because the command belongs to its caller's request:
 
 A command that declares `runsInRequestScope = false` runs with no scope at all, even when called in-process. It has no unit of work: its staging verbs are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`no-scope`), and its `commit()` writes nothing, handing on only the events declared on it. It is work its caller's request runs outside its scope, so it still reads its caller's objects. A throw from it meets the console's default rendering alone ([Console exception handling](../../console/exception-handling.md)).
 
-**Await an in-process command.** A command that outlives its caller's request — a call nothing awaited — belongs to a request that has ended: its own objects refuse it, and its repositories' finders are refused with `RequestOwnedObjectError` (`request-ended`) as they read their first row, though its own scope is live. Detached work that outlives a request, run with a scope and a lifetime of its own, is a job: queue it with `this.queue()`, and on a database connection a worker runs it in a request scope of its own ([The application layer — Jobs](../../core-concepts/application-layer.md#jobs)). Otherwise await the command, or run the work through `runInScope()`.
+**Await an in-process command.** A command that outlives its caller's request — a call nothing awaited — belongs to a request that has ended: its own objects refuse it, and its repositories' finders are refused with `RequestOwnedObjectError` (`request-ended`) as they read their first row, though its own scope is live. Detached work that outlives a request, run with a scope and a lifetime of its own, is a job: queue it with `this.queue()`, and on a database connection a worker runs it in a request scope of its own ([Where jobs run](../../queue/where-jobs-run.md)). Otherwise await the command, or run the work through `runInScope()`.
 
 ---
 
@@ -377,3 +377,4 @@ A command that declares `runsInRequestScope = false` runs with no scope at all, 
 - [Table repositories](./table-repositories.md) — rows as a repository hands them out, cell by cell, with `copyOf()` for a cache.
 - [Console commands](../../console/commands.md) — calling a command from application code, and `runsInRequestScope`.
 - [Events — Where deliveries run](../../events/where-deliveries-run.md) — the scope a listener gets, and why an event carries plain values.
+- [Where jobs run](../../queue/where-jobs-run.md) — the request scope each attempt at a job gets, and why a job carries ids rather than rows.

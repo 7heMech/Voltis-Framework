@@ -27,7 +27,7 @@ export const consoleConfig = {
 | `console.interactive` | `boolean` | Whether prompts may ask; `false` gives every command `--no-interaction` semantics. |
 | `console.banner` | `boolean` | Whether the big-letter banner renders on the command listing. |
 
-The settings are read when a command runs on the booted application — a userland command, `serve`, or anything run through the app's own entry (`bun main.ts`). `bun voltis` answers the bare listing, `list`, `--help` and its other framework commands before any config is loaded, with the defaults (`'auto'`, `true`, `true`); the global flags below still apply there ([The two dispatch tiers](./serve-and-production.md#the-two-dispatch-tiers)).
+The settings are read when a command runs on the booted application: a userland command, `serve`, the queue's application-tier commands such as `queue:work`, and anything else run through the app's own entry (`bun main.ts`) that is not on the bootless tier. A framework command on the bootless tier (`queue:start`, `server:stop`, `key:generate`, `build`, the generators and the rest) reads no config, whichever entry runs it: `bun voltis`, `bun main.ts` or the compiled bundle. `bun voltis` also answers the bare listing, `list` and `--help` before any config is loaded. These all take the defaults (`'auto'`, `true`, `true`), and the per-run flags below (`--ansi`, `--no-ansi`, `-n`) are the way to change them there ([The two dispatch tiers](./serve-and-production.md#the-two-dispatch-tiers)).
 
 The backing environment variables (`CONSOLE_ANSI`, `CONSOLE_INTERACTIVE`, `CONSOLE_BANNER`) are declared in `env.schema.ts` with defaults, so none are required in `.env`.
 

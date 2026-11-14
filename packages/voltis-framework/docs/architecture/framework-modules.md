@@ -151,6 +151,30 @@ export class WidgetFrameworkModule extends FrameworkModule
 }
 ```
 
+## A framework module's own jobs
+
+> This is framework-level wiring. An app never registers a framework job, and needs nothing from this section to run one: what an app sees of them, the prune job on the reserved `voltis` queue, marked as the framework's in the queue's tables and commands, with its settings in `config/queue.ts`, is on [Inspecting the queue](../queue/inspecting-the-queue.md#finished-jobs). Read on to see how the framework wires one in.
+
+A framework module can ship background work of its own, which an app runs with no wiring of its own. The Queue module's `PruneFinishedJobsJob`, which removes rows from the finished jobs table once they pass their retention, is the one the framework ships.
+
+- **The class** extends the `Job` base (`@voltis/modules/Application/Job`), declares a `displayName`, and takes its dependencies through its constructor. Its `handle()` takes no parameters: the container injects a method's parameters from scanned metadata, and the framework's classes are not scanned.
+- **Registration is two calls**, each naming the class with a string literal: a transient framework factory on the container, then the class on the `FrameworkJobRegistry`, which finds a framework job again by that name. The registry refuses a class with no transient framework factory, a name or a class registered twice, and a class that is not a job. The Queue module's own registration:
+
+  ```ts
+  container.registerFrameworkTransientFactory(
+      PruneFinishedJobsJob as unknown as ServiceConstructor<PruneFinishedJobsJob>,
+      () => new PruneFinishedJobsJob(manager, settings),
+      "PruneFinishedJobsJob"
+  );
+
+  frameworkJobs.register(container, PruneFinishedJobsJob, "PruneFinishedJobsJob");
+  ```
+
+  Another module resolves the registry from the container (typeName `"FrameworkJobRegistry"`), which the Queue module registers in its `register()`: so a module after Queue in `FrameworkModules.ts` may register its jobs in `register()`, and one before it does so in `boot()`.
+- **It is queued and scheduled through `FrameworkJobQueue`** (typeName `"FrameworkJobQueue"`), never through `QueueManager.push()`. Nothing an application reaches the queue through can queue a framework job: not the `Queue` facade, the `queue()` helper, the bases' `queue()` or an injected `QueueManager`. `push(Job, payload?, options?)` queues it, always on the reserved `voltis` queue, which every worker serves, under the key `voltis#<Name>`. `schedule(declaredBy)` hands back the builder a module's `schedule()` hook gets, for entries declared before the kernel closes schedule registration, in `register()` or `boot()`. Name the time zone on such an entry rather than depend on the app's.
+- **Its settings live in `config/queue.ts`**, or in the owning module's config file: the framework declares its jobs in its own code, never in an app's kernel files or hooks.
+- **Otherwise it is a job like any other.** It goes through the job channel's exception chain, the app's `JobKernel` mappings included, with `failed()` and `onLeaseLost`, and it appears in the queue's tables and commands marked as the framework's ([Inspecting the queue](../queue/inspecting-the-queue.md)).
+
 ## How it differs from a userland `Module`
 
 | | `FrameworkModule` (this page) | userland `Module` |
@@ -175,3 +199,4 @@ only.
 - [Graceful shutdown](../system/shutdown.md) — the sequence framework `shutdown()` hooks run inside, as the `framework-module-hooks` step.
 - [Loading sequence](../config/loading-sequence.md) — the config-tree view, including what `register()` may and may not read.
 - [Production builds](../deployment/production-builds.md) — why every framework registration needs an explicit `typeName` string literal.
+- [Jobs and Queues](../queue/index.md) — the queue a framework job runs on, its workers, and the `voltis` queue every worker serves.

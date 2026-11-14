@@ -28,8 +28,8 @@ my-app/
 | `bootstrap/App.ts` | Creates the `App` and gives it one kernel per channel. Routes are not wired here: each module registers its own. |
 | `bootstrap/HttpKernel.ts` | The HTTP channel's declarations: global middleware, the input transforms run on every request body, and the app-wide exception handler mappings ([Exception handling](../core-concepts/exception-handling.md)). |
 | `bootstrap/ConsoleKernel.ts` | The console channel's declarations: commands from outside the scanned folders, console exception handlers and command aliases ([Console](../console/index.md)). |
-| `bootstrap/JobKernel.ts` | The job channel's kernel: how a job's failure is answered, through its exception handler mappings. |
-| `config/` | The framework's settings, one file per area — `app.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
+| `bootstrap/JobKernel.ts` | The job channel's kernel: how a job's failure is answered, through its exception handler mappings ([Failures and retries](../queue/failures-and-retries.md)). |
+| `config/` | The framework's settings, one file per area — `app.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts`, `queue.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
 | `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |
@@ -63,7 +63,7 @@ The framework discovers every module at boot and calls its `register()` hook, th
 Inside, a module keeps its code in layer folders:
 
 - **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events and domain exceptions ([The domain model](../core-concepts/domain-model.md)).
-- **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)).
+- **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)), and the jobs the queue runs, in `Application/Jobs/`, with a job's own exception handlers in `Application/Jobs/Exceptions/` ([Jobs](../queue/jobs.md)).
 - **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, and the service provider that binds the module's contracts.
 - **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades.
 
@@ -139,7 +139,7 @@ export class PostRepository extends TableRepository<typeof posts>
 
 ### What else lives in `shared/`
 
-- **`SharedModule.ts`** is a module like any other, discovered at boot. The template's registers the app-wide middleware groups; its `register()` is also where an app binds its app-wide contracts.
+- **`SharedModule.ts`** is a module like any other, discovered at boot. The template's registers the app-wide middleware groups; its `register()` is also where an app binds its app-wide contracts, and a `schedule()` hook added to it declares the scheduled jobs no one module owns, with their job classes in `shared/Application/Jobs/` ([Scheduling](../queue/scheduling.md)).
 - **`Interface/Middleware/`** holds middleware every module uses ([Middleware groups](../core-concepts/middleware-groups.md)).
 - **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
 - **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
@@ -183,7 +183,7 @@ Then `/` answers with a JSON body ([Key management](../console/key-management.md
 ```
 
 - **`Interface/`** holds the route and the controller: the only layer a module that answers one request needs.
-- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/`.
+- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/` ([Jobs and Queues](../queue/index.md)).
 - **`Infrastructure/`** is empty, holding only a `.gitkeep`.
 
 The module is a starting point, not a feature: build your first module beside it, then delete it. A module of your own starts with its folder and its `<Name>Module.ts`, written by hand, since no generator writes a module (`create:module` is *Not yet implemented*). The generators then fill it in, such as `bun voltis create:controller PostController --module=Blog` or `bun voltis create:table Posts --module=Blog`: each refuses a `--module` that is not a folder under `modules/`, and with no `--module` it targets the only module there is, or, run interactively, asks which one. The [Generators](../console/generators.md) page lists every file they write.
@@ -236,3 +236,4 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 - [Generators](../console/generators.md) — the `create:*` commands, and which folder each writes into.
 - [ORM](../database/orm/index.md) — the table and aggregate repositories the shared persistence bases are for.
 - [Production builds](../deployment/production-builds.md) — `bun voltis build --minify`, and the bundled `dist/main.compiled.js` it writes.
+- [Jobs and Queues](../queue/index.md) — the jobs in `Application/Jobs/`, `bootstrap/JobKernel.ts`, `config/queue.ts` and the `schedule()` hook.

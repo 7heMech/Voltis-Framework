@@ -45,6 +45,7 @@ The application layer here is a layer of a module, not the System module's `Appl
 |---|---|
 | `Handler` | The base of an action or query handler. |
 | `Service` | The base of an application service. |
+| `Job` | The base of a job: work that runs on the queue, with the plain data it carries as its payload, taught on [Jobs](../queue/jobs.md). |
 | `ApplicationEvent` | The base of an application event: something that happened in the application, which other modules may hear. |
 | `Listener` | The base of a listener: a class reacting to one kind of event. |
 | `Subscriber` | The base of a subscriber: one class handling several events. |
@@ -55,7 +56,7 @@ The application layer here is a layer of a module, not the System module's `Appl
 
 `CommitOptions`, `TransactionalOptions` and `AggregateRepositoryContract` are exported from `voltis/application` alone; `voltis/database` exports none of them.
 
-An app never extends the framework's classes directly. A new app ships its own bases, `shared/Application/Handlers/Handler.ts` and `shared/Application/Services/Service.ts`, each an empty class over the framework's, so app-wide conventions have one home, and the same for events, under `shared/Application/Events/` and `shared/Application/Listeners/`. Concrete classes extend those, through `@shared/Application/Handlers/Handler` and `@shared/Application/Services/Service`.
+An app never extends the framework's classes directly. A new app ships its own bases, `shared/Application/Handlers/Handler.ts` and `shared/Application/Services/Service.ts`, each an empty class over the framework's, so app-wide conventions have one home, and the same for jobs, in `shared/Application/Jobs/Job.ts`, and for events, under `shared/Application/Events/` and `shared/Application/Listeners/`. Concrete classes extend those, through `@shared/Application/Handlers/Handler` and `@shared/Application/Services/Service`.
 
 ---
 
@@ -378,7 +379,9 @@ The bases that carry the commit methods carry `queue()` too, as a `protected` me
 await this.queue(SendReceiptJob, { orderId: order.getId() });
 ```
 
-A job exists only if every transaction around the call stands: inside a transaction, it goes in with the transaction or waits for its COMMIT, so a rollback drops it. A class extending one of these bases therefore cannot declare an instance member named `queue`; a job's `static queue`, which names the queue it goes on, is no conflict.
+A job exists only if every transaction around the call stands: inside a transaction, it goes in with the transaction or waits for its COMMIT, so a rollback drops it ([Queueing](../queue/queueing.md)). A class extending one of these bases therefore cannot declare an instance member named `queue`; a job's `static queue`, which names the queue it goes on, is no conflict.
+
+A job class lives in a module's `Application/Jobs/` and extends the app's `@shared/Application/Jobs/Job`. Writing one is taught on [Jobs](../queue/jobs.md), and the whole subject on [Jobs and Queues](../queue/index.md).
 
 ## Outside a scope, and after one
 
@@ -588,7 +591,7 @@ Userland testing helpers, such as a way to run a test in a request scope over a 
   }
   ```
 
-- **Work that outlives its request, or its transaction, is refused.** A promise left running when the handler returns, or a timer set inside it, that later calls a commit method meets `scope-ended`. Work a transaction started and did not await meets [`TransactionSettledError`](../database/errors.md#transactionsettlederror) sooner, inside the request: once the transaction has begun to settle, it can no longer stage, unstage, discard, queue a callback or commit what belongs to that transaction, and the rows of a read it started are not tracked when they come back ([The unit of work — Work a settled transaction left running](../database/orm/unit-of-work.md#work-a-settled-transaction-left-running)). Await the work before the handler, the command or the transaction's `work` returns. Work meant to outlive its caller belongs in a [job](#jobs), though queue workers are *Not yet implemented*, so on the shipped `sync` connection a job still runs inside the call.
+- **Work that outlives its request, or its transaction, is refused.** A promise left running when the handler returns, or a timer set inside it, that later calls a commit method meets `scope-ended`. Work a transaction started and did not await meets [`TransactionSettledError`](../database/errors.md#transactionsettlederror) sooner, inside the request: once the transaction has begun to settle, it can no longer stage, unstage, discard, queue a callback or commit what belongs to that transaction, and the rows of a read it started are not tracked when they come back ([The unit of work — Work a settled transaction left running](../database/orm/unit-of-work.md#work-a-settled-transaction-left-running)). Await the work before the handler, the command or the transaction's `work` returns. Work meant to outlive its caller belongs in a [job](#jobs), which a worker runs on a `database` connection; on a `sync` connection a job still runs inside the call ([Connections and drivers](../queue/connections-and-drivers.md)).
 - **`discard()` keeps the edits.** It drops what was staged, not the changes made to the objects, so a later `stage()` of one writes them, and the request-end report warns of them outside production. To drop the work on purpose, `discard()` and then `clear()`.
 
 ---
@@ -598,6 +601,8 @@ Userland testing helpers, such as a way to run a test in a request scope over a 
 - [The unit of work](../database/orm/unit-of-work.md) — what a commit plans, its transaction shapes, its refusals and failures, and the request-end report.
 - [The domain model](./domain-model.md) — the entities, value objects and events a handler builds and changes, and the domain's own errors.
 - [Events](../events/index.md) — `dispatch()`, listeners, subscribers and publishers, and the events a commit declares and releases.
+- [Queueing](../queue/queueing.md) — `queue()`, its options, what a payload may hold, and the transactions a queued job stands or falls with.
+- [Jobs](../queue/jobs.md) — writing the job class `queue()` takes: its payload, its context and its statics.
 - [Aggregate repositories](../database/orm/aggregate-repositories.md) — the contracts handlers stage through, `AggregateRepositoryContract`, and read models.
 - [Where state lives](../database/orm/where-state-lives.md) — request-owned objects, in-process commands and `container.runInScope()`.
 - [Transactions](../database/transactions.md) — the transaction under `transactional()`: its options, retries, savepoints and hooks.

@@ -111,6 +111,8 @@ catch (error)
 }
 ```
 
+An entry that calls `app.run()` itself serves HTTP only. Queue workers are separate processes, run through `bun voltis queue:work` or through an entry that calls `app.runFromCommandLine()`, as a new app's `main.ts` does: each hands a worker's lease thread over before anything boots. A worker started from an entry that boots without doing so fails at its start, its lease thread refused with `LeaseThreadBootRefusedError` ([Workers](../queue/workers.md)).
+
 Cluster, multi-process, and load-balanced models are planned for the post-v1 release cycle. They will be **additive** — your `app.*` config keys, your kernel definitions, and your userland code will not need to change to adopt them. The current single-process model is best understood as the simplest end of the eventual deployment spectrum, not as a long-term contract.
 
 WebSocket support is also planned for a later release and will live alongside the HTTP runtime under this section of the docs.
@@ -130,3 +132,4 @@ WebSocket support is also planned for a later release and will live alongside th
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — running this server behind a reverse proxy or load balancer: resolving the real client IP and honouring `X-Forwarded-*` only from proxies you trust.
 - [Request lifecycle](../architecture/request-lifecycle.md) — what happens between the listener accepting a request and writing the response.
 - [Application boot](../system/application-boot.md) — `app.run()` binds this listener at the end of boot.
+- [Workers](../queue/workers.md) — queue workers, the processes beside this server, and the entry file their lease thread starts from.

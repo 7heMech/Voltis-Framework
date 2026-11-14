@@ -7,13 +7,14 @@ together two narrower views of the same sequence:
 - [Loading sequence](../config/loading-sequence.md) — the same boot seen through
   the **config tree's** assembly (its six numbered phases).
 - [Modules](../core-concepts/modules.md) — the same boot seen through a
-  **userland module's** lifecycle (`config()` → `register()` → `boot()`).
+  **userland module's** lifecycle (`config()` → `register()` → `events()` →
+  `schedule()` → `boot()`).
 
 This page does not renumber those; it shows the whole timeline they sit inside.
 
 ## The two calls
 
-A Voltis app is started with two calls, usually from `main.ts`:
+A Voltis app is booted and served with two calls:
 
 ```ts
 // Illustrative bootstrap.
@@ -27,6 +28,18 @@ application.run();          // bind the HTTP listener and start accepting traffi
 `app.serverUrl` and `app.serverPort` are only readable **after `run()`** (a
 booted-but-not-run app throws on both), because the bound address does not exist
 until the listener is up.
+
+An app's shipped `main.ts` makes one call instead,
+`process.exit(await app.runFromCommandLine())`, which makes both with no
+arguments and runs a console command with them, booting the app first unless
+the command is one of the framework's bootless commands, such as `queue:stop`
+([The two dispatch tiers](../console/serve-and-production.md#the-two-dispatch-tiers)).
+An entry that starts queue workers must hand each worker's lease thread over
+before it boots anything: the thread re-runs the entry file that started the
+worker, and `runFromCommandLine()` and `bun voltis` both hand it over first. A
+worker started from an entry that boots without doing so takes no job: its
+lease thread is refused with `LeaseThreadBootRefusedError`, whose message says
+what to change ([Workers](../queue/workers.md)).
 
 ## Before boot — the constructor
 
@@ -106,8 +119,8 @@ This is the heart of boot. It runs in a fixed order:
    [Dependency injection](../architecture/dependency-injection.md#why-this-design)).
 12. **Register middleware groups and aliases** contributed by modules.
 13. **Userland modules' `boot()`** — where modules register their routes.
-13. **Compile the routes** into the matcher structures the runtime uses.
-14. **Bind the server** — the server manager is constructed from `app.hostname`
+14. **Compile the routes** into the matcher structures the runtime uses.
+15. **Bind the server** — the server manager is constructed from `app.hostname`
     / `app.port` and prepared, but is **not yet listening**.
 
 ## During `run()`
@@ -146,9 +159,10 @@ rather than at the first request with an opaque one.
 ## Related
 
 - [Loading sequence](../config/loading-sequence.md) — the config-tree view of this boot, with its six numbered phases and what each hook can read.
-- [Modules](../core-concepts/modules.md) — the userland-module view: discovery, and the `config()` / `register()` / `boot()` lifecycle hooks.
+- [Modules](../core-concepts/modules.md) — the userland-module view: discovery, and the `config()` / `register()` / `events()` / `schedule()` / `boot()` lifecycle hooks.
 - [Framework modules](../architecture/framework-modules.md) — how framework-owned services are registered and booted in the system-kernel steps above.
 - [Kernels](./kernels.md) — the runtime-vs-definition distinction and how userland kernel declarations flow in during boot.
 - [Request lifecycle](../architecture/request-lifecycle.md) — what the assembled framework does on every request once `run()` is called.
 - [Graceful shutdown](./shutdown.md) — the teardown counterpart to boot.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — the fail-loud required-config table.
+- [Workers](../queue/workers.md) — the entry file a queue worker's lease thread starts from, and what it must do first.

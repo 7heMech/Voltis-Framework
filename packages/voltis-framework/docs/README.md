@@ -213,6 +213,24 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Jobs and Queues
+
+- [Overview](./queue/index.md) — what a job and a queue are, the `sync` and `database` drivers, the guarantees at a glance, a quick tour, the commands, and what is not built yet.
+- [Jobs](./queue/jobs.md) — writing a job class: the payload, `this.context`, constructor and `handle()` injection, the class statics, and class names across modules.
+- [Queueing](./queue/queueing.md) — `this.queue()`, the `Queue` facade and the `queue()` helper, the options and where they come from, what a payload may hold, and queueing inside transactions.
+- [Connections and drivers](./queue/connections-and-drivers.md) — `config/queue.ts` annotated, the `sync` driver, the `database` driver, and `queue:install-tables` with the SQL it runs.
+- [Workers](./queue/workers.md) — `queue:work`: how a worker picks and runs jobs, leases, timeouts, the drain, recycling, `--check`, entry files, and logs.
+- [The supervisor](./queue/supervisor.md) — `queue:start`, `queue:stop`, `queue:restart` and `queue:status`: workers in the background, restarts, and the instance files.
+- [Failures and retries](./queue/failures-and-retries.md) — the job channel's exception chain, backoff, `failed()`, a lost worker and `onLeaseLost`, and `runOnce`.
+- [Inspecting the queue](./queue/inspecting-the-queue.md) — the queue's tables as a history, `queue:failed`, `queue:retry`, `queue:stats`, and how long finished and failed jobs are kept.
+- [Scheduling](./queue/scheduling.md) — the `schedule()` hook and its builder, time zones and daylight saving, missed runs, and one job per run across workers.
+- [Where jobs run](./queue/where-jobs-run.md) — a job's request scope and unit of work, reads from the primary, request-owned objects, and sync jobs inside their caller.
+- [Running in production](./queue/production.md) — process managers or the supervisor, grace periods, connection capacity, deploys, and database outages.
+- [Testing](./queue/testing.md) — testing jobs, queued listeners and the code that queues them.
+- [Errors](./queue/errors.md) — the `JobError` and `QueueError` families, every refusal, and the errors other modules raise for queued work.
+
+---
+
 ## Pagination
 
 - [Overview](./pagination/index.md) — one envelope and one request contract for every paginated source: the request forms of the query builder's terminals, the page classes, the links, and where the walk itself lives

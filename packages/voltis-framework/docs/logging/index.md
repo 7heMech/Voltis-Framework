@@ -155,7 +155,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Encryption`  | Key-material warnings, encryption boot summary. |
 | `Hashing`     | Argon2id calibration results.                 |
 | `Database`    | Boot health check, slow queries, pool maintenance and shutdown. |
-| `Queue`       | Job failures, and job hooks and handlers that fail. |
+| `Queue`       | Queue workers starting and stopping, each job's start (debug) and finish, retries and failures, `failed()` hooks and job handlers that fail, scheduled runs, the queue supervisor and its workers, the `sync` driver's warnings, and jobs queued behind a COMMIT that could not be placed. |
 | `Events`      | An event whose check for objects the ORM handed out stopped at its limit (debug only). |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
@@ -359,6 +359,26 @@ export class BillingService
 
 The framework registers the same singleton Logger on the service container under the type name `'Logger'`, so any class with a constructor parameter typed `Logger` gets the global instance auto-injected.
 
+### Waiting for lines to be written: `flush()`
+
+A log call queues its record and returns at once; the queue is drained on a later turn of the event loop. `await log().flush()` waits until every record logged so far has been handed to every transport, and each transport's own `flush()` has returned:
+
+```typescript
+// Illustrative — a long loop of CPU work with no await of its own
+for (const [index, row] of rows.entries())
+{
+    summarise(row);
+
+    if (index % 1_000 === 0)
+    {
+        log().channel('Reports').info('Summarised rows.', { done: index });
+        await log().flush();
+    }
+}
+```
+
+Code that never awaits gives the queue no turn to drain, so the lines it logs wait until it does. That matters most in a queue job that blocks past its timeout: the worker's process is then ended, and the lines the job logged since its last `await` are lost. Calling `await log().flush()` every so many iterations, rather than after every line, since each call waits on the transports, keeps them; being an `await`, it also lets the job's timeout and abort signal act ([Workers](../queue/workers.md)). The logger flushes itself at shutdown, so a request or a command needs no `flush()` before it ends.
+
 ---
 
 ## Graceful shutdown
@@ -379,3 +399,4 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 - [Processors](./processors.md) — env, memory, request-id, introspection, timestamp
 - [Request logging](./request-logging.md) — `RequestLoggingMiddleware` and the request-id pipeline
 - [Where state lives](../database/orm/where-state-lives.md) — why an object the ORM hands out belongs to its request, and what a log line can read of it
+- [Workers](../queue/workers.md) — the `Queue` channel's lines from a worker, the job id each job's lines carry, and `flush()` in long CPU work

@@ -14,6 +14,7 @@ A listener class is resolved in the request scope of the code the delivery runs 
 | After a commit, outside any transaction | The frame of the code that committed |
 | After a transaction's COMMIT | The frame of the code that settles the transaction, which is the code that opened it |
 | Outside any request scope | No frame at all |
+| To a [queued listener](./events-and-listeners.md#queued-listeners) | A request scope of its own, on a worker or, under the `sync` driver, in the process that dispatched ([Where jobs run](../queue/where-jobs-run.md)) |
 
 Two listeners in one scope share its request-scoped services, and two requests never do, however they interleave. A command called in-process belongs to its caller's request but has a scope of its own, so a listener dispatched from it gets the command's instances, not its caller's.
 
@@ -143,3 +144,4 @@ Once the dispatcher has closed, every dispatch and delivery is refused with [`Ev
 - [Facades and helpers — The request scope](../core-concepts/facades-and-helpers.md#the-request-scope) — frames, and what a scope's end means.
 - [Graceful shutdown](../system/shutdown.md) — the whole sequence.
 - [The unit of work](../database/orm/unit-of-work.md) — a commit's turn, and a transaction's ownership of its work.
+- [Where jobs run](../queue/where-jobs-run.md) — the request scope a queued listener's delivery gets, as an attempt at a job does.

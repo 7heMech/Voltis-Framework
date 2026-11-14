@@ -12,6 +12,7 @@ A module is a class that extends `Module` from `voltis/system`. Its lifecycle ho
 - `register(container)` — bind your services and interfaces to the container, directly or through the module's service providers. Every module declares it.
 - `middleware(context)` — *(optional)* register the module's middleware groups and aliases ([Middleware Groups and Aliases](./middleware-groups.md)).
 - `events(events)` — *(optional)* wire the module's reactions to events ([below](#the-events-hook)).
+- `schedule(schedule)` — *(optional)* declare the jobs the module runs on a timetable ([below](#the-schedule-hook)).
 - `boot(container)` — *(optional)* use already-registered services (e.g. register routes).
 - `shutdown(container)` — *(optional)* release what the module owns during graceful shutdown ([below](#the-shutdown-hook)).
 
@@ -134,7 +135,7 @@ public override schedule(schedule: Schedule): void
 }
 ```
 
-`Schedule` is a type from `voltis/queue`. `job()` takes what a `queue()` call takes: the job class, its payload, then its options. An entry is read in the time zone it names, or in the application's `app.timezone`. Registration closes once every module's hook has returned, so the schedule never changes while the application runs, and a mistake in an entry fails the boot. A queue worker (`bun voltis queue:work`) queues each run as it comes due, so an entry on a queue connection no worker serves, such as a `sync` connection, never runs. A schedule that belongs to no one module goes in `SharedModule`'s hook.
+`Schedule` is a type from `voltis/queue`. `job()` takes what a `queue()` call takes: the job class, its payload, then its options. An entry is read in the time zone it names, or in the application's `app.timezone`. Registration closes once every module's hook has returned, so the schedule never changes while the application runs, and a mistake in an entry fails the boot. A queue worker (`bun voltis queue:work`) queues each run as it comes due, so an entry on a queue connection no worker serves, such as a `sync` connection, never runs. A schedule that belongs to no one module goes in `SharedModule`'s hook. See [Scheduling](../queue/scheduling.md).
 
 ---
 
@@ -370,3 +371,4 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Project structure](../getting-started/project-structure.md) — the app around its modules: `bootstrap/`, `config/`, `shared/` and the `Welcome` module a new app starts with.
 - [The domain model](./domain-model.md) — the entities, aggregate roots and value objects under a module's `Domain/`.
 - [Events](../events/index.md) — what a module wires in its `events()` hook, and how events reach its listeners.
+- [Scheduling](../queue/scheduling.md) — what a module declares in its `schedule()` hook: the builder, time zones, and how a worker queues each run.

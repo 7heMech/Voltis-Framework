@@ -14,6 +14,8 @@ For most applications you do not need to implement any of these — the framewor
 | Global | `bootstrap/HttpKernel.ts` `exceptionHandlers` field | App-wide error shapes (e.g. consistent `ValidationException` shape across every controller) |
 | Framework default | Built into the kernel | Always-on safety floor — never replaced |
 
+This page teaches the HTTP channel. The console and job channels have the same layers, each with a render contract of its own: a console handler returns an exit code ([Console — Exception handling](../console/exception-handling.md)), and a job handler returns a `JobOutcome` that retries, fails or drops the job, declared on `bootstrap/JobKernel.ts` or on a job class ([Failures and retries](../queue/failures-and-retries.md)).
+
 > **Looking for app-wide audit logs / Sentry / monitoring?** Jump straight to [Catch-all handlers — when and how](#catch-all-handlers--when-and-how) for the recommended shape and safety considerations.
 
 ---
@@ -456,7 +458,7 @@ Where a per-controller handler is scoped to one controller, a **global handler**
 
 Global HTTP handlers extend the `HttpExceptionHandler` class from `voltis/http`. The contract is identical to `ControllerExceptionHandler` — both define `render()` and `report()` — but global handlers mount at the app level. They can live in **`shared/Interface/Exceptions/`** for cross-cutting concerns or **`modules/<Module>/Interface/Exceptions/`** for handlers tied to one module's domain — see [File layout for global handlers](#file-layout-for-global-handlers) below for guidance on choosing.
 
-> **Channel-agnostic root.** `HttpExceptionHandler` extends a channel-agnostic `ExceptionHandler<ContextType>` base from `voltis/exceptions`. Each channel has its own subclass of that base, with a render contract appropriate to the channel: the console channel's is `ConsoleExceptionHandler` from `voltis/console`, whose `render()` returns an exit code, or `null` to pass through ([Console — Exception handling](../console/exception-handling.md)), and the job channel's is `JobExceptionHandler` from `voltis/job`, whose `render()` returns a `JobOutcome`, or `null` to pass through. HTTP userland never has to think about the base directly; it extends `HttpExceptionHandler` from `voltis/http` and gets the right context and response types automatically.
+> **Channel-agnostic root.** `HttpExceptionHandler` extends a channel-agnostic `ExceptionHandler<ContextType>` base from `voltis/exceptions`. Each channel has its own subclass of that base, with a render contract appropriate to the channel: the console channel's is `ConsoleExceptionHandler` from `voltis/console`, whose `render()` returns an exit code, or `null` to pass through ([Console — Exception handling](../console/exception-handling.md)), and the job channel's is `JobExceptionHandler` from `voltis/job`, whose `render()` returns a `JobOutcome`, or `null` to pass through ([Failures and retries](../queue/failures-and-retries.md)). HTTP userland never has to think about the base directly; it extends `HttpExceptionHandler` from `voltis/http` and gets the right context and response types automatically.
 
 ### Creating a handler
 
@@ -978,7 +980,7 @@ public override async render(error: unknown, context: Context): Promise<HttpResp
 
 - Returns `ExceptionReport.error(error.message, { error: error.message, stack: error.stack })` for any thrown `Error` (`stack` only when the error has one)
 - Returns `ExceptionReport.error(String(value), { error: String(value) })` for non-`Error` thrown values
-- Writes one log entry at `ERROR` level: to the `HTTP` channel from an HTTP handler, and to the `Console` channel from a console handler
+- Writes one log entry at `ERROR` level: to the `HTTP` channel from an HTTP handler, to the `Console` channel from a console handler, and to the `Queue` channel from a job handler
 
 This means **a handler with only a `render()` override still gets a log entry for free**, and a handler with no overrides at all is a thin "log everything I match at error level" hook. No accidental silent failures.
 
@@ -1189,4 +1191,5 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 - [Request lifecycle](../architecture/request-lifecycle.md) — the full request pipeline the three-layer exception dispatch unwinds into.
 - [Errors — `RecordNotFoundError`](../database/errors.md#recordnotfounderror) — the not-found family, `EntityNotFoundError` included, and its fields.
 - [Optimistic locking](../database/orm/optimistic-locking.md) — what makes a commit throw `StaleEntityError`, and a 409 mapping in the application's own words.
+- [Failures and retries](../queue/failures-and-retries.md) — the job channel's handlers: `JobOutcome`, the `JobKernel` mappings and the default that retries, then fails.
 - [Table repositories — Not found](../database/orm/table-repositories.md#not-found) — `findOrFail()`, its `notFound`, and a repository's `notFoundError()`.

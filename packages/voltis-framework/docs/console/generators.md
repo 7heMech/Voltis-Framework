@@ -41,6 +41,8 @@ The framework's generators run on the bootless tier — they need a Voltis app r
 
 Event, listener, subscriber and publisher files have no generator yet (*Not yet implemented*): write them by hand, as [Events](../events/index.md) shows.
 
+Job files have no generator yet either: `create:job` is *Not yet implemented*, so write a job class by hand in the module's `Application/Jobs/`, as [Jobs](../queue/jobs.md) shows.
+
 A successful run prints `<Label> created: <path>` — `Command created: modules/Calendar/Interface/Commands/SyncCalendarCommand.ts` — and then what to do next, where there is something:
 
 - `create:command` prints the command that runs the new command, under `Next, run:`.
@@ -259,3 +261,4 @@ export class DomainExceptionCreateCommand extends Generator
 - [Aggregate repositories](../database/orm/aggregate-repositories.md) — what `--aggregate`'s file becomes: `toDomain()`, `toRow()`, owned parts and the contract.
 - [Resources](../core-concepts/http/resources.md) — the `Resource` base `create:resource` extends, and returning one from a controller.
 - [Module structure](../architecture/module-structure.md) — the layers each generated file lands in, and where a contract is bound.
+- [Jobs](../queue/jobs.md) — writing a job class by hand, until `create:job` exists.

@@ -421,6 +421,8 @@ They follow the same rules as the callbacks. Outside any transaction they run be
 
 The behaviour itself is on [Events — Domain events](../../events/domain-events.md) and [Events after a commit](../../events/events-after-a-commit.md).
 
+A job queued with `queue()` does not wait for a `commit()`: it stands or falls with the transaction around the call, and outside any transaction it is queued at the call ([Queueing](../../queue/queueing.md)).
+
 ---
 
 ## `discard()` and `clear()`
@@ -582,5 +584,6 @@ The object refuses outside its request on its own as well — every read of its 
 - [Transactions](../transactions.md) — the transactions a flush writes into: savepoints, one scope at a time, hooks and the lost COMMIT.
 - [Monitoring](../monitoring.md) — the request-end report, the transaction-end warnings and the lost-commit warning, with their context fields.
 - [Events](../../events/index.md) — what a commit releases and delivers, and to whom.
+- [Queueing](../../queue/queueing.md) — a job queued inside a transaction, which stands or falls with it.
 - [Working at scale](./working-at-scale.md) — how much a request holds, `chunk()` and `clear()` for long walks, the tracking warning, and what a commit costs.
 - [Errors — Unit-of-work and repository errors](../errors.md#unit-of-work-and-repository-errors) — the reference entry for every refusal on this page, with its code and fields.

@@ -17,7 +17,7 @@ All four commands operate on the app in the **current working directory** — th
 
 `server:start` replaces that with a first-class lifecycle: the server runs in its own session (it survives the terminal closing), publishes a pid file and a status snapshot, and hands `stop` / `status` everything they need to manage it later — including the graceful-shutdown budget the server itself resolved at boot.
 
-This page is about the HTTP server. Queue workers have detached commands of their own: `queue:start`, `queue:stop`, `queue:restart` and `queue:status`. Unlike `server:start`, `queue:start` runs a supervisor that restarts a worker that crashes, so the *No supervision* limitation below describes the server only.
+This page is about the HTTP server. Queue workers have detached commands of their own: `queue:start`, `queue:stop`, `queue:restart` and `queue:status`. Unlike `server:start`, `queue:start` runs a supervisor that restarts a worker that crashes, so the *No supervision* limitation below describes the server only. They are taught on [The supervisor](../queue/supervisor.md).
 
 One deliberate boundary: **under a process supervisor — systemd, Docker, Kubernetes — do not use `server:start`.** Supervisors expect to own a foreground process; give them `bun main.ts` (or the compiled bundle) directly and let them manage restarts. The detached commands are for hosts where *you* are the supervisor.
 
@@ -196,3 +196,4 @@ Nothing else changes: the graceful-shutdown machinery, the request pipeline, and
 - [Config and env in production](../deployment/config-and-env-in-production.md) — what must be deployed beside the bundle, and the writable-`storage/` requirement.
 - [HTTP server](../servers/http.md) — the listener the detached instance binds, and `app.hostname` / `app.port`.
 - [Output](./output.md) — the console verbs the checklists and status box are rendered with.
+- [The supervisor](../queue/supervisor.md) — `queue:start`, `queue:stop`, `queue:restart` and `queue:status`, the detached commands for queue workers.

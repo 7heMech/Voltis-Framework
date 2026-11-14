@@ -124,6 +124,8 @@ The `dist/` directory is the only artefact you need to **deploy**. The `storage/
 
 The production bundle is **argv-aware**: `bun dist/main.compiled.js <command>` dispatches any console command (`key:rotate`, `list`, your own commands), and no arguments means `serve`. The console runtime therefore ships inside the bundle — but the third-party libraries behind its **interactive decoration** (the banner, spinners, progress bars, task lists, and interactive prompts) deliberately do not.
 
+Queue workers run from the bundle as well: `bun dist/main.compiled.js queue:work`, or `queue:start --dist` for workers under the supervisor. Each worker's lease thread starts from the same bundle, which runs your `main.ts`, so `runFromCommandLine()` hands the thread over there as it does in development ([Running in production](../queue/production.md)).
+
 One built-in command does not run from a bundle: `schema:validate` reads the app's schema files from source, so it runs in development and CI; from a deployed bundle, whose app root carries no source tree, it refuses and says so ([Validating schemas](../database/schema/validating-schemas.md)).
 
 `voltis build` automatically marks those decoration libraries as external, so their code is never inlined into `dist/main.compiled.js`. Three reasons:
@@ -232,6 +234,8 @@ The ORM adds nothing to this contract. A repository is an ordinary exported clas
 
 Event listener and subscriber classes join this contract, since the container resolves them at runtime with no binding naming them. One whose file does not export it fails the boot with `UnplaceableRootClassError`, in development as in a build, rather than at its first dispatch. A publisher is only read, so nothing asks it to be registered. Diagnostics name a listener or an event from the class metadata the container scanned; where none applies, a `displayName` keeps the name readable ([Events — Names in production builds](../events/errors.md#names-in-production-builds)).
 
+Job classes, queued listeners, the events a queued listener hears and scheduled job classes join it too. A worker finds each again from a key stored with the job, which a build maps to the class by identity. A class not exported from a scanned file is refused with `InvalidJobClassError`, naming why: a job class when it is queued, an event when it is dispatched to a queued listener, and a queued listener or a scheduled job class when the app boots, where that error is the cause of the boot's own refusal (`ListenerRegistrationError`, `ScheduleDefinitionError`). One difference between the two modes: development finds a class by its name, so two classes of the same name in different modules are refused there (`ambiguous`), while a build accepts them and runs each as itself. Give job classes names unique across modules ([Jobs](../queue/jobs.md)).
+
 ---
 
 ## Dev vs prod comparison
@@ -289,6 +293,8 @@ Add these to your `package.json`:
 - [Controllers](../core-concepts/controllers.md) — export requirements for controller definition classes.
 - [Service Container](../core-concepts/service-container.md) — how the container resolves services.
 - [Events — Registering](../events/registering.md#what-the-boot-checks) — what the boot checks of a listener class.
+- [Jobs](../queue/jobs.md) — the export a job class needs, class names across modules, and moving or renaming a job class.
+- [Running in production](../queue/production.md) — workers from the compiled bundle, and deploying new code to running workers.
 - [Modules](../core-concepts/modules.md) — how modules are discovered and booted.
 - [Framework modules](../architecture/framework-modules.md) — why every framework registration needs an explicit `typeName` string literal to survive minification.
 - [Application boot](../system/application-boot.md) — the dev-scan vs compiled-artefact hydration step in the boot sequence.

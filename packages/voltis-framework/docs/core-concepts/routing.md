@@ -58,6 +58,8 @@ app.run();
 
 Both approaches can be used together — `app.routes()` runs during the application's configuration phase, and module `boot()` hooks run afterwards during the kernel boot sequence. Either way, all routes must be registered before `app.boot()` compiles them.
 
+An entry written as `boot()` then `run()` serves HTTP only, and runs no console command. Queue workers run through `bun voltis queue:work`, or through an entry that calls `app.runFromCommandLine()`, as a new app's `main.ts` does: each hands a worker's lease thread over before anything boots. A worker started from an entry that boots without doing so fails at its start, its lease thread refused with `LeaseThreadBootRefusedError` ([Workers](../queue/workers.md)).
+
 ---
 
 ## Route Handler Contract
@@ -730,3 +732,4 @@ app.run();
 - [Redirects](./redirects.md) — `context.redirect.route(...)` redirects to a named route.
 - [Middleware](./middleware.md) — `.middleware(...)` on routes and groups, ordering, and exclusions.
 - [Controllers](./controllers.md) — controller action references as route handlers, and the action-based URL generation they enable.
+- [Workers](../queue/workers.md) — the entry file a queue worker's lease thread starts from, which an entry written by hand must allow for.

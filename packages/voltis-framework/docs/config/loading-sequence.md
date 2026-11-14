@@ -17,7 +17,7 @@ This page traces every stage in the order it runs, names the file and method res
 | 3 | `SystemKernel.boot()` | every `FrameworkModule.register()` |
 | 4 | `SystemKernel.boot()` | every userland `Module.config()` hook (contributions merged into the tree) |
 | 5 | `SystemKernel.boot()` | every `FrameworkModule.boot()` — the "post-config" pass |
-| 6 | `SystemKernel.boot()` | every userland `Module.register()`, then `Module.boot()` |
+| 6 | `SystemKernel.boot()` | every userland `Module.register()`, then `Module.events()`, then `Module.schedule()`, then `Module.boot()` |
 
 The tree is fully assembled at the end of Phase 4. Phases 5 and 6 read from a complete tree.
 
@@ -76,11 +76,13 @@ If your framework module has no post-config work, declare `boot()` as an explici
 `SystemKernel.boot()` then runs userland module hooks in this order:
 
 1. `Module.register(container)` — DI bindings. Reads from the full tree.
-2. Dependency graph validation.
-3. `Module.middleware(...)` — middleware group and alias registration.
-4. `Module.boot(container)` — eager post-registration work. Reads from the full tree.
+2. `Module.events(events)` — listeners, subscribers and publications ([Events — Registering](../events/registering.md)).
+3. `Module.schedule(schedule)` — the jobs the module runs on a timetable ([Scheduling](../queue/scheduling.md)).
+4. Dependency graph validation.
+5. `Module.middleware(...)` — middleware group and alias registration.
+6. `Module.boot(container)` — eager post-registration work. Reads from the full tree.
 
-All four steps see a complete, immutable config tree.
+Every step sees a complete, immutable config tree.
 
 ## What each hook can and cannot read
 
@@ -92,7 +94,7 @@ All four steps see a complete, immutable config tree.
 | `FrameworkModule.register()` (Phase 3) | ✗ | ✓ | ✓ | ✗ (not yet contributed) |
 | Userland `Module.config()` (Phase 4) | ✗ | ✓ | ⚠ technically yes, discouraged | ✗ unsafe — order-dependent |
 | `FrameworkModule.boot()` (Phase 5) | ✗ | ✓ | ✓ | ✓ |
-| Userland `Module.register()` / `Module.boot()` (Phase 6) | ✗ | ✓ | ✓ | ✓ |
+| Userland `Module.register()` / `events()` / `schedule()` / `boot()` (Phase 6) | ✗ | ✓ | ✓ | ✓ |
 | Any code after boot completes | ✗ | ✓ | ✓ | ✓ |
 
 "User-namespace" = a namespace declared by a `config/*.ts` file. "Module-namespace" = a namespace contributed by a userland module's `config()` hook.
@@ -114,3 +116,4 @@ All four steps see a complete, immutable config tree.
 - [Kernels — the `boot()` lifecycle hook](../system/kernels.md#the-boot-lifecycle-hook) — where Phase 2 fits in the kernel lifecycle.
 - [Application boot](../system/application-boot.md) — the full boot timeline these six config phases sit inside.
 - [Framework modules](../architecture/framework-modules.md) — the `register()` / `boot()` hooks that run in Phases 3 and 5.
+- [Scheduling](../queue/scheduling.md) — the `schedule()` hook that runs in Phase 6, between `events()` and `boot()`.
