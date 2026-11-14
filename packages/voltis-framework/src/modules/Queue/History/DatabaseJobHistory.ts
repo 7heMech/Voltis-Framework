@@ -1,14 +1,18 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
+import { count } from "@voltis/modules/Database/Query/Helpers/count";
 import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
 import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
 import type { DeclaredQueueTables } from "@voltis/modules/Queue/Drivers/Database/Types/DeclaredQueueTables";
 import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
+import { QualifiedJobName } from "@voltis/modules/Queue/History/QualifiedJobName";
+import type { FailedJobClassCount } from "@voltis/modules/Queue/History/Types/FailedJobClassCount";
+import type { FailedJobSelection } from "@voltis/modules/Queue/History/Types/FailedJobSelection";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { FailedJobList, JobRetryReport } from "@voltis/modules/Queue/Types/FailedJobRow";
+import type { FailedJobList, FailedJobNameCount, JobRetryReport, NamedJobRetryReport } from "@voltis/modules/Queue/Types/FailedJobRow";
 import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "@voltis/modules/Queue/Types/QueueStatsSnapshot";
 import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRunRecord";
 
@@ -108,9 +112,14 @@ export class DatabaseJobHistory
     {
         if (selection === "all")
         {
-            const skippedRunOnce = options.force ? 0 : await this.countRunOnceFailures(null);
+            const everyFailedJob: FailedJobSelection = { by: "all" };
+            const skippedRunOnce = options.force ? 0 : await this.countRunOnceFailures(everyFailedJob);
 
-            return { retried: await this.moveBackToJobs(null, options.force), skippedRunOnce: skippedRunOnce, notFound: [] };
+            return {
+                retried: await this.moveBackToJobs(everyFailedJob, options.force),
+                skippedRunOnce: skippedRunOnce,
+                notFound: [],
+            };
         }
 
         const validIds = selection.filter((id) => DatabaseJobHistory.UUID_PATTERN.test(id));
@@ -123,12 +132,46 @@ export class DatabaseJobHistory
         const failed = this.tables.failed;
         const foundRows = await this.connection.write.from(failed).select(failed.id).where(failed.id.in(validIds)).get();
         const foundIds = new Set(foundRows.map((foundRow) => foundRow.id.toLowerCase()));
-        const skippedRunOnce = options.force ? 0 : await this.countRunOnceFailures(validIds);
+        const namedJobs: FailedJobSelection = { by: "id", ids: validIds };
+        const skippedRunOnce = options.force ? 0 : await this.countRunOnceFailures(namedJobs);
 
         return {
-            retried: await this.moveBackToJobs(validIds, options.force),
+            retried: await this.moveBackToJobs(namedJobs, options.force),
             skippedRunOnce: skippedRunOnce,
             notFound: selection.filter((id) => foundIds.has(id.toLowerCase()) === false),
+        };
+    }
+
+    /**
+     * Puts back every failed job of the class an operator names `jobName`
+     * (see {@link QualifiedJobName}), as {@link retry} does: a `runOnce`
+     * job goes back only when forced. When no failed job has that class,
+     * nothing is retried, and the answer lists the names that do have
+     * failed jobs, for the caller to show.
+     *
+     * The failed jobs' class keys are read first, and the jobs are then
+     * moved by class key in one statement, so a job that fails under one
+     * of those keys between the two goes back with the rest.
+     */
+    public async retryJobsNamed(jobName: string, options: { readonly force: boolean }): Promise<NamedJobRetryReport>
+    {
+        const failedClasses = await this.failedJobsByClassKey();
+        const namedClassKeys = failedClasses
+            .filter((failedClass) => QualifiedJobName.ofClassKey(failedClass.jobClassKey) === jobName)
+            .map((failedClass) => failedClass.jobClassKey);
+
+        if (namedClassKeys.length === 0)
+        {
+            return DatabaseJobHistory.reportOfNoneFound(failedClasses);
+        }
+
+        const jobsOfTheClass: FailedJobSelection = { by: "class-key", jobClassKeys: namedClassKeys };
+        const skippedRunOnce = options.force ? 0 : await this.countRunOnceFailures(jobsOfTheClass);
+
+        return {
+            outcome: "found",
+            retried: await this.moveBackToJobs(jobsOfTheClass, options.force),
+            skippedRunOnce: skippedRunOnce,
         };
     }
 
@@ -272,23 +315,87 @@ export class DatabaseJobHistory
         };
     }
 
-    private async countRunOnceFailures(ids: readonly string[] | null): Promise<number>
+    /** How many failed jobs each class key has. */
+    private async failedJobsByClassKey(): Promise<readonly FailedJobClassCount[]>
+    {
+        const failed = this.tables.failed;
+        const rows = await this.connection.write.from(failed)
+            .select(failed.job, count())
+            .groupBy(failed.job)
+            .get();
+
+        return rows.map((row) => ({ jobClassKey: row.job, failedJobs: row.count }));
+    }
+
+    /**
+     * The `not-found` answer over what the failed jobs table holds: the
+     * failed jobs counted by name, in name order, with the jobs whose class
+     * has no qualified name counted apart.
+     */
+    private static reportOfNoneFound(failedClasses: readonly FailedJobClassCount[]): NamedJobRetryReport
+    {
+        const failedJobsByName = new Map<string, number>();
+        let unnameableJobs = 0;
+
+        for (const failedClass of failedClasses)
+        {
+            const name = QualifiedJobName.ofClassKey(failedClass.jobClassKey);
+
+            if (name === null)
+            {
+                unnameableJobs += failedClass.failedJobs;
+            }
+            else
+            {
+                failedJobsByName.set(name, (failedJobsByName.get(name) ?? 0) + failedClass.failedJobs);
+            }
+        }
+
+        const failedJobNames: FailedJobNameCount[] = [...failedJobsByName]
+            .map(([name, failedJobs]) => ({ name: name, failedJobs: failedJobs }))
+            .sort((left, right) => (left.name < right.name ? -1 : 1));
+
+        return { outcome: "not-found", failedJobNames: failedJobNames, unnameableJobs: unnameableJobs };
+    }
+
+    private async countRunOnceFailures(selection: FailedJobSelection): Promise<number>
     {
         const failed = this.tables.failed;
         const runOnceFailures = this.connection.write.from(failed).where(failed.runOnce.eq(true));
 
-        return await (ids === null ? runOnceFailures : runOnceFailures.where(failed.id.in(ids))).count();
+        switch (selection.by)
+        {
+            case "all":
+                return await runOnceFailures.count();
+            case "id":
+                return await runOnceFailures.where(failed.id.in(selection.ids)).count();
+            case "class-key":
+                return await runOnceFailures.where(failed.job.in(selection.jobClassKeys)).count();
+        }
     }
 
-    /** Over `ids`, or over every failed job when it is `null`. */
-    private async moveBackToJobs(ids: readonly string[] | null, force: boolean): Promise<number>
+    /** The removal of the failed jobs `selection` is over, before any `runOnce` job is left out of it. */
+    private removalOf(selection: FailedJobSelection)
+    {
+        const failed = this.tables.failed;
+
+        switch (selection.by)
+        {
+            case "all":
+                return this.connection.delete(failed).allowUnrestricted();
+            case "id":
+                return this.connection.delete(failed).where(failed.id.in(selection.ids));
+            case "class-key":
+                return this.connection.delete(failed).where(failed.job.in(selection.jobClassKeys));
+        }
+    }
+
+    private async moveBackToJobs(selection: FailedJobSelection, force: boolean): Promise<number>
     {
         const { jobs, failed } = this.tables;
         const now = Clock.now();
-        const named = ids === null
-            ? this.connection.delete(failed).allowUnrestricted()
-            : this.connection.delete(failed).where(failed.id.in(ids));
-        const movable = force ? named : named.where(failed.runOnce.eq(false));
+        const selected = this.removalOf(selection);
+        const movable = force ? selected : selected.where(failed.runOnce.eq(false));
         const removed = movable
             .returning(...QueueTables.jobFieldsOf(failed))
             .as("removed");

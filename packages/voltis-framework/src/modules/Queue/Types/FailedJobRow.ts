@@ -48,3 +48,31 @@ export type JobRetryReport = {
     readonly skippedRunOnce: number;
     readonly notFound: readonly string[];
 };
+
+/** How many failed jobs have a class an operator names `name` (see `QualifiedJobName`). */
+export type FailedJobNameCount = {
+    readonly name: string;
+    readonly failedJobs: number;
+};
+
+/**
+ * What a retry of one class's failed jobs did.
+ *
+ * - `found`: failed jobs of the class were there. `retried` went back to
+ *   wait for a worker, and `skippedRunOnce` stayed, as in `JobRetryReport`.
+ * - `not-found`: no failed job has the class, so nothing was retried.
+ *   `failedJobNames` is every name that does have failed jobs, in name
+ *   order, and `unnameableJobs` how many failed jobs have a class with no
+ *   qualified name, which only an id can name.
+ */
+export type NamedJobRetryReport =
+    | {
+        readonly outcome: "found";
+        readonly retried: number;
+        readonly skippedRunOnce: number;
+    }
+    | {
+        readonly outcome: "not-found";
+        readonly failedJobNames: readonly FailedJobNameCount[];
+        readonly unnameableJobs: number;
+    };

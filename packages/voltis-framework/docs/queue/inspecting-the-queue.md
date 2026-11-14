@@ -10,7 +10,7 @@ Everything here belongs to the `database` driver. A `sync` connection runs each 
 
 - **`queue:stats`** shows what a connection holds now: each queue's waiting jobs and the oldest one's wait, the jobs running and for how long, the jobs whose workers were lost, the failed jobs, and the schedule.
 - **`queue:failed`** lists failed jobs, newest first; `--unknown` lists only those whose outcome is unknown.
-- **`queue:retry`** puts failed jobs back on their queues, by id or `--all`. A `runOnce` job goes back only with `--force`.
+- **`queue:retry`** puts failed jobs back on their queues: by id, every failed job of one class with `--job`, or `--all`. A `runOnce` job goes back only with `--force`.
 - **The oldest wait is the figure that says more workers are needed.** `queue:stats` shows it per queue, and the finished jobs table records each job's `wait_ms`.
 - **Finished jobs are kept for 7 days by default,** and a framework job prunes older ones every hour.
 - **Failed jobs are kept until the app removes them:** nothing prunes the failed jobs table.
@@ -122,25 +122,72 @@ Puts failed jobs back on their queues, to run again:
 
 ```bash
 bun voltis queue:retry 019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b
+bun voltis queue:retry --job=Orders:SendOrderReceiptJob
 bun voltis queue:retry --all
 ```
 
 | Option | Does |
 |---|---|
 | `<ids…>` | The ids of the failed jobs to retry, as `queue:failed` shows them |
+| `--job=<Module>:<ClassName>` | Retries every failed job of one class, named by its module and its class name |
 | `--all` | Retries every failed job on the connection |
 | `--force` | Retries `runOnce` jobs too, though each may already have done its work |
 | `--connection=<name>` | The queue connection to retry on (default: the default connection) |
 
+Give the ids, `--job` or `--all`: exactly one of the three.
+
 A retried job goes back as new: no attempts used, no wait recorded, no start claimed and no last error, available at once. It keeps its id, so `this.context.jobId` is the same as before, and the time it was first queued, so `this.context.queuedAt` is too. Its options are the ones stored on its row when it was first queued, its `max_attempts`, timeout, backoff and `onLeaseLost`, not the job class's or `config/queue.ts`'s as they are now.
 
-**A `runOnce` job stays where it is** unless `--force` is given, named or under `--all`, since putting it back could do its work twice:
+**A `runOnce` job stays where it is** unless `--force` is given, whether it is named by id or falls under `--job` or `--all`, since putting it back could do its work twice:
 
 ```
 Left <count> runOnce job(s) where they are: each may already have done its work, so retrying it could do that work twice. Pass --force to retry them anyway; each still runs at most once from there.
 ```
 
 An id that names no failed job, or is not an id at all, is reported as `No failed job has the id(s): <ids>.`, and the rest are retried. A delivery to a queued listener is retried like any job, and runs its listener again.
+
+### Retrying one class's jobs: `--job`
+
+`--job` takes the module that declares the job class, a colon, and the class's name. It retries every failed job of that class on the connection, whichever queue each was on:
+
+```bash
+bun voltis queue:retry --job=Orders:SendOrderReceiptJob
+```
+
+```
+Put 12 failed job(s) of 'Orders:SendOrderReceiptJob' back on their queues on 'database'.
+```
+
+The module is part of the name because two modules can each declare a class of the same name. A class is named by where it is declared:
+
+| The class is declared | Its name |
+|---|---|
+| Under `modules/<Module>/` | `<Module>:<ClassName>`, as in `Orders:SendOrderReceiptJob` |
+| Under `shared/` | `Shared:<ClassName>`, as in `Shared:SendStatusReportJob` |
+| By the framework | `voltis:<ClassName>`, as in `voltis:PruneFinishedJobsJob` |
+
+- **`queue:failed` shows the class name,** in its `Job` column. The module is the directory under `modules/` that holds the class.
+- **The name is matched whole and exactly,** capitals included.
+- **A delivery to a queued listener is named by its listener class,** as in `Accounts:SendWelcomeEmail`.
+- **The class's `runOnce` jobs stay** unless `--force` is given too, as under `--all`, and the command still exits `0`.
+- **Two classes of one name in one module,** in different files, share a name, so the failed jobs of both are retried.
+- **A job is named by where its class was when the job was queued.** After a class moves to another module, its older failed jobs keep the old module's name, and fail again when retried, since no class is left at the old place ([Jobs — Moving or renaming a job class](./jobs.md#moving-or-renaming-a-job-class)).
+- **A class declared outside `modules/` and `shared/` has no such name.** Retry its jobs by id.
+
+**A name that no failed job has retries nothing,** and the command exits `1`. It suggests the names close to the one given, in case it was mistyped, and lists every name that does have failed jobs, with how many:
+
+```
+No failed job on queue connection 'database' has the class 'Orders:SendOrderReciptJob'. Did you mean Orders:SendOrderReceiptJob?
+The failed jobs on 'database' are of: Billing:ChargeCardJob (1 job), Orders:SendOrderReceiptJob (12 jobs).
+```
+
+The name is looked for among the connection's failed jobs, not among the classes in the app's code. So a class that exists and has no failed jobs gets the same answer as a class that does not exist, and a connection with no failed jobs at all answers `…: the connection has no failed jobs.`
+
+**A value in any other form is refused** before anything is read, with exit code `2`. A class name given alone is told what is missing:
+
+```
+--job takes a job's module and its class name, as in --job=Orders:SendOrderReceiptJob. 'SendOrderReceiptJob' names no module.
+```
 
 ---
 
@@ -189,7 +236,7 @@ These commands run in a booted app, from inside its project directory, and read 
 | Command | Exits |
 |---|---|
 | `queue:failed` | `0` when it listed the jobs, or found none; `2` when `--limit` is not a whole number of at least 1; `1` when it cannot read the connection |
-| `queue:retry` | `0` when every job it was asked for was retried, or `--all` was given; `1` when a named job was not retried, because no failed job has its id or it is a `runOnce` job left without `--force`; `2` when given both ids and `--all`, or neither; `1` when it cannot read the connection |
+| `queue:retry` | `0` when every job named by id was retried, when `--all` was given, or when `--job` named a class that has failed jobs; `1` when a job named by id was not retried, because no failed job has its id or it is a `runOnce` job left without `--force`, or when no failed job has the class `--job` names; `2` when given more than one of ids, `--job` and `--all`, or none of them, or a `--job` value in the wrong form; `1` when it cannot read the connection |
 | `queue:stats` | `0` when it read the connection, whatever it warns of; `1` when it cannot |
 
 ---

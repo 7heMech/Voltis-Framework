@@ -680,6 +680,215 @@ describe("retry(\"all\"): putting every failed job back to wait", () =>
     }, 60_000);
 });
 
+describe("retryJobsNamed(): putting every failed job of one class back to wait", () =>
+{
+    /** Class keys as the scanner writes them, and the name `--job` gives each. */
+    const ORDERS_EMAIL_KEY = "modules/Orders/Application/Jobs/SendEmailJob.ts#SendEmailJob";
+    const ORDERS_LEGACY_EMAIL_KEY = "modules/Orders/Application/Jobs/Legacy/SendEmailJob.ts#SendEmailJob";
+    const ORDERS_INVOICE_KEY = "modules/Orders/Application/Jobs/SendInvoiceJob.ts#SendInvoiceJob";
+    const BILLING_EMAIL_KEY = "modules/Billing/Application/Jobs/SendEmailJob.ts#SendEmailJob";
+    const SHARED_REPORT_KEY = "shared/Application/Jobs/SendStatusReportJob.ts#SendStatusReportJob";
+    const LISTENER_KEY = "modules/Accounts/Application/Listeners/SendWelcomeEmail.ts#SendWelcomeEmail";
+    const FRAMEWORK_PRUNE_KEY = "voltis#PruneFinishedJobsJob";
+    const BOOTSTRAP_KEY = "bootstrap/Jobs/WarmCacheJob.ts#WarmCacheJob";
+
+    /** A failed job of the class `jobClassKey` names. */
+    async function failJobOf(jobClassKey: string, sequence: number, overrides: Partial<QueuedJobEnvelope> = {}): Promise<void>
+    {
+        await failThroughDriver(
+            TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(sequence), job: jobClassKey, ...overrides }),
+            JobFailureKind.Failed
+        );
+    }
+
+    /** The ids in `table`, in id order. */
+    async function idsIn(table: "jobs" | "failed"): Promise<readonly unknown[]>
+    {
+        return (await requireStore().rowsOf(table, "id")).map((row) => row["id"]);
+    }
+
+    liveTest("every failed job of the named class goes back as new, on whichever queue it was, keeping its id, while another module's class of the same name and another class of the same module stay failed", async () =>
+    {
+        await failJobOf(ORDERS_EMAIL_KEY, 1);
+        await failJobOf(ORDERS_EMAIL_KEY, 2, { queue: "mail" });
+        await failJobOf(BILLING_EMAIL_KEY, 3);
+        await failJobOf(ORDERS_INVOICE_KEY, 4);
+
+        expect(await requireHistory().retryJobsNamed("Orders:SendEmailJob", { force: false })).toEqual({
+            outcome: "found",
+            retried: 2,
+            skippedRunOnce: 0,
+        });
+        expect(await idsIn("failed")).toEqual([TestJobEnvelopes.idAt(3), TestJobEnvelopes.idAt(4)]);
+
+        const waitingRows = await requireStore().rowsOf("jobs", "id");
+
+        expect(waitingRows.map((row) => [row["id"], row["queue"], row["job"], row["attempts"], row["reserved_by"], row["last_error"]])).toEqual([
+            [TestJobEnvelopes.idAt(1), "default", ORDERS_EMAIL_KEY, 0, null, null],
+            [TestJobEnvelopes.idAt(2), "mail", ORDERS_EMAIL_KEY, 0, null, null],
+        ]);
+    });
+
+    liveTest("two classes of one name in one module, in different files, share a name, so the failed jobs of both go back", async () =>
+    {
+        await failJobOf(ORDERS_EMAIL_KEY, 1);
+        await failJobOf(ORDERS_LEGACY_EMAIL_KEY, 2);
+        await failJobOf(BILLING_EMAIL_KEY, 3);
+
+        expect(await requireHistory().retryJobsNamed("Orders:SendEmailJob", { force: false })).toEqual({
+            outcome: "found",
+            retried: 2,
+            skippedRunOnce: 0,
+        });
+        expect(await idsIn("jobs")).toEqual([TestJobEnvelopes.idAt(1), TestJobEnvelopes.idAt(2)]);
+        expect(await idsIn("failed")).toEqual([TestJobEnvelopes.idAt(3)]);
+    });
+
+    liveTest("the class's runOnce jobs stay, counted as skipped, unless forced, and another class's runOnce jobs are never counted", async () =>
+    {
+        await failJobOf(ORDERS_EMAIL_KEY, 1);
+        await failThroughDriver({ ...runOnceEnvelope(2), job: ORDERS_EMAIL_KEY }, JobFailureKind.OutcomeUnknown, { claimsStart: true });
+        await failThroughDriver({ ...runOnceEnvelope(3), job: BILLING_EMAIL_KEY }, JobFailureKind.OutcomeUnknown, { claimsStart: true });
+
+        expect(await requireHistory().retryJobsNamed("Orders:SendEmailJob", { force: false })).toEqual({
+            outcome: "found",
+            retried: 1,
+            skippedRunOnce: 1,
+        });
+        expect(await idsIn("failed")).toEqual([TestJobEnvelopes.idAt(2), TestJobEnvelopes.idAt(3)]);
+
+        // Only the runOnce job is left of the class: found, with nothing to
+        // move until it is forced.
+        expect(await requireHistory().retryJobsNamed("Orders:SendEmailJob", { force: false })).toEqual({
+            outcome: "found",
+            retried: 0,
+            skippedRunOnce: 1,
+        });
+        expect(await requireHistory().retryJobsNamed("Orders:SendEmailJob", { force: true })).toEqual({
+            outcome: "found",
+            retried: 1,
+            skippedRunOnce: 0,
+        });
+        expect(await idsIn("failed")).toEqual([TestJobEnvelopes.idAt(3)]);
+
+        const forcedRow = (await requireStore().rowsOf("jobs", "id")).find((row) => row["id"] === TestJobEnvelopes.idAt(2)) ?? {};
+
+        expect([forcedRow["run_once"], forcedRow["started_at"]]).toEqual([true, null]);
+    });
+
+    liveTest.each([
+        ["a class under shared/", SHARED_REPORT_KEY, "job", "Shared:SendStatusReportJob"],
+        ["a queued listener's class", LISTENER_KEY, "listener", "Accounts:SendWelcomeEmail"],
+        ["one of the framework's own jobs", FRAMEWORK_PRUNE_KEY, "framework", "voltis:PruneFinishedJobsJob"],
+    ] as const)("%s is named and retried the same way, and the others stay failed", async (_label, jobClassKey, kind, jobName) =>
+    {
+        await failJobOf(SHARED_REPORT_KEY, 1);
+        await failJobOf(LISTENER_KEY, 2, { kind: "listener" });
+        await failJobOf(FRAMEWORK_PRUNE_KEY, 3, { kind: "framework", queue: "voltis" });
+
+        expect(await requireHistory().retryJobsNamed(jobName, { force: false })).toEqual({
+            outcome: "found",
+            retried: 1,
+            skippedRunOnce: 0,
+        });
+
+        const waitingRows = await requireStore().rowsOf("jobs", "id");
+
+        expect(waitingRows.map((row) => [row["job"], row["kind"]])).toEqual([[jobClassKey, kind]]);
+        expect(await requireStore().countOf("failed")).toBe(2);
+    });
+
+    liveTest("a name no failed job has retries nothing and changes nothing, and answers every name that has failed jobs in name order, counting keys that share a name together and the jobs no name reaches apart", async () =>
+    {
+        await failJobOf(ORDERS_INVOICE_KEY, 1);
+        await failJobOf(ORDERS_EMAIL_KEY, 2);
+        await failJobOf(ORDERS_LEGACY_EMAIL_KEY, 3);
+        await failJobOf(ORDERS_EMAIL_KEY, 4);
+        await failJobOf(BILLING_EMAIL_KEY, 5);
+        await failJobOf(SHARED_REPORT_KEY, 6);
+        await failJobOf(FRAMEWORK_PRUNE_KEY, 7, { kind: "framework", queue: "voltis" });
+        await failJobOf(BOOTSTRAP_KEY, 8);
+        await failJobOf(BOOTSTRAP_KEY, 9);
+
+        expect(await requireHistory().retryJobsNamed("Orders:SendEmialJob", { force: true })).toEqual({
+            outcome: "not-found",
+            failedJobNames: [
+                { name: "Billing:SendEmailJob", failedJobs: 1 },
+                { name: "Orders:SendEmailJob", failedJobs: 3 },
+                { name: "Orders:SendInvoiceJob", failedJobs: 1 },
+                { name: "Shared:SendStatusReportJob", failedJobs: 1 },
+                { name: "voltis:PruneFinishedJobsJob", failedJobs: 1 },
+            ],
+            unnameableJobs: 2,
+        });
+        expect(await requireStore().countOf("failed")).toBe(9);
+        expect(await requireStore().countOf("jobs")).toBe(0);
+    });
+
+    liveTest("with no failed job at all, it answers not-found with no names", async () =>
+    {
+        expect(await requireHistory().retryJobsNamed("Orders:SendEmailJob", { force: false })).toEqual({
+            outcome: "not-found",
+            failedJobNames: [],
+            unnameableJobs: 0,
+        });
+    });
+
+    // The name is compared with the names read off the keys, never sent to
+    // the server as a pattern.
+    liveTest.each([
+        ["the name in another case", "orders:sendemailjob"],
+        ["the start of the class name", "Orders:SendEmail"],
+        ["a % where a pattern would match the rest", "Orders:%"],
+        ["a _ where a pattern would match one character", "Orders:SendEmailJo_"],
+        ["the class name alone", "SendEmailJob"],
+        ["the class key itself", ORDERS_EMAIL_KEY],
+    ])("a name is matched whole and exactly: %s finds nothing", async (_label, jobName) =>
+    {
+        await failJobOf(ORDERS_EMAIL_KEY, 1);
+
+        const report = await requireHistory().retryJobsNamed(jobName, { force: true });
+
+        expect(report.outcome).toBe("not-found");
+        expect(await requireStore().countOf("failed")).toBe(1);
+        expect(await requireStore().countOf("jobs")).toBe(0);
+    });
+
+    liveTest("the jobs go back in one statement, so a retry the jobs table refuses leaves every one of them failed", async () =>
+    {
+        await failJobOf(ORDERS_EMAIL_KEY, 1);
+        await failJobOf(ORDERS_EMAIL_KEY, 2);
+
+        // A job already waiting under the second id, as only someone
+        // editing the tables could arrange: the INSERT half of the move is
+        // refused, and the removal in the same statement with it.
+        await requireStore().driver.push(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(2), queue: "duplicates" }));
+
+        const connection = requireStore().connection;
+        const deleteSpy = spyOn(connection, "delete");
+        const withSpy = spyOn(connection, "with");
+
+        try
+        {
+            const refusal = await FailureCapture.rejection(
+                async () => await requireHistory().retryJobsNamed("Orders:SendEmailJob", { force: false }),
+                UniqueViolationError
+            );
+
+            expect(refusal.constraintName).toBe("jobs_pkey");
+            expect([deleteSpy.mock.calls.length, withSpy.mock.calls.length]).toEqual([1, 1]);
+        }
+        finally
+        {
+            deleteSpy.mockRestore();
+            withSpy.mockRestore();
+        }
+
+        expect(await idsIn("failed")).toEqual([TestJobEnvelopes.idAt(1), TestJobEnvelopes.idAt(2)]);
+        expect(await requireStore().countOf("jobs")).toBe(1);
+    });
+});
+
 describe("stats(): what queue:stats shows of each queue", () =>
 {
     liveTest("each queue's ready, delayed, running and lapsed jobs are counted, and the oldest ready job's wait leaves out the running job and the lapsed lease that are older", async () =>

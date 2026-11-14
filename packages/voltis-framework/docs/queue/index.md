@@ -93,7 +93,7 @@ QUEUE_CONNECTION=database bun voltis queue:work
 | `queue:status` | Shows the workers `queue:start` started, and each one's state | [The supervisor](./supervisor.md#queuestatus) |
 | `queue:stats` | Shows what a connection holds now: waiting, running, failed, scheduled | [Inspecting the queue](./inspecting-the-queue.md#queuestats) |
 | `queue:failed` | Lists failed jobs | [Inspecting the queue](./inspecting-the-queue.md#queuefailed) |
-| `queue:retry` | Puts failed jobs back on their queues | [Inspecting the queue](./inspecting-the-queue.md#queueretry) |
+| `queue:retry` | Puts failed jobs back on their queues: by id, every one of a class, or all | [Inspecting the queue](./inspecting-the-queue.md#queueretry) |
 
 ---
 

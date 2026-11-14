@@ -26,7 +26,8 @@ export class FrameworkJobRegistry
 {
     public static readonly displayName: string = "FrameworkJobRegistry";
 
-    private static readonly KEY_PREFIX: string = "voltis#";
+    /** What every key this registry gives starts with, and no key of an application's class does. */
+    public static readonly KEY_PREFIX: string = "voltis#";
 
     private static readonly CLASS_NAME_PATTERN: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 

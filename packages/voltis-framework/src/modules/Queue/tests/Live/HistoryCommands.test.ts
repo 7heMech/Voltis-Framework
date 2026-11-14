@@ -165,6 +165,18 @@ const RUN_ONCE_WARNING_TAIL: string =
     "runOnce job(s) where they are: each may already have done its work, so retrying it could do that work " +
     "twice. Pass --force to retry them anyway; each still runs at most once from there.";
 
+/** The name `queue:retry --job` takes for the class of the jobs the driver is handed. */
+const CONTRACT_QUALIFIED_NAME: string = "Contract:ContractJob";
+
+/** The key of a class with the same name in another module, which `--job` names `Parcels:ContractJob`. */
+const OTHER_MODULE_JOB_KEY: string = "modules/Parcels/Application/Jobs/ContractJob.ts#ContractJob";
+
+/** How `queue:retry` refuses a call that names its jobs in more than one way. */
+const ONE_SELECTION_REFUSAL: string = "Pass only one of these: the ids of the jobs to retry, --job, or --all.";
+
+/** The form `queue:retry` says `--job` takes, before it says what is wrong with the value given. */
+const JOB_NAME_FORM: string = "--job takes a job's module and its class name, as in --job=Orders:SendOrderReceiptJob.";
+
 /** The note `queue:stats` adds when pruning finished jobs has fallen behind. */
 const FALLEN_BEHIND_NOTE: string =
     "The oldest finished job is well past that, so pruning is not keeping up: the framework's " +
@@ -1041,11 +1053,186 @@ describe("HistoryCommands", () =>
             expect(run.standardError).toBe("");
         }, CASE_TIMEOUT_MS);
 
+        liveTest("--job puts back every failed job of the class it names, on whichever queue each was, and leaves another module's class of the same name", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1), queue: "labels" }), failedAt);
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(2) }), failedAt);
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(3), job: OTHER_MODULE_JOB_KEY }), failedAt);
+
+            const run = await runCommand(app.composedRoot, ["queue:retry", `--job=${CONTRACT_QUALIFIED_NAME}`, "--connection=database"]);
+
+            run.expectExitCode(0);
+            expect(run.standardOutput).toBe("Put 2 failed job(s) of 'Contract:ContractJob' back on their queues on 'database'.\n");
+            expect(run.standardError).toBe("");
+            expect(await rowCountOf("jobs", "attempts = 0 and job = $1", [TestJobEnvelopes.JOB_KEY])).toBe(2);
+            expect(await rowCountOf("failed_jobs", "id = $1", [TestJobEnvelopes.idAt(3)])).toBe(1);
+            expect(await rowCountOf("failed_jobs")).toBe(1);
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("--job takes its value as the next argument too", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1) }), failedAt);
+
+            const run = await runCommand(app.composedRoot, ["queue:retry", "--job", CONTRACT_QUALIFIED_NAME, "--connection=database"]);
+
+            run.expectExitCode(0);
+            expect(run.standardOutput).toBe("Put 1 failed job(s) of 'Contract:ContractJob' back on their queues on 'database'.\n");
+            expect(await rowCountOf("failed_jobs")).toBe(0);
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("--job leaves the class's runOnce jobs, says how many, and exits 0, as --all does, and --job --force puts them back", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1) }), failedAt);
+            await failThroughDriver(app.driver, runOnceEnvelopeAt(failedAt, 2), failedAt, { kind: JobFailureKind.OutcomeUnknown });
+
+            const run = await runCommand(app.composedRoot, ["queue:retry", `--job=${CONTRACT_QUALIFIED_NAME}`, "--connection=database"]);
+
+            run.expectExitCode(0);
+            expect(run.standardOutput).toBe("Put 1 failed job(s) of 'Contract:ContractJob' back on their queues on 'database'.\n");
+            expect(run.standardError).toBe(`Left 1 ${RUN_ONCE_WARNING_TAIL}\n`);
+            expect(await rowCountOf("failed_jobs", "run_once")).toBe(1);
+
+            // Only the runOnce job is left of the class: nothing goes back,
+            // and the warning is the whole of what is said.
+            const secondRun = await runCommand(app.composedRoot, ["queue:retry", `--job=${CONTRACT_QUALIFIED_NAME}`, "--connection=database"]);
+
+            secondRun.expectExitCode(0);
+            expect(secondRun.standardOutput).toBe("");
+            expect(secondRun.standardError).toBe(`Left 1 ${RUN_ONCE_WARNING_TAIL}\n`);
+
+            const forcedRun = await runCommand(app.composedRoot, ["queue:retry", `--job=${CONTRACT_QUALIFIED_NAME}`, "--force", "--connection=database"]);
+
+            forcedRun.expectExitCode(0);
+            expect(forcedRun.standardOutput).toBe("Put 1 failed job(s) of 'Contract:ContractJob' back on their queues on 'database'.\n");
+            expect(forcedRun.standardError).toBe("");
+            expect(await rowCountOf("jobs", "id = $1 and run_once and started_at is null", [TestJobEnvelopes.idAt(2)])).toBe(1);
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("--job naming a mistyped class retries nothing and exits 1, suggesting the name it is close to and listing the names that have failed jobs, with how many each", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1) }), failedAt);
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(2) }), failedAt);
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(3), job: OTHER_MODULE_JOB_KEY }), failedAt);
+
+            const run = await runCommand(app.composedRoot, ["queue:retry", "--job=Contract:ContratJob", "--connection=database"]);
+
+            run.expectExitCode(1);
+            expect(run.standardError).toBe(
+                "No failed job on queue connection 'database' has the class 'Contract:ContratJob'. Did you mean Contract:ContractJob?\n" +
+                "The failed jobs on 'database' are of: Contract:ContractJob (2 jobs), Parcels:ContractJob (1 job).\n"
+            );
+            expect(run.standardOutput).toBe("");
+            expect(await rowCountOf("failed_jobs")).toBe(3);
+            expect(await rowCountOf("jobs")).toBe(0);
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("--job naming a class far from every failed job's suggests none, and still lists the names there are", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1) }), failedAt);
+
+            const run = await runCommand(app.composedRoot, ["queue:retry", "--job=Billing:ChargeCardJob", "--connection=database"]);
+
+            run.expectExitCode(1);
+            expect(run.standardError).toBe(
+                "No failed job on queue connection 'database' has the class 'Billing:ChargeCardJob'.\n" +
+                "The failed jobs on 'database' are of: Contract:ContractJob (1 job).\n"
+            );
+            expect(run.standardOutput).toBe("");
+            expect(await rowCountOf("failed_jobs")).toBe(1);
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("--job with no failed jobs on the connection says the connection has none, and exits 1, since the class named was not retried", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const run = await runCommand(app.composedRoot, ["queue:retry", `--job=${CONTRACT_QUALIFIED_NAME}`, "--connection=database"]);
+
+            run.expectExitCode(1);
+            expect(run.standardError).toBe(
+                "No failed job on queue connection 'database' has the class 'Contract:ContractJob': the connection has no failed jobs.\n"
+            );
+            expect(run.standardOutput).toBe("");
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("--job counts apart the failed jobs whose class it cannot name, and says to retry those by id", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            // A class outside modules/ and shared/, and a key only someone
+            // editing a row could write: its control characters keep it
+            // from being a name, so they never reach the terminal.
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1), job: "bootstrap/Jobs/WarmCacheJob.ts#WarmCacheJob" }), failedAt);
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(2), job: "modules/Contract/Jobs/Odd.ts#Odd\u001b[2JJob" }), failedAt);
+
+            const run = await runCommand(app.composedRoot, ["queue:retry", `--job=${CONTRACT_QUALIFIED_NAME}`, "--connection=database"]);
+
+            run.expectExitCode(1);
+            expectNoControlCharacters(run);
+            expect(run.standardError).toBe(
+                "No failed job on queue connection 'database' has the class 'Contract:ContractJob'.\n" +
+                "2 more failed job(s) there have a class --job cannot name, such as one declared outside modules/ and shared/. " +
+                "Retry those by id.\n"
+            );
+            expect(run.standardOutput).toBe("");
+            expect(await rowCountOf("failed_jobs")).toBe(2);
+        }, CASE_TIMEOUT_MS);
+
+        liveTest("--job retries on the connection --connection names, and reads no other connection's failed jobs", async () =>
+        {
+            const app = await bootApp({ installTables: true });
+            const failedAt = Clock.now().minus(Duration.ofMinutes(10));
+
+            await (await app.queues.tableInstallerFor("reports")).install();
+            await failThroughDriver(app.driver, envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(1) }), failedAt);
+            await failThroughDriver(await app.queues.workableDriverFor("reports"), envelopeAt(failedAt, { id: TestJobEnvelopes.idAt(2) }), failedAt);
+
+            const run = await runCommand(app.composedRoot, ["queue:retry", `--job=${CONTRACT_QUALIFIED_NAME}`, "--connection=reports"]);
+
+            run.expectExitCode(0);
+            expect(run.standardOutput).toBe("Put 1 failed job(s) of 'Contract:ContractJob' back on their queues on 'reports'.\n");
+            expect(await rowCountOf("hist_reports_failed_jobs")).toBe(0);
+            expect(await rowCountOf("failed_jobs", "id = $1", [TestJobEnvelopes.idAt(1)])).toBe(1);
+        }, CASE_TIMEOUT_MS);
+
         // Run with the tables absent: a refusal made after the tables were
         // checked would name the missing tables instead.
         liveTest.each([
-            ["ids and --all together", [TestJobEnvelopes.idAt(1), "--all"], "Pass either the ids of the jobs to retry or --all, not both."],
-            ["neither ids nor --all", [], "Name the ids of the failed jobs to retry, or pass --all to retry every one."],
+            ["ids and --all together", [TestJobEnvelopes.idAt(1), "--all"], ONE_SELECTION_REFUSAL],
+            ["ids and --job together", [TestJobEnvelopes.idAt(1), `--job=${CONTRACT_QUALIFIED_NAME}`], ONE_SELECTION_REFUSAL],
+            ["--job and --all together", [`--job=${CONTRACT_QUALIFIED_NAME}`, "--all"], ONE_SELECTION_REFUSAL],
+            ["ids, --job and --all together", [TestJobEnvelopes.idAt(1), `--job=${CONTRACT_QUALIFIED_NAME}`, "--all"], ONE_SELECTION_REFUSAL],
+            [
+                "no ids, --job or --all",
+                [],
+                "Name the ids of the failed jobs to retry, pass --job=<Module>:<ClassName> to retry every failed job of " +
+                "one class, or pass --all to retry every one.",
+            ],
+            ["--job naming a class with no module", ["--job=ContractJob"], `${JOB_NAME_FORM} 'ContractJob' names no module.`],
+            ["--job naming a module with no class", ["--job=Contract:"], `${JOB_NAME_FORM} 'Contract:' is not in that form.`],
+            ["--job given a class key", [`--job=${TestJobEnvelopes.JOB_KEY}`], `${JOB_NAME_FORM} '${TestJobEnvelopes.JOB_KEY}' is not in that form.`],
+            ["--job given two colons", ["--job=Contract:Contract:Job"], `${JOB_NAME_FORM} 'Contract:Contract:Job' is not in that form.`],
+            // The console's default handler keeps a failure's line breaks and
+            // tabs, so only the command's own sanitise keeps the echo on one line.
+            [
+                "--job given control characters and a line break, which are echoed on one line without them",
+                ["--job=\u001b[2JContract:Con\u0007tract\nspoofed\tJob\u009b"],
+                `${JOB_NAME_FORM} '[2JContract:ContractspoofedJob' is not in that form.`,
+            ],
         ] as const)("%s exit 2 with what to pass instead, before any table is read", async (_label, retryArguments, refusal) =>
         {
             const app = await bootApp({ installTables: false });
