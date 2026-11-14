@@ -109,15 +109,21 @@ const CASE_TIMEOUT_MS: number = 60_000;
 /** How long one command may take to exit. */
 const COMMAND_EXIT_TIMEOUT_MS: number = 30_000;
 
-/** The name a command shows for the class key of the jobs the driver is handed. */
-const CONTRACT_JOB_NAME: string = "ContractJob";
+/**
+ * The name a command shows for the class key of the jobs the driver is
+ * handed, which is also the name `queue:retry --job` takes for it: the
+ * class's module and its class name.
+ */
+const CONTRACT_QUALIFIED_NAME: string = "Contract:ContractJob";
 
-/** The key the framework's prune job is registered under, and the name a command shows for it. */
+/** The key the framework's prune job is registered under, its class name, and how a command shows it. */
 const PRUNE_JOB_KEY: string = "voltis#PruneFinishedJobsJob";
 const PRUNE_JOB_NAME: string = "PruneFinishedJobsJob";
+const PRUNE_JOB_SHOWN: string = "voltis:PruneFinishedJobsJob (framework)";
 
-/** The name a command shows for the job the `Hist` module schedules. */
+/** The class name of the job the `Hist` module schedules, and how a command shows it. */
 const DIGEST_JOB_NAME: string = "HistDigestJob";
+const DIGEST_JOB_SHOWN: string = "Hist:HistDigestJob";
 
 /** The queue the framework keeps for its own jobs. */
 const FRAMEWORK_QUEUE: string = "voltis";
@@ -165,9 +171,6 @@ const RUN_ONCE_WARNING_TAIL: string =
     "runOnce job(s) where they are: each may already have done its work, so retrying it could do that work " +
     "twice. Pass --force to retry them anyway; each still runs at most once from there.";
 
-/** The name `queue:retry --job` takes for the class of the jobs the driver is handed. */
-const CONTRACT_QUALIFIED_NAME: string = "Contract:ContractJob";
-
 /** The key of a class with the same name in another module, which `--job` names `Parcels:ContractJob`. */
 const OTHER_MODULE_JOB_KEY: string = "modules/Parcels/Application/Jobs/ContractJob.ts#ContractJob";
 
@@ -189,7 +192,7 @@ const UNSERVABLE_ENTRIES_HEADLINE: string = "Scheduled jobs are declared on a qu
 
 /** The line `queue:stats` writes for an entry no worker has queued a run of. */
 const NEVER_RECORDED_PRUNE_LINE: string =
-    `${PRUNE_JOB_NAME} (framework) (0 * * * *): no worker running this version of the application has queued a run of it.`;
+    `${PRUNE_JOB_SHOWN} (0 * * * *): no worker running this version of the application has queued a run of it.`;
 
 /** `queue:stats`' table headers, which tell its tables apart. */
 const QUEUE_TABLE_HEADERS: readonly string[] = ["Queue", "Ready", "Delayed", "Running", "Lapsed", "Oldest ready job waiting"];
@@ -608,7 +611,7 @@ describe("HistoryCommands", () =>
 
     describe("queue:failed", () =>
     {
-        liveTest("lists each failed job newest first: its id, its job's name rather than its class key, its queue, attempts, outcome, when it failed and its error", async () =>
+        liveTest("lists each failed job newest first: its id, its job's module and class name rather than its class key, its queue, attempts, outcome, when it failed and its error", async () =>
         {
             const app = await bootApp({ installTables: true });
             const caseStart = Clock.now();
@@ -630,7 +633,7 @@ describe("HistoryCommands", () =>
             expect(tableWithHeaders(run.standardOutput, FAILED_TABLE_HEADERS).rows).toEqual([
                 [
                     TestJobEnvelopes.idAt(1),
-                    CONTRACT_JOB_NAME,
+                    CONTRACT_QUALIFIED_NAME,
                     "default",
                     "1 (runs once)",
                     "unknown",
@@ -639,7 +642,7 @@ describe("HistoryCommands", () =>
                 ],
                 [
                     TestJobEnvelopes.idAt(2),
-                    CONTRACT_JOB_NAME,
+                    CONTRACT_QUALIFIED_NAME,
                     "labels",
                     "1",
                     "failed",
@@ -866,8 +869,8 @@ describe("HistoryCommands", () =>
             const table = tableWithHeaders(run.standardOutput, FAILED_TABLE_HEADERS);
 
             run.expectExitCode(0);
-            expect(rowStartingWith(table, TestJobEnvelopes.idAt(1)).slice(1, 3)).toEqual([`${PRUNE_JOB_NAME} (framework)`, FRAMEWORK_QUEUE]);
-            expect(rowStartingWith(table, TestJobEnvelopes.idAt(2)).slice(1, 3)).toEqual([PRUNE_JOB_NAME, "default"]);
+            expect(rowStartingWith(table, TestJobEnvelopes.idAt(1)).slice(1, 3)).toEqual([PRUNE_JOB_SHOWN, FRAMEWORK_QUEUE]);
+            expect(rowStartingWith(table, TestJobEnvelopes.idAt(2)).slice(1, 3)).toEqual(["Ops:PruneFinishedJobsJob", "default"]);
         }, CASE_TIMEOUT_MS);
 
         // A row's job and queue can hold anything someone editing the jobs
@@ -1339,7 +1342,7 @@ describe("HistoryCommands", () =>
                 "Scheduled jobs:",
             ]);
             expect(scheduleRows).toHaveLength(1);
-            expect(scheduleRows[0]?.slice(0, 4)).toEqual([`${PRUNE_JOB_NAME} (framework)`, "0 * * * *", "UTC", "none yet"]);
+            expect(scheduleRows[0]?.slice(0, 4)).toEqual([PRUNE_JOB_SHOWN, "0 * * * *", "UTC", "none yet"]);
             expect(scheduleRows[0]?.[4]).toMatch(NEXT_RUN_PATTERN);
             expect(run.standardOutput).toContain(
                 "A worker for this connection queues each run as it comes due. A run that came due while no worker " +
@@ -1388,10 +1391,10 @@ describe("HistoryCommands", () =>
             expect(rowStartingWith(queueTable, "mail")[5]).toBe("2h 0m");
             expect(rowStartingWith(queueTable, "reports")[5]).toMatch(/^1m 3\ds$/u);
             expect(rowStartingWith(queueTable, FRAMEWORK_QUEUE)[5]).toBe("-");
-            expect(runningRows.map((row) => row.slice(0, 5))).toEqual([[runningId, CONTRACT_JOB_NAME, "mail", "1", "worker-mail"]]);
+            expect(runningRows.map((row) => row.slice(0, 5))).toEqual([[runningId, CONTRACT_QUALIFIED_NAME, "mail", "1", "worker-mail"]]);
             expect(runningRows[0]?.[5]).toMatch(/^5m \ds$/u);
             expect(lapsedRows.map((row) => row.slice(0, 5))).toEqual([
-                [lapsedId, `${PRUNE_JOB_NAME} (framework)`, FRAMEWORK_QUEUE, "1", "worker-lost"],
+                [lapsedId, PRUNE_JOB_SHOWN, FRAMEWORK_QUEUE, "1", "worker-lost"],
             ]);
             expect(lapsedRows[0]?.[5]).toMatch(/^30m \ds$/u);
             expect(run.standardOutput).toContain(
@@ -1541,12 +1544,12 @@ describe("HistoryCommands", () =>
             // The sync entry and the `reports` connection's own prune entry
             // belong to other connections.
             expect(schedule.rows).toHaveLength(2);
-            expect(rowStartingWith(schedule, `${PRUNE_JOB_NAME} (framework)`).slice(1, 4)).toEqual([
+            expect(rowStartingWith(schedule, PRUNE_JOB_SHOWN).slice(1, 4)).toEqual([
                 "0 * * * *",
                 "UTC",
                 pruneRunDueAt.toIso({ precision: "seconds" }),
             ]);
-            expect(rowStartingWith(schedule, DIGEST_JOB_NAME).slice(1, 4)).toEqual(["0 6 * * *", "Europe/London", "unreadable"]);
+            expect(rowStartingWith(schedule, DIGEST_JOB_SHOWN).slice(1, 4)).toEqual(["0 6 * * *", "Europe/London", "unreadable"]);
             expect(schedule.rows.map((row) => row[4])).toEqual([expect.stringMatching(NEXT_RUN_PATTERN), expect.stringMatching(NEXT_RUN_PATTERN)]);
             // A record that is up to date says no run was missed, and an
             // unreadable one says nothing either way.
@@ -1575,12 +1578,12 @@ describe("HistoryCommands", () =>
             expect(headlineIndex).toBeGreaterThanOrEqual(0);
             expect(errorLines[headlineIndex + 1]).toBe(NEVER_RECORDED_PRUNE_LINE);
             expect(errorLines[headlineIndex + 2]).toMatch(new RegExp(
-                "^HistDigestJob \\(0 6 \\* \\* \\*\\): no run has been queued since the one due at " +
+                "^Hist:HistDigestJob \\(0 6 \\* \\* \\*\\): no run has been queued since the one due at " +
                 `${firstMissedRunDueAt.toIso({ precision: "seconds" })}, \\d+d \\d+h ago\\.$`,
                 "u"
             ));
             expect(errorLines[headlineIndex + 3]).toContain("restart them after a deploy with `bun voltis queue:restart`");
-            expect(rowStartingWith(tableWithHeaders(run.standardOutput, SCHEDULE_TABLE_HEADERS), DIGEST_JOB_NAME)[3]).toBe(
+            expect(rowStartingWith(tableWithHeaders(run.standardOutput, SCHEDULE_TABLE_HEADERS), DIGEST_JOB_SHOWN)[3]).toBe(
                 lastQueuedRunDueAt.toIso({ precision: "seconds" })
             );
         }, CASE_TIMEOUT_MS);
@@ -1600,7 +1603,7 @@ describe("HistoryCommands", () =>
             run.expectExitCode(0);
             expect(nonEmptyLinesOf(run.standardError)).toEqual([
                 UNSERVABLE_ENTRIES_HEADLINE,
-                "HistDigestJob (0 * * * *), on connection 'sync'",
+                "Hist:HistDigestJob (0 * * * *), on connection 'sync'",
                 "Only a database queue connection has workers, so these jobs will never run. Give each a database " +
                     "connection in its options, or make one the default connection.",
             ]);

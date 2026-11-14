@@ -104,7 +104,7 @@ bun voltis queue:failed --unknown --limit=20
 | `--unknown` | Lists only jobs whose outcome is unknown: their worker was lost after they may have started |
 | `--limit=<n>` | The most jobs to list (default: 50) |
 
-Each row shows the job's `ID`, its `Job` name, its `Queue`, its `Attempts` (with `(runs once)` beside a `runOnce` job), its `Outcome` (`failed` or `unknown`), when it `Failed at`, and the start of its `Error`, its class and message, cut at 120 characters. When the list reaches its limit, it says `Showing the newest <limit>. Pass --limit to see more.` When any row's outcome is unknown, it ends:
+Each row shows the job's `ID`, its `Job`, named by its module and class as [`queue:retry --job`](#retrying-one-classs-jobs---job) takes it, its `Queue`, its `Attempts` (with `(runs once)` beside a `runOnce` job), its `Outcome` (`failed` or `unknown`), when it `Failed at`, and the start of its `Error`, its class and message, cut at 120 characters. When the list reaches its limit, it says `Showing the newest <limit>. Pass --limit to see more.` When any row's outcome is unknown, it ends:
 
 ```
 An unknown outcome means the job's worker was lost after the job may have started, so it may have done its work. Check before retrying one with queue:retry.
@@ -166,7 +166,7 @@ The module is part of the name because two modules can each declare a class of t
 | Under `shared/` | `Shared:<ClassName>`, as in `Shared:SendStatusReportJob` |
 | By the framework | `voltis:<ClassName>`, as in `voltis:PruneFinishedJobsJob` |
 
-- **`queue:failed` shows the class name,** in its `Job` column. The module is the directory under `modules/` that holds the class.
+- **`queue:failed` and `queue:stats` show each job by this name,** in their `Job` columns, so a name can be copied from either into `--job`. A job whose class has no such name is shown by its class name alone.
 - **The name is matched whole and exactly,** capitals included.
 - **A delivery to a queued listener is named by its listener class,** as in `Accounts:SendWelcomeEmail`.
 - **The class's `runOnce` jobs stay** unless `--force` is given too, as under `--all`, and the command still exits `0`.
@@ -245,7 +245,7 @@ These commands run in a booted app, from inside its project directory, and read 
 
 **A delivery to a queued listener** is a row like any job's, with `kind` set to `listener`. The commands name it by its listener's class, it waits on its listener's queue, and it fails, is listed and is retried as a job is.
 
-**A framework job,** such as the prune of finished jobs, runs on the `voltis` queue, with `kind` set to `framework`. The commands mark it as the framework's, as `PruneFinishedJobsJob (framework)`, beside the app's own jobs in every table and list.
+**A framework job,** such as the prune of finished jobs, runs on the `voltis` queue, with `kind` set to `framework`. The commands mark it as the framework's, as `voltis:PruneFinishedJobsJob (framework)`, beside the app's own jobs in every table and list.
 
 ---
 

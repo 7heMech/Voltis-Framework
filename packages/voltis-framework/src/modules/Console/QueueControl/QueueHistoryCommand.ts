@@ -1,6 +1,7 @@
 import { Command } from "@voltis/modules/Console/Command";
 import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
+import { QualifiedJobName } from "@voltis/modules/Queue/History/QualifiedJobName";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 
 /**
@@ -53,13 +54,15 @@ export abstract class QueueHistoryCommand extends Command
     }
 
     /**
-     * A job's name for a table, from the key its row holds, sanitised, with
-     * one of the framework's own jobs marked as such, so it is not taken for
-     * one of the application's.
+     * A job's name for a table, from the key its row holds, sanitised: its
+     * module and its class name, as `queue:retry --job` takes it, or its
+     * class name alone when the key gives no such name. One of the
+     * framework's own jobs is marked as such, so it is not taken for one of
+     * the application's.
      */
     protected describeJob(jobKey: string, kind: string): string
     {
-        const jobName = this.io.sanitise(JobProtocol.jobNameOf(jobKey));
+        const jobName = this.io.sanitise(QualifiedJobName.ofClassKey(jobKey) ?? JobProtocol.jobNameOf(jobKey));
 
         return kind === "framework" ? `${jobName} (framework)` : jobName;
     }
