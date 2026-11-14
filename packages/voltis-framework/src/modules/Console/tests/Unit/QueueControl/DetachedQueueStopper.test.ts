@@ -202,7 +202,7 @@ describe("DetachedQueueStopper", () =>
             expect(DetachedQueueStopper.FALLBACK_WAIT_MS).toBe(
                 WorkerStopBudget.FALLBACK_MS + ProcessTerminator.FORCED_KILL_WAIT_MS + DetachedQueueStopper.STOP_BUDGET_BUFFER_MS
             );
-            expect([DetachedQueueStopper.FALLBACK_WAIT_MS, DetachedQueueStopper.STOP_BUDGET_BUFFER_MS]).toEqual([72_000, 5_000]);
+            expect([DetachedQueueStopper.FALLBACK_WAIT_MS, DetachedQueueStopper.STOP_BUDGET_BUFFER_MS]).toEqual([82_000, 5_000]);
         });
     });
 

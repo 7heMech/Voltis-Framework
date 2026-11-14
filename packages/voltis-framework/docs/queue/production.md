@@ -108,6 +108,29 @@ For example: one server process and four workers, on one unsplit `primary` entry
 
 A worker runs one job at a time, so it rarely needs a pool as large as a server's. Each process reads its own config, so a worker can be given a smaller `pool.max` through a variable your `config/database.ts` reads with `env()`, set only in the workers' environment.
 
+### Checking the database server
+
+Before adding workers, check what the server allows and what it already holds, in `psql`:
+
+```sql
+SHOW max_connections;
+SHOW superuser_reserved_connections;
+SHOW reserved_connections;
+SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend';
+```
+
+`max_connections` is the server's limit. The two reserved settings are kept back for superusers and for roles granted `pg_use_reserved_connections` (`reserved_connections` exists from PostgreSQL 16), so an ordinary role can open the limit less both. The last line counts the client connections open now, other apps and tools included. A managed database often sets the limit by instance size, so read it on the server rather than assume the default of 100. Changing `max_connections` takes effect only when the server restarts.
+
+### Going over the limit
+
+A pool opens connections only as it needs them, up to `pool.max` ([Pooling](../database/pooling.md#the-settings)), so a deployment can stay under the limit while it is quiet and go over it under load, or once more workers start. Past the limit, Postgres refuses each new connection, with "sorry, too many clients already", or "remaining connection slots are reserved" when only the reserved ones are left, and Voltis raises [`ConnectionFailedError`](../database/errors.md#connectionfailederror) carrying that message. Connections already open keep working.
+
+- **A request that needs a new connection fails** with that error.
+- **A worker treats it as a database outage:** it takes no jobs, logs a warning on the `Queue` channel with Postgres's message as its `reason`, and tries again, waiting longer after each failure in a row, up to 30 seconds ([Workers — Database outages](./workers.md#database-outages)).
+- **A starting worker whose lease thread cannot open its connection does not start.** It fails with [`LeaseThreadStartError`](./errors.md#leasethreadstarterror), and under `queue:start` its supervisor restarts it ([The supervisor — Restarts](./supervisor.md#restarts)).
+
+Voltis does not add up connections across processes, so nothing warns before the limit is reached, and the message you see is Postgres's own. When it appears, add up the processes as above, then lower the workers' `pool.max` or raise the server's limit.
+
 ---
 
 ## Database outages and health checks

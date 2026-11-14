@@ -127,7 +127,7 @@ Under a process manager, run the entry directly (`bun main.ts queue:work`) rathe
 
 ### Workers under the supervisor
 
-`queue:stop` sends `SIGTERM` to the supervisor, which sends it on to every worker, so each drains as above, and waits for them. Its default wait is the longest stop any of its workers reported, that worker's `worker.drainTimeout` plus `app.shutdown.timeoutMs` plus a margin, after which it sends `SIGKILL`. A worker whose supervisor dies drains as though it had been sent `SIGTERM`, so no worker outlives its supervisor by more than its own stop ([The supervisor — `queue:stop`](../queue/supervisor.md#queuestop)).
+`queue:stop` sends `SIGTERM` to the supervisor, which sends it on to every worker, so each drains as above, and waits for them. Its default wait is the longest stop any of its workers reported: that worker's `worker.drainTimeout`, the 10 seconds it may then wait for the code of a job the drain stopped, `app.shutdown.timeoutMs` and a margin, after which it sends `SIGKILL`. A worker whose supervisor dies drains as though it had been sent `SIGTERM`, so no worker outlives its supervisor by more than its own stop ([The supervisor — `queue:stop`](../queue/supervisor.md#queuestop)).
 
 ### The queue in the server process
 

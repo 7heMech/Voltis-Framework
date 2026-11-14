@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test";
 
 import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
 import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * `WorkerStopBudget` is how long a worker may take to stop once asked: its
- * drain, the application shutdown after it, and a 5 s buffer for the exit.
+ * drain, the 10 s it then waits for a stopped job's code, the application
+ * shutdown after that, and a 5 s buffer for the exit.
  * Each worker reports its own when it is ready; a stopping supervisor
  * waits up to the longest before it force-kills the workers still running,
  * through one timer, so the budget is capped at the longest wait one
@@ -19,17 +21,26 @@ import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/P
 
 const TIMER_CEILING_MS = 2_147_483_647;
 
-describe("WorkerStopBudget.of() adds the drain, the shutdown and a 5 s buffer, capped at the longest wait one timer can arm", () =>
+describe("WorkerStopBudget.of() adds the drain, the wait after it, the shutdown and a 5 s buffer, capped at the longest wait one timer can arm", () =>
 {
-    test("a 30 s drain and a 30 s shutdown give 65 s", () =>
+    test("a 30 s drain and a 30 s shutdown give 75 s", () =>
     {
         expect(WorkerStopBudget.BUFFER_MS).toBe(5_000);
-        expect(WorkerStopBudget.of(30_000, 30_000)).toBe(65_000);
+        expect(WorkerStopBudget.UNSETTLED_WORK_GRACE_MS).toBe(10_000);
+        expect(WorkerStopBudget.of(30_000, 30_000)).toBe(75_000);
     });
 
-    test("a drain and a shutdown of nothing still leave the buffer for the exit", () =>
+    test("a drain and a shutdown of nothing still leave the wait after the drain and the buffer for the exit", () =>
     {
-        expect(WorkerStopBudget.of(0, 0)).toBe(5_000);
+        expect(WorkerStopBudget.of(0, 0)).toBe(15_000);
+    });
+
+    test("the wait after the drain is the worker's own wait for a stopped job's code", () =>
+    {
+        // Regression: the budget once left this wait out, so a supervisor
+        // could force-kill a worker that was still waiting, as designed,
+        // for the code of a job its drain had stopped.
+        expect(WorkerStopBudget.UNSETTLED_WORK_GRACE_MS).toBe(QueueWorker.UNSETTLED_WORK_GRACE_MS);
     });
 
     test("the cap is the timer ceiling, 2^31 - 1 ms, past which a timer fires at once instead", () =>
@@ -40,8 +51,8 @@ describe("WorkerStopBudget.of() adds the drain, the shutdown and a 5 s buffer, c
 
     test("a sum that reaches the cap exactly is the cap, and one a millisecond short is kept as it is", () =>
     {
-        expect(WorkerStopBudget.of(TIMER_CEILING_MS - 5_000, 0)).toBe(TIMER_CEILING_MS);
-        expect(WorkerStopBudget.of(TIMER_CEILING_MS - 5_001, 0)).toBe(TIMER_CEILING_MS - 1);
+        expect(WorkerStopBudget.of(TIMER_CEILING_MS - 15_000, 0)).toBe(TIMER_CEILING_MS);
+        expect(WorkerStopBudget.of(TIMER_CEILING_MS - 15_001, 0)).toBe(TIMER_CEILING_MS - 1);
     });
 
     test("a drain and a shutdown each at the timer ceiling are capped, not summed past it", () =>
@@ -68,11 +79,14 @@ describe("WorkerStopBudget.of() adds the drain, the shutdown and a 5 s buffer, c
 
 describe("WorkerStopBudget.FALLBACK_MS stands in for a worker that has not reported its own budget", () =>
 {
-    test("it is the default drain, the default shutdown ceiling and the buffer: 30 s, 30 s and 5 s", () =>
+    test("it is the default drain, the wait after it, the default shutdown ceiling and the buffer: 30 s, 10 s, 30 s and 5 s", () =>
     {
-        expect(WorkerStopBudget.FALLBACK_MS).toBe(65_000);
+        expect(WorkerStopBudget.FALLBACK_MS).toBe(75_000);
         expect(WorkerStopBudget.FALLBACK_MS).toBe(
-            QueueSettings.DEFAULT_DRAIN_TIMEOUT_MS + DEFAULT_SHUTDOWN_TIMEOUT_MS + WorkerStopBudget.BUFFER_MS
+            QueueSettings.DEFAULT_DRAIN_TIMEOUT_MS
+            + WorkerStopBudget.UNSETTLED_WORK_GRACE_MS
+            + DEFAULT_SHUTDOWN_TIMEOUT_MS
+            + WorkerStopBudget.BUFFER_MS
         );
     });
 
