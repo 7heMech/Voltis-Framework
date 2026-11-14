@@ -308,7 +308,7 @@ These are completely different things, and the two words keep them apart.
 
 An **Application Action** (`Application/Actions/`) is a data object carrying an intent to change state. It is paired with a Handler that carries it out. This is a CQRS pattern — it has nothing to do with the CLI.
 
-A **CLI Command** (`Interface/Commands/`) is a command-line entrypoint, like an Artisan command in Laravel. It parses CLI input and delegates to Application handlers or Jobs.
+A **CLI Command** (`Interface/Commands/`) is a command-line entrypoint. It parses CLI input and delegates to Application handlers or Jobs.
 
 ```
 CLI Command     →  invokes  →  Application Handler  →  uses  →  Domain

@@ -183,9 +183,8 @@ import { SendStatusReportJob } from '@shared/Application/Jobs/SendStatusReportJo
 
 export class SharedModule extends Module
 {
-    public register(container: ServiceContainer): void
+    public register(_container: ServiceContainer): void
     {
-        void container;
     }
 
     public override schedule(schedule: Schedule): void

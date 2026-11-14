@@ -272,8 +272,9 @@ const WIRING_MESSAGES: readonly (readonly [QueueWiringReason, string])[] = [
     [
         "job-kernel-not-connected",
         "A job was queued on a sync connection before the job runtime was connected. The Queue module connects it " +
-        "when framework modules boot, so a job can be queued from a userland module's boot() hook onwards, and not " +
-        "from a register() hook.",
+        "when the framework modules boot, which is before any userland module's register() hook runs, so only code " +
+        "that runs earlier, such as a userland module's config() hook, can queue a job too soon. Queue it from a " +
+        "register() hook, a boot() hook or later.",
     ],
     [
         "job-kernel-already-connected",

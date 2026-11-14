@@ -28,7 +28,7 @@ Writes formatted records to `stdout` (`info` and below) or `stderr` (`warn` and 
 
 ### `file`
 
-Appends formatted lines to a single file. No rotation. Use for short-lived processes or when you handle rotation externally (e.g. logrotate).
+Appends formatted lines to a single file. No rotation. Use for short-lived processes, such as a one-off script, whose file never grows large enough to need rotating; for anything that runs for long, use [`rotating-file`](#rotating-file).
 
 ```typescript
 { driver: 'file', path: 'storage/logs/app.log', format: 'json' }
@@ -86,7 +86,7 @@ Rotates when the live file crosses `maxBytes`. Archive naming uses an ISO-derive
 rotation: { strategy: 'size', maxBytes: 50 * 1024 * 1024, maxFiles: 5 }
 ```
 
-`maxBytes` is where a rotation is decided, not a hard cap on the file. A process judges the live file by its size at the last look, at most a second old, plus what the process itself has written since. When several processes share the file, the lines the others write in between are not counted until the next look, so under a burst an archive can pass `maxBytes` by what was in flight. In one measured run, three processes writing about 1.5 MB between them in under a second, against a `maxBytes` of 200 KB, made archives of 340 to 400 KB. Leave room for that on the disk.
+`maxBytes` is where a rotation is decided, not a hard cap on the file. A process judges the live file by its size at the last look, at most a second old, plus what the process itself has written since. When several processes share the file, the lines the others write in between are not counted until the next look, so under a burst an archive can pass `maxBytes` by what was in flight: at most about a second of the other processes' writes, however large `maxBytes` is. In one measured run, three processes writing about 1.5 MB between them in under a second, against a `maxBytes` of 200 KB, made archives of 340 to 400 KB. Leave room for that on the disk.
 
 #### When does rotation actually happen?
 
@@ -97,7 +97,7 @@ Rotation is **lazy** — checked on each write. If a process is idle across a da
 A server and its queue workers, or several workers, can share one `rotating-file` path, with either strategy. Each process appends (`O_APPEND`), so none overwrites another's lines, and the processes rotate the file together:
 
 - **One rotation per crossing.** A process rotates only while it holds a lock file beside the log (`app.log.rotating`), and only after looking at the live file again under the lock and asking the strategy again about the file as it is then: its real size, and the day it was opened, which the process reads from the file's modification time unless it has already judged that day for this file, at an earlier look, or has written to the file since. So a file another process has already rotated is left alone, and so is the fresh file it rotated into. A process that finds the lock held waits for the holder, for at most a quarter of a second, then tries the lock again and decides the same way under it, which follows the holder's rotation. A lock still held after that wait is taken as stuck: the write goes into the live file without rotating, and that lock is not waited on again. Each crossing makes one archive, so `maxFiles` keeps what it says.
-- **Every process follows a rotation.** Each looks at the live file at its first write, before any rotation, and otherwise at most once a second. When the file it writes to has been renamed away, by another process or by an external `logrotate`, it reopens the live file. So a process can go on writing into a fresh archive for up to a second after another process rotates it.
+- **Every process follows a rotation.** Each looks at the live file at its first write, before any rotation, and otherwise at most once a second. When the file it writes to has been renamed away by another process's rotation, it reopens the live file. So a process can go on writing into a fresh archive for up to a second after another process rotates it.
 - **Sizes are the file's own.** Size rotation reads the live file's real size at each look, so every process's writes count towards `maxBytes`.
 - **Days are the file's own.** An existing, non-empty file's last modification stands for when it was opened, so a process that starts just after midnight archives yesterday's lines under yesterday's date at its first write.
 - **A lock left by a crashed process** costs each process one short wait, and is taken by the next rotation once it is 30 seconds old. Something else left at the lock path, such as a directory, is moved aside once it is 30 seconds old but cannot be removed: the process reports it on stderr, with the path it was moved to, so it can be removed by hand, and writes its line without rotating. The next write that needs a rotation makes it.

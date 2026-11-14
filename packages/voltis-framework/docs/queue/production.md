@@ -149,7 +149,7 @@ During a rolling deploy, old and new workers run side by side:
 
 ## Workers from the compiled bundle
 
-A worker runs from the bundle as from `main.ts`: `bun dist/main.compiled.js queue:work` under a process manager, or `queue:start --dist` under the supervisor. Its lease thread starts from the same bundle, which hands it over through `runFromCommandLine()`, as a new app's `main.ts` does.
+A worker runs from the bundle as from `main.ts`: `bun dist/main.compiled.js queue:work` under a process manager, or `queue:start --dist` under the supervisor. Its lease thread starts from the same bundle, which hands it over through `runFromCommandLine()`, as a new app's `main.ts` does. So each worker loads the app's code twice, once for its main thread and once for its lease thread, and the supervisor loads it too, though neither the lease thread nor the supervisor boots the app. Smaller entries for the lease thread and the supervisor, which would cut each worker's memory, are planned (*Not yet implemented*).
 
 In a build, job classes, queued listeners and scheduled jobs are found by identity, through the compiled class registry, never by their names, which a minifier changes. So a job class must be exported from its file, and a change that adds or moves job classes should be exercised under `bun voltis build --minify` before it ships ([Production builds](../deployment/production-builds.md#the-compiled-class-registry)). The bundle reads `config/*.ts` and `env.schema.ts` at runtime, so they ship beside it ([Config and env in production](../deployment/config-and-env-in-production.md)).
 

@@ -128,7 +128,7 @@ A scheduled job class whose own dependencies the container cannot resolve fails 
 | Fires when | The queue's own wiring is used out of order. The one reason application code can cause is `job-kernel-not-connected`: a job queued on a `sync` connection before the Queue module's `boot()` has connected the job runtime. In a booted app the framework modules boot before any userland module's `register()` hook runs, so only code that runs earlier can meet it, such as a userland module's `config()` hook |
 
 ```
-A job was queued on a sync connection before the job runtime was connected. The Queue module connects it when framework modules boot, so a job can be queued from a userland module's boot() hook onwards, and not from a register() hook.
+A job was queued on a sync connection before the job runtime was connected. The Queue module connects it when the framework modules boot, which is before any userland module's register() hook runs, so only code that runs earlier, such as a userland module's config() hook, can queue a job too soon. Queue it from a register() hook, a boot() hook or later.
 ```
 
 | `reason` | Fires when |
@@ -139,7 +139,7 @@ A job was queued on a sync connection before the job runtime was connected. The 
 | `schedule-registration-already-opened` | Schedule registration is opened a second time |
 | `schedule-registration-not-closed` | The schedule is read before every module's `schedule()` hook has run |
 
-**Resolution:** queue from a module's `register()` hook or later, never from its `config()` hook. The message names `boot()` onwards, which is safe, though `register()` already runs after the job runtime is connected. The other reasons are the framework's own seams, each called once per boot; application code calls none of them.
+**Resolution:** queue from a module's `register()` hook or later, never from its `config()` hook. The other reasons are the framework's own seams, each called once per boot; application code calls none of them.
 
 ### `FrameworkJobRegistrationError`
 
