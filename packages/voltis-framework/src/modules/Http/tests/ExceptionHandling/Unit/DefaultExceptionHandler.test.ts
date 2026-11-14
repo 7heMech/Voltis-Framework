@@ -583,6 +583,33 @@ describe("DefaultExceptionHandler", () => {
     });
 
     describe("report()", () => {
+        test("logs a thrown value String() cannot convert by its built-in description, and answers it with a 500, never throwing", async () => {
+            // Regression: report() called String() on the thrown value, so the
+            // framework's last-resort handler threw on a prototype-less object.
+            ensureTestLoggerBootstrapped();
+            const { transport, restore } = installCapturingLogger();
+
+            try
+            {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+
+                handler.report(Object.create(null), context);
+                handler.render(Object.create(null), context);
+                await log().flush();
+
+                const errorRecords = transport.records().filter((record) => record.level === LogLevel.ERROR);
+
+                expect(errorRecords).toHaveLength(1);
+                expect(errorRecords[0]?.context["error"]).toBe("[object Object] (its own text could not be read)");
+                expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
         test("does not log for 4xx HttpExceptions (client errors are not framework bugs)", async () => {
             ensureTestLoggerBootstrapped();
             const { transport, restore } = installCapturingLogger();

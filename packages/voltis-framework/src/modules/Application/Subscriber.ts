@@ -3,6 +3,9 @@ import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOpt
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
+import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
+import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
+import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
 import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
 
 /**
@@ -158,5 +161,27 @@ export abstract class Subscriber
     protected async dispatch(event: DispatchableEvent): Promise<void>
     {
         await EventDispatchGateway.dispatch(event);
+    }
+
+    /**
+     * Queues `job`, with `payload`, the plain data it reads as
+     * `this.payload`, and `options` over what the job class and
+     * `config/queue.ts` declare. A worker runs it in the background. On a
+     * sync connection it runs in this process instead: before this resolves,
+     * throwing if it fails, or at the COMMIT of a transaction around the
+     * call. A job exists only if every transaction around the call stands:
+     * it goes in with a transaction it can join, and otherwise waits for the
+     * COMMIT, so a rollback drops it. It is refused while a
+     * `beginTransaction()` handle is open in the request, from work a
+     * transaction left running once that transaction has settled, and from
+     * work that outlives its request. With no application booted, as in a
+     * unit test, nothing is queued and nothing is checked.
+     */
+    protected async queue<PayloadType>(
+        job: JobClass<PayloadType>,
+        ...queueArguments: QueueArguments<PayloadType>
+    ): Promise<void>
+    {
+        await QueueGateway.push(job, ...queueArguments);
     }
 }

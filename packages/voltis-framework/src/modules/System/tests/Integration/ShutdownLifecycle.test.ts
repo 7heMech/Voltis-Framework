@@ -6,6 +6,7 @@ import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
 import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
+import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
 import { Application } from "@voltis/modules/System/Application";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
@@ -140,9 +141,10 @@ function everyStepCompleted(): ReadonlyArray<readonly [ShutdownStepName, Shutdow
  * Record the order the real framework modules' `shutdown()` hooks run in.
  *
  * Replacing the hooks with a recorder is behaviour-preserving for what this
- * file pins (the ORDER of the pass): eight hooks are documented no-ops, and
- * Database's real hook — a pool drain — is a no-op too under this fixture,
- * which declares no database (`default: null`, no connections).
+ * file pins (the ORDER of the pass): most hooks are documented no-ops, Queue's
+ * only closes its manager, and Database's real hook — a pool drain — is a no-op
+ * too under this fixture, which declares no database (`default: null`, no
+ * connections).
  * Instances (not names) are recorded so the assertions
  * identify each module by reference rather than by a manglable class name.
  * Each hook also writes into the shared log, which is what lets a test place
@@ -388,7 +390,7 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
     });
 
     describe("framework module shutdown hooks", () => {
-        test("every framework module's shutdown() hook runs exactly once, in reverse array order — Database first, Logging last", async () => {
+        test("every framework module's shutdown() hook runs exactly once, in reverse array order — Queue first, Database next, Logging last", async () => {
             const application = await bootFixtureApplication();
             const observedShutdownOrder = recordFrameworkModuleShutdownOrder();
 
@@ -401,10 +403,12 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
             expect(observedShutdownOrder).toHaveLength(frameworkModules.length);
             expect(observedArrayPositions).toEqual([...frameworkModules.keys()].reverse());
             // The documented endpoints of the reverse pass, pinned by class
-            // identity rather than by a manglable name: Database tears down
-            // first (its pools drain while everything else still stands),
-            // and Logging last so every other hook could still log.
-            expect(observedShutdownOrder[0]).toBeInstanceOf(DatabaseFrameworkModule);
+            // identity rather than by a manglable name: the queue closes
+            // first, while a job still running can still query, Database's
+            // pools drain next while everything else still stands, and
+            // Logging goes last so every other hook could still log.
+            expect(observedShutdownOrder[0]).toBeInstanceOf(QueueFrameworkModule);
+            expect(observedShutdownOrder[1]).toBeInstanceOf(DatabaseFrameworkModule);
             expect(observedShutdownOrder.at(-1)).toBeInstanceOf(LoggingFrameworkModule);
         });
 
@@ -436,19 +440,19 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
             const application = await bootFixtureApplication();
             const observedShutdownOrder = recordFrameworkModuleShutdownOrder();
 
-            // Database sits last in the array, so it is the FIRST hook the
+            // Queue sits last in the array, so it is the FIRST hook the
             // reverse pass reaches — the worst position for a failure, since
             // every other module's teardown depends on the pass surviving it.
             const failingModule = frameworkModules.find(
-                (frameworkModule) => frameworkModule instanceof DatabaseFrameworkModule
+                (frameworkModule) => frameworkModule instanceof QueueFrameworkModule
             );
 
             if (failingModule === undefined)
             {
-                throw new Error("Expected a DatabaseFrameworkModule in the framework module array.");
+                throw new Error("Expected a QueueFrameworkModule in the framework module array.");
             }
 
-            const hookFailure = new Error("Database framework module failed to tear down.");
+            const hookFailure = new Error("Queue framework module failed to tear down.");
             const failingHook = spyOn(failingModule, "shutdown").mockImplementation(() => {
                 throw hookFailure;
             });
@@ -468,7 +472,7 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
                 // produces the same error class from a different step, so the
                 // step name is what proves this pass reported it.
                 expect(rejection.step).toBe("framework-module-hooks");
-                expect(rejection.stepDetail).toBe("DatabaseFrameworkModule");
+                expect(rejection.stepDetail).toBe("QueueFrameworkModule");
                 expect(rejection.cause).toBe(hookFailure);
 
                 // The pass continued: every module after the failing one

@@ -27,6 +27,8 @@ export { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventD
 export { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
 export { EventDeliveryFailedError } from "@voltis/modules/Events/Errors/EventDeliveryFailedError";
 export { EventDispatchDepthExceededError } from "@voltis/modules/Events/Errors/EventDispatchDepthExceededError";
+export { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
+export { QueuedDomainEventError } from "@voltis/modules/Events/Errors/QueuedDomainEventError";
 
 // Registration surfaces — what a module's events() hook, a subscriber's
 // subscribe() and a publisher's publish() receive. Type-only: the

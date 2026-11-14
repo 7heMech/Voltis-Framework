@@ -7,6 +7,7 @@ import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/Sav
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
@@ -351,7 +352,7 @@ export class TransactionSettler
                 `returned possibly-in-transaction${rollbackCause === null ? "" : "; the original error still propagates"}.`,
                 {
                     connection: this.connectionName,
-                    error: rollbackFailure instanceof Error ? rollbackFailure.message : String(rollbackFailure),
+                    error: ThrownValueDescriber.messageOf(rollbackFailure),
                 }
             );
             this.logSettled(session, "rolled back", attemptContext);
@@ -409,7 +410,7 @@ export class TransactionSettler
                     {
                         connection: this.connectionName,
                         hookPosition: hookIndex + 1,
-                        error: hookFailure instanceof Error ? hookFailure.message : String(hookFailure),
+                        error: ThrownValueDescriber.messageOf(hookFailure),
                     }
                 );
             }

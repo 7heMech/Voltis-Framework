@@ -12,6 +12,7 @@ A module is a class that extends `Module` from `voltis/system`. Its lifecycle ho
 - `register(container)` — bind your services and interfaces to the container, directly or through the module's service providers. Every module declares it.
 - `middleware(context)` — *(optional)* register the module's middleware groups and aliases ([Middleware Groups and Aliases](./middleware-groups.md)).
 - `events(events)` — *(optional)* wire the module's reactions to events ([below](#the-events-hook)).
+- `schedule(schedule)` — *(optional)* declare the jobs the module runs on a timetable ([below](#the-schedule-hook)).
 - `boot(container)` — *(optional)* use already-registered services (e.g. register routes).
 - `shutdown(container)` — *(optional)* release what the module owns during graceful shutdown ([below](#the-shutdown-hook)).
 
@@ -121,6 +122,23 @@ public override events(events: EventRegistrar): void
 
 ---
 
+## The `schedule()` Hook
+
+`schedule(schedule)` is where a module declares the jobs it runs on a timetable. It runs once, after every module's `events()` and before any `boot()`, and must not be `async`.
+
+```typescript
+// Illustrative — in a CalendarModule
+public override schedule(schedule: Schedule): void
+{
+    schedule.job(SyncCalendarJob, { provider: 'google' }).everyFiveMinutes();
+    schedule.job(SendDigestJob, { audience: 'subscribers' }).dailyAt('09:00').timezone('Europe/London');
+}
+```
+
+`Schedule` is a type from `voltis/queue`. `job()` takes what a `queue()` call takes: the job class, its payload, then its options. An entry is read in the time zone it names, or in the application's `app.timezone`. Registration closes once every module's hook has returned, so the schedule never changes while the application runs, and a mistake in an entry fails the boot. A queue worker (`bun voltis queue:work`) queues each run as it comes due, so an entry on a queue connection no worker serves, such as a `sync` connection, never runs. A schedule that belongs to no one module goes in `SharedModule`'s hook. See [Scheduling](../queue/scheduling.md).
+
+---
+
 ## The `boot()` Hook
 
 `boot()` runs after all modules have finished `register()`. It receives the same container and can resolve any bound service.
@@ -184,11 +202,12 @@ At startup, Voltis runs the following steps in order:
 5. Call `config()` on **all** modules and merge their contributions into the global config tree.
 6. Call `register(container)` on **all** modules (in discovery order).
 7. Call `events(events)` on **all** modules (in discovery order), registering their listeners, subscribers and publications; registration then closes.
-8. Validate the dependency graph below every class binding and every registered listener and subscriber ([Boot-time validation](./service-container.md#boot-time-dependency-graph-validation)).
-9. Call `middleware(context)` on **all** modules, registering their middleware groups and aliases.
-10. Call `boot(container)` on **all** modules (in discovery order).
-11. Compile the route table.
-12. Start the server.
+8. Call `schedule(schedule)` on **all** modules (in discovery order), declaring their scheduled jobs; registration then closes.
+9. Validate the dependency graph below every class binding, every registered listener and subscriber, and every scheduled job ([Boot-time validation](./service-container.md#boot-time-dependency-graph-validation)).
+10. Call `middleware(context)` on **all** modules, registering their middleware groups and aliases.
+11. Call `boot(container)` on **all** modules (in discovery order).
+12. Compile the route table.
+13. Start the server.
 
 Discovery order is the order of the modules' file paths, compared character code by character code, so every `modules/` module comes before `shared/SharedModule.ts`. It is the same in development and in a production build.
 
@@ -352,3 +371,4 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Project structure](../getting-started/project-structure.md) — the app around its modules: `bootstrap/`, `config/`, `shared/` and the `Welcome` module a new app starts with.
 - [The domain model](./domain-model.md) — the entities, aggregate roots and value objects under a module's `Domain/`.
 - [Events](../events/index.md) — what a module wires in its `events()` hook, and how events reach its listeners.
+- [Scheduling](../queue/scheduling.md) — what a module declares in its `schedule()` hook: the builder, time zones, and how a worker queues each run.

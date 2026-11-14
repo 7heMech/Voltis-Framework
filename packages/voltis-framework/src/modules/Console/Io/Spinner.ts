@@ -1,6 +1,7 @@
 import type { Ora } from "ora";
 
 import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * The Voltis-defined spinner surface handed back by `io.spinner()` —
@@ -75,9 +76,7 @@ export class Spinner implements SpinnerHandle
                     // A cosmetic component must never take a command down:
                     // surface the failure, then degrade like every other
                     // plain-mode path.
-                    const reason = spinnerStartError instanceof Error
-                        ? spinnerStartError.message
-                        : String(spinnerStartError);
+                    const reason = ThrownValueDescriber.messageOf(spinnerStartError);
                     fallbackWriters.writeWarning(
                         `The 'ora' spinner failed to start — falling back to plain output. Reason: ${reason}`
                     );

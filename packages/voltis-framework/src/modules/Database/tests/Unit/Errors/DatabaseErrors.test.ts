@@ -1016,6 +1016,27 @@ describe("Database module errors", () => {
         });
     });
 
+    describe("TransactionSettledError — a job queued by work the transaction left running names that push", () => {
+        test("the message names the connection and how the transaction settled, says why the push is refused and what to do, and speaks of no handle", () => {
+            const error = new TransactionSettledError("primary", "rolled back", "queue push");
+
+            expect([error.work, error.settledOutcome, error.connectionName, error.code]).toEqual([
+                "queue push",
+                "rolled back",
+                "primary",
+                "database-transaction-settled",
+            ]);
+            expect(error.message).toBe(
+                "A job was queued by work the transaction on connection 'primary' started and did not await, after " +
+                "that transaction had settled — it rolled back. A job exists only if every transaction around the " +
+                "call stands, and this one was over before the job could stand or fall with it, so that work cannot " +
+                "queue one, even inside a transaction it opens itself. Await everything the transaction's work " +
+                "starts before the work returns."
+            );
+            expect(error.message).not.toContain("handle");
+        });
+    });
+
     describe("TransactionSettledError — rows read inside a transaction that settled before they came back name that read", () => {
         test("the message names the connection and how the transaction settled, says why the rows are not tracked, and speaks of no handle", () => {
             const error = new TransactionSettledError("primary", "rolled back", "tracked read");
@@ -1033,6 +1054,31 @@ describe("Database module errors", () => {
                 "not tracked. Await everything the transaction's work starts before the work returns."
             );
             expect(error.message).not.toContain("handle");
+        });
+    });
+
+    describe("UnitOfWorkUnavailableError — names every kind of scope the unit of work lives in, a job's attempt among them", () => {
+        test("no-scope says the code runs outside any HTTP request, console command or job, and how to open a scope of its own", () => {
+            const error = new UnitOfWorkUnavailableError("no-scope", "stage()");
+
+            expect([error.reason, error.operation, error.code]).toEqual(["no-scope", "stage()", "database-unit-of-work-unavailable"]);
+            expect(error.message).toBe(
+                "stage() needs the unit of work, which lives in a request scope, and no scope is active: this code runs " +
+                "outside any HTTP request, console command or job (a module's boot(), the serve process, or a command " +
+                "declaring runsInRequestScope = false). Run work outside a request through container.runInScope(...), " +
+                "which opens a scope of its own and ends it when the work settles."
+            );
+        });
+
+        test("scope-ended says the work outlived the HTTP request, console command or job that started it, and to await it before that returns", () => {
+            const error = new UnitOfWorkUnavailableError("scope-ended", "commit()");
+
+            expect([error.reason, error.operation]).toEqual(["scope-ended", "commit()"]);
+            expect(error.message).toBe(
+                "commit() ran after the request scope it belongs to had ended, or was still running when it ended: a " +
+                "promise or timer outlived the HTTP request, console command or job that started it, and that scope's " +
+                "unit of work is gone. Await the work before the handler, command or job returns."
+            );
         });
     });
 

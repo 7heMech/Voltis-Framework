@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { SeededRandom } from "@voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
 
 /** What a check is handed for one seed: its random choices, and where it records each step it takes. */
@@ -53,7 +54,7 @@ export class SeededModelCheck
     private static describeFailure(seed: number, steps: readonly string[], failure: unknown): string
     {
         const numberedSteps = steps.map((step, index) => `  ${index + 1}. ${step}`);
-        const failureMessage = failure instanceof Error ? failure.message : String(failure);
+        const failureMessage = ThrownValueDescriber.messageOf(failure);
 
         return [
             `the model check failed for seed ${seed} after ${steps.length} step${steps.length === 1 ? "" : "s"}:`,

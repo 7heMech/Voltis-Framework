@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import * as applicationBarrel from "@voltis/modules/Application/main";
 import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 import { Handler } from "@voltis/modules/Application/Handler";
+import { Job } from "@voltis/modules/Application/Job";
 import { Listener } from "@voltis/modules/Application/Listener";
 import { Publisher } from "@voltis/modules/Application/Publisher";
 import { Service } from "@voltis/modules/Application/Service";
@@ -21,6 +22,7 @@ describe("voltis/application export surface", () => {
         expect(Object.keys(applicationBarrel).sort()).toEqual([
             "ApplicationEvent",
             "Handler",
+            "Job",
             "Listener",
             "Publisher",
             "Service",
@@ -31,6 +33,7 @@ describe("voltis/application export surface", () => {
     test("the barrel re-exports the same bases the framework declares — one identity, one prototype chain", () => {
         expect(applicationBarrel.Handler).toBe(Handler);
         expect(applicationBarrel.Service).toBe(Service);
+        expect(applicationBarrel.Job).toBe(Job);
         expect(applicationBarrel.ApplicationEvent).toBe(ApplicationEvent);
         expect(applicationBarrel.Listener).toBe(Listener);
         expect(applicationBarrel.Subscriber).toBe(Subscriber);

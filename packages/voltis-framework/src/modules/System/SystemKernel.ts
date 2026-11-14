@@ -19,6 +19,8 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { QueueManager } from "@voltis/modules/Queue/QueueManager";
+import { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
@@ -162,8 +164,17 @@ export class SystemKernel
         kernelLog.debug("Registering module event listeners...");
         const listenerClasses = await this.registerEventListeners(moduleRegistrar);
 
+        kernelLog.debug("Registering module schedules...");
+        const scheduledJobClasses = await this.registerSchedules(moduleRegistrar);
+
         kernelLog.debug("Validating dependency graph...");
-        this.serviceContainer.validateGraph({ additionalRootConstructors: listenerClasses });
+        // TODO (post-MVP): seed every scanned class extending Job as a root,
+        // as the scheduled ones are. A job queued only through queue() is not
+        // walked, so a wiring error below it fails its first attempt rather
+        // than the boot.
+        this.serviceContainer.validateGraph({
+            additionalRootConstructors: [...listenerClasses, ...scheduledJobClasses],
+        });
         kernelLog.debug("Dependency graph validation succeeded.");
 
         kernelLog.debug("Registering module middleware groups and aliases...");
@@ -495,6 +506,34 @@ export class SystemKernel
         registrationWindow.close();
 
         return registrationWindow.listenerClasses();
+    }
+
+    /**
+     * Runs every userland module's `schedule()` hook inside the queue's one
+     * schedule registration, then closes it, so the schedule is fixed
+     * before any module boots. Returns the job classes the modules
+     * scheduled: graph validation walks their dependencies, as it walks a
+     * listener's. A kernel booted without the Queue module gives each hook
+     * a schedule that refuses every entry.
+     */
+    private async registerSchedules(moduleRegistrar: ModuleRegistrar): Promise<readonly ServiceConstructor[]>
+    {
+        const queueManagerConstructor = QueueManager as unknown as ServiceConstructor<QueueManager>;
+
+        if (this.serviceContainer.has(queueManagerConstructor) === false)
+        {
+            moduleRegistrar.registerSchedules(ScheduleRegistrationWindow.withoutQueue());
+
+            return [];
+        }
+
+        const queues = await this.serviceContainer.resolve(queueManagerConstructor);
+        const registrationWindow = queues.openScheduleRegistration();
+
+        moduleRegistrar.registerSchedules(registrationWindow);
+        registrationWindow.close();
+
+        return registrationWindow.validatedJobClasses();
     }
 
     private async loadUserlandModules(installedCompiledArtefacts: CompiledArtefacts | null): Promise<ModuleRegistrar>

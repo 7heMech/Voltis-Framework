@@ -1,6 +1,7 @@
 import type { ExceptionConstructor } from "@voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
 import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * One entry in an `ExceptionHandlerIndex`. Maps one or more exception
@@ -42,9 +43,9 @@ export type ExceptionHandlerIndexEntry<HandlerConstructor> = {
  * set a static `displayName` property on your handler and exception
  * classes to preserve readable diagnostics.
  *
- * Used by `GlobalExceptionResolver` for the HTTP layer today and reusable
- * by future channels (jobs, queues, CLI commands) without changes — each
- * channel constructs its own index over its own handler type.
+ * Used by each channel's resolver: `GlobalExceptionResolver` for HTTP,
+ * and the console's and jobs' own. Each channel constructs its own index
+ * over its own handler type.
  */
 export class ExceptionHandlerIndex<HandlerConstructor>
 {
@@ -68,7 +69,9 @@ export class ExceptionHandlerIndex<HandlerConstructor>
             return null;
         }
 
-        let currentClass: unknown = (error as { constructor?: unknown }).constructor;
+        // Read without trusting the value: a `constructor` getter, or a
+        // revoked proxy, can throw, and dispatch must never fail on it.
+        let currentClass: unknown = ThrownValueDescriber.constructorOf(error);
 
         while (currentClass !== null && currentClass !== undefined)
         {
@@ -79,10 +82,27 @@ export class ExceptionHandlerIndex<HandlerConstructor>
                 return handler;
             }
 
-            currentClass = Object.getPrototypeOf(currentClass as object);
+            currentClass = ExceptionHandlerIndex.parentClassOf(currentClass as object);
         }
 
         return null;
+    }
+
+    /**
+     * The class `currentClass` extends, or `null` when it extends none or
+     * its prototype cannot be read: a revoked proxy throws on the read, and
+     * a walk that met one ends there, matching no handler beyond it.
+     */
+    private static parentClassOf(currentClass: object): unknown
+    {
+        try
+        {
+            return Object.getPrototypeOf(currentClass);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /**

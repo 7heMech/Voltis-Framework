@@ -6,6 +6,8 @@ import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+import { testRequestFrame } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
@@ -20,7 +22,7 @@ import type { Context } from "@voltis/modules/Http/Context";
 /**
  * The sqlcommenter comment every statement carries to the driver, so
  * a line in `pg_stat_activity` or the server log names the app, the
- * build, the route or command, and the request behind it.
+ * build, the route, command or job, and the request behind it.
  *
  * Three rules do the safety work and are what these cases pin. The
  * encoding turns `/` into its escape, so no value can close the
@@ -177,10 +179,51 @@ describe("StatementAnnotator", () => {
             expect(annotation).toContain("command='db%3Aprobe'");
         });
 
+        test("a job's frame names the JOB", () => {
+            const annotation = inFrame(RequestScopeChannel.JOB, TestJobContexts.of({ jobName: "SyncCalendarJob" }), () => annotate());
+
+            expect(annotation).toContain("job='SyncCalendarJob'");
+            expect(annotation).not.toContain("command=");
+        });
+
+        test("a job's statement carries the job and the attempt's request id beside the app and the framework, sorted lexicographically", () => {
+            // The job kernel runs each attempt under its job id as the
+            // request id, so a statement traces to the job and its run.
+            const annotation = inFrame(
+                RequestScopeChannel.JOB,
+                TestJobContexts.of({ jobName: "SyncCalendarJob" }),
+                () => log().runWithRequestId("0193f1c2", () => annotate())
+            );
+
+            expect(annotation).toBe(
+                `application='shop',framework='voltis%3A${packageDefinition.version}',job='SyncCalendarJob',request_id='0193f1c2'`
+            );
+        });
+
+        test("the frame the statement runs in names its origin, never the request it belongs to: a command a job calls in-process names the command", () => {
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB, channelContext: TestJobContexts.of({ jobName: "SyncCalendarJob" }) });
+            const commandFrame = testRequestFrame({ channel: RequestScopeChannel.CONSOLE, channelContext: consoleContext("calendar:sync"), parentFrame: attemptFrame });
+
+            const annotation = RequestScope.run(attemptFrame, () => RequestScope.run(commandFrame, () => annotate()));
+
+            expect(annotation).toContain("command='calendar%3Async'");
+            expect(annotation).not.toContain("job=");
+        });
+
+        test("a job's frame opened as part of an HTTP request names the job, not the request's route", () => {
+            const requestFrame = testRequestFrame({ channel: RequestScopeChannel.HTTP, channelContext: httpContextWithRoute("users.show") });
+            const attemptFrame = testRequestFrame({ channel: RequestScopeChannel.JOB, channelContext: TestJobContexts.of({ jobName: "SyncCalendarJob" }), parentFrame: requestFrame });
+
+            const annotation = RequestScope.run(requestFrame, () => RequestScope.run(attemptFrame, () => annotate()));
+
+            expect(annotation).toContain("job='SyncCalendarJob'");
+            expect(annotation).not.toContain("route=");
+        });
+
         test.each([
             ["a test frame", RequestScopeChannel.TEST],
             ["an out-of-band frame", RequestScopeChannel.OUT_OF_BAND],
-        ])("%s names no origin — neither channel has a route or a command to name", (_label, channel) => {
+        ])("%s names no origin — neither channel has a route, a command or a job to name", (_label, channel) => {
             const annotation = inFrame(channel, {}, () => annotate());
 
             expect(annotation).toBe(`application='shop',framework='voltis%3A${packageDefinition.version}'`);
@@ -220,6 +263,23 @@ describe("StatementAnnotator", () => {
             expect(annotated).toContain("\\'");
         });
 
+        test("a job's name, read off its row's class key, carrying a comment terminator and a quote is encoded — the statement keeps exactly ONE comment", () => {
+            // The kernel names the attempt's frame from the key a row
+            // stores before it loads the class, so the name is data from
+            // outside the process.
+            const hostileJobName = "SyncCalendarJob'*/; drop table jobs; --";
+            const annotated = inFrame(
+                RequestScopeChannel.JOB,
+                TestJobContexts.of({ jobName: hostileJobName }),
+                () => enabledAnnotator().annotate(STATEMENT).text
+            );
+
+            expect(annotated.split("*/")).toHaveLength(2);
+            expect(annotated).not.toContain("drop table jobs;");
+            expect(annotated).toContain("%2F");
+            expect(annotated).toContain("\\'");
+        });
+
         test("a lone surrogate is made well-formed rather than throwing — the encoder would otherwise stop the statement running", () => {
             const annotation = log().runWithRequestId("id-\uD800-tail", () => annotate());
 
@@ -243,6 +303,26 @@ describe("StatementAnnotator", () => {
 
             expect(dropLine.context).toEqual({ attribute: "request_id" });
             expect(dropLine.message).not.toContain(overlongRequestId);
+        });
+
+        test("an over-long job name is dropped whole, its request id still rides, and the debug line names the job attribute without its value", async () => {
+            const overlongJobName = "J".repeat(StatementAnnotator.MAX_SERIALISED_VALUE_LENGTH + 1);
+            const annotation = inFrame(
+                RequestScopeChannel.JOB,
+                TestJobContexts.of({ jobName: overlongJobName }),
+                () => log().runWithRequestId("0193f1c2", () => annotate())
+            );
+
+            await flushTestLogger();
+
+            expect(annotation).toBe(`application='shop',framework='voltis%3A${packageDefinition.version}',request_id='0193f1c2'`);
+
+            const [dropLine] = capturedLogs.records().filter(
+                (record) => record.message.includes("Statement annotation dropped the 'job' attribute")
+            );
+
+            expect(dropLine.context).toEqual({ attribute: "job" });
+            expect(dropLine.message).not.toContain(overlongJobName);
         });
 
         test("a value exactly at the cap still rides — the bound is on the SERIALISED form", async () => {

@@ -14,6 +14,12 @@ type RepeatedRunOptions = GarbageCollectionProbeOptions & {
     readonly runs?: number;
 };
 
+/** A weak reference to one object some work let go of, named for a failure message: "run 2's store". */
+export type LabelledReference = {
+    readonly label: string;
+    readonly reference: WeakRef<object>;
+};
+
 /**
  * Whether objects can be garbage-collected, for a test proving that
  * nothing keeps them once their owner has let them go. The test holds
@@ -84,6 +90,39 @@ export class GarbageCollectionProbe
         }
 
         return await GarbageCollectionProbe.stillHeld(references.slice(0, -1), options);
+    }
+
+    /** A weak reference to `target`, named by `label` in a failure message. */
+    public static labelled(label: string, target: object): LabelledReference
+    {
+        return { label: label, reference: new WeakRef(target) };
+    }
+
+    /**
+     * For work whose runs each let go of several objects, which the
+     * caller collected run by run: asks about every object of every run
+     * but the last in one probe, and gives the labels of those still held
+     * once the window has closed, empty at the first attempt that finds
+     * them all gone. The last run is never asked about, as in
+     * {@link earlierRunsStillHeld}, so there must be at least two runs.
+     */
+    public static async earlierRunsObjectsStillHeld(
+        runs: readonly (readonly LabelledReference[])[],
+        options: GarbageCollectionProbeOptions = {}
+    ): Promise<readonly string[]>
+    {
+        if (runs.length < 2)
+        {
+            throw new Error(`The probe asks about every run but the last, so it needs at least two runs, not ${runs.length}.`);
+        }
+
+        const askedAbout = runs.slice(0, -1).flat();
+        const heldPositions = await GarbageCollectionProbe.stillHeld(
+            askedAbout.map((labelledReference) => labelledReference.reference),
+            options
+        );
+
+        return heldPositions.map((position) => askedAbout[position]?.label ?? `position ${position}`);
     }
 
     /**

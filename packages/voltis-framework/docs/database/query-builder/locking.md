@@ -186,10 +186,10 @@ await db().transaction(async (trx) =>
 The one exception is a lock nested inside a **write**. An `update`, `delete`, `insert` or `merge` is a single statement whose own span covers the lock, so the lock is **not lifted** onto the compiled statement and the write runs like any other write — outside a transaction included. This is the queue-claim shape: a locking select with `skipLocked` picks the rows, and the update that consumes them is the same statement. A small table of its own:
 
 ```typescript
-// modules/Jobs/Infrastructure/Persistence/Schema/JobsTable.ts
+// modules/Tasks/Infrastructure/Persistence/Schema/TasksTable.ts
 import { idPrimaryKey, now, table, text, timestamptz } from 'voltis/database';
 
-export const jobs = table('jobs', {
+export const tasks = table('tasks', {
     id: idPrimaryKey(),
     status: text().oneOf(['queued', 'running', 'done']),
     payload: text(),
@@ -198,22 +198,22 @@ export const jobs = table('jobs', {
 ```
 
 ```typescript
-// Illustrative — assumes the jobs table above
+// Illustrative — assumes the tasks table above
 import { db } from 'voltis/database';
 
-const nextBatch = db().from(jobs)
-    .select(jobs.id)
-    .where(jobs.status.eq('queued'))
-    .orderBy(jobs.createdAt.asc())
+const nextBatch = db().from(tasks)
+    .select(tasks.id)
+    .where(tasks.status.eq('queued'))
+    .orderBy(tasks.createdAt.asc())
     .limit(10)
     .lockForUpdate({ skipLocked: true });
 
-const claimed = await db().update(jobs)
+const claimed = await db().update(tasks)
     .set({ status: 'running' })
-    .where(jobs.id.in(nextBatch.single()))
-    .returning(jobs.id, jobs.payload)
+    .where(tasks.id.in(nextBatch.single()))
+    .returning(tasks.id, tasks.payload)
     .get();
-// → update "jobs" set "status" = $1 where "jobs"."id" in (select "jobs"."id" as "id" from "jobs" where "jobs"."status" = $2 order by "jobs"."created_at" asc limit $3 for update skip locked) returning …
+// → update "tasks" set "status" = $1 where "tasks"."id" in (select "tasks"."id" as "id" from "tasks" where "tasks"."status" = $2 order by "tasks"."created_at" asc limit $3 for update skip locked) returning …
 ```
 
 Two workers running this concurrently claim disjoint batches: each `skip locked` steps around the rows the other's update is holding. No `transaction()` is needed for the claim itself — the update is write-natured, routes to the write side, and flags sticky like any write ([Writing — Where a write runs](./writing.md#where-a-write-runs)); wrap it in one only when the claim and later work must settle together. A `with()` member that is itself a write is a different case — that makes the whole statement write-natured ([Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes)).

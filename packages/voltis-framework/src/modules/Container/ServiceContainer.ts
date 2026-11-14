@@ -12,7 +12,9 @@ import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/R
 import type { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { ClassPlacement } from "@voltis/modules/Container/Types/ClassPlacement";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { GraphValidationOptions } from "@voltis/modules/Container/Types/GraphValidationOptions";
@@ -327,7 +329,7 @@ export class ServiceContainer
      * {@link Lifetime} of its registration — `"singleton"` (one shared
      * instance for the whole process), `"transient"` (a fresh instance on
      * every resolve), or `"request-scoped"` (one instance per request or
-     * console command, memoised in the per-request store) — or `null`
+     * console command or job attempt, memoised in the per-request store) — or `null`
      * when the container holds no registration for the token at all.
      *
      * This is registration introspection, not resolution: nothing is
@@ -387,6 +389,19 @@ export class ServiceContainer
         }
 
         return this.bindingRegistry.findByToken(token)?.lifetime ?? null;
+    }
+
+    /**
+     * The lifetime of the framework factory registered for `constructor`
+     * (`registerFrameworkSingletonFactory()` and its siblings), or `null`
+     * when none is. A userland binding of the same class is never read
+     * here, unlike {@link findRegisteredLifetime}, so framework code can
+     * check that its own registration exists, which no app can stand in
+     * for.
+     */
+    public findFrameworkFactoryLifetime(constructor: ServiceConstructor): Lifetime | null
+    {
+        return this.frameworkFactoryRegistrationBook.findByConstructor(constructor)?.lifetime ?? null;
     }
 
     public async resolve<InstanceType>(
@@ -464,6 +479,46 @@ export class ServiceContainer
         return this.dependencyMap.get(classKey) ?? null;
     }
 
+    /**
+     * Whether a class can be found again by its class key alone, in
+     * development and in a production build alike. A build registers
+     * only exported classes and looks them up by identity; development
+     * finds them by name, so two scanned classes of one name are
+     * `ambiguous` there, the same case `findClassMetadataByConstructor()`
+     * answers with `null`.
+     */
+    public placementOf(concreteConstructor: ServiceConstructor): ClassPlacement
+    {
+        if (this.compiledClassRegistry !== null)
+        {
+            const identityClassKey = this.compiledClassRegistry.byConstructor.get(concreteConstructor);
+            const identityMetadata = identityClassKey === undefined ? undefined : this.dependencyMap.get(identityClassKey);
+
+            return identityMetadata === undefined
+                ? { outcome: "unscanned" }
+                : { outcome: "placed", metadata: identityMetadata };
+        }
+
+        const candidateClassKeys = this.classNameIndex.get(concreteConstructor.name) ?? [];
+
+        if (candidateClassKeys.length > 1)
+        {
+            return { outcome: "ambiguous", candidateClassKeys: candidateClassKeys };
+        }
+
+        const [onlyClassKey] = candidateClassKeys;
+        const metadata = onlyClassKey === undefined ? undefined : this.dependencyMap.get(onlyClassKey);
+
+        if (metadata === undefined)
+        {
+            return { outcome: "unscanned" };
+        }
+
+        return metadata.exportKind === ClassExportKind.NONE
+            ? { outcome: "unexported", metadata: metadata }
+            : { outcome: "placed", metadata: metadata };
+    }
+
     public createRequestScopedInstanceStore(): RequestScopedInstanceStore
     {
         this.assertNotDisposed("open a request scope");
@@ -472,8 +527,8 @@ export class ServiceContainer
     }
 
     /**
-     * Runs out-of-band work — a script, a scheduled task, a boot-time
-     * warm-up — in a request scope of its own: a fresh store, an
+     * Runs out-of-band work — a script, a boot-time warm-up — in a
+     * request scope of its own: a fresh store, an
      * `OUT_OF_BAND` frame around `work`, and, once `work` settles, the
      * store disposed with its outcome, `completed`, or failed with
      * `threw` when `work` throws, whose error then propagates unchanged.
@@ -501,9 +556,9 @@ export class ServiceContainer
      * longer stage, queue a callback or commit through it, nor have the
      * rows of a repository read tracked (`TransactionSettledError`).
      *
-     * TODO: the Jobs module, when it lands, runs each job in a scope from
-     * here, and adds what is job-specific around it: queues, retries and
-     * failure records.
+     * A queued job does not run through here: the job channel's kernel
+     * opens a `JOB` frame of its own, carrying the job's context, and
+     * disposes its store with the attempt's outcome.
      */
     public async runInScope<ResultType>(
         work: (requestScopedInstanceStore: RequestScopedInstanceStore) => Promise<ResultType> | ResultType

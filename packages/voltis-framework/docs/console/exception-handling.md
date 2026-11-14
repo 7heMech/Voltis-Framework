@@ -14,6 +14,8 @@ The guarantee covers the whole dispatch pipeline, not just your `handle()` metho
 
 A command that runs with no request scope meets the framework default alone, too: one declaring [`runsInRequestScope = false`](./commands.md#commands-that-run-outside-a-request-scope), whether run from the command line or called in-process, and any command on the [bootless tier](./serve-and-production.md#the-two-dispatch-tiers). Its own handler and the app-wide mappings are resolved through the invocation's request scope, so neither runs there.
 
+The bootless tier holds the framework's own commands that run without booting the app (`queue:start`, `queue:stop`, `queue:restart`, `queue:status`, the `server:*` and `key:*` commands, `build`, `compile`, `schema:validate` and the generators), and it is the same whichever entry runs them: `bun voltis`, the app's `main.ts` through `runFromCommandLine()`, or the compiled bundle. This matters only to an app that mapped a handler for an error one of these commands throws: such a mapping never runs for them, and the default handler decides.
+
 An event listener that fails during `this.dispatch()` reaches this chain as if `handle()` had thrown its error. One that fails once a commit has stood is logged instead, unless `afterCommitHookFailure` is `"throw"` ([Events after a commit](../events/events-after-a-commit.md#when-a-delivery-fails)).
 
 A handler that itself crashes is contained: the crash is logged at error level — an app-wide handler's crash is also printed to stderr — and the default handler still renders the original error. The original is never logged twice — if the crashing handler had already reported it, the floor skips its own report.

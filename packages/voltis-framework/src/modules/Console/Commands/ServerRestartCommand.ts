@@ -5,7 +5,7 @@ import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/De
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import { LaunchReportRenderer } from "@voltis/modules/Console/ServerControl/LaunchReportRenderer";
-import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
+import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -16,7 +16,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * gone aborts the restart — starting over a half-dead server would trip
  * the single-instance guard with a confusing message.
  */
-export class ServerRestartCommand extends ServerControlCommand
+export class ServerRestartCommand extends DetachedControlCommand
 {
     public static override readonly displayName: string = "ServerRestartCommand";
 
@@ -37,7 +37,7 @@ export class ServerRestartCommand extends ServerControlCommand
         // file exists — so a restart never stops a healthy server and then
         // refuses to start again.
         const distRequested = input.option("dist");
-        const entry = this.resolveServerEntry(input.option("entry") ?? null, distRequested);
+        const entry = this.resolveEntry(input.option("entry") ?? null, distRequested);
 
         const timeoutOverrideMs = this.parseTimeoutOption(input.option("timeout"));
 

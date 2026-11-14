@@ -5,9 +5,11 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
 import {
     runInEndingTestRequestScope,
     runInTestRequestScope,
+    testRequestFrame,
 } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
@@ -37,6 +39,38 @@ describe("runInTestRequestScope", () => {
         expect(frame?.requestScopedInstanceStore).toBe(store);
         expect(frame?.parentFrame).toBeNull();
         expect(store.isDisposed).toBe(false);
+    });
+
+    test("opens the channel a test names, with the context it gives, for code that narrows on the frame's channel", () => {
+        const jobContext = TestJobContexts.of();
+
+        const frame = runInTestRequestScope(() => RequestScope.currentFrame(), {
+            channel: RequestScopeChannel.JOB,
+            channelContext: jobContext,
+        });
+
+        expect(frame?.channel).toBe(RequestScopeChannel.JOB);
+        expect(frame?.channelContext).toBe(jobContext);
+    });
+});
+
+describe("testRequestFrame", () => {
+    test("builds the frame runInTestRequestScope() opens, TEST over a fresh store with no parent, without opening it", () => {
+        const frame = testRequestFrame();
+
+        expect(frame.channel).toBe(RequestScopeChannel.TEST);
+        expect(frame.requestScopedInstanceStore).toBeInstanceOf(RequestScopedInstanceStore);
+        expect(frame.parentFrame).toBeNull();
+        expect(RequestScope.currentFrame()).toBeNull();
+    });
+
+    test("takes the channel, context and parent a test names, so a frame can be opened as part of another's request", () => {
+        const parent = testRequestFrame({ channel: RequestScopeChannel.JOB, channelContext: TestJobContexts.of() });
+        const child = testRequestFrame({ channel: RequestScopeChannel.CONSOLE, parentFrame: parent });
+
+        expect(child.parentFrame).toBe(parent);
+        expect(RequestScope.run(child, () => RequestScope.outermostLiveFrame())).toBe(parent);
+        expect(testRequestFrame().requestScopedInstanceStore).not.toBe(testRequestFrame().requestScopedInstanceStore);
     });
 });
 

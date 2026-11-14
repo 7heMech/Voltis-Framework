@@ -523,4 +523,24 @@ describe("Controller", () => {
             ).toBe(SharedExceptionHandler);
         });
     });
+
+    describe("an action cannot take the name of one of the base's methods", () =>
+    {
+        test("an action named queue does not compile, since the base's queue() queues a job", () =>
+        {
+            class InvoiceController extends Controller
+            {
+                // @ts-expect-error — the base's queue() takes a job class and returns no response, so the action does not match it (TS2416), and it is not declared override (TS4114)
+                public async queue(context: Context): Promise<HttpResponse>
+                {
+                    return context.response.json({ queued: true });
+                }
+            }
+
+            // The refusal is the type checker's: at runtime the action would
+            // shadow the queue() every controller inherits from the base.
+            expect(Object.hasOwn(Controller.prototype, "queue")).toBe(true);
+            expect(Object.hasOwn(InvoiceController.prototype, "queue")).toBe(true);
+        });
+    });
 });

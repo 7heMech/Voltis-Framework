@@ -18,9 +18,9 @@ export type ResolveMethodParametersArguments = {
 
 // Each dispatchable surface owns a dedicated invoker that implements its own
 // FrameworkParameterProvider callback and reuses this resolver for the remaining
-// DI-resolved parameters — ControllerActionInvoker (HTTP, providing Context) and
-// ConsoleCommandInvoker (console, providing Input/CommandContext/ConsoleIo).
-// TODO: add a JobActionInvoker (providing JobContext) when the Job runtime module lands.
+// DI-resolved parameters — ControllerActionInvoker (HTTP, providing Context),
+// ConsoleCommandInvoker (console, providing Input/CommandContext/ConsoleIo) and
+// JobActionInvoker (jobs, providing JobContext).
 export class InvocationParameterResolver
 {
     private readonly dependencyResolver: DependencyResolver;

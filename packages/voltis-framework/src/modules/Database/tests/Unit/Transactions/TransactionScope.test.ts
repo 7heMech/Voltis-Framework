@@ -239,6 +239,93 @@ describe("TransactionScope", () => {
         });
     });
 
+    describe("settledSessionLeftRunningBy(): the settled transaction the calling code was left running by", () => {
+        test("is null outside every transaction, and inside live ones", async () => {
+            const primarySession = buildSession("primary");
+            const analyticsSession = buildSession("analytics");
+
+            expect(TransactionScope.settledSessionLeftRunningBy()).toBe(null);
+
+            await TransactionScope.runWithSession("primary", primarySession, async () =>
+            {
+                await TransactionScope.runWithSession("analytics", analyticsSession, async () =>
+                {
+                    expect(TransactionScope.settledSessionLeftRunningBy()).toBe(null);
+                });
+            });
+        });
+
+        test("is the settled session the map holds, though the calling code has since entered a live one on another connection", async () => {
+            const primarySession = buildSession("primary");
+            const analyticsSession = buildSession("analytics");
+
+            await TransactionScope.runWithSession("primary", primarySession, async () =>
+            {
+                await primarySession.settleWith(null, "rolled back");
+
+                await TransactionScope.runWithSession("analytics", analyticsSession, async () =>
+                {
+                    expect(TransactionScope.innermostSession()).toBe(analyticsSession);
+                    expect(TransactionScope.settledSessionLeftRunningBy()).toBe(primarySession);
+                });
+            });
+        });
+
+        test("is the settled session a new one on the same connection took the place of, which the map no longer shows", async () => {
+            const firstPrimarySession = buildSession("primary");
+            const secondPrimarySession = buildSession("primary");
+
+            await TransactionScope.runWithSession("primary", firstPrimarySession, async () =>
+            {
+                await firstPrimarySession.settleWith(null, "rolled back");
+
+                await TransactionScope.runWithSession("primary", secondPrimarySession, async () =>
+                {
+                    expect([...TransactionScope.currentMap().values()]).toEqual([secondPrimarySession]);
+                    expect(TransactionScope.settledSessionLeftRunningBy()).toBe(firstPrimarySession);
+                });
+            });
+        });
+
+        test("keeps a replaced session through a later one on another connection, and leaves it behind when the calling code leaves", async () => {
+            const firstPrimarySession = buildSession("primary");
+            const secondPrimarySession = buildSession("primary");
+            const analyticsSession = buildSession("analytics");
+
+            await TransactionScope.runWithSession("primary", firstPrimarySession, async () =>
+            {
+                await firstPrimarySession.settleWith(null, "committed");
+
+                await TransactionScope.runWithSession("primary", secondPrimarySession, async () =>
+                {
+                    await TransactionScope.runWithSession("analytics", analyticsSession, async () =>
+                    {
+                        expect(TransactionScope.settledSessionLeftRunningBy()).toBe(firstPrimarySession);
+                    });
+                });
+            });
+
+            expect(TransactionScope.settledSessionLeftRunningBy()).toBe(null);
+        });
+
+        test("prefers a settled session the map still holds over one replaced earlier, the map's being entered later", async () => {
+            const firstPrimarySession = buildSession("primary");
+            const secondPrimarySession = buildSession("primary");
+
+            await TransactionScope.runWithSession("primary", firstPrimarySession, async () =>
+            {
+                await firstPrimarySession.settleWith(null, "committed");
+
+                await TransactionScope.runWithSession("primary", secondPrimarySession, async () =>
+                {
+                    await secondPrimarySession.settleWith(null, "rolled back");
+
+                    expect(TransactionScope.settledSessionLeftRunningBy()).toBe(secondPrimarySession);
+                });
+            });
+        });
+    });
+
     describe("the cross-bundle storage contract", () => {
         test("the ALS instance lives on globalThis under the registry-keyed symbol — every bundle copy shares one scope", () => {
             // Touch the storage so the lazily-created box exists.

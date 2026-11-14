@@ -5,7 +5,8 @@ import type { EventDispatcherWiringReason } from "@voltis/modules/Events/Types/E
  * Thrown when one of `EventDispatcher`'s one-shot framework seams is
  * called a second time. Each is the framework's own wiring, called once
  * per boot; a second call would let code outside the boot reopen
- * registration or take a second path for domain events.
+ * registration, or take a second path for domain events or for queued
+ * deliveries.
  */
 export class EventDispatcherWiringError extends EventsError
 {
@@ -33,6 +34,9 @@ export class EventDispatcherWiringError extends EventsError
             case "unit-of-work-already-connected":
                 return "The event dispatcher was connected to the unit of work twice. The Database module " +
                     "connects it once per boot, and that connection is the only path that releases domain events.";
+            case "queued-delivery-already-connected":
+                return "The event dispatcher was connected to the queue twice. The Queue module connects it once " +
+                    "per boot, and that connection is the only path a queued listener's delivery takes.";
         }
     }
 }

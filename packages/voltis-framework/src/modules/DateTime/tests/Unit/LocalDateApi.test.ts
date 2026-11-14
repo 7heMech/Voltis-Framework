@@ -106,19 +106,18 @@ describe("LocalDate — of(year, month, day) — construction with validation", 
 
 describe("LocalDate — MIN / MAX constants", () =>
 {
-    test("MIN is 0001-01-01", () =>
+    test("MIN is -271821-04-20, the date of the earliest Instant", () =>
     {
-        // The earliest representable date. Pinning the constant
-        // prevents an accidental shift to year 0 or a negative
-        // sentinel.
-        expect(LocalDate.MIN.toIso()).toBe("0001-01-01");
+        // The earliest date a LocalDate holds, so the constant is the
+        // range's own end: a date before it is refused (see the range
+        // tests), and the earliest Instant's date is always a LocalDate.
+        expect(LocalDate.MIN.toIso()).toBe("-271821-04-20");
     });
 
-    test("MAX is 9999-12-31", () =>
+    test("MAX is 275760-09-13, the date of the latest Instant", () =>
     {
-        // Mirrored upper bound — the framework's documented range
-        // matches the canonical four-digit-year ISO 8601 form.
-        expect(LocalDate.MAX.toIso()).toBe("9999-12-31");
+        // The latest date a LocalDate holds, for the same reason.
+        expect(LocalDate.MAX.toIso()).toBe("275760-09-13");
     });
 });
 

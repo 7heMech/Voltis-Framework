@@ -6,9 +6,12 @@ import { createApplication } from '@bootstrap/App';
 //
 // runFromCommandLine owns the whole sequence — boot, dispatch, and the
 // graceful shutdown (database pool drains and log flushes run on the
-// failure path too) — and returns the exit code. `serve` never settles
-// it: the server's signal handlers own teardown and exit, so the
-// process.exit below only fires for one-shot commands.
+// failure path too) — and returns the exit code. The framework's bootless
+// commands (`queue:stop`, `server:status`, the generators and the rest)
+// skip the boot and the shutdown, as they do through `bun voltis`, so
+// they work when the app would not boot. `serve` never settles it: the
+// server's signal handlers own teardown and exit, so the process.exit
+// below only fires for one-shot commands.
 const app = createApplication(import.meta.dir);
 
 process.exit(await app.runFromCommandLine());

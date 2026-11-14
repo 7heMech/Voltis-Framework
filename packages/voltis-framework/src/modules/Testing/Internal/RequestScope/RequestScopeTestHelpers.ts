@@ -5,6 +5,14 @@ import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/R
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 
 export type TestRequestScopeOptions = {
+    /**
+     * The channel the frame is opened as; `TEST` by default. A suite that
+     * tests what code does in a request, a command or a job attempt opens
+     * that channel's frame, with a `channelContext` standing in for its
+     * context (a `JobContext` from `TestJobContexts`, say).
+     */
+    readonly channel?: RequestScopeChannel;
+
     /** Stands in for the channel context; defaults to an empty object. */
     readonly channelContext?: object;
 
@@ -24,9 +32,9 @@ export type TestRequestScopeOptions = {
 };
 
 /**
- * Open a `RequestScopeChannel.TEST` frame around a callback — the
- * framework-internal shorthand for suites exercising request-scoped
- * behaviour without a kernel. Constructing the store directly (rather
+ * Open a frame around a callback, `RequestScopeChannel.TEST` unless
+ * `options.channel` names another — the framework-internal shorthand for
+ * suites exercising request-scoped behaviour without a kernel. Constructing the store directly (rather
  * than via `container.createRequestScopedInstanceStore()`) is
  * deliberate here: the helper exists so tests need no container to
  * hand.
@@ -36,15 +44,22 @@ export function runInTestRequestScope<ReturnType>(
     options: TestRequestScopeOptions = {}
 ): ReturnType
 {
-    return RequestScope.run(
-        {
-            requestScopedInstanceStore: options.store ?? new RequestScopedInstanceStore(),
-            channel: RequestScopeChannel.TEST,
-            channelContext: options.channelContext ?? {},
-            parentFrame: options.parentFrame ?? null,
-        },
-        callback
-    );
+    return RequestScope.run(testRequestFrame(options), callback);
+}
+
+/**
+ * The frame `runInTestRequestScope()` would open, for a suite that needs
+ * the frame itself: to name it as another frame's parent, to compare it,
+ * or to open it with `RequestScope.run()` around work of its own.
+ */
+export function testRequestFrame(options: TestRequestScopeOptions = {}): RequestScopeFrame
+{
+    return {
+        requestScopedInstanceStore: options.store ?? new RequestScopedInstanceStore(),
+        channel: options.channel ?? RequestScopeChannel.TEST,
+        channelContext: options.channelContext ?? {},
+        parentFrame: options.parentFrame ?? null,
+    };
 }
 
 /**

@@ -596,7 +596,7 @@ Reserve thrown errors for unexpected failures.
 
 ## Committing from Middleware
 
-`Middleware` carries the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — as `Controller`, `Service`, `Handler`, `Command`, `Listener` and `Subscriber` do. They reach the request's [unit of work](../database/orm/unit-of-work.md), and they are `protected`, so only the middleware class and its subclasses call them.
+`Middleware` carries the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — as `Controller`, `Service`, `Handler`, `Command`, `Listener`, `Subscriber` and `Job` do. They reach the request's [unit of work](../database/orm/unit-of-work.md), and they are `protected`, so only the middleware class and its subclasses call them.
 
 Calling `this.commit()` after `await next()` is legal, and writes whatever the request staged. Avoid it:
 
@@ -617,7 +617,7 @@ export class CommitAfterMiddleware extends Middleware
 }
 ```
 
-Commit where the work is done — in the controller action, the handler or the service. The commit methods are taught in full on [The application layer](./application-layer.md). `Middleware` also carries `dispatch()`, which announces an event ([Events — Dispatching](../events/dispatching.md)).
+Commit where the work is done — in the controller action, the handler or the service. The commit methods are taught in full on [The application layer](./application-layer.md). `Middleware` also carries `dispatch()`, which announces an event ([Events — Dispatching](../events/dispatching.md)), and `queue()`, which queues a job, so a middleware cannot declare an instance member of either name.
 
 ---
 
@@ -665,4 +665,4 @@ See [Middleware Parameters](./middleware-params.md) for the full guide, includin
 - [Routing](./routing.md) — the routes and groups middleware attaches to.
 - [CORS](./http/cors.md) — the first-party middleware the framework registers itself.
 - [Exception Handling](./exception-handling.md) — where an error thrown in middleware goes once it leaves the chain.
-- [The application layer](./application-layer.md) — the commit methods middleware shares with controllers, services, handlers, commands, listeners and subscribers.
+- [The application layer](./application-layer.md) — the commit methods middleware shares with controllers, services, handlers, commands, listeners, subscribers and jobs.

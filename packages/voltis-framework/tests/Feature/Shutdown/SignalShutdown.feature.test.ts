@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
-import { SubprocessApp } from "../Support/SubprocessApp";
+import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 /**
  * Process-level graceful shutdown, observed from outside the process.

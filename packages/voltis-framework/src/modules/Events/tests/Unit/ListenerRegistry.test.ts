@@ -9,6 +9,7 @@ import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import type { ListenerRegistration } from "@voltis/modules/Events/Types/ListenerRegistration";
 import type { PublishableEventClass } from "@voltis/modules/Events/Types/PublishableEventClass";
+import type { QueuedListenerQueue } from "@voltis/modules/Events/Types/QueuedListenerQueue";
 import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
 
 /**
@@ -16,7 +17,9 @@ import type { RegistrationOrigin } from "@voltis/modules/Events/Types/Registrati
  * a class reaches, in the order it reaches it, while registration is
  * open and once it has closed for good; the refusals that keep a
  * registration from being added twice or under the wrong kind of class;
- * and the classes boot-time graph validation walks.
+ * a queued listener, held with the queue its deliveries go through, and
+ * the checks it passes as it is registered; and the classes boot-time
+ * graph validation walks.
  */
 
 abstract class AccountEvent extends ApplicationEvent {}
@@ -49,7 +52,56 @@ class AccountNotifications {}
 
 class OrdersPublisher {}
 
+class QueuedWelcomeEmail extends Listener
+{
+    public static override readonly queued: boolean = true;
+
+    public handle(_event: UserRegisteredEvent): void {}
+}
+
+class QueuedOrderAudit extends Listener
+{
+    public static override readonly queued: boolean = true;
+
+    public handle(_event: OrderPlaced): void {}
+}
+
 const ORIGIN: RegistrationOrigin = { moduleLabel: "modules/Users/UsersModule.ts", position: 1 };
+
+/** A queue standing in for the Queue module's, recording the listeners it was asked about. */
+type RecordingListenerQueue = {
+    readonly queue: QueuedListenerQueue;
+    readonly listenersAskedAbout: unknown[];
+};
+
+/** A queue that accepts every listener it is asked about, or refuses each with `refusal` when given one. */
+function recordingListenerQueue(refusal?: unknown): RecordingListenerQueue
+{
+    const listenersAskedAbout: unknown[] = [];
+
+    return {
+        listenersAskedAbout: listenersAskedAbout,
+        queue: {
+            requireQueueableListener: function(listenerClass: unknown): void
+            {
+                listenersAskedAbout.push(listenerClass);
+
+                if (refusal !== undefined)
+                {
+                    throw refusal;
+                }
+            },
+            requireQueueableEvent: function(): void
+            {
+                // Never asked: the registry checks listeners as they are registered, never events.
+            },
+            push: async function(): Promise<void>
+            {
+                // Never asked: the registry queues nothing.
+            },
+        },
+    };
+}
 
 /** A closure recording that it ran under `label`, for the order cases. */
 function closureNamed(label: string, ran: string[]): (event: unknown) => void
@@ -69,6 +121,8 @@ function describeRegistrations(registrations: readonly ListenerRegistration[]): 
         {
             case "listener-class":
                 return `class:${registration.listenerClass.name}`;
+            case "queued-listener":
+                return `queued:${registration.listenerClass.name}`;
             case "closure":
                 return `closure@${registration.eventClass.name}`;
             case "subscriber":
@@ -340,7 +394,118 @@ describe("ListenerRegistry", () => {
         });
     });
 
+    describe("queued listeners", () => {
+        test("a listener class declaring queued = true is held as a queued-listener with the queue connected, beside an inline one, in registration order", () => {
+            const registry = new ListenerRegistry();
+            const { queue } = recordingListenerQueue();
+
+            registry.connectQueue(queue);
+            registry.addListenerClass(UserRegisteredEvent, SendWelcomeEmail, ORIGIN);
+            registry.addListenerClass(UserRegisteredEvent, QueuedWelcomeEmail, ORIGIN);
+            registry.close();
+
+            const registrations = registry.listenersFor(UserRegisteredEvent);
+            const queuedRegistration = registrations[1];
+
+            expect(describeRegistrations(registrations)).toEqual(["class:SendWelcomeEmail", "queued:QueuedWelcomeEmail"]);
+            expect(queuedRegistration?.kind === "queued-listener" ? queuedRegistration.queue : null).toBe(queue);
+        });
+
+        test("the queue is asked about each queued listener as it is registered, and never about an inline one", () => {
+            const registry = new ListenerRegistry();
+            const { queue, listenersAskedAbout } = recordingListenerQueue();
+
+            registry.connectQueue(queue);
+            registry.addListenerClass(UserRegisteredEvent, SendWelcomeEmail, ORIGIN);
+            registry.addListenerClass(UserRegisteredEvent, QueuedWelcomeEmail, ORIGIN);
+            registry.addListenerClass(AccountEvent, QueuedWelcomeEmail, ORIGIN);
+
+            expect(listenersAskedAbout).toEqual([QueuedWelcomeEmail, QueuedWelcomeEmail]);
+        });
+
+        test("a queued listener for a domain event is refused as queued-domain-event ahead of every other check: with no queue connected, and without the queue being asked", () => {
+            const unconnected = new ListenerRegistry();
+            const connected = new ListenerRegistry();
+            const { queue, listenersAskedAbout } = recordingListenerQueue();
+
+            connected.connectQueue(queue);
+
+            for (const registry of [unconnected, connected])
+            {
+                const refusal = FailureCapture.thrown(
+                    () => registry.addListenerClass(OrderPlaced, QueuedOrderAudit, ORIGIN),
+                    ListenerRegistrationError
+                );
+
+                expect(refusal.reason).toBe("queued-domain-event");
+                expect(refusal.message).toContain("QueuedOrderAudit is a queued listener, and OrderPlaced is a domain event");
+                expect(registry.listenersFor(OrderPlaced)).toEqual([]);
+            }
+
+            expect(listenersAskedAbout).toEqual([]);
+        });
+
+        test("with no queue connected, a queued listener is refused as no-queued-delivery, naming it, while an inline listener still registers", () => {
+            const registry = new ListenerRegistry();
+
+            registry.addListenerClass(UserRegisteredEvent, SendWelcomeEmail, ORIGIN);
+
+            const refusal = FailureCapture.thrown(
+                () => registry.addListenerClass(UserRegisteredEvent, QueuedWelcomeEmail, ORIGIN),
+                ListenerRegistrationError
+            );
+
+            expect(refusal.reason).toBe("no-queued-delivery");
+            expect(refusal.message).toContain("QueuedWelcomeEmail is a queued listener, but this application booted without the Queue framework module");
+            expect(describeRegistrations(registry.listenersFor(UserRegisteredEvent))).toEqual(["class:SendWelcomeEmail"]);
+        });
+
+        test("a listener the queue refuses is refused as unqueueable-listener, quoting the queue's message and keeping its error as the cause", () => {
+            const registry = new ListenerRegistry();
+            const queueRefusal = new Error("its 'delay' option must be a Duration of a fixed length");
+
+            registry.connectQueue(recordingListenerQueue(queueRefusal).queue);
+
+            const refusal = FailureCapture.thrown(
+                () => registry.addListenerClass(UserRegisteredEvent, QueuedWelcomeEmail, ORIGIN),
+                ListenerRegistrationError
+            );
+
+            expect(refusal.reason).toBe("unqueueable-listener");
+            expect(refusal.cause).toBe(queueRefusal);
+            expect(refusal.message).toContain("QueuedWelcomeEmail is a queued listener the queue refused: its 'delay' option must be a Duration of a fixed length");
+            expect(registry.listenersFor(UserRegisteredEvent)).toEqual([]);
+        });
+
+        test("a queue refusal that is not an Error, one nothing can turn into text included, is still refused as unqueueable-listener", () => {
+            const registry = new ListenerRegistry();
+            const prototypeLessRefusal: unknown = Object.create(null);
+
+            registry.connectQueue(recordingListenerQueue(prototypeLessRefusal).queue);
+
+            const refusal = FailureCapture.thrown(
+                () => registry.addListenerClass(UserRegisteredEvent, QueuedWelcomeEmail, ORIGIN),
+                ListenerRegistrationError
+            );
+
+            expect(refusal.reason).toBe("unqueueable-listener");
+            expect(refusal.cause).toBe(prototypeLessRefusal);
+            expect(refusal.message).toContain("QueuedWelcomeEmail is a queued listener the queue refused: ");
+        });
+    });
+
     describe("the classes graph validation walks", () => {
+        test("a queued listener is listed too, since a worker resolves it from the same container", () => {
+            const registry = new ListenerRegistry();
+
+            registry.connectQueue(recordingListenerQueue().queue);
+            registry.addListenerClass(UserRegisteredEvent, QueuedWelcomeEmail, ORIGIN);
+            registry.addListenerClass(UserRegisteredEvent, SendWelcomeEmail, ORIGIN);
+            registry.addListenerClass(AccountEvent, QueuedWelcomeEmail, ORIGIN);
+
+            expect(registry.listenerClasses()).toEqual([QueuedWelcomeEmail, SendWelcomeEmail]);
+        });
+
         test("listenerClasses() lists every listener and subscriber class once, in registration order, and no closure or publication", () => {
             const registry = new ListenerRegistry();
 

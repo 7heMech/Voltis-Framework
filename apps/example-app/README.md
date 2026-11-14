@@ -15,7 +15,19 @@ The structure follows Voltis's opinionated **MVC + DDD hybrid** architecture. Th
 bun voltis serve        # boot the app and start the HTTP server
 bun voltis list         # every available console command
 bun voltis calendar:sync --dry-run   # the showcase console command
+bun voltis calendar:sync             # queues SyncCalendarJob
 ```
+
+Jobs run on the `sync` driver by default, inside the request or command that queues them. To run them on queue workers instead, as in production, set `QUEUE_CONNECTION=database` in `.env`, then:
+
+```bash
+bun voltis queue:install-tables      # create the queue's tables, once
+bun voltis queue:work                # one worker in the foreground
+bun voltis queue:start --workers=3   # or several, in the background
+bun voltis queue:stats               # what is waiting, running, failed and scheduled
+```
+
+`SyncCalendarJob` goes on a queue of its own, `calendar`, which a plain `queue:work` serves with every other queue, and also runs on a timetable from `CalendarModule`'s `schedule()` hook, which only a worker on the `database` connection runs. The queue is documented in [Jobs and Queues](../../packages/voltis-framework/docs/queue/index.md).
 
 The package scripts (`bun run dev`, `bun run start`) remain as thin wrappers over the same entry points.
 
@@ -31,6 +43,7 @@ The server starts on `http://localhost:80` by default. Test routes:
 - `POST /api/calendar`
 - `GET /api/calendar/:id`
 - `GET /api/calendar/export`
+- `POST /api/calendar/sync/:provider` (queues `SyncCalendarJob`: `google` syncs, `outlook` is dropped, `unavailable` fails: a worker retries it, and under the `sync` driver the request answers 503)
 - `DELETE /api/calendar/:id`
 - `GET /database/repository`
 - `GET /database/repository/teams/:team`
@@ -74,7 +87,7 @@ apps/example-app/
 ├── bootstrap/
 │   ├── App.ts                Constructs the App and wires the per-channel kernels
 │   ├── HttpKernel.ts         HTTP-channel kernel: global middleware + exception handler mappings
-│   ├── JobKernel.ts          Job-channel kernel (placeholder until the Job runtime module lands)
+│   ├── JobKernel.ts          Job-channel kernel: exception handler mappings for jobs
 │   └── ConsoleKernel.ts      Console-channel kernel: explicit commands, exception handler mappings + aliases
 │
 ├── config/
@@ -89,6 +102,7 @@ apps/example-app/
 │   ├── logging.ts            Logging channels, formatters, and levels
 │   ├── mail.ts               Mail settings (a placeholder: no mail module reads it yet)
 │   ├── pagination.ts         Pagination settings, cursor protection among them
+│   ├── queue.ts              Queue connections, and the defaults a job gets
 │   ├── server.ts             A placeholder: nothing reads it yet
 │   └── validation.ts         Validation pipeline limits
 │
@@ -133,7 +147,7 @@ apps/example-app/
 │   └── logs/                 Log files written by the framework's logging module
 │
 └── modules/                  Where your application lives. Each module is self-contained.
-    ├── Activity/             Events: listener classes, a subscriber and a closure, serving what they recorded at /activity
+    ├── Activity/             Events: listener classes, a subscriber, a closure and a queued listener, serving what they recorded at /activity
     ├── Calendar/             Example module — see detailed breakdown below
     ├── DatabaseDemo/         The database surface: SQL, transactions, the query builder, and a tier-1 repository
     ├── Links/                URL generation, signed URLs and redirects
@@ -188,12 +202,18 @@ modules/Calendar/
 │   ├── Contracts/
 │   │   ├── CalendarEventReadModelInterface.ts   The read side the query depends on
 │   │   ├── CalendarEventRepositoryInterface.ts  The repository contract the action depends on
-│   │   └── CalendarSyncServiceInterface.ts      The sync service the job will depend on
+│   │   └── CalendarSyncServiceInterface.ts      The sync service the job depends on
 │   ├── Events/
 │   │   ├── CalendarEventCreatedEvent.ts   The application event other modules listen to, built from the domain event by from()
-│   │   └── CalendarPublisher.ts           Declares every domain event the module makes public, and as what
+│   │   ├── CalendarPublisher.ts           Declares every domain event the module makes public, and as what
+│   │   └── CalendarSyncedEvent.ts         Dispatched by SyncCalendarJob; the Activity module records it through a queued listener
+│   ├── Exceptions/
+│   │   ├── CalendarProviderUnavailableException.ts   A provider that could not be reached: the job is retried
+│   │   └── UnsupportedCalendarProviderException.ts   A provider the app has no adapter for: the job is dropped
 │   ├── Jobs/
-│   │   └── SyncCalendarJob.ts         Queued background job for async calendar work
+│   │   ├── SyncCalendarJob.ts         Syncs a provider's calendar in the background: injection, retries and a failed() hook
+│   │   └── Exceptions/
+│   │       └── UnsupportedCalendarProviderJobExceptionHandler.ts  Drops the job; mapped in bootstrap/JobKernel.ts
 │   ├── Listeners/
 │   │   └── LogCalendarEventCreated.ts   Reacts to the module's own domain event once its commit stands
 │   ├── Services/
@@ -210,7 +230,7 @@ modules/Calendar/
 │   ├── Providers/
 │   │   └── CalendarServiceProvider.ts  Composition root: binds each Application contract to the class that implements it
 │   └── Services/
-│       ├── GoogleCalendarAdapter.ts    Implements CalendarSyncServiceInterface; a stub whose sync() is not yet implemented
+│       ├── GoogleCalendarAdapter.ts    Implements CalendarSyncServiceInterface; a demo that calls no API and treats 'unavailable' as down
 │       └── IcsFileExporter.ts         Exports calendar data as ICS files
 │
 └── Interface/                HTTP and CLI surface — the MVC part of the hybrid.
@@ -219,7 +239,7 @@ modules/Calendar/
     │   └── Exceptions/
     │       └── CalendarControllerExceptionHandler.ts  Per-controller exception handler
     ├── Commands/
-    │   └── SyncCalendarCommand.ts     CLI command that triggers calendar sync
+    │   └── SyncCalendarCommand.ts     CLI command that queues SyncCalendarJob
     ├── Facades/
     │   ├── Calendar.ts                A singleton facade over GetEventsHandler
     │   └── Visit.ts                   A request-scoped facade over CalendarVisit
@@ -288,7 +308,7 @@ These are completely different things, and the two words keep them apart.
 
 An **Application Action** (`Application/Actions/`) is a data object carrying an intent to change state. It is paired with a Handler that carries it out. This is a CQRS pattern — it has nothing to do with the CLI.
 
-A **CLI Command** (`Interface/Commands/`) is a command-line entrypoint, like an Artisan command in Laravel. It parses CLI input and delegates to Application handlers or Jobs.
+A **CLI Command** (`Interface/Commands/`) is a command-line entrypoint. It parses CLI input and delegates to Application handlers or Jobs.
 
 ```
 CLI Command     →  invokes  →  Application Handler  →  uses  →  Domain
@@ -345,7 +365,8 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 | `voltis/http`      | Framework HTTP public API            | HTTP kernel, requests, responses, `Resource` |
 | `voltis/system`    | Framework system public API          | `App` and system utilities            |
 | `voltis/console`   | Framework console public API         | `ConsoleKernelDefinition` and console types |
-| `voltis/job`       | Framework job public API             | `JobKernelDefinition` and job types         |
+| `voltis/job`       | Framework job public API             | `JobKernelDefinition`, `JobOutcome`, `Backoff`, `JobExceptionHandler` and job types |
+| `voltis/queue`     | Framework queue public API           | `Queue`, `queue()`, `QueueManager`, and the queue's config types |
 | `voltis/logging`   | Framework logging public API         | Logger, request logging middleware    |
 | `voltis/exceptions`| Framework exceptions public API      | `DomainException`, `AppException`, `ExceptionHandler` |
 | `voltis/database`  | Framework database public API        | `db()`, `table()`, the query builder, `InferRow`, the repository bases the shared ones extend |

@@ -324,6 +324,23 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
             })));
         });
 
+        test("a job's attempt frame has no parent, so inside another request's async context it starts a request of its own, and a command it calls in-process belongs to the job", () => {
+            // The JOB frame's outermost position is what the Database
+            // module's routing reads to send a job's reads to the primary.
+            const requestFrame = createTestFrame(RequestScopeChannel.HTTP);
+            const attemptFrame = createTestFrame(RequestScopeChannel.JOB);
+            const commandFrame = createChildFrame(attemptFrame);
+
+            RequestScope.run(requestFrame, () => RequestScope.run(attemptFrame, () => RequestScope.run(commandFrame, () => {
+                const chain = RequestScope.liveFrameChain();
+
+                expect(chain.length).toBe(2);
+                expect(chain[0]).toBe(commandFrame);
+                expect(chain[1]).toBe(attemptFrame);
+                expect(RequestScope.outermostLiveFrame()?.channel).toBe(RequestScopeChannel.JOB);
+            })));
+        });
+
         test("a nested frame without a parent link shadows the outer frame and starts its own chain", () => {
             const outerFrame = createTestFrame();
             const unlinkedFrame = createTestFrame();
@@ -414,7 +431,7 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
     });
 
     describe("channel literals", () => {
-        test("the four channel values are stable wire literals — consumers narrow on these exact strings", () => {
+        test("the channel values are stable wire literals — consumers narrow on these exact strings", () => {
             // Hybrid facades and channel-conditional logic compare against
             // these strings (never instanceof — class identity diverges
             // across bundle copies), so renaming a value is a breaking
@@ -422,6 +439,7 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
             expect(RequestScopeChannel).toEqual({
                 HTTP: "http",
                 CONSOLE: "console",
+                JOB: "job",
                 OUT_OF_BAND: "out-of-band",
                 TEST: "test",
             });

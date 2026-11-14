@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import type { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
@@ -299,7 +300,7 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
                 "Discarding the native request body stream itself failed — the source was already errored.",
                 {
                     ...(requestDescription ?? {}),
-                    error: cancelFailure instanceof Error ? cancelFailure.message : String(cancelFailure),
+                    error: ThrownValueDescriber.messageOf(cancelFailure),
                 }
             );
         }

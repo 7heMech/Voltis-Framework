@@ -2,7 +2,7 @@
 
 A **table declaration** is the typed source of truth that queries and repositories stand on. `table()` turns a plain object of column builders into a table reference: one typed column per property, the keys, constraints and indexes the table carries, and the row shapes every read and write is typed against. Everything the framework knows about your tables comes from these declarations.
 
-A declaration is checked when its file is imported, so a wrong one fails at module load, never at the first query, and `schema:validate` checks the declarations against each other. Nothing is checked against the database, and no DDL is emitted: a declaration describes a table that must already exist, and keeping the two in step is yours until [migrations](#coming-later) arrive.
+A declaration is checked when its file is imported, so a wrong one fails at module load, never at the first query, and `schema:validate` checks the declarations against each other. Nothing is checked against the database, and no DDL is emitted for it: a declaration describes a table that must already exist, and keeping the two in step is yours until [migrations](#coming-later) arrive.
 
 ---
 

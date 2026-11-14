@@ -77,7 +77,7 @@ An event dispatched before registration closes, from a `register()` hook say, is
 
 A wiring mistake fails the boot, before the server accepts a request, rather than failing at the first dispatch.
 
-**Each registration, as it is made.** A class that is not what its position claims is refused with [`ListenerRegistrationError`](./errors.md#listenerregistrationerror), naming the module and the reason: a plain class passed as a listener, a publication whose target has no `from()`, a subscriber that subscribes to nothing, and so on.
+**Each registration, as it is made.** A class that is not what its position claims is refused with [`ListenerRegistrationError`](./errors.md#listenerregistrationerror), naming the module and the reason: a plain class passed as a listener, a publication whose target has no `from()`, a subscriber that subscribes to nothing, and so on. A [queued listener](./events-and-listeners.md#queued-listeners) is checked by the queue too: its class must be one a worker can find again, and its queue options must be in their domains.
 
 **Each listener and subscriber class, below it.** The container resolves these classes at runtime, though no binding names them, so the boot's [dependency graph validation](../core-concepts/service-container.md#boot-time-dependency-graph-validation) walks them as it walks a class binding:
 

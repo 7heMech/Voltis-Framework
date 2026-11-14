@@ -1,6 +1,7 @@
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
@@ -37,6 +38,11 @@ export type ResolvedRequestState = {
  * writes keep the handler's later reads on the write side. No live
  * frame, no read side, or `sticky: false` → the whole mechanism is a
  * no-op.
+ *
+ * A request whose outermost live frame is a job's attempt counts as
+ * sticky from its start, on every connection: the job was queued
+ * because of a write, and a replica may not have caught up with it.
+ * An explicit `read` pin still wins, and `sticky: false` still opts out.
  */
 export class ReadWriteRouter
 {
@@ -74,6 +80,11 @@ export class ReadWriteRouter
         }
 
         if (naturalSide === ConnectionSide.Write || this.hasReadSide === false)
+        {
+            return ConnectionSide.Write;
+        }
+
+        if (this.isStickyEnabled && RequestScope.outermostLiveFrame()?.channel === RequestScopeChannel.JOB)
         {
             return ConnectionSide.Write;
         }

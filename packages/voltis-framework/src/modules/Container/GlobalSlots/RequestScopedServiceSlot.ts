@@ -31,8 +31,8 @@ type RecipeBox<ServiceType extends {}> = {
 
 /**
  * The request-scoped sibling of {@link GlobalServiceSlot}: the storage
- * primitive behind facades whose service lives for one request or
- * console command, not for the process. Where the singleton slot binds
+ * primitive behind facades whose service lives for one request, console
+ * command or job attempt, not for the process. Where the singleton slot binds
  * an *instance* at boot, this slot binds a **recipe** — a service token
  * plus the container to resolve it through — and every `get()` resolves
  * through the active {@link RequestScope} frame's per-request store, so

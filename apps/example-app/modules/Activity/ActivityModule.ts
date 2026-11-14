@@ -7,10 +7,12 @@ import { ActivityEvent } from '@modules/Activity/Application/Events/ActivityEven
 import { ActivityPingedEvent } from '@modules/Activity/Application/Events/ActivityPingedEvent';
 import { AcknowledgePing } from '@modules/Activity/Application/Listeners/AcknowledgePing';
 import { ActivityAuditor } from '@modules/Activity/Application/Listeners/ActivityAuditor';
+import { RecordCalendarSync } from '@modules/Activity/Application/Listeners/RecordCalendarSync';
 import { RecordPing } from '@modules/Activity/Application/Listeners/RecordPing';
 import { ActivityLog } from '@modules/Activity/Application/Services/ActivityLog';
 import { Activity } from '@modules/Activity/Interface/Facades/Activity';
 import { registerActivityRoutes } from '@modules/Activity/Interface/Routes/activity.routes';
+import { CalendarSyncedEvent } from '@modules/Calendar/Application/Events/CalendarSyncedEvent';
 
 /**
  * Showcase module for the Events module: it records what happens in the
@@ -36,6 +38,10 @@ export class ActivityModule extends Module
 
         // One subscriber for several events, from this module and others.
         events.subscribe(ActivityAuditor);
+
+        // A queued listener, for an event SyncCalendarJob dispatches: it
+        // declares queued = true, and is registered as any listener is.
+        events.listen(CalendarSyncedEvent, RecordCalendarSync);
 
         // A closure, listening to a base class: it hears every Activity
         // event, after the listeners of the event's own class.

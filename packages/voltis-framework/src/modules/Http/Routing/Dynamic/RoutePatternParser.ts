@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
 import {
     RoutePatternSegmentKind,
@@ -148,7 +149,7 @@ export class RoutePatternParser
         }
         catch (error)
         {
-            throw new Error(`Invalid route constraint for ${path}: ${String(error)}`);
+            throw new Error(`Invalid route constraint for ${path}: ${ThrownValueDescriber.textOf(error)}`);
         }
     }
 }

@@ -42,6 +42,9 @@ const TARGET_HOLDER_ALLOWLIST: readonly string[] = [
     join("Database", "Drivers", "Postgres", "Internal", "PgClientAdapter.ts"), // hands it to pg
     join("Database", "Internal", "ConnectionTargetDescriber.ts"),       // the ONE redacted rendering
     join("Database", "Internal", "DatabaseBootChecker.ts"),             // probes one target per side
+    // Carries a target, as plain data, to a queue worker's lease thread,
+    // which opens a StandaloneConnection from it and never renders it.
+    join("Database", "Types", "StandaloneConnectionTarget.ts"),
     join("Testing", "Internal", "Database", "FakeDriver.ts"),           // mirrors the real driver
     join("Testing", "Internal", "Database", "LiveDatabaseHarness.ts"),  // owns the live suite's coordinates
 ];

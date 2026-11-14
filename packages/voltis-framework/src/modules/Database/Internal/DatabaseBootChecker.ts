@@ -2,6 +2,7 @@ import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { ConnectionTargetDescriber } from "@voltis/modules/Database/Internal/ConnectionTargetDescriber";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { BootCheckOutcome, BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -143,7 +144,7 @@ export class DatabaseBootChecker
                 serverVersionNum: null,
                 isEncrypted: null,
                 durationMs: Math.round(performance.now() - startedAtMs),
-                failureDetail: probeFailure instanceof Error ? probeFailure.message : String(probeFailure),
+                failureDetail: ThrownValueDescriber.messageOf(probeFailure),
             };
         }
     }
@@ -178,7 +179,7 @@ export class DatabaseBootChecker
                 // allowed to overturn the probe's own result.
                 log().channel("Database").warn(
                     `Closing the boot-check probe connection to ${ConnectionTargetDescriber.describeTarget(target)} was forced.`,
-                    { error: closeFailure instanceof Error ? closeFailure.message : String(closeFailure) }
+                    { error: ThrownValueDescriber.messageOf(closeFailure) }
                 );
             }
         }

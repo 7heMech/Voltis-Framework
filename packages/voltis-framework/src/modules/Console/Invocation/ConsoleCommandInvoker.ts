@@ -12,6 +12,7 @@ import type { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/Sc
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
@@ -289,9 +290,7 @@ export class ConsoleCommandInvoker
         context: CommandContext
     ): void
     {
-        const crashSummary = handlerCrashError instanceof Error
-            ? handlerCrashError.message
-            : String(handlerCrashError);
+        const crashSummary = ThrownValueDescriber.messageOf(handlerCrashError);
 
         if (context.application === null)
         {
@@ -307,10 +306,10 @@ export class ConsoleCommandInvoker
             "Per-command exception handler crashed — escalating the original exception.",
             {
                 handler: readConstructorName(HandlerClass),
-                originalError: originalError instanceof Error ? originalError.message : String(originalError),
-                originalStack: originalError instanceof Error ? originalError.stack : undefined,
+                originalError: ThrownValueDescriber.messageOf(originalError),
+                originalStack: ThrownValueDescriber.stackOf(originalError),
                 handlerCrash: crashSummary,
-                handlerStack: handlerCrashError instanceof Error ? handlerCrashError.stack : undefined,
+                handlerStack: ThrownValueDescriber.stackOf(handlerCrashError),
             }
         );
     }

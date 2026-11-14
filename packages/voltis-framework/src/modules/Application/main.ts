@@ -1,5 +1,5 @@
 // The application layer's bases — application services, action or query
-// handlers, and the application events, listeners, subscribers and
+// handlers, jobs, and the application events, listeners, subscribers and
 // publishers that react to and announce what happened — with what their
 // commit() and transactional() take, and the contract a module's
 // aggregate repository contract extends. This is the application LAYER,
@@ -7,6 +7,7 @@
 // class, which boots and runs the app, is another thing.
 export { Service } from "@voltis/modules/Application/Service";
 export { Handler } from "@voltis/modules/Application/Handler";
+export { Job } from "@voltis/modules/Application/Job";
 export { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 export { Listener } from "@voltis/modules/Application/Listener";
 export { Subscriber } from "@voltis/modules/Application/Subscriber";

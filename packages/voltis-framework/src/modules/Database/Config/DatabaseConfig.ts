@@ -98,9 +98,10 @@ export type DatabaseConnectionConfig = ConnectionSideConfig & {
      * Sticky read-your-writes: once an HTTP request or console
      * command invocation performs a write on this connection, its
      * later read-routed queries stay on the write side — replication
-     * lag cannot lose the caller's own writes. Ambient via the request
-     * scope; a no-op without an active frame or without a read side.
-     * Default `true` when omitted.
+     * lag cannot lose the caller's own writes. A job's attempt reads from
+     * the write side from its start. Ambient via the request scope; a
+     * no-op without an active frame or without a read side. Default
+     * `true` when omitted.
      */
     readonly sticky?: boolean;
 };

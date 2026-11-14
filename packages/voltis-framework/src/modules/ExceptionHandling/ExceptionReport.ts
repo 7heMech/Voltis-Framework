@@ -2,7 +2,7 @@
  * Channel-agnostic value object describing what (if anything) should be
  * logged when an exception passes through an exception handler. Returned by
  * every `ExceptionHandler.report()` implementation across every channel —
- * HTTP, jobs, queues, CLI commands.
+ * HTTP, console commands and jobs.
  *
  * The constructor is private; instances must come from the static factories
  * below. This forces callers to make a deliberate choice between writing a

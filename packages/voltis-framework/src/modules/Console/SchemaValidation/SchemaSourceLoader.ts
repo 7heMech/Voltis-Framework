@@ -4,6 +4,7 @@ import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDef
 import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
 import { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
 import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
 import type { SchemaSourceLoadReport } from "@voltis/modules/Console/SchemaValidation/Types/SchemaSourceLoadReport";
@@ -120,6 +121,6 @@ export class SchemaSourceLoader
     /** `error.name` is the instance field every framework error sets in its constructor — never `constructor.name`, which a minifier mangles. */
     private static describeError(error: unknown): string
     {
-        return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        return error instanceof Error ? `${error.name}: ${error.message}` : ThrownValueDescriber.textOf(error);
     }
 }

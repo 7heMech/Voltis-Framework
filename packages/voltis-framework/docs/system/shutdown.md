@@ -1,6 +1,6 @@
 # Graceful Shutdown
 
-When a Voltis application receives a termination signal — `SIGTERM` from an orchestrator, or `SIGINT` from `Ctrl+C` in development — the framework runs a coordinated, bounded shutdown sequence before the process exits: it drains in-flight HTTP work, runs your cleanup hooks, tears down modules and the container, flushes the logger, and exits with the right code. The same sequence is available programmatically as `await app.shutdown()` for embedded and test use.
+When a Voltis application receives a termination signal — `SIGTERM` from an orchestrator, or `SIGINT` from `Ctrl+C` in development — the framework runs a coordinated, bounded shutdown sequence before the process exits: it drains in-flight HTTP work (a queue worker [drains its running job](#draining-a-queue-worker) first), runs your cleanup hooks, tears down modules and the container, flushes the logger, and exits with the right code. The same sequence is available programmatically as `await app.shutdown()` for embedded and test use.
 
 The design goals, in order:
 
@@ -88,6 +88,55 @@ The grace second always comes before the force-close, so a handler that respects
 
 Handlers that respect [`request.signal`](../core-concepts/http/streaming.md#the-client-disconnect-signal) get graceful termination for free — the same abort signal that fires on client disconnect fires on shutdown, so upstream `fetch` calls, database queries, and stream producers wired to it stop promptly. Handlers that ignore the signal still work; they just rely on finishing within the drain window.
 
+## Draining a queue worker
+
+A queue worker (`queue:work`) serves no HTTP, so it has a drain of its own, which runs **before** the shutdown sequence starts. The worker takes `SIGTERM` and `SIGINT` itself; once its drain ends, it runs the same sequence as above, as any one-shot command does, and its `http-drain` step has no listener to stop, so it completes at once. This section is the outline: [Workers — Stopping a worker: the drain](../queue/workers.md#stopping-a-worker-the-drain) has the detail.
+
+### The first signal stops new work
+
+- **The worker takes no more jobs,** and queues no more scheduled runs. A job it had taken but not yet started goes back on its queue, unrun. A scheduled run that comes due while no worker is running is queued once, when a worker next starts.
+- **Its running job gets the drain window** to finish: `worker.drainTimeout` in `config/queue.ts`, 30 seconds by default. A worker runs one job at a time, so the window is that job's.
+
+### At the drain's deadline, the job is stopped
+
+- **The job's abort signal, `this.context.signal`, is aborted,** and the job goes back on its queue without the attempt counting against its attempts. A job that passes its signal to what it awaits stops there, as a handler that respects `request.signal` does in the HTTP drain.
+- **A job whose progress is unknown is failed instead of put back,** as `outcome-unknown`: a `runOnce` job that had started, and a `LeaseLost.Fail` job whose code is still running 10 seconds after it was stopped ([Failures and retries](../queue/failures-and-retries.md)).
+- **A job whose code ignores its signal** cannot be cancelled, as for an HTTP handler: the worker waits up to 10 seconds more for it, then shuts down.
+- **A `failed()` hook is never cut short.** A job that fails for the last time during the drain runs its hook for up to the job's timeout (5 minutes by default), or 60 seconds for a job with no timeout, and neither the drain window nor a second signal stops it ([Workers — A `failed()` hook can hold a drain](../queue/workers.md#a-failed-hook-can-hold-a-drain)).
+
+A second signal during the drain stops the running job at once, without the drain's wait; deliveries within 500ms of each other count as one press, as for `serve`. A further signal once the shutdown sequence has started forces the exit with code `1`.
+
+### Then the shutdown sequence runs
+
+Once its job has settled, the worker runs the sequence above: the Queue module's `shutdown()` hook closes the queue, the Database module's drains the connection pools the jobs used, and the logger flushes last. The worker exits with code `0`, logging the reason `stopped`, or with `1` when a signal forced the exit or the sequence failed ([Workers — How a worker ends](../queue/workers.md#how-a-worker-ends)).
+
+### Budgeting a worker's stop
+
+The watchdog starts only with the sequence, so `app.shutdown.timeoutMs` does not bound a worker's drain. In the worst case, a stopping worker takes all of these, one after another:
+
+| Phase | Bounded by | Default |
+|---|---|---|
+| The running job finishing | `worker.drainTimeout` | 30 seconds |
+| A job that ignores its abort signal | A fixed wait | 10 seconds |
+| A `failed()` hook | The job's timeout, or 60 seconds for a job with none | 5 minutes |
+| The shutdown sequence | `app.shutdown.timeoutMs` | 30 seconds |
+
+An orchestrator's grace period must cover the lot: more than 70 seconds with the defaults, before any `failed()` hook ([Running in production — Grace periods](../queue/production.md#grace-periods)). A worker killed during its drain loses nothing that was stored, but its running job keeps its lease until the lease lapses, up to `worker.lease` (60 seconds by default) later, and then another worker takes it up ([Failures and retries — When a worker is lost](../queue/failures-and-retries.md#when-a-worker-is-lost)).
+
+Under a process manager, run the entry directly (`bun main.ts queue:work`) rather than through `bun voltis`, which is a wrapper process: a `SIGTERM` sent to the wrapper reaches the worker, but a `SIGKILL` sent to the wrapper alone leaves the worker running ([Running in production — Run the entry, not `bun voltis`](../queue/production.md#run-the-entry-not-bun-voltis)).
+
+### Workers under the supervisor
+
+`queue:stop` sends `SIGTERM` to the supervisor, which sends it on to every worker, so each drains as above, and waits for them. Its default wait is the longest stop any of its workers reported: that worker's `worker.drainTimeout`, the 10 seconds it may then wait for the code of a job the drain stopped, `app.shutdown.timeoutMs` and a margin, after which it sends `SIGKILL`. A worker whose supervisor dies drains as though it had been sent `SIGTERM`, so no worker outlives its supervisor by more than its own stop ([The supervisor — `queue:stop`](../queue/supervisor.md#queuestop)).
+
+### The queue in the server process
+
+The HTTP server's own shutdown needs no queue drain:
+
+- **A job on the `sync` driver** runs inside the call that queues it, so it finishes, or is stopped, with the request the `http-drain` step drains.
+- **A job on the `database` driver** is a row the push wrote: a worker runs it, whenever the server stops.
+- **The Queue module's `shutdown()` hook** runs first among the framework modules' hooks and closes the queue, so a push from work that outlived the drain throws [`QueueClosedError`](../queue/errors.md#queueclosederror).
+
 ## Configuration
 
 Shutdown tuning lives in an optional `shutdown` block inside the already-required `config/app.ts` — no new config file, and both keys have framework defaults, so the block itself is optional:
@@ -116,7 +165,7 @@ Validation is fail-loud at boot. A present value must be a safe integer of milli
 
 ### Tuning guidance
 
-- **Keep your orchestrator's grace period above `timeoutMs`.** Under Kubernetes, `terminationGracePeriodSeconds` (default 30s) is the time between `SIGTERM` and `SIGKILL`. If it is at or below your `timeoutMs`, the orchestrator kills the process before the framework's own watchdog can conclude, log, and exit — you lose the diagnosis. Set the grace period comfortably above `timeoutMs` (for the defaults: 35–40s), or lower `timeoutMs`.
+- **Keep your orchestrator's grace period above `timeoutMs`.** Under Kubernetes, `terminationGracePeriodSeconds` (default 30s) is the time between `SIGTERM` and `SIGKILL`. If it is at or below your `timeoutMs`, the orchestrator kills the process before the framework's own watchdog can conclude, log, and exit — you lose the diagnosis. Set the grace period comfortably above `timeoutMs` (for the defaults: 35–40s), or lower `timeoutMs`. A queue worker's grace period must cover its drain as well, which needs far more ([Budgeting a worker's stop](#budgeting-a-workers-stop)).
 - **The drain window shares the ceiling.** Everything after the drain — your hooks, the database pool drain, the logger flush — runs inside `timeoutMs - httpDrainTimeoutMs` in the worst case. The defaults leave 20 seconds for teardown after a fully-consumed drain; keep that headroom in mind when raising the drain window.
 - **`httpDrainTimeoutMs: 0` is for tests and emergency restarts,** where terminating in-flight work immediately is acceptable. Production deployments should give real traffic a real window.
 
@@ -154,7 +203,7 @@ The contract:
 - **Continue-on-error.** A throwing hook is logged (`error` level, naming the module), recorded in the report, and the remaining modules still tear down. The failure surfaces at the end as a `ShutdownStepFailedError`.
 - **Typical work:** closing client connections, flushing buffers, stopping background timers or pollers, releasing file handles.
 
-Framework modules have the same hook, run after userland's in their own reverse order. Most are explicit no-ops today — placeholders for the resources future modules will own — with the Database module's hook as the first real occupant: it drains every instantiated connection pool concurrently, sizing the drain's in-use grace to what remains of the shutdown ceiling when its turn comes — the coordinator hands every framework hook that live budget — and gives the drain its own line in the shutdown narrative (see [the shutdown drain](../database/pooling.md#the-shutdown-drain)). The Events module's hook closes the event dispatcher, after the Database module's drain: nothing is buffered, so there is nothing to flush, and from there a dispatch is refused with [`EventDispatcherClosedError`](../events/errors.md#eventdispatcherclosederror). Your modules' hooks and `app.onShutdown(...)` callbacks may still dispatch ([Events — At shutdown](../events/where-deliveries-run.md#at-shutdown)). The one deliberate exception: the Logging module's hook never closes the logger — the coordinator owns the logger's lifecycle as the sequence's final step, because "last among module hooks" is not "last overall".
+Framework modules have the same hook, run after userland's in their own reverse order. Most are explicit no-ops today — placeholders for the resources future modules will own — with the Database module's hook as the first real occupant: it drains every instantiated connection pool concurrently, sizing the drain's in-use grace to what remains of the shutdown ceiling when its turn comes — the coordinator hands every framework hook that live budget — and gives the drain its own line in the shutdown narrative (see [the shutdown drain](../database/pooling.md#the-shutdown-drain)). The Queue module's hook comes first, and closes the queue, so a later push is refused. The Events module's hook closes the event dispatcher, after the Database module's drain: nothing is buffered, so there is nothing to flush, and from there a dispatch is refused with [`EventDispatcherClosedError`](../events/errors.md#eventdispatcherclosederror). Your modules' hooks and `app.onShutdown(...)` callbacks may still dispatch ([Events — At shutdown](../events/where-deliveries-run.md#at-shutdown)). The one deliberate exception: the Logging module's hook never closes the logger — the coordinator owns the logger's lifecycle as the sequence's final step, because "last among module hooks" is not "last overall".
 
 ## One-off cleanup: `app.onShutdown()`
 
@@ -287,7 +336,7 @@ On a timed-out run the final line becomes `✗ Shutdown timed out after 30.0s du
 
 The honest list of what the shutdown lifecycle does not cover yet:
 
-- **No per-channel drain coordination.** Jobs and queues do not exist yet; when the Job runtime lands, its worker drain will slot in as a step between app callbacks and module hooks (module `shutdown()` hooks are the seam today).
+- **No worker step in the sequence.** A queue worker drains before the sequence starts, so the watchdog does not bound its drain, and no single setting bounds a worker's whole stop ([Budgeting a worker's stop](#budgeting-a-workers-stop)).
 - **No kernel-level hooks.** `KernelDefinition` has `boot()` but deliberately no `shutdown()` — teardown belongs to module hooks and `onShutdown` callbacks for now.
 - **No readiness-probe integration.** The framework does not expose a "draining" health endpoint for load balancers to poll; orchestrator endpoint removal and the drain run independently.
 - **Cluster / multi-worker shutdown** is out of scope until the multi-worker request model lands (post-v1).
@@ -311,3 +360,6 @@ Everything on this page is triggered the same way from another terminal: [`bun v
 - [Serve and production](../console/serve-and-production.md) — the operator-facing shutdown output on `voltis serve`.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — the `APP_SHUTDOWN_*` env vars and the orchestrator grace-period checklist item.
 - [Application boot](./application-boot.md) — the boot sequence this page tears back down.
+- [Workers](../queue/workers.md) — a queue worker's drain, which runs before this sequence starts.
+- [The supervisor](../queue/supervisor.md#queuestop) — `queue:stop`, which drains every worker `queue:start` started.
+- [Running in production — Grace periods](../queue/production.md#grace-periods) — sizing an orchestrator's grace period for a worker's whole stop.

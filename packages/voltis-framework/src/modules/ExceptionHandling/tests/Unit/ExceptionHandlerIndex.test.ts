@@ -212,4 +212,41 @@ describe("ExceptionHandlerIndex (channel-agnostic dispatch)", () => {
             expect(index.size).toBe(2);
         });
     });
+
+    describe("a thrown value whose class cannot be read", () => {
+        test("finds no handler, rather than throwing, when its constructor getter throws or it is a revoked proxy", () => {
+            // Regression: the walk read `constructor` straight off the thrown
+            // value, so a getter that threw became a failure of dispatch.
+            const index = new ExceptionHandlerIndex<FakeHandlerConstructor>([{ exceptions: [Error], handler: HandlerA }]);
+            const constructorGetterThrows = Object.defineProperty({}, "constructor", {
+                get: function(): unknown
+                {
+                    throw new Error("constructor getter refused");
+                },
+            });
+            const { proxy, revoke } = Proxy.revocable({}, {});
+
+            revoke();
+
+            expect(index.findHandlerFor(constructorGetterThrows)).toBeNull();
+            expect(index.findHandlerFor(proxy)).toBeNull();
+        });
+
+        test("finds no handler, rather than throwing, when its constructor is a revoked proxy, whose prototype cannot be read", () => {
+            // Regression: the walk read each class's prototype unguarded, so a
+            // constructor that was a revoked proxy threw out of dispatch.
+            const index = new ExceptionHandlerIndex<FakeHandlerConstructor>([{ exceptions: [Error], handler: HandlerA }]);
+            const { proxy: revokedConstructor, revoke } = Proxy.revocable(function RevokedConstructor(): void {}, {});
+
+            revoke();
+
+            expect(index.findHandlerFor({ constructor: revokedConstructor })).toBeNull();
+        });
+
+        test("finds no handler for a prototype-less object, which has no class at all", () => {
+            const index = new ExceptionHandlerIndex<FakeHandlerConstructor>([{ exceptions: [Error], handler: HandlerA }]);
+
+            expect(index.findHandlerFor(Object.create(null))).toBeNull();
+        });
+    });
 });

@@ -12,6 +12,7 @@ The design stance throughout: **heal at the boundaries, never mid-flight**. A de
 - **Nothing opens eagerly.** The first query on a side opens its first connection. `min` is a *maintained floor after first use*, not a boot-time warm-up — a configured-but-unused pool stays at zero sockets. See [Lazy construction](./connections.md#lazy-construction--configured-is-free-used-is-real).
 - **Warm reuse is LIFO.** An acquire prefers the most-recently-released connection — the warmest one — leaving the cold tail to age out via the reaper.
 - **Waiting is FIFO.** When the pool is at `max` and nothing is idle, callers queue in arrival order.
+- **Pools belong to a process.** The server, each queue worker and each console command run opens pools of its own, so the connections a deployment holds add up across its processes; a queue worker's lease thread holds one more connection, outside any pool. The sums for a deployment with workers are on [Running in production](../queue/production.md).
 
 ---
 
@@ -150,3 +151,4 @@ The drain runs inside the framework's ordered shutdown sequence — after the HT
 - [Monitoring](./monitoring.md) — `stats()` as a monitoring surface, and the maintenance warnings' log channel.
 - [Streaming](./query-builder/streaming.md) — the long hold a stream is: one connection from the first pull to the close, the idle watchdog, and what the drain does to an open stream.
 - [Graceful shutdown](../system/shutdown.md) — the sequence the drain runs inside.
+- [Running in production](../queue/production.md) — how many connections a server and its queue workers hold together, against each server's `max_connections`.

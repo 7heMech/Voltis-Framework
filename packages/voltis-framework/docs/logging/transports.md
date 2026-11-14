@@ -28,7 +28,7 @@ Writes formatted records to `stdout` (`info` and below) or `stderr` (`warn` and 
 
 ### `file`
 
-Appends formatted lines to a single file. No rotation. Use for short-lived processes or when you handle rotation externally (e.g. logrotate).
+Appends formatted lines to a single file. No rotation. Use for short-lived processes, such as a one-off script, whose file never grows large enough to need rotating; for anything that runs for long, use [`rotating-file`](#rotating-file).
 
 ```typescript
 { driver: 'file', path: 'storage/logs/app.log', format: 'json' }
@@ -64,7 +64,7 @@ The same as `file` but with automatic rotation driven by a strategy.
 |-------------------------|-----------------------------------|-------------|---------------------------------------------------------|
 | `path`                  | `string`                          | (required)  | Live log file path. Archives are named relative to it.  |
 | `rotation.strategy`     | `'daily' \| 'size'`               | `'daily'`   | Which rotation policy to apply.                         |
-| `rotation.maxBytes`     | `number`                          | -           | Required when `strategy: 'size'`. Live file size limit. |
+| `rotation.maxBytes`     | `number`                          | -           | Required when `strategy: 'size'`. The live file size at which a rotation is decided. |
 | `rotation.maxFiles`     | `number`                          | strategy-specific | Number of archives to retain after pruning. `0` disables pruning (every archive is kept). |
 | `format`                | `'pretty' \| 'json'`              | `'json'`    | Formatter used for output.                              |
 | `level`                 | `LogLevelInput`                   | inherits global | Per-transport minimum level.                       |
@@ -80,15 +80,30 @@ rotation: { strategy: 'daily', maxFiles: 14 }
 
 #### Size-based rotation
 
-Rotates when the live file crosses `maxBytes`. Archive naming uses an ISO-derived timestamp: `app.log` becomes `app-20260501T084201Z.log`. Pruning keeps the newest `maxFiles` archives.
+Rotates when the live file crosses `maxBytes`. Archive naming uses an ISO-derived timestamp, to the millisecond: `app.log` becomes `app-20260501T084201123Z.log`. Pruning keeps the newest `maxFiles` archives.
 
 ```typescript
 rotation: { strategy: 'size', maxBytes: 50 * 1024 * 1024, maxFiles: 5 }
 ```
 
+`maxBytes` is where a rotation is decided, not a hard cap on the file. A process judges the live file by its size at the last look, at most a second old, plus what the process itself has written since. When several processes share the file, the lines the others write in between are not counted until the next look, so under a burst an archive can pass `maxBytes` by what was in flight: at most about a second of the other processes' writes, however large `maxBytes` is. In one measured run, three processes writing about 1.5 MB between them in under a second, against a `maxBytes` of 200 KB, made archives of 340 to 400 KB. Leave room for that on the disk.
+
 #### When does rotation actually happen?
 
 Rotation is **lazy** — checked on each write. If a process is idle across a day boundary, the first log of the new day triggers the rotation. There is no background timer, no `fs.watch`, and no separate rotation process.
+
+#### Sharing a log file across processes
+
+A server and its queue workers, or several workers, can share one `rotating-file` path, with either strategy. Each process appends (`O_APPEND`), so none overwrites another's lines, and the processes rotate the file together:
+
+- **One rotation per crossing.** A process rotates only while it holds a lock file beside the log (`app.log.rotating`), and only after looking at the live file again under the lock and asking the strategy again about the file as it is then: its real size, and the day it was opened, which the process reads from the file's modification time unless it has already judged that day for this file, at an earlier look, or has written to the file since. So a file another process has already rotated is left alone, and so is the fresh file it rotated into. A process that finds the lock held waits for the holder, for at most a quarter of a second, then tries the lock again and decides the same way under it, which follows the holder's rotation. A lock still held after that wait is taken as stuck: the write goes into the live file without rotating, and that lock is not waited on again. Each crossing makes one archive, so `maxFiles` keeps what it says.
+- **Every process follows a rotation.** Each looks at the live file at its first write, before any rotation, and otherwise at most once a second. When the file it writes to has been renamed away by another process's rotation, it reopens the live file. So a process can go on writing into a fresh archive for up to a second after another process rotates it.
+- **Sizes are the file's own.** Size rotation reads the live file's real size at each look, so every process's writes count towards `maxBytes`.
+- **Days are the file's own.** An existing, non-empty file's last modification stands for when it was opened, so a process that starts just after midnight archives yesterday's lines under yesterday's date at its first write.
+- **A lock left by a crashed process** costs each process one short wait, and is taken by the next rotation once it is 30 seconds old. Something else left at the lock path, such as a directory, is moved aside once it is 30 seconds old but cannot be removed: the process reports it on stderr, with the path it was moved to, so it can be removed by hand, and writes its line without rotating. The next write that needs a rotation makes it.
+- **The live file's modification time should follow the server's clock.** A process that last saw no file at the path, because it rotated last or started before any file existed, and has written nothing to the file found there since, reads when that file was opened from its modification time. A modification time ahead of the server's clock, as a network share out of step with the server can give, reads as now, so that process does not rotate the file at midnight but writes into it, and the file's archive then holds lines of two days.
+
+To tell the processes' lines apart, the `Queue` channel's lines carry the worker's id, and everything a job logs carries the job's id as its `requestId`, while the request-id processor is on, as it is by default ([Workers](../queue/workers.md)).
 
 ---
 
@@ -242,3 +257,88 @@ log().addTransport(new HttpLogTransport());
 ```
 
 The Logger fans every record to your transport in the same order it appears in the list. `flush()` is awaited during graceful shutdown; `close()` is awaited last and should release any file handles, sockets, or HTTP keepalive sessions. Keep both prompt — the whole shutdown sequence, this close included, races the [shutdown watchdog](../system/shutdown.md#failure-and-timeout-semantics), and a transport that hangs is what the timed-out diagnosis will name.
+
+---
+
+## Writing a rotation strategy
+
+A rotation strategy decides when a `rotating-file` transport rolls its live file over, and what the archive is called. Implement `RotationStrategy` from `voltis/logging`: `decide()` returns a `RotationDecision`, and `afterRotation()` runs once the file has been rotated, where the built-in strategies prune old archives.
+
+The transport asks `decide()` on each write, and asks it again under the rotation lock before it rotates, about the live file as it is then. That second question is what lets processes sharing a file make one archive per rotation: a process that finds another has already rotated the file is told no. So a strategy must decide from its arguments alone:
+
+- **Decide from what the context gives.** `bytesWrittenSinceOpen` is the live file's size (as the process last looked at it plus what it has written since, and under the lock the file's real size), `openTimestamp` when the file was opened, and `currentTimestamp` the time of the write.
+- **Keep no state between calls.** The same record and context must always give the same decision.
+- **Have no side effects in `decide()`.** The transport renames the file and opens the next one; the strategy only answers.
+
+An hourly strategy, keeping every archive:
+
+```typescript
+import { basename, dirname, extname, join as joinPath } from 'node:path';
+
+import type { Instant } from 'voltis/datetime';
+import type { LogRecord, RotationContext, RotationDecision, RotationStrategy } from 'voltis/logging';
+
+export class HourlyRotationStrategy implements RotationStrategy
+{
+    public decide(_record: LogRecord, context: RotationContext): RotationDecision
+    {
+        const openHour = HourlyRotationStrategy.hourOf(context.openTimestamp);
+
+        if (openHour === HourlyRotationStrategy.hourOf(context.currentTimestamp))
+        {
+            return { shouldRotate: false, archivePath: null };
+        }
+
+        const extension = extname(context.absolutePath);
+        const archiveName = `${basename(context.absolutePath, extension)}-${openHour}${extension}`;
+
+        return { shouldRotate: true, archivePath: joinPath(dirname(context.absolutePath), archiveName) };
+    }
+
+    public afterRotation(_context: RotationContext): Promise<void>
+    {
+        return Promise.resolve();
+    }
+
+    // The UTC hour, as 2026-05-01T08.
+    private static hourOf(timestamp: Instant): string
+    {
+        return timestamp.toIso({ precision: 'seconds' }).slice(0, 13);
+    }
+}
+```
+
+A strategy that keeps a count of its own, rather than reading the context, is the thing not to write:
+
+```typescript
+// Illustrative — do not write a strategy this way
+public decide(record: LogRecord, context: RotationContext): RotationDecision
+{
+    this.bytesSeen += Buffer.byteLength(record.message, 'utf8');
+
+    // ...rotates once this.bytesSeen passes the limit
+}
+```
+
+It counts the same write twice when the transport asks again under the lock, never sees what other processes write to the file, and is not reset when another process rotates it. Its rotations then come at the wrong times, and under the lock it can still answer yes about a fresh file another process has just rotated into, which makes an extra, near-empty archive. `context.bytesWrittenSinceOpen` already holds the file's size, with every process's writes counted at each look.
+
+A custom strategy is not selectable through `config/logging.ts`. Construct the transport with it, and add it as a custom transport:
+
+```typescript
+// Illustrative — in a module's boot()
+log().addTransport(new RotatingFileTransport({
+    absolutePath: joinPath(app().applicationBasePath, 'storage/logs/audit.log'),
+    rotationStrategy: new HourlyRotationStrategy(),
+    formatter: new JsonFormatter(),
+}));
+```
+
+---
+
+## Related
+
+- [Logging](./index.md) — the `transports` block of `config/logging.ts`, channels and levels, and `log().flush()`.
+- [Formatters](./formatters.md) — the formatter every built-in transport and a custom `RotatingFileTransport` writes with.
+- [Request logging](./request-logging.md) — the request id that tells one request's lines apart in a shared file.
+- [Workers](../queue/workers.md) — queue workers, the processes most often sharing a log file with the server, and what their lines carry.
+- [Running in production](../queue/production.md) — the server and its workers writing to one log file in a deployment.

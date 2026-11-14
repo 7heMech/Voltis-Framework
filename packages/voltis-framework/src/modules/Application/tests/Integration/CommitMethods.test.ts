@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 import { Handler } from "@voltis/modules/Application/Handler";
+import { Job } from "@voltis/modules/Application/Job";
 import { Listener } from "@voltis/modules/Application/Listener";
 import { Service } from "@voltis/modules/Application/Service";
 import { Subscriber } from "@voltis/modules/Application/Subscriber";
@@ -10,6 +11,9 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { resetGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { hasGlobalQueueManager, resetGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import { Queue } from "@voltis/modules/Queue/Queue";
+import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
@@ -99,6 +103,14 @@ class NoteListener extends Listener {}
 
 class NoteSubscriber extends Subscriber {}
 
+class NoteJob extends Job
+{
+    public handle(): void
+    {
+        // Exists only to instantiate the abstract base.
+    }
+}
+
 class NoteArchivedEvent extends ApplicationEvent {}
 
 class NoteRewritten extends DomainEvent {}
@@ -112,6 +124,7 @@ class NoteRewritten extends DomainEvent {}
 type UnitOfWorkMethods = {
     commit(options?: CommitOptions): Promise<void>;
     dispatch(event: DispatchableEvent): Promise<void>;
+    queue(job: unknown, payload?: unknown): Promise<void>;
     transactional<ResultType>(work: () => Promise<ResultType>, options?: TransactionalOptions<ResultType>): Promise<ResultType>;
     discard(): void;
     afterCommit(callback: () => void | Promise<void>): void;
@@ -126,6 +139,7 @@ const BASES: readonly (readonly [string, () => UnitOfWorkMethods])[] = [
     ["Command", (): UnitOfWorkMethods => new NoteCommand() as unknown as UnitOfWorkMethods],
     ["Listener", (): UnitOfWorkMethods => new NoteListener() as unknown as UnitOfWorkMethods],
     ["Subscriber", (): UnitOfWorkMethods => new NoteSubscriber() as unknown as UnitOfWorkMethods],
+    ["Job", (): UnitOfWorkMethods => new NoteJob() as unknown as UnitOfWorkMethods],
 ];
 
 const boundDatabases: FakeOrmDatabase[] = [];
@@ -335,6 +349,37 @@ describe.each(BASES)("%s's event methods", (_baseName, makeBase) => {
         await FailureCapture.rejection(() => base.dispatch(new NoteRewritten()), DomainEventDispatchError);
 
         expect(heard).toEqual(["listener"]);
+    });
+
+    test("queue() with no application booted queues nowhere and checks nothing, so a class's unit test needs no queue wiring", async () => {
+        const base = makeBase();
+
+        // Does not throw, though this is no job: nothing is bound to refuse it.
+        await base.queue(NoteArchivedEvent);
+
+        expect(hasGlobalQueueManager()).toBe(false);
+    });
+
+    test("queue() reaches the bound manager with its job, payload and options", async () => {
+        const pushes: unknown[][] = [];
+
+        Queue.bind({
+            push: async (...pushArguments: unknown[]) =>
+            {
+                pushes.push(pushArguments);
+            },
+        } as unknown as QueueManager);
+
+        try
+        {
+            await makeBase().queue(NoteArchivedEvent, { noteId: 1 });
+
+            expect(pushes).toEqual([[NoteArchivedEvent, { noteId: 1 }]]);
+        }
+        finally
+        {
+            resetGlobalQueueManager();
+        }
     });
 
     test("commit({ events }) delivers the declared events once the writes stand, and refuses a domain event in them before any SQL", async () => {

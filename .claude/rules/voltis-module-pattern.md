@@ -187,6 +187,18 @@ container.registerFrameworkRequestScopedFactory(
 
 The `as unknown as ServiceConstructor<…>` casts bridge strict constructor-signature variance — the container only uses the classes as lookup tokens and never calls `new` on them itself (the HashManager registration uses the same shape). Deep Database-module conventions live in the module-scoped rules at `packages/voltis-framework/src/modules/Database/CLAUDE.md`, auto-loaded when working inside that module.
 
+### Framework jobs — a framework module's own background work
+
+A framework module can ship a job of its own, which an app gets with no wiring: `Queue/FrameworkJobs/PruneFinishedJobsJob.ts`, registered in `QueueFrameworkModule`, is the shipped example. The rules:
+
+- **The class** extends the `Job` base, declares a `displayName`, and takes its dependencies through its constructor. Its `handle()` takes no parameters: method injection reads scanned metadata, and a framework class has none.
+- **Registration is two explicit calls** in the module's `register()` (or its `boot()`, for a module before Queue in `FrameworkModules`): `container.registerFrameworkTransientFactory(TheJob, factory, "TheJob")`, then `frameworkJobs.register(container, TheJob, "TheJob")` on the `FrameworkJobRegistry`. Both names are string literals. The registry refuses a job with no transient factory, a name or a class used twice, and a class that is not a job.
+- **It is queued and scheduled through `FrameworkJobQueue`** (`Queue/FrameworkJobs/`), never `QueueManager.push()`. The Queue module takes it from the manager once per boot in its `register()` (`connectFrameworkJobs()`, refused a second time) and registers it on the container with the typeName `"FrameworkJobQueue"`, so a framework module resolves it in its `boot()` (or its `register()`, for a module after Queue in `FrameworkModules`). Nothing an application reaches the queue through has it: not the `Queue` facade, the `queue()` helper, the bases' `queue()` or an injected `QueueManager`.
+- **`push(TheJob, payload?, options?)` queues it**, always on the reserved `voltis` queue, which every worker serves. Its row carries `kind: "framework"` and the key `voltis#TheJob`.
+- **`schedule(declaredBy)` schedules it**, with the builder a module's `schedule()` hook gets, before the kernel closes schedule registration. Name the time zone on the entry rather than depend on the app's.
+- **Its settings live in `config/queue.ts`** (or the owning module's config file), never in a userland kernel file or hook: the framework declares its jobs in its own code.
+- **It follows the normal flow in every other way**: the exception chain, the app's `JobKernel` handlers included, `failed()`, `onLeaseLost`, and the history tables and commands, where it is marked as the framework's.
+
 ## Public API Export Discipline
 
 When updating a module `main.ts` public export file, only export symbols that are clearly intended for userland and are part of the deliberate public API (userland).

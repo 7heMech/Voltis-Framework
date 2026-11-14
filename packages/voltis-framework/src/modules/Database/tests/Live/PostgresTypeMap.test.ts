@@ -313,6 +313,85 @@ describe("the pinned type map over the real wire", () => {
         expect(stillAlive.rows[0]?.["still_alive"]).toBe(1);
     });
 
+    liveTest("a time past the year 9999 is written and read back in every temporal column, up to the latest Instant", async () => {
+        // Regression: an Instant past 9999 was sent as `+010000-…`, which
+        // Postgres refused (22009), though such a value read back fine,
+        // so a row holding one could not be written back.
+        await harness.adminExecuteRaw(
+            "create table voltis_live_far_year_probe (id int primary key, held_at timestamptz, wall_at timestamp, on_day date)"
+        );
+        await harness.adminExecute(
+            "insert into voltis_live_far_year_probe values ($1, $2, $3, $4), ($5, $6, $7, $8)",
+            [
+                1, Instant.fromIso("+010000-01-01T00:00:00.001Z"), LocalDateTime.of(10000, 1, 1, 0, 0, 0, 1), LocalDate.of(10000, 1, 1),
+                2, Instant.LATEST, LocalDateTime.of(275760, 9, 13, 0, 0, 0, 0), LocalDate.of(275760, 9, 13),
+            ]
+        );
+
+        const readBack = await harness.adminExecute(
+            "select id, held_at, wall_at, on_day, held_at::text as held_text, wall_at::text as wall_text "
+            + "from voltis_live_far_year_probe order by id"
+        );
+        const [tenThousand, latest] = readBack.rows as Record<string, unknown>[];
+
+        expect((tenThousand?.["held_at"] as Instant).toEpochMilliseconds())
+            .toBe(Instant.fromIso("+010000-01-01T00:00:00.001Z").toEpochMilliseconds());
+        expect(tenThousand?.["held_text"]).toBe("10000-01-01 00:00:00.001+00");
+        expect((tenThousand?.["wall_at"] as LocalDateTime).toIso({ precision: IsoPrecision.Milliseconds }))
+            .toBe("10000-01-01T00:00:00.001");
+        expect(tenThousand?.["wall_text"]).toBe("10000-01-01 00:00:00.001");
+        expect((tenThousand?.["on_day"] as LocalDate).toIso()).toBe("10000-01-01");
+        expect((latest?.["held_at"] as Instant).equals(Instant.LATEST)).toBe(true);
+        expect(latest?.["held_text"]).toBe("275760-09-13 00:00:00+00");
+        expect((latest?.["on_day"] as LocalDate).toIso()).toBe("275760-09-13");
+
+        // Read back and written again, as an UPDATE from a loaded row does.
+        await harness.adminExecute(
+            "update voltis_live_far_year_probe set held_at = $1 where id = 1",
+            [tenThousand?.["held_at"] as Instant]
+        );
+        const rewritten = await harness.adminExecute("select held_at::text as held_text from voltis_live_far_year_probe where id = 1");
+
+        expect(rewritten.rows[0]?.["held_text"]).toBe("10000-01-01 00:00:00.001+00");
+    });
+
+    liveTest("a stored date past the latest LocalDate fails LOUD as UnrepresentableTemporalValueError — and the connection survives", async () => {
+        // Postgres stores dates to the year 5874897; a LocalDate holds
+        // them to 275760-09-13, the latest Instant's date. Regression: the
+        // rest of September 275760 read as dates past it, and a later year
+        // failed with an error naming Luxon.
+        for (const literal of ["'275760-09-14'::date", "'300000-01-01'::date", "'275760-09-14 00:00:00'::timestamp"])
+        {
+            const rejection = await harness.adminExecute(`select ${literal} as far_off`).then(
+                () => null,
+                (reason: unknown) => reason
+            );
+
+            expect(rejection).toBeInstanceOf(UnrepresentableTemporalValueError);
+        }
+
+        const latest = await harness.adminExecute("select '275760-09-13'::date as latest_day");
+        expect((latest.rows[0]?.["latest_day"] as LocalDate).equals(LocalDate.MAX)).toBe(true);
+
+        const stillAlive = await harness.adminExecute("select 1 as still_alive");
+        expect(stillAlive.rows[0]?.["still_alive"]).toBe(1);
+    });
+
+    liveTest("an Instant before the year 1 is refused by the server, loudly, and the connection survives", async () => {
+        const rejection = await harness.adminExecute("select $1::timestamptz as too_early", [Instant.EARLIEST]).then(
+            () => null,
+            (reason: unknown) => reason
+        );
+
+        // A data exception, never a value read as another time: which one
+        // depends on the year's digits (22009 here, 22007 for year -1).
+        expect(rejection).toBeInstanceOf(QueryExecutionError);
+        expect((rejection as QueryExecutionError).sqlState?.startsWith("22")).toBe(true);
+
+        const stillAlive = await harness.adminExecute("select 1 as still_alive");
+        expect(stillAlive.rows[0]?.["still_alive"]).toBe(1);
+    });
+
     liveTest("timetz stays a delegated raw string — the documented shape for the type even Postgres discourages", async () => {
         const result = await harness.adminExecute("select '13:45:00+02'::timetz as odd_time");
 

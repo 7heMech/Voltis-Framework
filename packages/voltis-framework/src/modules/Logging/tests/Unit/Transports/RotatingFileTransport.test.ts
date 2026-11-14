@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -11,6 +11,7 @@ import type {
     RotationDecision,
     RotationStrategy,
 } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 import {
     createTempLogDirectory,
     createTestLogRecord,
@@ -21,6 +22,11 @@ import {
  * Test strategy that rotates on demand via {@link triggerNextRotation}. Avoids
  * having to manipulate timestamps or file sizes — the transport is exercised
  * end-to-end against the real filesystem.
+ *
+ * Once armed, it decides to rotate on every `decide()` until the rotation has
+ * run its `afterRotation()`: the transport asks again under the rotation lock
+ * before it rotates, so a decision must hold for as long as the rotation it
+ * asks for has not happened.
  */
 class ProgrammableStrategy implements RotationStrategy
 {
@@ -40,13 +46,12 @@ class ProgrammableStrategy implements RotationStrategy
 
     public decide(_record: LogRecord, _context: RotationContext): RotationDecision
     {
-        const decision = this.nextDecision;
-        this.nextDecision = { shouldRotate: false, archivePath: null };
-        return decision;
+        return this.nextDecision;
     }
 
     public afterRotation(_context: RotationContext): Promise<void>
     {
+        this.nextDecision = { shouldRotate: false, archivePath: null };
         this.afterRotationCalls++;
 
         if (this.nextAfterRotationError !== null)
@@ -119,6 +124,39 @@ describe("RotatingFileTransport (real disk writes)", () => {
             expect(strategy.afterRotationCalls).toBe(1);
         });
 
+        test("regression: a failed prune after an async rotation still writes the line whose write rotated the file, and reports the failure to stderr", async () => {
+            // The prune was awaited before the line was appended, so a prune
+            // that kept failing (an entry it cannot remove) lost the record
+            // that triggered every rotation.
+            const strategy = new ProgrammableStrategy();
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {});
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            try
+            {
+                await transport.handle(createTestLogRecord({ message: "before-rotate" }));
+                strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
+                strategy.armNextAfterRotationRejection(new Error("simulated-prune-failure"));
+
+                await transport.handle(createTestLogRecord({ message: "rotating-line" }));
+                await transport.close();
+
+                expect(strategy.afterRotationCalls).toBe(1);
+                expect(readFileSync(livePath, "utf8")).toContain("rotating-line");
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(String(consoleErrorSpy.mock.calls[0]?.[0])).toContain("The log line that caused the rotation was still written.");
+                expect((consoleErrorSpy.mock.calls[0]?.[1] as Error).message).toBe("simulated-prune-failure");
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         test("collision disambiguation uses basename-counter when archive path has no extension", async () => {
             const nestedDirectory = joinPath(temporaryDirectory, "logs");
             mkdirSync(nestedDirectory, { recursive: true });
@@ -141,6 +179,33 @@ describe("RotatingFileTransport (real disk writes)", () => {
             expect(existsSync(archiveTarget)).toBe(true);
             expect(existsSync(joinPath(nestedDirectory, "collision-1"))).toBe(true);
             expect(existsSync(liveNoExtension)).toBe(true);
+        });
+
+        test("a size rotation happens at the line that crosses maxBytes though the lines before it are still buffered in the stream, which is flushed before the file is judged under the lock", async () => {
+            // Written without the event loop turning, the lines sit in the
+            // stream, not on disk, when the fifth line's write decides to
+            // rotate; judged by its real size before they are flushed, the
+            // file would not be due yet, and would grow past maxBytes.
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: new SizeRotationStrategy({ maxBytes: 4096, maxFiles: 0 }),
+            });
+
+            for (let lineNumber = 0; lineNumber < 6; lineNumber++)
+            {
+                await transport.handle(createTestLogRecord({ message: `line ${lineNumber} ${"x".repeat(1000)}` }));
+            }
+
+            await transport.close();
+
+            const archiveNames = readdirSync(temporaryDirectory).filter((fileName) => fileName !== "app.log");
+            const shortMessagesIn = (path: string): readonly string[] =>
+                readFileSync(path, "utf8").split("\n").filter((line) => line.length > 0).map((line) => String(JSON.parse(line).message).slice(0, 6));
+
+            expect(archiveNames).toHaveLength(1);
+            expect(shortMessagesIn(joinPath(temporaryDirectory, archiveNames[0] ?? ""))).toEqual(["line 0", "line 1", "line 2", "line 3"]);
+            expect(shortMessagesIn(livePath)).toEqual(["line 4", "line 5"]);
         });
 
         test("does not rename when the strategy returns shouldRotate: false", async () => {
@@ -210,8 +275,9 @@ describe("RotatingFileTransport (real disk writes)", () => {
             expect(readFileSync(livePath, "utf8")).toContain("first");
         });
 
-        test("sync rotation attaches rejection handling so a failing afterRotation does not become unhandled", async () => {
+        test("sync rotation attaches rejection handling so a failing afterRotation does not become unhandled, and reports it to stderr", async () => {
             const strategy = new ProgrammableStrategy();
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {});
             strategy.armNextAfterRotationRejection(new Error("simulated-prune-failure"));
 
             const transport = new RotatingFileTransport({
@@ -232,6 +298,9 @@ describe("RotatingFileTransport (real disk writes)", () => {
             });
 
             expect(strategy.afterRotationCalls).toBe(1);
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(String(consoleErrorSpy.mock.calls[0]?.[0])).toContain("Pruning the log archives after a rotation failed");
+            consoleErrorSpy.mockRestore();
 
             await transport.close();
         });
@@ -305,7 +374,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
     });
 
     describe("byte counter recovery", () => {
-        test("seeds bytesWrittenSinceOpen from the existing file size on construction", async () => {
+        test("seeds bytesWrittenSinceOpen from the existing file size before the first decide()", async () => {
             // Important so that size-based rotation does not over-grow when a
             // previous process left a partially-filled file behind. The
             // strategy must see the true file size from the very first

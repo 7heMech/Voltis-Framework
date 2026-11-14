@@ -9,10 +9,12 @@ import { EventDispatchDepthExceededError } from "@voltis/modules/Events/Errors/E
 import { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventDispatcherClosedError";
 import { EventDispatcherNotReadyError } from "@voltis/modules/Events/Errors/EventDispatcherNotReadyError";
 import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
 import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
 import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { QueuedDomainEventError } from "@voltis/modules/Events/Errors/QueuedDomainEventError";
 
 /**
  * The Events module's errors, as one family: each concrete class
@@ -74,6 +76,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new EventDispatcherWiringError("registration-already-opened", options),
     },
     {
+        className: "EventPayloadError",
+        errorClass: EventPayloadError,
+        expectedCode: "events-payload-request-owned",
+        construct: (options) => new EventPayloadError("UserRegisteredEvent", "user", options),
+    },
+    {
         className: "InvalidEventError",
         errorClass: InvalidEventError,
         expectedCode: "events-invalid-event",
@@ -90,6 +98,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: ListenerRegistryClosedError,
         expectedCode: "events-listener-registry-closed",
         construct: (options) => new ListenerRegistryClosedError("modules/Users/UsersModule.ts", options),
+    },
+    {
+        className: "QueuedDomainEventError",
+        errorClass: QueuedDomainEventError,
+        expectedCode: "events-queued-domain-event",
+        construct: (options) => new QueuedDomainEventError("OrderPlaced", "AuditEverything", options),
     },
 ];
 
@@ -182,12 +196,48 @@ describe("Events module errors", () => {
         test("EventDispatcherWiringError has a message of its own for each seam called twice", () => {
             const registration = new EventDispatcherWiringError("registration-already-opened");
             const unitOfWork = new EventDispatcherWiringError("unit-of-work-already-connected");
+            const queuedDelivery = new EventDispatcherWiringError("queued-delivery-already-connected");
 
             expect(registration.reason).toBe("registration-already-opened");
             expect(registration.message).toContain("registration window was opened twice");
             expect(unitOfWork.reason).toBe("unit-of-work-already-connected");
             expect(unitOfWork.message).toContain("connected to the unit of work twice");
-            expect(registration.message).not.toBe(unitOfWork.message);
+            expect(queuedDelivery.reason).toBe("queued-delivery-already-connected");
+            expect(queuedDelivery.message).toContain("connected to the queue twice");
+            expect(new Set([registration.message, unitOfWork.message, queuedDelivery.message]).size).toBe(3);
+        });
+
+        test("EventPayloadError starts with the event and the path to the field, keeps both as fields, and points at the id or copyOf()", () => {
+            const error = new EventPayloadError("OrderBookedEvent", "lines[2].product");
+
+            expect([error.eventName, error.fieldPath]).toEqual(["OrderBookedEvent", "lines[2].product"]);
+            expect(error.message).toBe(
+                "OrderBookedEvent.lines[2].product holds an object the ORM handed out, which belongs to the request that " +
+                "read it, and an event can be read outside that request: by a queued listener, or after the request has " +
+                "ended. Carry the object's id instead, or a plain copy from copyOf()."
+            );
+        });
+
+        test("EventPayloadError joins a path that starts with a bracket straight onto the event, with no dot between them", () => {
+            for (const fieldPath of ["[<symbol key>]", "[<key>]", "[<key>].author"])
+            {
+                const error = new EventPayloadError("NoteEvent", fieldPath);
+
+                expect(error.fieldPath).toBe(fieldPath);
+                expect(error.message).toStartWith(`NoteEvent${fieldPath} holds an object the ORM handed out`);
+                expect(error.message).not.toContain("NoteEvent.[");
+            }
+        });
+
+        test("QueuedDomainEventError names the domain event and the queued listener it reached, keeps both as fields, and gives the fix", () => {
+            const error = new QueuedDomainEventError("OrderPlaced", "AuditEverything");
+
+            expect([error.eventName, error.listenerName]).toEqual(["OrderPlaced", "AuditEverything"]);
+            expect(error.message).toBe(
+                "OrderPlaced is a domain event, and it reached AuditEverything, a queued listener registered for a class " +
+                "it extends. A domain event stays inside its module and is never queued. Register the queued listener " +
+                "for an application event, and publish the domain event as one."
+            );
         });
 
         test("ListenerRegistrationError prefixes the detail with the module that made the registration", () => {

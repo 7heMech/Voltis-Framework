@@ -21,6 +21,7 @@
 - [ ] `bun run test:feature:all` — feature test suite
   - [ ] `bun run test:feature:all:slow` — the slow-gated feature cases
 - [ ] `bun run test:database:live` — the live database tier against the dev container's `voltis_test` (manual, run from the host or inside the container when the PR touches `src/modules/Database/`; not in CI until VOLT-447)
+- [ ] `bun run test:queue:live` — the queue's live tier against the same `voltis_test`, with real worker and supervisor processes (manual, when the PR touches `src/modules/Queue/`, `src/modules/Job/` or the Database seams they use; not in CI until VOLT-447)
 
 <!-- voltis-pr-commands:start -->
 > **Available PR commands**

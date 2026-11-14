@@ -47,7 +47,7 @@ Both tiers share the rest: the finders `find()`, `findOrFail()`, `findMany()` an
 
 ## Where the ORM runs
 
-Application code reaches the unit of work through the commit methods, protected on `Service`, `Handler`, `Listener` and `Subscriber` (from `voltis/application`), and on `Controller`, `Middleware` and `Command`:
+Application code reaches the unit of work through the commit methods, protected on `Service`, `Handler`, `Listener`, `Subscriber` and `Job` (from `voltis/application`), and on `Controller`, `Middleware` and `Command`:
 
 | Method | What it does |
 |---|---|
@@ -297,7 +297,7 @@ The customer's order list reads through a read model over the builder instead �
 ## Requirements
 
 - **A table the repository can key.** A repository finds, tracks and writes rows by their primary key, so its table declares one, on a column or through the table's `primaryKey` option; a table without one is refused with [`RepositoryDefinitionError`](../errors.md#repositorydefinitionerror) before any SQL, at the repository's first use — a read, a staging call (`unstage()` aside), `versionOf()`, `expectVersion()` or an upsert ([Table repositories — declaration checks](./table-repositories.md#declaration-checks)).
-- **A request scope to track and stage.** Reads are tracked, and objects staged, only inside one. HTTP requests and console commands run in one already, unless a command declares `runsInRequestScope = false`; work outside a request, such as a scheduled script, opens its own with `container.runInScope()` ([Where state lives](./where-state-lives.md)).
+- **A request scope to track and stage.** Reads are tracked, and objects staged, only inside one. HTTP requests, console commands and jobs run in one already, unless a command declares `runsInRequestScope = false`; work outside a request, such as a one-off script, opens its own with `container.runInScope()` ([Where state lives](./where-state-lives.md)).
 - **The declarations are trusted.** As with the builder, nothing compares a `table()` declaration with the database's catalogue. A repository's own declarations — its relations, parts, `duplicates` and `defaultWith` — are checked against the tables the first time the repository needs them, before any SQL ([Table repositories](./table-repositories.md)).
 
 ---

@@ -3,6 +3,8 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
 import type { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import type { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
 import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
@@ -67,6 +69,32 @@ export class ModuleRegistrar
                     loadedModule.sourceFilePath,
                     "its events() hook returned a promise. Registration closes once every module's hook has " +
                     "returned, so declare the hook without async and register synchronously."
+                );
+            }
+        }
+    }
+
+    /**
+     * Runs every module's `schedule()` hook, each with a schedule of its
+     * own from `registrationWindow`, named by the module's source file
+     * path in its refusals. A hook that returns a promise fails the boot:
+     * registration is synchronous, and the window closes once every hook
+     * has returned.
+     */
+    public registerSchedules(registrationWindow: ScheduleRegistrationWindow): void
+    {
+        for (const loadedModule of this.loadedModules)
+        {
+            const schedule = registrationWindow.scheduleFor(loadedModule.sourceFilePath);
+            const hookResult: unknown = loadedModule.moduleInstance.schedule(schedule);
+
+            if (ModuleRegistrar.isThenable(hookResult))
+            {
+                throw new ScheduleDefinitionError(
+                    "async-schedule-hook",
+                    loadedModule.sourceFilePath,
+                    "its schedule() hook returned a promise. Registration closes once every module's hook has " +
+                    "returned, so declare the hook without async and declare its entries synchronously."
                 );
             }
         }

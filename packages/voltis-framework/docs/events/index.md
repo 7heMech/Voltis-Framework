@@ -2,7 +2,7 @@
 
 Something happens in one part of an application, and other parts need to react: an order is placed, so a confirmation goes out and an audit line is written. Events let the code that made it happen say so without knowing who reacts, and let each module wire its own reactions.
 
-Everything runs in-process. There is no worker and no queue: a listener runs inside the request or command that caused the event, one listener at a time, each awaited. What differs is *when* a listener runs: now, or once a commit has stood.
+A listener runs in-process, inside the request or command that caused the event, one listener at a time, each awaited, unless it is a queued listener, whose delivery goes on the queue for a worker to run. What differs otherwise is *when* a listener runs: now, or once a commit has stood.
 
 ---
 
@@ -198,11 +198,11 @@ Each class extends the app's shared base, never the framework's directly: `share
 
 ## What it is not
 
-- **Not a queue.** A listener runs in the request that raised the event, so a slow listener holds its response. Queued listeners are *Not yet implemented*, and arrive with the Job runtime.
-- **Not an outbox.** A delivery is at most once: a commit whose outcome is unknown drops its events rather than risk delivering them for work that did not stand, and nothing retries a listener that failed ([Domain events](./domain-events.md#what-withholds-a-release)).
+- **Not a queue of its own.** A listener runs in the request that raised the event, so a slow listener holds its response. A listener declaring `queued = true` hands its delivery to the queue instead ([Queued listeners](./events-and-listeners.md#queued-listeners), [Jobs and Queues](../queue/index.md)).
+- **Not an outbox.** A delivery to a listener that runs in the request is at most once: a commit whose outcome is unknown drops its events rather than risk delivering them for work that did not stand, and nothing retries such a listener when it fails ([Domain events](./domain-events.md#what-withholds-a-release)). A queued listener's delivery, once queued, is retried while it has attempts left, so it runs at least once and should be safe to run twice ([Failures and retries](../queue/failures-and-retries.md)). A delivery queued behind a COMMIT is pushed once the COMMIT stands, so a process that dies between the two loses it; an outbox for the queue, which would prevent that, is *Not yet implemented*.
 - **Not row events.** The ORM raises nothing when a row is inserted or updated: events come from your aggregates and your code. Row events are *Not yet implemented*.
 
-Also *Not yet implemented*: generators for event, listener and subscriber files, an `events:list` command, and `Events.fake()` for an application's tests ([Testing](./testing.md)). There is no `config/events.ts`, since nothing here needs a setting.
+Also *Not yet implemented*: generators for event, listener and subscriber files, an `events:list` command, and `Events.fake()` for an application's tests ([Testing](./testing.md)). There is no `config/events.ts`, since nothing here needs a setting. What the queue that runs queued listeners does not do yet is listed on [Jobs and Queues](../queue/index.md).
 
 ---
 
@@ -228,3 +228,4 @@ Also *Not yet implemented*: generators for event, listener and subscriber files,
 - [Modules](../core-concepts/modules.md) — the lifecycle the `events()` hook is part of.
 - [The unit of work](../database/orm/unit-of-work.md) — what a commit does, which is when domain events are released.
 - [Module structure](../architecture/module-structure.md) — where events and listeners sit in a module's layers.
+- [Jobs and Queues](../queue/index.md) — the queue a queued listener's deliveries run on, and its workers.

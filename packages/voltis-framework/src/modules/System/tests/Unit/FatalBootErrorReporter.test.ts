@@ -122,5 +122,52 @@ describe("FatalBootErrorReporter", () => {
                 consoleErrorSpy.mockRestore();
             }
         });
+
+        test("strips control characters from the message and the stack trace, keeping their newlines", () => {
+            const reporter = new FatalBootErrorReporter();
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            // A configured value quoted in a boot error, carrying an ANSI
+            // colour sequence (ESC [31m), a window-title sequence (ESC ]0;),
+            // a carriage return, a C1 CSI and a BEL.
+            const hostileValue = "Europe/\x1B[31mLondon\x1B]0;pwned\x07\r\x9B2J";
+            const error = new Error(`The zone '${hostileValue}' is not a real one.\nCheck APP_TIMEZONE.`);
+
+            error.stack = `Error: ${hostileValue}\n    at boot (main.ts:1:1)`;
+
+            try
+            {
+                reporter.report("application boot", error);
+
+                const printedLines = consoleErrorSpy.mock.calls.map((args) => args.join(" "));
+                const joinedOutput = printedLines.join("\n");
+
+                expect(joinedOutput).not.toMatch(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/);
+                expect(printedLines).toContain("  The zone 'Europe/[31mLondon]0;pwned2J' is not a real one.\nCheck APP_TIMEZONE.");
+                expect(printedLines).toContain("Error: Europe/[31mLondon]0;pwned2J\n    at boot (main.ts:1:1)");
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        test("strips control characters from a thrown string, the one shape with no stack", () => {
+            const reporter = new FatalBootErrorReporter();
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            try
+            {
+                reporter.report("application boot", "bad value \x1B[2Jhere");
+
+                const printedLines = consoleErrorSpy.mock.calls.map((args) => args.join(" "));
+
+                expect(printedLines).toContain("  bad value [2Jhere");
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+            }
+        });
     });
 });

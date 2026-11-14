@@ -51,11 +51,13 @@ describe("voltis/events export surface", () => {
             "EventDispatcherClosedError",
             "EventDispatcherNotReadyError",
             "EventDispatcherWiringError",
+            "EventPayloadError",
             "Events",
             "EventsError",
             "InvalidEventError",
             "ListenerRegistrationError",
             "ListenerRegistryClosedError",
+            "QueuedDomainEventError",
             "events",
         ]);
     });
@@ -77,8 +79,12 @@ describe("voltis/events export surface", () => {
     test("the registration surfaces and the types a registration is written against are nameable from the barrel, and stay type-only", () => {
         // Compile-time half (held by `bun run typecheck`): each type-only
         // import above resolves from the barrel.
-        const reasons: readonly ListenerRegistrationReason[] = ["no-listeners", "async-events-hook", "no-event-dispatcher"];
-        const wiringReasons: readonly EventDispatcherWiringReason[] = ["registration-already-opened", "unit-of-work-already-connected"];
+        const reasons: readonly ListenerRegistrationReason[] = ["no-listeners", "async-events-hook", "no-event-dispatcher", "queued-domain-event"];
+        const wiringReasons: readonly EventDispatcherWiringReason[] = [
+            "registration-already-opened",
+            "unit-of-work-already-connected",
+            "queued-delivery-already-connected",
+        ];
         const registrationTypes: readonly [
             EventConstructor,
             EventRegistrar,
@@ -93,7 +99,7 @@ describe("voltis/events export surface", () => {
             SubscriptionRegistrar<object>,
         ] | null = null;
 
-        expect([reasons.length, wiringReasons.length, registrationTypes]).toEqual([3, 2, null]);
+        expect([reasons.length, wiringReasons.length, registrationTypes]).toEqual([4, 3, null]);
 
         // Runtime half: a type export carries no runtime key.
         for (const typeName of [
@@ -124,6 +130,8 @@ describe("voltis/events export surface", () => {
             "EventDispatchGateway",
             "EventProtocol",
             "DispatchChain",
+            "EventPayloadGuard",
+            "QueuedListenerQueue",
             "EventsFrameworkModule",
             "setGlobalEventDispatcher",
             "getGlobalEventDispatcher",

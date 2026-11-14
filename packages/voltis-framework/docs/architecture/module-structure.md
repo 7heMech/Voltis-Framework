@@ -41,7 +41,7 @@ modules/Orders/
     Listeners/ReserveStock.ts           ← listeners and subscribers, reacting to events
     Services/                           ← application services
     Exceptions/                         ← application-layer failures
-    Jobs/                               ← queued work, once the Job runtime exists
+    Jobs/                               ← queued work, with its exception handlers in Exceptions/
   Infrastructure/
     Persistence/
       Schema/OrdersTable.ts  OrderLinesTable.ts   ← the table() declarations
@@ -101,8 +101,9 @@ What the module does, one use case at a time:
 - **Application events**, in `Events/`, say that something happened in the application, and are what other modules listen to. A **publisher** beside them declares the domain events the module makes public ([Events between modules](#events-between-modules)).
 - **Listeners and subscribers**, in `Listeners/`, react to events, each wired in the module's `events()` hook ([Events](../events/index.md)).
 - **Application exceptions**, in `Exceptions/`, extend `AppException` from `voltis/exceptions`: a use case that cannot proceed, such as a slug already taken.
+- **Jobs**, in `Jobs/`, are work the queue runs outside the request that asks for it, such as sending a receipt. Each extends the app's shared `Job` base and is named `<Name>Job`, and a job's own exception handlers sit in `Jobs/Exceptions/`, since a job in this layer cannot import `Interface/` ([Jobs](../queue/jobs.md)). The jobs a module runs on a timetable are declared in its `schedule()` hook ([Scheduling](../queue/scheduling.md)).
 
-Handlers and services extend the app's shared bases and carry the commit methods ([The application layer](../core-concepts/application-layer.md)).
+Handlers, services and jobs extend the app's shared bases and carry the commit methods ([The application layer](../core-concepts/application-layer.md)).
 
 ### `Infrastructure/` — the technology
 
@@ -383,7 +384,7 @@ The word names two unrelated things, and the structure keeps them apart:
 
 ## Actions and console commands
 
-"Command" means one thing in a Voltis app: a console command, in `Interface/Commands/`, extending the shared `ConsoleCommand`. An intent to change state is an **action**, in `Application/Actions/<Name>/`, carried out by its handler. Keeping the words apart keeps the layers apart: a console command is an interface, like a controller, and it delegates to the same handlers a controller calls.
+"Command" means one thing in a Voltis app: a console command, in `Interface/Commands/`, extending the shared `ConsoleCommand`. An intent to change state is an **action**, in `Application/Actions/<Name>/`, carried out by its handler. Keeping the words apart keeps the layers apart: a console command is an interface, like a controller, and it delegates to the same handlers a controller calls. A **job**, in `Application/Jobs/`, is neither: it is application work the queue runs later, not a way in.
 
 ```
 Interface/Commands/ImportOrdersCommand.ts   ← reads a file from the command line
@@ -409,7 +410,7 @@ The `create:*` commands write a file into its layer:
 
 `create:repository --aggregate` prints the steps that follow: creating the root and declaring the contract in `Application/Contracts/` while their files are missing, the mapping, binding the contract in the service provider, and injecting it. The options, output and refusals of every generator are on [Generators](../console/generators.md).
 
-Generators for the other files — actions and queries with their handlers, contracts, read models, DTOs, domain files, events, listeners, subscribers, publishers and application services — and a `create:module` that writes a module's folders are *Not yet implemented*.
+Generators for the other files — actions and queries with their handlers, contracts, read models, DTOs, domain files, events, listeners, subscribers, publishers, jobs and application services — and a `create:module` that writes a module's folders are *Not yet implemented*.
 
 ---
 
@@ -430,6 +431,7 @@ Generators for the other files — actions and queries with their handlers, cont
 - [The domain model](../core-concepts/domain-model.md) — the classes the Domain layer is written with.
 - [The application layer](../core-concepts/application-layer.md) — handlers, application services and the commit methods.
 - [Events](../events/index.md) — application and domain events, listeners, and how modules react to each other.
+- [Jobs and Queues](../queue/index.md) — the jobs in a module's `Application/Jobs/`, how they are queued and run, and its `schedule()` hook.
 - [ORM](../database/orm/index.md) — the two tiers, table repositories and aggregate repositories, and the unit of work behind them.
 - [Service providers](../core-concepts/service-providers.md) — the class a module's contracts are bound in.
 - [Generators](../console/generators.md) — every `create:*` command, with its options, output and refusals.

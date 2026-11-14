@@ -1,11 +1,14 @@
 import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
 import { config } from 'voltis/config';
 import { db } from 'voltis/database';
+import { Duration } from 'voltis/datetime';
 import type { IanaTimeZone } from 'voltis/datetime';
+import { v } from 'voltis/validation';
 
 import { CreateEventAction } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventAction';
 import { CreateEventHandler } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventHandler';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
+import { SyncCalendarJob } from '@modules/Calendar/Application/Jobs/SyncCalendarJob';
 import { calendarEventsCreateStatement } from '@modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable';
 import { CalendarControllerExceptionHandler } from '@modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler';
 import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
@@ -43,6 +46,34 @@ export class CalendarControllerDefinition extends Controller
             data: CalendarEventResource.collection(events),
             maxEventsPerPage: maxEventsPerPage,
         });
+    }
+
+    /**
+     * Queues a sync of the `provider` route parameter's calendar, to run a
+     * minute from now. Under the sync driver, the default, the job runs at
+     * once, inside this request, and the queue logs a warning that the delay
+     * was not honoured; under the database driver a queue worker runs it
+     * once the minute is up, and the response is a 202 whatever the job
+     * does later. Under the sync driver the job's outcome reaches this
+     * request: a sync that ran is recorded at `GET /activity` by the
+     * Activity module's queued listener, a provider the app does not
+     * support is dropped by the job kernel's handler (still a 202), and a
+     * provider that cannot be reached fails the job on its one attempt,
+     * which the controller's exception handler answers with a 503.
+     */
+    public async queueSync(context: Context): Promise<HttpResponse>
+    {
+        // The provider's name, validated like any input: a 422 for a name
+        // too long to be one, so nothing unbounded reaches the queue.
+        const provider = await context.request.paramAs('provider', v.string().required().max(64));
+
+        await this.queue(SyncCalendarJob, { provider: provider }, { delay: Duration.ofMinutes(1) });
+
+        return context.response.json({
+            queued: 'SyncCalendarJob',
+            provider: provider,
+            connection: config.getOrFail<string>('queue.default'),
+        }, HttpStatus.ACCEPTED);
     }
 
     public async show(context: Context): Promise<HttpResponse>

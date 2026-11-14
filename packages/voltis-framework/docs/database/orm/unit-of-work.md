@@ -2,7 +2,7 @@
 
 The unit of work is the ORM's engine: one record per request scope of the objects your code has loaded, the writes it has staged and the callbacks waiting for those writes to stand. Repositories hand objects out and record what to do with them — `this.posts.stage(post)` — and one call writes it all: `await this.commit()`. Nothing reaches the database in between, so a use case can read, apply its rules and change several objects, then write the result as one planned unit, with every refusal the plan can make raised before any SQL is sent.
 
-Both tiers stand on it: a [table repository](./table-repositories.md) stages rows, an [aggregate repository](./aggregate-repositories.md) stages roots with their parts, and one commit writes both. It is not a container service and has no class to inject: application code reaches it through the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — protected on `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener` and `Subscriber` ([The application layer](../../core-concepts/application-layer.md)). It writes through the [query builder](../query-builder/index.md); its reads join [transactions](../transactions.md) like any other `db()` work, and a `commit()` inside a read-write transaction writes into it as a flush.
+Both tiers stand on it: a [table repository](./table-repositories.md) stages rows, an [aggregate repository](./aggregate-repositories.md) stages roots with their parts, and one commit writes both. It is not a container service and has no class to inject: application code reaches it through the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — protected on `Service`, `Handler`, `Controller`, `Middleware`, `Command`, `Listener`, `Subscriber` and `Job` ([The application layer](../../core-concepts/application-layer.md)). It writes through the [query builder](../query-builder/index.md); its reads join [transactions](../transactions.md) like any other `db()` work, and a `commit()` inside a read-write transaction writes into it as a flush.
 
 ```typescript
 // Illustrative — PostController's update action, from Table repositories
@@ -421,6 +421,8 @@ They follow the same rules as the callbacks. Outside any transaction they run be
 
 The behaviour itself is on [Events — Domain events](../../events/domain-events.md) and [Events after a commit](../../events/events-after-a-commit.md).
 
+A job queued with `queue()` does not wait for a `commit()`: it stands or falls with the transaction around the call, and outside any transaction it is queued at the call ([Queueing](../../queue/queueing.md)).
+
 ---
 
 ## `discard()` and `clear()`
@@ -468,7 +470,7 @@ setTimeout(() =>
 ```
 
 ```
-stage() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request or console command that started it, and that scope's unit of work is gone. Await the work before the handler or command returns.
+stage() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request, console command or job that started it, and that scope's unit of work is gone. Await the work before the handler, command or job returns.
 ```
 
 A late upsert is refused before it writes anything, and one whose scope ends while its statement runs is refused once its row is back, by when its write stands. So is a `commit()` nothing awaited whose scope ends while it runs: refused before any SQL when it has sent nothing, and once its statements are back otherwise, by when its writes stand — or, inside a transaction, stand or fall with it. Nothing is applied to the request's objects, its callbacks and events are dropped, and a warning counts what it sent and dropped; a commit whose connection was lost, or whose lone statement's answer did not match, keeps its own error. A `transactional()` call nothing awaited is refused too, with a warning: when its work would start in the ended scope, or returns into it, its transaction rolls back (a nested call's savepoint), and neither its `afterCommit` option nor its `events` runs; when the scope ends while its COMMIT is in flight, its writes stand, and the callbacks and events the unit of work queued in the transaction are dropped. The same drop applies to any transaction committed after the request it settles in has ended, one opened with `db().transaction()` included, whose own hooks still run. `make()` still hands back a row after the scope has ended — a plain one no request owns — while staging it is refused (`scope-ended`), and an object the ended request handed out refuses every read of its data with `RequestOwnedObjectError` (`request-ended`). Await the work before the handler or command returns.
@@ -582,5 +584,6 @@ The object refuses outside its request on its own as well — every read of its 
 - [Transactions](../transactions.md) — the transactions a flush writes into: savepoints, one scope at a time, hooks and the lost COMMIT.
 - [Monitoring](../monitoring.md) — the request-end report, the transaction-end warnings and the lost-commit warning, with their context fields.
 - [Events](../../events/index.md) — what a commit releases and delivers, and to whom.
+- [Queueing](../../queue/queueing.md) — a job queued inside a transaction, which stands or falls with it.
 - [Working at scale](./working-at-scale.md) — how much a request holds, `chunk()` and `clear()` for long walks, the tracking warning, and what a commit costs.
 - [Errors — Unit-of-work and repository errors](../errors.md#unit-of-work-and-repository-errors) — the reference entry for every refusal on this page, with its code and fields.

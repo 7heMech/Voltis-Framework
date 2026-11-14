@@ -230,7 +230,7 @@ A connection-class failure (socket death, a terminated backend) aborts beyond ev
 
 ## Hooks — `afterCommit` and `afterRollback`
 
-Side effects that must only happen once the transaction is real — emails, job dispatch, cache invalidation, event publishing — belong in hooks:
+Side effects that must only happen once the transaction is real — emails, cache invalidation, event publishing — belong in hooks. A job needs none: queued inside a transaction, it already stands or falls with it ([Queueing](../queue/queueing.md)).
 
 ```typescript
 // Illustrative — assumes an order id in hand, and a mailer and metrics of your own
@@ -350,14 +350,14 @@ Reach for this **only when the callback shape genuinely cannot express the flow*
 
 The callback API cannot leak — settlement is built in. An abandoned manual handle is the real hazard: it holds a pooled connection in an open transaction, with its locks, indefinitely. The nets, layered:
 
-- **Inside a request or a console command run**, every open manual handle is registered with the request. If the request settles with the handle still open, the framework **rolls it back, returns the connection to the pool, and logs a warning** naming the connection and how long the handle was open — a leak is a bug being reported, not a convenience being provided. This covers buffered HTTP responses (settlement at handler return), streamed responses (settlement when the stream ends), and console commands (settlement when the command's run ends). Work run through `container.runInScope()` has the same net, which sweeps its open handles when the work returns or throws.
+- **Inside a request, a console command run or an attempt at a job**, every open manual handle is registered with the request. If the request settles with the handle still open, the framework **rolls it back, returns the connection to the pool, and logs a warning** naming the connection and how long the handle was open — a leak is a bug being reported, not a convenience being provided. This covers buffered HTTP responses (settlement at handler return), streamed responses (settlement when the stream ends), and console commands (settlement when the command's run ends). Work run through `container.runInScope()` has the same net, which sweeps its open handles when the work returns or throws.
 - **Outside any request scope** — `serve`'s own bootstrap, boot hooks, a command that declares `runsInRequestScope = false` (even one called in-process from a request), out-of-band work without a frame — there is no settlement moment to hook. The deep net is the server's own: set `database.transactions.idleInTransactionTimeoutMs` and Postgres terminates a session idle inside a transaction that long; the framework classifies the termination as connection loss and the pool heals. It ships off (`null`) — terminating sessions is an operator's decision, never sprung on workloads with legitimately long transactions.
 
 ---
 
 ## Transactions and the request lifecycle
 
-- **HTTP handlers, and console commands that run in a request scope**: transactions work identically on both channels — same ambient scoping, same sticky integration, same leak net at their respective settlement moments. A command declaring `runsInRequestScope = false` is frameless work, below.
+- **HTTP handlers, jobs, and console commands that run in a request scope**: transactions work identically on every channel — same ambient scoping, same sticky integration, same leak net at their respective settlement moments. A command declaring `runsInRequestScope = false` is frameless work, below.
 - **Streamed responses**: a handler that returns a streamed response has already returned — its transaction settled before the producer's lazy start runs. A streaming producer that wants a transaction **opens its own inside the producer**; ambient scoping is graph-local, so that works exactly like anywhere else.
 - **Frameless work** (the `serve` command's own code, boot hooks): transactions work — ambient scoping needs no request frame. Sticky and the leak net are request-scoped conveniences and quietly do nothing there. The unit of work needs a request scope: frameless, staging is refused with [`UnitOfWorkUnavailableError`](./errors.md#unitofworkunavailableerror) (`no-scope`), and `commit()` returns without writing anything. See [The unit of work](./orm/unit-of-work.md).
 - **Shutdown**: an in-flight transaction holds an in-use pooled connection, so the graceful drain gives it the configured grace window; past that, the force-close ends it as a connection loss and the server rolls back — atomicity is the mechanism's own guarantee. After database shutdown, `transaction()` fails at the door exactly as queries do.
@@ -392,3 +392,4 @@ The app-wide defaults live in [`config/database.ts`](./configuration.md): `datab
 - [The unit of work](./orm/unit-of-work.md) — how a `commit()` writes into a transaction as a flush, what a transaction does with work staged inside it, and the commit's own transaction shapes.
 - [The application layer](../core-concepts/application-layer.md) — `transactional()` and the other commit methods on the bases that run application work.
 - [Events after a commit](../events/events-after-a-commit.md) — events delivered as hooks of a transaction's COMMIT.
+- [Queueing](../queue/queueing.md) — a job queued inside a transaction: when it joins the transaction, when it waits for the COMMIT, and the refusals.

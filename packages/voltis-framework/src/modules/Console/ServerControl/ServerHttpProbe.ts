@@ -1,3 +1,5 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+
 export type ServerProbeResult =
     | { readonly outcome: "responded"; readonly statusCode: number; readonly latencyMs: number }
     | { readonly outcome: "unreachable"; readonly reason: string };
@@ -44,7 +46,7 @@ export class ServerHttpProbe
         {
             return {
                 outcome: "unreachable",
-                reason: probeError instanceof Error ? probeError.message : String(probeError),
+                reason: ThrownValueDescriber.messageOf(probeError),
             };
         }
     }

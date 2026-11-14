@@ -1,5 +1,6 @@
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { LaunchReport } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
+import { LaunchFailureRenderer } from "@voltis/modules/Console/ServerControl/LaunchFailureRenderer";
 import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 
@@ -19,10 +20,12 @@ export class LaunchReportRenderer
     public static readonly displayName: string = "LaunchReportRenderer";
 
     private readonly io: ConsoleIo;
+    private readonly failureRenderer: LaunchFailureRenderer;
 
     public constructor(io: ConsoleIo)
     {
         this.io = io;
+        this.failureRenderer = new LaunchFailureRenderer(io);
     }
 
     public render(report: LaunchReport, renderContext: LaunchRenderContext): number
@@ -54,7 +57,7 @@ export class LaunchReportRenderer
             this.io.comment(`Log: ${this.io.sanitise(logFilePath)}`);
         }
 
-        this.io.comment(`Console capture: ${report.capturePath}`);
+        this.io.comment(`Console capture: ${this.io.sanitise(report.capturePath)}`);
         this.io.newline();
         this.io.commandHint(["bun voltis server:status", "bun voltis server:stop"], { lead: "Manage it with" });
 
@@ -94,17 +97,7 @@ export class LaunchReportRenderer
         renderContext: LaunchRenderContext
     ): number
     {
-        if (renderContext.distRequested === true)
-        {
-            this.io.error(`The compiled bundle was not found at '${this.io.sanitise(report.attemptedPath)}'.`);
-            this.io.commandHint("bun voltis build", { lead: "Build it first with" });
-
-            return ExitCode.Failure;
-        }
-
-        this.io.error(`Entry file not found at '${this.io.sanitise(report.attemptedPath)}'.`);
-
-        return ExitCode.Failure;
+        return this.failureRenderer.renderEntryMissing(report.attemptedPath, renderContext.distRequested);
     }
 
     private renderBootFailed(report: Extract<LaunchReport, { outcome: "boot-failed" }>): number
@@ -114,7 +107,7 @@ export class LaunchReportRenderer
                 ? `The server exited during boot (exit code ${report.exitCode}) — nothing is left running.`
                 : "The server exited during boot — nothing is left running."
         );
-        this.renderCaptureTail(report.captureTail, report.capturePath);
+        this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
 
         return ExitCode.Failure;
     }
@@ -136,26 +129,8 @@ export class LaunchReportRenderer
             );
         }
 
-        this.renderCaptureTail(report.captureTail, report.capturePath);
+        this.failureRenderer.renderCaptureTail(report.captureTail, report.capturePath);
 
         return ExitCode.Failure;
-    }
-
-    private renderCaptureTail(captureTail: string, capturePath: string): void
-    {
-        if (captureTail !== "")
-        {
-            this.io.error("Child output:");
-
-            // Sanitised per line: `sanitise` strips control characters
-            // (including newlines), so a whole-tail pass would flatten
-            // the child's banner into one unreadable line.
-            for (const captureLine of captureTail.split("\n"))
-            {
-                this.io.error(this.io.sanitise(captureLine));
-            }
-        }
-
-        this.io.comment(`Full output: ${capturePath}`);
     }
 }

@@ -16,6 +16,7 @@ import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMi
 import { Router } from "@voltis/modules/Http/main";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
+import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
@@ -544,6 +545,21 @@ describe("Application boot (config, feature)", () => {
             expect(error).toBeInstanceOf(PaginationConfigMissingError);
             expect((error as PaginationConfigMissingError).missingKey).toBe("pagination.cursor");
             expect((error as Error).message).toContain("config/pagination.ts");
+        });
+
+        test("missing config/queue.ts → QueueConfigMissingError naming the absent queue.default key (no silent sync driver running every job inside its request)", async () => {
+            // QueueFrameworkModule.register() loops its required keys and
+            // throws on the first absent one, queue.default. Without the
+            // file, a stand-in default would quietly run every queued job
+            // inside the request that queued it, so a missing FILE is a
+            // deployment error. Booting a real Application proves the module
+            // is wired into FrameworkModules.ts, which the module tier, calling
+            // register() directly, cannot.
+            const error = await captureBootErrorWithoutConfigFile("queue.ts");
+
+            expect(error).toBeInstanceOf(QueueConfigMissingError);
+            expect((error as QueueConfigMissingError).missingKey).toBe("queue.default");
+            expect((error as Error).message).toContain("config/queue.ts");
         });
 
         test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {

@@ -357,7 +357,7 @@ placed.occurredAt.toIso({ precision: 'milliseconds' });   // → '2026-10-27T09:
 placed.occurredAt.toIso();                                 // throws ConfigNotBootstrappedError
 ```
 
-A released event carries the id of the aggregate that recorded it, read with `getAggregateId()`; before its commit releases it, the call throws [`DomainEventNotReleasedError`](#domaineventnotreleasederror). A stable event name, which queued listeners need, is *Not yet implemented*.
+A released event carries the id of the aggregate that recorded it, read with `getAggregateId()`; before its commit releases it, the call throws [`DomainEventNotReleasedError`](#domaineventnotreleasederror). A domain event is never queued: a queued listener hears an application event, which the module [publishes](../events/publishing.md) it as.
 
 This page covers the class. When a commit releases an event, what withholds it, who may listen and how a module publishes one to others are on [Events — Domain events](../events/domain-events.md) and [Publishing](../events/publishing.md).
 

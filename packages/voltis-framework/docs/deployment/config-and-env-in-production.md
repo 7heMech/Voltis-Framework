@@ -27,6 +27,7 @@ Here is what your production server needs:
     http.ts
     logging.ts
     pagination.ts
+    queue.ts
     validation.ts
   env.schema.ts           ← required
   .env                    ← required (or set the vars via your environment)
@@ -118,6 +119,7 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 | `config/http.ts` | `HttpConfigMissingError` |
 | `config/logging.ts` | `LoggingConfigMissingError` |
 | `config/pagination.ts` | `PaginationConfigMissingError` |
+| `config/queue.ts` | `QueueConfigMissingError` |
 | `config/validation.ts` | `ValidationConfigMissingError` |
 
 This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
@@ -128,6 +130,7 @@ The same posture applies at the **value** level where a key is load-bearing:
 - A `config/app.ts` whose `app.url` is absent, or is a non-empty value that is not a valid absolute `http(s)` URL, fails the boot with `InvalidApplicationUrlError` — so a typo'd base is caught at boot, not on the first redirect or signed-URL request. Set `app.url` to your public URL, or to `""` to explicitly opt out of absolute URL generation (an app that never builds absolute links); building an absolute URL while opted out then fails loud at the call. See [URL generation](../core-concepts/url-generation.md).
 - A `config/http.ts` whose optional `securityHeaders` block carries a malformed value — a misspelled enum token, a non-safe-integer HSTS `maxAgeSeconds`, or a policy string with header-unsafe characters — fails the boot with `InvalidSecurityHeadersConfigError`; the server never starts silently unhardened. See [Security response headers](../core-concepts/http/security-headers.md).
 - A `config/pagination.ts` that is present but whose `cursor` names no cursor protection, whose `defaultSize`, `maxSize` or `maxLinkWindow` is not a positive whole number, or whose `defaultSize` exceeds `maxSize` fails the boot with `PaginationConfigInvalidError` — every paged request is sized, and every page-link window bounded, by values you chose, never by a stand-in.
+- A `config/queue.ts` that is present but wrong — an unknown driver, a `default` naming no connection, a table name that is not a plain identifier, a duration with months or years in it or outside its domain, or a default connection on the `database` driver naming a connection `config/database.ts` does not declare — fails the boot with `QueueConfigInvalidError`, naming the exact key.
 - A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, a `logging` / `transactions` / `annotations` / `streaming` block carrying a value outside its domain, an `orm` block whose `trackedObjectWarningThreshold` is neither a positive whole number nor `null` or whose `warnUnstagedChangesInProduction` is not a boolean, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
 
 ### Clear sign something is wrong
@@ -165,6 +168,11 @@ Before going live, confirm the following:
 - [ ] **`HTTP_SSE_HEARTBEAT_MS` sits below your proxy's read timeout** (15 000 ms default, comfortably under Nginx's 60-second `proxy_read_timeout`) if the app serves event streams — heartbeats are what keep quiet streams alive through the proxy and what detect dead connections. See [Server-sent events — Heartbeats](../core-concepts/http/server-sent-events.md#heartbeats).
 - [ ] **Your orchestrator's termination grace period exceeds `APP_SHUTDOWN_TIMEOUT_MS`** (30 000 ms default) — under Kubernetes, `terminationGracePeriodSeconds` must sit comfortably above the framework's shutdown ceiling, or the orchestrator's `SIGKILL` lands before the framework can finish draining, log its diagnosis, and exit on its own. Tune the drain window itself with `APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS` (10 000 ms default). See [Graceful shutdown — Configuration](../system/shutdown.md#configuration).
 - [ ] **`storage/framework/` and `storage/logs/` are writable by the server process** — every `app.run()` records the running instance (`storage/framework/server.pid` + `server.status.json`, removed on graceful shutdown) and the log transports write under `storage/logs/`; a read-only `storage/` fails the start loudly rather than running unrecorded. Bake images with `storage/` empty (build artefacts under `storage/framework/cache/` stay on the build machine) and never copy another environment's `server.pid` into an image — a stale lock is self-healing but a needless warning. See [Detached server management — The instance files](../console/detached-server.md#the-instance-files).
+- [ ] **If the app queues jobs, the queue's tables are installed** on the database each `database` queue connection uses, with `bun voltis queue:install-tables` (`--print` shows the SQL instead). A worker and the queue's commands check the tables first, and refuse to run naming a missing or mismatched one. See [Connections and drivers](../queue/connections-and-drivers.md).
+- [ ] **`QUEUE_CONNECTION` names the connection the workers serve** (`database` in the shipped `config/queue.ts`). It defaults to `sync`, under which every job runs inside the request or command that queues it, and in production a connection on the `sync` driver logs a warning at its first job in each process. See [Running in production](../queue/production.md).
+- [ ] **A queue worker's termination grace period covers its drain and its shutdown** — it must exceed `worker.drainTimeout` (30 seconds in the shipped `config/queue.ts`) plus `APP_SHUTDOWN_TIMEOUT_MS`, and allow for the longest `failed()` hook, or the orchestrator's `SIGKILL` lands while a job is still finishing. See [Running in production](../queue/production.md).
+- [ ] **Worker containers restart on every exit** — under Docker, `restart: always`, never `on-failure`: a worker that recycles exits with code 0. See [Running in production](../queue/production.md).
+- [ ] **Database connections add up across processes** — the server, each queue worker and each command run opens a pool for each side of each database entry it uses, up to that side's `pool.max`, and each worker's lease thread holds one more connection on the queue's database server. Keep the sum under each server's `max_connections`. See [Running in production](../queue/production.md).
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly. On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle detached with a managed lifecycle — see [Detached server management](../console/detached-server.md).
 
 ---
@@ -220,3 +228,5 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Pagination — Configuration](../pagination/configuration.md) — the required `config/pagination.ts` keys, their boot validation, and the cursor-protection note behind the checklist's `APP_KEY` item.
 - [Query builder](../database/query-builder/index.md) — the pages behind the checklist's `pagination.cursor`, encrypted-column and `streaming.idleTimeoutMs` items.
 - [ORM — Working at scale](../database/orm/working-at-scale.md) — the tracking warning behind the checklist's `orm.trackedObjectWarningThreshold` item, and how a long read holds fewer objects.
+- [Running in production](../queue/production.md) — the sums, grace periods and restart policies behind the checklist's queue items.
+- [Connections and drivers](../queue/connections-and-drivers.md) — `config/queue.ts`, `QUEUE_CONNECTION`, and `queue:install-tables` with the SQL it runs.

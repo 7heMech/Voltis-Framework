@@ -1,10 +1,11 @@
-import { appendFileSync, createWriteStream, mkdirSync } from "node:fs";
+import { appendFileSync, closeSync, createWriteStream, fstatSync, mkdirSync, openSync } from "node:fs";
 import type { WriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
+import type { FileIdentity } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
 export type FileTransportOptions = AbstractTransportOptions & {
@@ -25,8 +26,9 @@ export type FileTransportOptions = AbstractTransportOptions & {
  * always adds to the end of the file and never overwrites existing content.
  *
  * The sync path (used for `fatal()` and startup logs) uses `appendFileSync`
- * which also uses `O_APPEND` at the OS level. Both paths are safe to coexist
- * because `O_APPEND` writes are atomic at the filesystem layer.
+ * on a descriptor opened with `flags: 'a'`, so it also uses `O_APPEND` at the
+ * OS level. Both paths are safe to coexist because `O_APPEND` writes are
+ * atomic at the filesystem layer.
  *
  * Parent directories are created lazily on first write — userland does not
  * need to pre-create `storage/logs/`.
@@ -116,10 +118,30 @@ export class FileTransport extends AbstractTransport
         });
     }
 
-    public appendLineSync(formattedLine: string): void
+    /**
+     * Appends a pre-formatted line at once, through a descriptor opened for
+     * appending, and returns which file it went to, read from that
+     * descriptor, so {@link RotatingFileTransport} knows the file at the path
+     * is one its own lines go to, as the stream tells it on the async path.
+     */
+    public appendLineSync(formattedLine: string): FileIdentity
     {
         this.ensureDirectoryExistsSync();
-        appendFileSync(this.absolutePath, `${formattedLine}\n`, { encoding: "utf8" });
+
+        const descriptor = openSync(this.absolutePath, "a");
+
+        try
+        {
+            const writtenFile = fstatSync(descriptor, { bigint: true });
+
+            appendFileSync(descriptor, `${formattedLine}\n`, { encoding: "utf8" });
+
+            return { device: writtenFile.dev, inode: writtenFile.ino };
+        }
+        finally
+        {
+            closeSync(descriptor);
+        }
     }
 
     /**
@@ -133,34 +155,68 @@ export class FileTransport extends AbstractTransport
     }
 
     /**
-     * Synchronously destroy the write stream so {@link RotatingFileTransport}
-     * can safely rename the underlying file from the sync rotation path.
+     * Releases the write stream from {@link RotatingFileTransport}'s sync
+     * rotation path, at once, without discarding what it has buffered.
      *
-     * `.destroy()` is used rather than `.end()` because `.end()` is
-     * asynchronous — it drains the internal buffer and calls back on the next
-     * tick. In the sync/fatal path we need the handle released immediately so
-     * the rename completes before any subsequent async drain writes try to open
-     * a new stream against the same path.
-     *
-     * Any writes already in-flight on the stream before this call are headed
-     * for the old (pre-rename) file, which is correct — they belong to the
-     * archive. Writes that arrive after will open a fresh stream against the
-     * new live path.
+     * The reference is dropped now, so every later write opens a fresh
+     * stream against the live path, while `.end()` goes on flushing the
+     * lines already written to the stream. Where they land depends on
+     * whether the stream has opened its file yet: once it has, they go to
+     * that file, the one about to become the archive, which follows them
+     * through the rename; before it has (it opens the path when the event
+     * loop next turns), they go to the new live file at the path. Either
+     * way no line is lost. `.destroy()` would discard those lines, and fail
+     * the writes still pending on the stream, which then crashes the
+     * process.
      */
     public closeWriterForRotationSync(): void
     {
-        if (this.writeStream === null)
+        const closingStream = this.writeStream;
+
+        if (closingStream === null)
         {
             return;
         }
 
-        this.writeStream.destroy();
         this.writeStream = null;
+        closingStream.once("error", (streamError: unknown) => {
+            // The logger cannot log its own transport's failure.
+            console.error(
+                "[Voltis][Logging] A log file's stream failed while flushing its last lines before a rotation.",
+                streamError
+            );
+        });
+        closingStream.end();
     }
 
     public get path(): string
     {
         return this.absolutePath;
+    }
+
+    /**
+     * Which file the open write stream writes to, read from its descriptor,
+     * so {@link RotatingFileTransport} can tell when another process has
+     * renamed it away. `null` when no stream is open, or the stream has not
+     * yet reported the descriptor it opened, which it does when the event
+     * loop next turns: its open may already have happened, on the file at
+     * the path when the stream was created, so `null` never says which file
+     * that is.
+     */
+    public openStreamIdentity(): FileIdentity | null
+    {
+        // The descriptor is on every opened stream, though the stream's type
+        // does not declare it.
+        const descriptor: unknown = (this.writeStream as { readonly fd?: unknown } | null)?.fd;
+
+        if (typeof descriptor !== "number")
+        {
+            return null;
+        }
+
+        const descriptorStats = fstatSync(descriptor, { bigint: true });
+
+        return { device: descriptorStats.dev, inode: descriptorStats.ino };
     }
 
     private openWriteStream(): WriteStream

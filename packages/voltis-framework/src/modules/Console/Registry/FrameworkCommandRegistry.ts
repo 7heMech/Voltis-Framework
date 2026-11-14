@@ -3,12 +3,22 @@ import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
 import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
 import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
+import { QueueFailedCommand } from "@voltis/modules/Console/Commands/QueueFailedCommand";
+import { QueueInstallTablesCommand } from "@voltis/modules/Console/Commands/QueueInstallTablesCommand";
+import { QueueRestartCommand } from "@voltis/modules/Console/Commands/QueueRestartCommand";
+import { QueueRetryCommand } from "@voltis/modules/Console/Commands/QueueRetryCommand";
+import { QueueStartCommand } from "@voltis/modules/Console/Commands/QueueStartCommand";
+import { QueueStatsCommand } from "@voltis/modules/Console/Commands/QueueStatsCommand";
+import { QueueStatusCommand } from "@voltis/modules/Console/Commands/QueueStatusCommand";
+import { QueueStopCommand } from "@voltis/modules/Console/Commands/QueueStopCommand";
+import { QueueWorkCommand } from "@voltis/modules/Console/Commands/QueueWorkCommand";
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { ServerRestartCommand } from "@voltis/modules/Console/Commands/ServerRestartCommand";
 import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStartCommand";
 import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStatusCommand";
 import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
 import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
+import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
 import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
@@ -94,6 +104,56 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Application,
                 commandClass: ServeCommand,
                 create: () => new ServeCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueInstallTablesCommand,
+                create: () => new QueueInstallTablesCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueWorkCommand,
+                create: () => new QueueWorkCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueFailedCommand,
+                create: () => new QueueFailedCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueRetryCommand,
+                create: () => new QueueRetryCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: QueueStatsCommand,
+                create: () => new QueueStatsCommand(),
+            },
+            // The supervisor's commands are Bootless for the reasons the
+            // server:* ones are: stop and status must work when the app's
+            // current code would not boot, and the supervisor itself needs
+            // neither the config nor the env, since each worker it starts
+            // boots the app.
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueStartCommand,
+                create: () => new QueueStartCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueStopCommand,
+                create: () => new QueueStopCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueRestartCommand,
+                create: () => new QueueRestartCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: QueueStatusCommand,
+                create: () => new QueueStatusCommand(),
             },
             // The server:* commands are Bootless by necessity, not
             // convenience: stop/status must work even when the app's
@@ -191,6 +251,20 @@ export class FrameworkCommandRegistry
         const entry = this.find(commandName);
 
         return entry !== null && entry.tier === FrameworkCommandTier.Bootless ? entry : null;
+    }
+
+    /**
+     * Whether a command line names a bootless framework command, read as
+     * the console reads it: the global flags taken out first, wherever
+     * they are, then the first word left. `bun voltis` and an entry
+     * file's `runFromCommandLine()` both decide through this, so a
+     * command runs bootless through either or through neither.
+     */
+    public isBootlessInvocation(argumentVector: readonly string[]): boolean
+    {
+        const commandName = new GlobalFlagExtractor().extract(argumentVector).remainingArgv[0];
+
+        return commandName !== undefined && this.findBootless(commandName) !== null;
     }
 
     public listEntries(): readonly FrameworkCommandEntry[]

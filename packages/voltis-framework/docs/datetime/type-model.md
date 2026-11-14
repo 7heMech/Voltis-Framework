@@ -55,6 +55,25 @@ Use `Instant` for any value that's UTC-anchored by definition — database times
 
 The Result-returning variant for parsing is `Instant.tryFromIso(s)`, which returns `Result<Instant, InvalidIsoStringError>` instead of throwing.
 
+### The range an `Instant` holds
+
+An `Instant` lies between `Instant.EARLIEST` (`-271821-04-20T00:00:00Z`) and `Instant.LATEST` (`+275760-09-13T00:00:00Z`), the range of a JavaScript `Date`, so every `Instant` can be written as ISO 8601 and handed to a `Date`. Building one outside it fails loud, wherever it is built:
+
+- `fromEpochMilliseconds()`, `fromEpochSeconds()`, `plus()` and `minus()` throw `RangeError`, naming the range;
+- `tryFromIso()` returns `InvalidIsoStringError`, and `fromIso()` throws it, for a time past either end, its offset included.
+
+```typescript
+import { Duration, Instant } from 'voltis/datetime';
+
+Instant.LATEST.toIso();                            // → '+275760-09-13T00:00:00.000Z'
+Instant.LATEST.plus(Duration.ofMilliseconds(1));   // throws RangeError
+Instant.tryFromIso('300000-01-01T00:00:00Z');      // → Result.error(InvalidIsoStringError)
+```
+
+A year past 9999 is written in ISO 8601's expanded form, with a sign and six digits (`+010000-01-01T00:00:00.000Z`), and either that form or an unsigned year (`10000-01-01T…`) parses.
+
+An `Instant` near an end can still be out of reach in a zone: read in a zone ahead of UTC, `Instant.LATEST`'s wall-clock time there lies past the range, so `atZone()` throws `RangeError` rather than a time it cannot hold. An unknown zone is still `InvalidZoneError`.
+
 ---
 
 ## `LocalDate` — a calendar date with no time, no zone
@@ -86,6 +105,23 @@ today.startOfWeek({ weekStart: Weekday.Monday });
 ```
 
 The wire format is the strict `yyyy-MM-dd` form. Voltis does not accept basic-format dates (`20240509`), ordinal dates (`2024-130`), or week dates (`2024-W21-3`) — exactly one canonical wire shape per type means parsers and serialisers are exact inverses.
+
+### The dates a `LocalDate` holds
+
+A `LocalDate` lies between `LocalDate.MIN` (`-271821-04-20`) and `LocalDate.MAX` (`275760-09-13`), the dates of the earliest and latest `Instant`, so a date's start of day in UTC is always an `Instant`. A year before 1 is written with a minus sign (`-0005-01-01`), and one past 9999 with five or more digits (`10000-01-01`). Past either end:
+
+- `LocalDate.of()` and every arithmetic method (`plusDays()`, `plusMonths()`, `plus()`, `endOfMonth()` and the rest) throw `RangeError`, an arithmetic one naming the step and the date it started from;
+- `LocalDate.tryParse()` returns `InvalidIsoStringError`, and `parse()` throws it.
+
+A `LocalDateTime` is built on a `LocalDate`, so it holds the same dates.
+
+```typescript
+import { LocalDate } from 'voltis/datetime';
+
+LocalDate.MAX.toIso();               // → '275760-09-13'
+LocalDate.MAX.plusDays(1);           // throws RangeError
+LocalDate.tryParse('275760-09-14');  // → Result.error(InvalidIsoStringError)
+```
 
 ---
 

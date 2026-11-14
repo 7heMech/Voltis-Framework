@@ -6,6 +6,7 @@ import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Interna
 import { resetGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
 import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { resetGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
 import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
 import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
@@ -15,8 +16,8 @@ import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal
 
 /**
  * Reset every framework global a real `Application` boot mutates — the
- * config tree, logger, hash / encryption / database managers, the event
- * dispatcher, the unit of work, clock, validation registries, the global
+ * config tree, logger, hash / encryption / database / queue managers, the
+ * event dispatcher, the unit of work, clock, validation registries, the global
  * Application, and compiled-artefact state — returning the process to a clean slate.
  * Safe to call when nothing was set: every reset is a no-op against an
  * empty slot.
@@ -42,6 +43,7 @@ export function resetFrameworkGlobals(): void
     // Also resets the Domain module's entity-ownership seam, which the
     // engine accessor binds with the engine.
     resetGlobalUnitOfWorkEngine();
+    resetGlobalQueueManager();
     resetBoundClock();
     resetGlobalRuleRegistry();
     resetGlobalNamedRuleResolver();

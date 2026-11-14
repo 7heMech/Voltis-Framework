@@ -17,8 +17,10 @@ import { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssemb
 import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { TransactionPlacement } from "@voltis/modules/Database/Transactions/TransactionPlacement";
 import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
@@ -29,6 +31,8 @@ import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execut
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
+import type { StandaloneConnectionTarget } from "@voltis/modules/Database/Types/StandaloneConnectionTarget";
+import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 
 /**
@@ -142,6 +146,56 @@ export class DatabaseManager
     public configuredConnectionNames(): readonly string[]
     {
         return Object.keys(this.databaseConfig.connections);
+    }
+
+    /**
+     * The write side of `connectionName`, resolved for one connection opened
+     * outside the pools with `StandaloneConnection`, as plain data so it can
+     * cross to a worker thread: a queue worker's lease thread renews its job's
+     * lease through one. It resolves without opening a socket.
+     *
+     * The target holds the live password: never log or stringify it.
+     */
+    public standaloneConnectionTargetFor(connectionName: string): StandaloneConnectionTarget
+    {
+        if (this.hasBeenShutDown)
+        {
+            throw new DatabaseClosedError(connectionName);
+        }
+
+        // An own key only, so a name like `constructor` finds nothing.
+        const connections = this.databaseConfig.connections;
+        const entry = Object.hasOwn(connections, connectionName) ? connections[connectionName] : undefined;
+
+        if (entry === undefined)
+        {
+            throw new UnknownConnectionError(connectionName, this.configuredConnectionNames());
+        }
+
+        const poolConfig = ConnectionSideConfigMerger.resolvePoolConfig(entry, ConnectionSide.Write);
+
+        // PostgresDriver is the only driver, so it is the one named; the
+        // pools' own acquire window caps the connect, as theirs does.
+        return {
+            driverName: "postgres",
+            target: this.driver.resolveTarget({
+                connectionName,
+                side: ConnectionSide.Write,
+                configuration: ConnectionSideConfigMerger.mergeForSide(entry, ConnectionSide.Write),
+                fallbackApplicationName: this.fallbackApplicationName,
+                connectTimeoutMs: poolConfig.acquireTimeoutMs,
+            }),
+        };
+    }
+
+    /**
+     * Where work that must stand or fall with the transactions around the
+     * calling code can go right now. `connectionName` is the connection the
+     * work can write through, or `null` when it can join no transaction.
+     */
+    public async transactionPlacementFor(connectionName: string | null): Promise<TransactionPlacementOutcome>
+    {
+        return await TransactionPlacement.resolve(this.container, connectionName);
     }
 
     /**
@@ -401,9 +455,7 @@ export class DatabaseManager
                     {
                         connection: connectionName,
                         side,
-                        error: maintenanceFailure instanceof Error
-                            ? maintenanceFailure.message
-                            : String(maintenanceFailure),
+                        error: ThrownValueDescriber.messageOf(maintenanceFailure),
                     }
                 );
             }

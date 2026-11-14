@@ -65,7 +65,7 @@ describe("IsoParser adversarial inputs — every parser rejects them via Result.
     {
         // U+200B is the most common "invisible character" — pinning
         // that the parser doesn't strip it before validation.
-        const result = Instant.tryFromIso("2024​-06-15T12:00:00Z");
+        const result = Instant.tryFromIso("2024\u200B-06-15T12:00:00Z");
 
         expect(result.isError()).toBe(true);
     });

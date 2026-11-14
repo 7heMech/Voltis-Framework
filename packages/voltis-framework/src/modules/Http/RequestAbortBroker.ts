@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
@@ -247,9 +248,7 @@ export class RequestAbortBroker
                 log().channel("HTTP").error(
                     "A release listener threw during the broker's release fan-out — continuing with the remaining listeners.",
                     {
-                        error: releaseListenerError instanceof Error
-                            ? releaseListenerError.message
-                            : String(releaseListenerError),
+                        error: ThrownValueDescriber.messageOf(releaseListenerError),
                     }
                 );
             }

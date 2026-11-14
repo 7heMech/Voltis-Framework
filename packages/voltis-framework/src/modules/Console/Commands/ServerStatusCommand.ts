@@ -1,14 +1,14 @@
 import { existsSync } from "node:fs";
 
-import { Clock, Instant } from "voltis/datetime";
-
 import { Command } from "@voltis/modules/Console/Command";
 import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
-import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
+import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
+import { InstanceTimeDescriber } from "@voltis/modules/Console/ServerControl/InstanceTimeDescriber";
 import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
 import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
 import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
@@ -30,7 +30,7 @@ import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/Serve
  *
  * The exit codes make it scriptable: 0 = serving, non-zero = not.
  */
-export class ServerStatusCommand extends ServerControlCommand
+export class ServerStatusCommand extends DetachedControlCommand
 {
     public static override readonly displayName: string = "ServerStatusCommand";
 
@@ -89,7 +89,7 @@ export class ServerStatusCommand extends ServerControlCommand
             // like every other value that originated outside the process.
             this.io.newline();
             this.io.comment(`Started: ${this.io.sanitise(snapshot.startedAt)}`);
-            this.io.comment(`Last heartbeat: ${this.describeAge(snapshot.heartbeatAt)}`);
+            this.io.comment(`Last heartbeat: ${InstanceTimeDescriber.describeAge(snapshot.heartbeatAt)}`);
             this.io.comment(`Requests served by then: ${snapshot.requestsServed}`);
 
             for (const logFilePath of snapshot.logFiles)
@@ -118,7 +118,7 @@ export class ServerStatusCommand extends ServerControlCommand
         }
 
         const probeResult = await new ServerHttpProbe().probe(snapshot.url);
-        const heartbeatAgeMs = this.ageMsOf(snapshot.heartbeatAt);
+        const heartbeatAgeMs = InstanceHeartbeat.ageMsOf(snapshot.heartbeatAt);
 
         // Snapshot strings are file contents — sanitised at the echo like
         // every other value that originated outside the process. The
@@ -130,9 +130,9 @@ export class ServerStatusCommand extends ServerControlCommand
             { label: "HTTP", value: probeResult.outcome === "responded"
                 ? `responding (${probeResult.statusCode}, ${probeResult.latencyMs}ms)`
                 : `unreachable — ${this.io.sanitise(probeResult.reason)}` },
-            { label: "Uptime", value: this.describeUptime(snapshot.startedAt) },
+            { label: "Uptime", value: InstanceTimeDescriber.describeUptime(snapshot.startedAt) },
             { label: "Requests", value: `${snapshot.requestsServed} served, ${snapshot.activeRequests} active` },
-            { label: "Heartbeat", value: this.describeAge(snapshot.heartbeatAt) },
+            { label: "Heartbeat", value: InstanceTimeDescriber.describeAge(snapshot.heartbeatAt) },
             { label: "Entry", value: this.io.sanitise(snapshot.entry) },
         ];
 
@@ -169,78 +169,5 @@ export class ServerStatusCommand extends ServerControlCommand
         }
 
         return Command.SUCCESS;
-    }
-
-    private describeUptime(startedAtIso: string): string
-    {
-        const uptimeMs = this.ageMsOf(startedAtIso);
-
-        if (uptimeMs === null)
-        {
-            return "unknown";
-        }
-
-        const totalSeconds = Math.max(0, Math.floor(uptimeMs / 1000));
-        const days = Math.floor(totalSeconds / 86_400);
-        const hours = Math.floor((totalSeconds % 86_400) / 3_600);
-        const minutes = Math.floor((totalSeconds % 3_600) / 60);
-        const seconds = totalSeconds % 60;
-
-        if (days > 0)
-        {
-            return `${days}d ${hours}h ${minutes}m`;
-        }
-
-        if (hours > 0)
-        {
-            return `${hours}h ${minutes}m`;
-        }
-
-        if (minutes > 0)
-        {
-            return `${minutes}m ${seconds}s`;
-        }
-
-        return `${seconds}s`;
-    }
-
-    private describeAge(timestampIso: string): string
-    {
-        const ageMs = this.ageMsOf(timestampIso);
-
-        if (ageMs === null)
-        {
-            return "unknown";
-        }
-
-        const ageSeconds = Math.round(ageMs / 1000);
-
-        // A future timestamp renders honestly rather than clamping to a
-        // reassuring "0s ago", and carries an inline marker because it is
-        // never a normal display — even a small skew means the clock
-        // moved since the write. Sub-second skew still rounds to zero.
-        if (ageSeconds < 0)
-        {
-            return `${Math.abs(ageSeconds)}s in the future (Warning: clock moved)`;
-        }
-
-        return `${ageSeconds}s ago`;
-    }
-
-    /**
-     * Milliseconds elapsed since the snapshot timestamp, or `null` when
-     * it does not parse — snapshot contents are user-writable and never
-     * trusted to be well-formed.
-     */
-    private ageMsOf(timestampIso: string): number | null
-    {
-        const parsedTimestamp = Instant.tryFromIso(timestampIso);
-
-        if (parsedTimestamp.ok === false)
-        {
-            return null;
-        }
-
-        return Clock.now().toEpochMilliseconds() - parsedTimestamp.value.toEpochMilliseconds();
     }
 }

@@ -1,60 +1,84 @@
 import { describe, expect, test } from "bun:test";
-import type { Application } from "@voltis/modules/System/Application";
+
+import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
+import type { Application } from "@voltis/modules/System/Application";
 import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
 
 class StubJobKernel extends JobKernelDefinition
 {
-    // Minimal concrete subclass — exists only to instantiate the abstract.
+    // Declares nothing: leaving every field at its default is a valid configuration.
+}
+
+class AuditJobExceptionHandler extends JobExceptionHandler {}
+
+class AuditedFailure extends Error {}
+
+const AUDIT_MAPPING: JobExceptionHandlerMapping = {
+    exceptions: [AuditedFailure],
+    handler: AuditJobExceptionHandler,
+};
+
+class AuditingJobKernel extends JobKernelDefinition
+{
+    protected override readonly exceptionHandlers = [AUDIT_MAPPING];
+}
+
+/** An application that records what a kernel definition wires into it. */
+function recordingApplication(): { readonly application: Application; readonly wired: JobExceptionHandlerMapping[] }
+{
+    const wired: JobExceptionHandlerMapping[] = [];
+    const application = {
+        jobExceptionHandlers: function(...mappings: JobExceptionHandlerMapping[]): void
+        {
+            wired.push(...mappings);
+        },
+    } as unknown as Application;
+
+    return { application: application, wired: wired };
 }
 
 /**
- * `JobKernelDefinition` is a placeholder until the Job runtime module lands.
- * Tests lock in the placeholder shape so a future implementation does not
- * silently break the bootstrap structure already in use by every userland app.
+ * `JobKernelDefinition` is what every userland `bootstrap/JobKernel.ts`
+ * extends, so its shape is the bootstrap structure apps already depend on:
+ * declaring fields, never reimplementing `register()`.
  */
-describe("JobKernelDefinition (placeholder)", () => {
+describe("JobKernelDefinition", () => {
     describe("inheritance", () => {
         test("a concrete subclass is an instance of JobKernelDefinition", () => {
-            const kernel = new StubJobKernel();
-
-            expect(kernel).toBeInstanceOf(JobKernelDefinition);
+            expect(new StubJobKernel()).toBeInstanceOf(JobKernelDefinition);
         });
 
         test("JobKernelDefinition extends the channel-agnostic KernelDefinition", () => {
-            const kernel = new StubJobKernel();
-
-            expect(kernel).toBeInstanceOf(KernelDefinition);
+            expect(new StubJobKernel()).toBeInstanceOf(KernelDefinition);
         });
     });
 
-    describe("register() — placeholder no-op", () => {
-        test("does not throw when called with a stub Application", () => {
-            const kernel = new StubJobKernel();
-            const fakeApplication = {} as Application;
+    describe("register()", () => {
+        test("a kernel declaring no handlers wires nothing, so an app can leave it empty", () => {
+            const { application, wired } = recordingApplication();
 
-            expect(() => kernel.register(fakeApplication)).not.toThrow();
+            new StubJobKernel().register(application);
+
+            expect(wired).toEqual([]);
         });
 
-        test("repeated register() invocations remain safe (no internal state mutation)", () => {
-            const kernel = new StubJobKernel();
-            const fakeApplication = {} as Application;
+        test("declared exception handlers reach the application, which the job runtime reads them from", () => {
+            const { application, wired } = recordingApplication();
 
-            expect(() => {
-                kernel.register(fakeApplication);
-                kernel.register(fakeApplication);
-                kernel.register(fakeApplication);
-            }).not.toThrow();
+            new AuditingJobKernel().register(application);
+
+            expect(wired).toEqual([AUDIT_MAPPING]);
         });
     });
 
-    describe("boot() — inherited default", () => {
-        test("default boot() resolves cleanly when not overridden", async () => {
+    describe("boot()", () => {
+        test("the inherited default resolves cleanly when not overridden", async () => {
             const kernel = new StubJobKernel();
 
             await kernel.boot();
 
-            // No observable change — placeholder boot() is a no-op.
             expect(kernel).toBeInstanceOf(JobKernelDefinition);
         });
     });

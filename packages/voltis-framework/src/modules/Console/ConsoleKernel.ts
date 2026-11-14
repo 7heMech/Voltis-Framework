@@ -38,6 +38,7 @@ import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/Requ
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { Application } from "@voltis/modules/System/Application";
 
 export type ConsoleKernelOptions = {
@@ -109,6 +110,9 @@ export class ConsoleKernel
      */
     private static readonly dispatchFailureSignature = defineSignature("voltis");
 
+    /** The command the kernel answers itself, before it looks for any other. */
+    private static readonly LIST_COMMAND_NAME: string = "list";
+
     private readonly basePath: string;
     private readonly frameworkCommandRegistry: FrameworkCommandRegistry;
     private readonly consoleConfig: ConsoleConfigShape;
@@ -149,6 +153,10 @@ export class ConsoleKernel
             && options.exceptionHandlers.length > 0
             ? new ConsoleExceptionResolver(this.serviceContainer, options.exceptionHandlers)
             : null;
+
+        // A scanned command named like one of the framework's would never run,
+        // so the kernel refuses to build rather than hide it.
+        this.requireNoScannedCommandTakesAFrameworkName();
     }
 
     public async handle(argumentVector: readonly string[]): Promise<number>
@@ -177,7 +185,7 @@ export class ConsoleKernel
     {
         const requestedCommandName = extraction.remainingArgv[0];
 
-        if (requestedCommandName === undefined || requestedCommandName === "list")
+        if (requestedCommandName === undefined || requestedCommandName === ConsoleKernel.LIST_COMMAND_NAME)
         {
             await this.renderCommandList(io);
 
@@ -400,8 +408,9 @@ export class ConsoleKernel
 
     /**
      * Fails loud at construction when an explicitly-registered command
-     * collides with another explicit registration or a framework name —
-     * "which class runs?" must never depend on lookup order.
+     * collides with another explicit registration or a name the framework
+     * answers itself — "which class runs?" must never depend on lookup
+     * order.
      */
     private indexExplicitCommands(explicitCommands: readonly CommandClass[]): ReadonlyMap<string, CommandClass>
     {
@@ -411,7 +420,7 @@ export class ConsoleKernel
         {
             const commandName = commandClass.signature.commandName;
 
-            if (this.frameworkCommandRegistry.find(commandName) !== null)
+            if (this.isFrameworkCommandName(commandName))
             {
                 throw new DuplicateCommandNameError(commandName, "the Voltis framework", "an explicit kernel registration");
             }
@@ -431,6 +440,41 @@ export class ConsoleKernel
         }
 
         return commandsByName;
+    }
+
+    /**
+     * Fails loud at construction when a command the scan found takes a
+     * name the framework answers itself. The framework's command is
+     * looked up first, so the scanned one would otherwise never run, and
+     * nothing would say so.
+     */
+    private requireNoScannedCommandTakesAFrameworkName(): void
+    {
+        for (const manifestCommand of this.commandManifest.allCommands())
+        {
+            if (this.isFrameworkCommandName(manifestCommand.commandName))
+            {
+                throw new DuplicateCommandNameError(
+                    manifestCommand.commandName,
+                    "the Voltis framework",
+                    `${manifestCommand.className} (${ConsoleKernel.fileOfClassKey(manifestCommand.classKey)})`
+                );
+            }
+        }
+    }
+
+    /** One of the framework's own commands, or `list`, which the kernel answers itself. */
+    private isFrameworkCommandName(commandName: string): boolean
+    {
+        return commandName === ConsoleKernel.LIST_COMMAND_NAME || this.frameworkCommandRegistry.find(commandName) !== null;
+    }
+
+    /** The file a class key (`path#ClassName`) names. */
+    private static fileOfClassKey(classKey: string): string
+    {
+        const separatorIndex = classKey.lastIndexOf("#");
+
+        return separatorIndex === -1 ? classKey : classKey.slice(0, separatorIndex);
     }
 
     private async resolveCommand(commandName: string): Promise<CommandResolution>
@@ -549,7 +593,7 @@ export class ConsoleKernel
     private knownCommandNames(): readonly string[]
     {
         return [
-            "list",
+            ConsoleKernel.LIST_COMMAND_NAME,
             ...this.frameworkCommandRegistry.listCommandNames(),
             ...this.explicitCommandsByName.keys(),
             ...this.commandManifest.commandNames(),
@@ -564,7 +608,7 @@ export class ConsoleKernel
             description: entry.commandClass.description ?? "",
         }));
 
-        entries.push({ name: "list", description: "List all available commands" });
+        entries.push({ name: ConsoleKernel.LIST_COMMAND_NAME, description: "List all available commands" });
 
         for (const explicitCommandClass of this.explicitCommandsByName.values())
         {
@@ -694,9 +738,7 @@ export class ConsoleKernel
             {
                 // A crashing global handler must not replace the original
                 // error — surface the crash, keep escalating the original.
-                const crashSummary = resolverCrashError instanceof Error
-                    ? resolverCrashError.message
-                    : String(resolverCrashError);
+                const crashSummary = ThrownValueDescriber.messageOf(resolverCrashError);
 
                 // The crash gets its own ERROR log entry (mirroring the
                 // HTTP kernel) — without it the failure would be
@@ -704,7 +746,7 @@ export class ConsoleKernel
                 writeConsoleExceptionReport(
                     ExceptionReport.error("Console exception handler crashed — using the framework default.", {
                         error: crashSummary,
-                        stack: resolverCrashError instanceof Error ? resolverCrashError.stack : undefined,
+                        stack: ThrownValueDescriber.stackOf(resolverCrashError),
                     }),
                     context
                 );

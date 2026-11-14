@@ -1,5 +1,6 @@
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 
@@ -46,7 +47,7 @@ export class AfterCommitHookRunner
 
     private static reportFailure(connectionName: string | null, hookPosition: number, hookFailure: unknown): void
     {
-        const error = hookFailure instanceof Error ? hookFailure.message : String(hookFailure);
+        const error = ThrownValueDescriber.messageOf(hookFailure);
 
         if (connectionName === null)
         {

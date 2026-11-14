@@ -2,6 +2,7 @@ import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/Conf
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
 import type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
+import type { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
 import { ServiceProvider } from "@voltis/modules/System/ModuleRegistry/ServiceProvider";
 
 type ServiceProviderDefinition = ServiceProvider | (new () => ServiceProvider);
@@ -35,6 +36,20 @@ export abstract class Module
     public events(events: EventRegistrar): void
     {
         void events;
+    }
+
+    /**
+     * Declares the jobs this module runs on a timetable, through
+     * `schedule`: `schedule.job(PruneOrdersJob).everyFiveMinutes()`. Runs
+     * once at boot, after every module's `events()` and before any
+     * `boot()`, and must not be async: registration closes once every
+     * module's hook has returned, so the schedule never changes while the
+     * application runs. A queue worker runs what is declared here. Default
+     * is a no-op.
+     */
+    public schedule(schedule: Schedule): void
+    {
+        void schedule;
     }
 
     public boot(container: ServiceContainer): void | Promise<void>

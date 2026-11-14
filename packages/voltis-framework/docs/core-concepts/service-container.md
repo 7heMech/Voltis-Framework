@@ -605,7 +605,7 @@ This is registration introspection, not resolution — nothing is constructed. T
 
 Voltis validates the dependency graph below every class binding, and below every event listener and subscriber a module registers, at boot, before accepting any requests. A wiring problem there surfaces at startup, not on the first affected HTTP request; one below a class only a request or a command resolves, and no binding reaches, surfaces at that class's first resolution, as the end of this section describes.
 
-The validator walks every class reachable from a class binding (`container.bind`, `container.transient`, `container.singleton`, `container.requestScoped`), or from a listener or subscriber class a module's `events()` hook registered, and catches:
+The validator walks every class reachable from a class binding (`container.bind`, `container.transient`, `container.singleton`, `container.requestScoped`), from a listener or subscriber class a module's `events()` hook registered, or from a job class a module's `schedule()` hook scheduled, and catches:
 
 - **Missing bindings** — an interface-typed parameter with no concrete binding, or a class-typed parameter whose class cannot be found in the dependency map.
 - **Circular dependencies** — `A -> B -> A`, reported with the full chain path in the error message, each class named by its key: its file and its name (`modules/Billing/Application/Services/InvoiceService.ts#InvoiceService`).

@@ -2,6 +2,7 @@ import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFo
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import type { Context } from "@voltis/modules/Http/Context";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
@@ -65,9 +66,9 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 method,
                 url,
                 statusCode,
-                error: error instanceof Error ? error.message : String(error),
-                stack: error instanceof Error ? error.stack : undefined,
-                cause: error instanceof Error && error.cause !== undefined ? error.cause : undefined,
+                error: ThrownValueDescriber.messageOf(error),
+                stack: ThrownValueDescriber.stackOf(error),
+                cause: ThrownValueDescriber.causeOf(error),
             }
         );
     }
@@ -184,8 +185,8 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             log().channel("HTTP").error(
                 "The default 500 renderer failed — emitting the minimal JSON fallback.",
                 {
-                    error: renderError instanceof Error ? renderError.message : String(renderError),
-                    stack: renderError instanceof Error ? renderError.stack : undefined,
+                    error: ThrownValueDescriber.messageOf(renderError),
+                    stack: ThrownValueDescriber.stackOf(renderError),
                 }
             );
 

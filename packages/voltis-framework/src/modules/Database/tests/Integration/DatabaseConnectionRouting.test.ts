@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+
+// A transaction logs as it settles, so the logger must exist before one runs.
+ensureTestLoggerBootstrapped();
 
 const SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
     default: "primary",
@@ -17,6 +22,22 @@ const SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
             host: "primary.internal",
             database: "app_db",
             username: "app_user",
+            read: { host: "replica.internal" },
+        },
+    },
+};
+
+/** The split entry with read-your-writes switched off. */
+const NON_STICKY_SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
+    default: "primary",
+    bootCheck: "off",
+    connections: {
+        primary: {
+            driver: "postgres",
+            host: "primary.internal",
+            database: "app_db",
+            username: "app_user",
+            sticky: false,
             read: { host: "replica.internal" },
         },
     },
@@ -54,6 +75,16 @@ function buildRoutingHarness(databaseConfig: DatabaseConfigShape): RoutingHarnes
         statementsOn: (side: "read" | "write"): readonly string[] =>
             database.statements({ side: side }).map((statement) => statement.text),
     };
+}
+
+/**
+ * Runs `work` as a job's attempt runs: in a JOB frame with no parent,
+ * over a store of its own. The channel context is an empty object, since
+ * routing reads a frame's channel and store, never its context.
+ */
+async function runInJobAttempt(work: () => Promise<void>): Promise<void>
+{
+    await runInTestRequestScope(work, { channel: RequestScopeChannel.JOB });
 }
 
 type InterleavedOperation = "write" | "read";
@@ -347,6 +378,84 @@ describe("DatabaseConnection routing", () => {
             });
 
             expect(harness.statementsOn("read")).toEqual(["framed read after late consumption"]);
+        });
+    });
+
+    describe("a job's attempt across the assembled stack", () => {
+        test("every read verb in a job's attempt runs on the primary, though the attempt has written nothing", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInJobAttempt(async () =>
+            {
+                await harness.connection.select("select rows in a job");
+                await harness.connection.selectOne("select one row in a job");
+                await harness.connection.scalar("select one value in a job");
+            });
+
+            expect(harness.statementsOn("write")).toEqual([
+                "select rows in a job",
+                "select one row in a job",
+                "select one value in a job",
+            ]);
+            expect(harness.statementsOn("read")).toEqual([]);
+        });
+
+        test("a read through the read pin in a job's attempt still runs on the replica", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInJobAttempt(async () =>
+            {
+                await harness.connection.read.select("pinned read in a job");
+            });
+
+            expect(harness.statementsOn("read")).toEqual(["pinned read in a job"]);
+            expect(harness.statementsOn("write")).toEqual([]);
+        });
+
+        test("a read-only transaction a job's attempt opens begins on the primary, through the callback API and a manual handle alike", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInJobAttempt(async () =>
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    await transaction.select("read inside the callback transaction");
+                }, { readOnly: true });
+
+                const handle = await harness.connection.beginTransaction({ readOnly: true });
+
+                await handle.select("read inside the manual transaction");
+                await handle.commit();
+            });
+
+            const writeSideTexts = harness.statementsOn("write");
+
+            expect(writeSideTexts).toContain("read inside the callback transaction");
+            expect(writeSideTexts).toContain("read inside the manual transaction");
+            expect(harness.statementsOn("read")).toEqual([]);
+        });
+
+        test("with sticky: false a job's reads run on the replica, as everyone's do", async () => {
+            const harness = buildRoutingHarness(NON_STICKY_SPLIT_ENTRY_CONFIG);
+
+            await runInJobAttempt(async () =>
+            {
+                await harness.connection.select("read in a job on a non-sticky entry");
+            });
+
+            expect(harness.statementsOn("read")).toEqual(["read in a job on a non-sticky entry"]);
+            expect(harness.statementsOn("write")).toEqual([]);
+        });
+
+        test("the same read in a request that has written nothing runs on the replica: the job's channel is what moves it", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInTestRequestScope(async () =>
+            {
+                await harness.connection.select("read in a request");
+            });
+
+            expect(harness.statementsOn("read")).toEqual(["read in a request"]);
         });
     });
 });

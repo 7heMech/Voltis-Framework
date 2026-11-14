@@ -10,8 +10,18 @@ import type { TransactionSession } from "@voltis/modules/Database/Transactions/T
  */
 const TRANSACTION_SCOPE_STORAGE_KEY = Symbol.for("voltis.framework.TransactionScope.storage");
 
+/**
+ * What the calling code's async context holds: its sessions, keyed by
+ * connection name, and the settled sessions a transaction of its own has
+ * since taken the place of, which the map no longer shows.
+ */
+type TransactionScopeState = {
+    readonly sessions: ReadonlyMap<string, TransactionSession>;
+    readonly replacedSettledSessions: readonly TransactionSession[];
+};
+
 type TransactionScopeStorageBox = {
-    readonly storage: AsyncLocalStorage<ReadonlyMap<string, TransactionSession>>;
+    readonly storage: AsyncLocalStorage<TransactionScopeState>;
 };
 
 /**
@@ -42,7 +52,10 @@ export abstract class TransactionScope
 {
     public static readonly displayName: string = "TransactionScope";
 
-    private static readonly EMPTY_MAP: ReadonlyMap<string, TransactionSession> = new Map();
+    private static readonly OUTSIDE_EVERY_TRANSACTION: TransactionScopeState = {
+        sessions: new Map(),
+        replacedSettledSessions: [],
+    };
 
     /**
      * Run `callback` with `session` ambient for its connection name.
@@ -51,7 +64,8 @@ export abstract class TransactionScope
      * the order the calling code entered its transactions in: a
      * connection entered again — its earlier transaction settled, as
      * only then is a new one opened on it — moves to the end with its
-     * new session.
+     * new session, and the settled session it replaces is kept aside,
+     * so `settledSessionLeftRunningBy()` still finds it.
      */
     public static runWithSession<ReturnType>(
         connectionName: string,
@@ -59,12 +73,38 @@ export abstract class TransactionScope
         callback: () => ReturnType
     ): ReturnType
     {
-        const extendedMap = new Map(TransactionScope.currentMap());
+        const currentState = TransactionScope.currentState();
+        const replacedSession = currentState.sessions.get(connectionName);
+        const extendedMap = new Map(currentState.sessions);
 
         extendedMap.delete(connectionName);
         extendedMap.set(connectionName, session);
 
-        return TransactionScope.readStorage().run(extendedMap, callback);
+        const replacedSettledSessions = replacedSession !== undefined && replacedSession.isSettled
+            ? [...currentState.replacedSettledSessions, replacedSession]
+            : currentState.replacedSettledSessions;
+
+        return TransactionScope.readStorage().run(
+            { sessions: extendedMap, replacedSettledSessions: replacedSettledSessions },
+            callback
+        );
+    }
+
+    /**
+     * A settled transaction the calling code was left running by — work
+     * a transaction started and did not await, which goes on after that
+     * transaction settles — or `null` for code no settled transaction
+     * left running. Found even when that work has since opened a
+     * transaction of its own, on another connection or on the same one,
+     * whose session takes the settled one's place in the map. Of several,
+     * the innermost one the map holds, else the last one replaced.
+     */
+    public static settledSessionLeftRunningBy(): TransactionSession | null
+    {
+        const currentState = TransactionScope.currentState();
+        const settledInMap = [...currentState.sessions.values()].filter((session) => session.isSettled).at(-1);
+
+        return settledInMap ?? currentState.replacedSettledSessions.at(-1) ?? null;
     }
 
     /**
@@ -124,10 +164,15 @@ export abstract class TransactionScope
 
     public static currentMap(): ReadonlyMap<string, TransactionSession>
     {
-        return TransactionScope.readStorage().getStore() ?? TransactionScope.EMPTY_MAP;
+        return TransactionScope.currentState().sessions;
     }
 
-    private static readStorage(): AsyncLocalStorage<ReadonlyMap<string, TransactionSession>>
+    private static currentState(): TransactionScopeState
+    {
+        return TransactionScope.readStorage().getStore() ?? TransactionScope.OUTSIDE_EVERY_TRANSACTION;
+    }
+
+    private static readStorage(): AsyncLocalStorage<TransactionScopeState>
     {
         const globalRecord = globalThis as Record<PropertyKey, unknown>;
         const existingBox = globalRecord[TRANSACTION_SCOPE_STORAGE_KEY] as TransactionScopeStorageBox | undefined;
@@ -138,7 +183,7 @@ export abstract class TransactionScope
         }
 
         const freshBox: TransactionScopeStorageBox = {
-            storage: new AsyncLocalStorage<ReadonlyMap<string, TransactionSession>>(),
+            storage: new AsyncLocalStorage<TransactionScopeState>(),
         };
 
         globalRecord[TRANSACTION_SCOPE_STORAGE_KEY] = freshBox;

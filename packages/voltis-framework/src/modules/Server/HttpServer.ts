@@ -1,4 +1,5 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
@@ -316,7 +317,7 @@ export class HttpServer
                         {
                             method: request.method,
                             url: request.url,
-                            error: dispatchError instanceof Error ? dispatchError.message : String(dispatchError),
+                            error: ThrownValueDescriber.messageOf(dispatchError),
                         }
                     );
 
@@ -468,9 +469,7 @@ export class HttpServer
                 log().channel("Server").warn(
                     "Bun's graceful stop rejected instead of settling — treating the drain as failed and terminating any in-flight requests.",
                     {
-                        error: gracefulStopFailure.reason instanceof Error
-                            ? gracefulStopFailure.reason.message
-                            : String(gracefulStopFailure.reason),
+                        error: ThrownValueDescriber.messageOf(gracefulStopFailure.reason),
                     }
                 );
             }
@@ -547,7 +546,7 @@ export class HttpServer
         {
             log().channel("Server").warn(
                 "Bun's forced stop rejected while closing the remaining connections.",
-                { error: forceStopError instanceof Error ? forceStopError.message : String(forceStopError) }
+                { error: ThrownValueDescriber.messageOf(forceStopError) }
             );
         });
 

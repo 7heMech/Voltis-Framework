@@ -41,6 +41,9 @@ modules/Accounts/AccountsModule.ts made an event registration the event system r
 | `duplicate-publication` | The same domain event is published as the same application event twice, inline or through a publisher |
 | `async-events-hook` | An `events()` hook returned a promise. Registration closes once every hook has returned, so anything registered after its first `await` would be refused |
 | `no-event-dispatcher` | A registration in a kernel assembled without the Events module, where nothing would deliver an event. An application booted the usual way always has it |
+| `queued-domain-event` | A [queued listener](./events-and-listeners.md#queued-listeners) is registered for a domain event, which is never queued |
+| `no-queued-delivery` | A queued listener in a kernel assembled without the Queue module, where nothing would queue its delivery. An application booted the usual way always has it |
+| `unqueueable-listener` | The queue refused a queued listener: its class could not be found again by a worker, or one of its queue options is outside its domain or names an unknown connection. `cause` holds the queue's own error, whose message ends the detail |
 
 **Resolution:** fix the registration the message names.
 
@@ -64,7 +67,7 @@ modules/Accounts/AccountsModule.ts registered a listener after the registration 
 |---|---|
 | `code` | `"events-dispatcher-wiring"` |
 | Fields | `reason: EventDispatcherWiringReason` |
-| Fires when | One of the dispatcher's framework seams is called a second time: `openRegistration()` (`registration-already-opened`), or `connectUnitOfWork()` (`unit-of-work-already-connected`) |
+| Fires when | One of the dispatcher's framework seams is called a second time: `openRegistration()` (`registration-already-opened`), `connectUnitOfWork()` (`unit-of-work-already-connected`), or `connectQueuedDelivery()` (`queued-delivery-already-connected`) |
 
 ```
 The event dispatcher's registration window was opened twice. The application's kernel opens it once per boot, to run every module's events() hook; listeners are registered there and nowhere else.
@@ -74,7 +77,11 @@ The event dispatcher's registration window was opened twice. The application's k
 The event dispatcher was connected to the unit of work twice. The Database module connects it once per boot, and that connection is the only path that releases domain events.
 ```
 
-**Resolution:** these seams are the framework's own. Application code calls neither.
+```
+The event dispatcher was connected to the queue twice. The Queue module connects it once per boot, and that connection is the only path a queued listener's delivery takes.
+```
+
+**Resolution:** these seams are the framework's own. Application code calls none of them.
 
 ### Boot failures from the container
 
@@ -161,6 +168,42 @@ A chain of nested event dispatches passed 100 levels, which is almost always a c
 ```
 
 **Resolution:** see [The depth limit](./dispatching.md#the-depth-limit).
+
+### `EventPayloadError`
+
+| | |
+|---|---|
+| `code` | `"events-payload-request-owned"` |
+| Fields | `eventName: string`, `fieldPath: string` — where in the event, such as `order` or `lines[2].product`, never a value; a field the path cannot name, such as a symbol key, is written `[<symbol key>]` or `[<key>]`, and the message joins it to the event with no dot (`NoteEvent[<symbol key>]`) |
+| Fires when | An event with listeners holds an object the ORM handed out: a row, an entity built inside a request, or a document or collection read off one. Refused at `dispatch()`, for an event declared on a commit or a transaction before the commit sends any SQL, and for a domain event its aggregate holds as the commit is planned |
+
+```
+OrderBookedEvent.order holds an object the ORM handed out, which belongs to the request that read it, and an event can be read outside that request: by a queued listener, or after the request has ended. Carry the object's id instead, or a plain copy from copyOf().
+```
+
+**Resolution:** carry the id, or a plain copy from `copyOf()` ([Where deliveries run](./where-deliveries-run.md#what-an-event-should-carry)).
+
+### `QueuedDomainEventError`
+
+| | |
+|---|---|
+| `code` | `"events-queued-domain-event"` |
+| Fields | `eventName: string`, `listenerName: string` |
+| Fires when | A domain event reaches a [queued listener](./events-and-listeners.md#queued-listeners) registered for a class it extends, such as `DispatchableEvent`. Refused as the commit that would release the event is planned, before it sends any SQL, so the commit writes nothing; and, for an event released some other way, before any of the event's listeners runs |
+
+```
+OrderPlaced is a domain event, and it reached AuditEverything, a queued listener registered for a class it extends. A domain event stays inside its module and is never queued. Register the queued listener for an application event, and publish the domain event as one.
+```
+
+**Resolution:** register the queued listener for an application event, and [publish](./publishing.md) the domain event as one.
+
+### When a queued listener's event cannot be queued
+
+An event bound for a queued listener is checked by the queue before any of its listeners runs, and refused with the queue's own error, from `voltis/job`: `JobPayloadError` when a field holds what the queue cannot carry, such as a value object, a `Map`, a `Date` or a cycle, and `InvalidJobClassError` when the event's class could not be found again by a worker:
+
+```
+An event queued for a listener cannot carry WelcomeEvent.plan: it is a class instance. Carry plain data, such as a value object's own value, and rebuild the object inside the listener.
+```
 
 ### `RequestScopeEndedError`
 

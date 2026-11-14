@@ -6,8 +6,8 @@
  * `HttpKernel` — prototype-chain dispatch matches every subclass
  * automatically. The HTTP layer translates these into a 500 response
  * by default (they are infrastructure failures, not validation), and
- * the same family is the natural catch-point for non-HTTP channels
- * (jobs, CLI) once those land.
+ * the same family is the natural catch-point for the console and job
+ * channels.
  *
  * `HashingError` extends `Error` directly — not `DomainException` or
  * `AppException`. Every failure surfaced by this module is a library /

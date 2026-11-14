@@ -2,6 +2,7 @@ import { ConfigBootstrapper } from "@voltis/modules/Config/ConfigBootstrapper";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { CorsConfigMissingError } from "@voltis/modules/Http/Cors/CorsConfigMissingError";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
@@ -13,12 +14,14 @@ import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transf
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
 import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
 import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
 import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
 import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
 import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
@@ -30,6 +33,8 @@ import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/Loggin
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
+import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
+import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
@@ -48,6 +53,7 @@ import type { ShutdownCallback, ShutdownReport } from "@voltis/modules/System/Sh
 import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
+import type { TerminationSignalListener } from "@voltis/modules/System/Types/TerminationSignalPress";
 
 const DEFAULT_APPLICATION_NAME = "Voltis Application";
 const DEFAULT_APPLICATION_ENVIRONMENT: ApplicationEnvironment = ApplicationEnvironment.DEVELOPMENT;
@@ -93,6 +99,7 @@ export class Application
     private readonly registeredKernels: KernelDefinition[] = [];
     private readonly registeredConsoleCommands: CommandClass[] = [];
     private readonly registeredConsoleExceptionHandlers: ConsoleExceptionHandlerMapping[] = [];
+    private readonly registeredJobExceptionHandlers: JobExceptionHandlerMapping[] = [];
     private registeredConsoleAliases: Readonly<Record<string, string>> = {};
     private consoleCommandDiscoveryEnabled = true;
 
@@ -104,13 +111,14 @@ export class Application
     // Set by bootForCommand() before boot() runs; applyLoggerConfig()
     // threads it into the LoggerConfigurator so the console log transport
     // is capped for the whole command run. Null (the default, and always
-    // for serve/HTTP boots) leaves the configured levels untouched.
+    // for HTTP boots, `serve` and `queue:work`) leaves the configured
+    // levels untouched.
     private consoleTransportLevelFloor: LogLevel | null = null;
 
-    // Set by bootForCommand() for a detached serve child (`serve
-    // --detached`): applyLoggerConfig() swaps the console transport for a
-    // NullTransport and the phase-1 pre-config logger is silenced, so
-    // structured logs flow only to the file transports.
+    // Set by bootForCommand() for a detached child (`serve --detached`,
+    // `queue:work --detached`): applyLoggerConfig() swaps the console
+    // transport for a NullTransport and the phase-1 pre-config logger is
+    // silenced, so structured logs flow only to the file transports.
     private consoleTransportSuppressed: boolean = false;
 
     // Captured at construction, logged at boot start (see boot()).
@@ -137,10 +145,15 @@ export class Application
     // that same press (see DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS) are
     // measured against this.
     private firstShutdownSignalAtMs: number | null = null;
-    // The SIGTERM/SIGINT listeners run() bound, kept so they can be
-    // detached once the shutdown sequence settles — a multi-boot process
-    // (embedded hosts, test suites) must not accumulate listeners closed
-    // over disposed applications. Empty before run() and after detachment.
+    // When the last press onTerminationSignal() acted on arrived — its
+    // duplicate deliveries are measured against this, so an echo of a
+    // deliberate second press is ignored too.
+    private lastTerminationPressAtMs: number | null = null;
+    // The SIGTERM/SIGINT listeners run() or onTerminationSignal() bound,
+    // kept so they can be detached once the shutdown sequence settles — a
+    // multi-boot process (embedded hosts, test suites) must not accumulate
+    // listeners closed over disposed applications. Empty before either
+    // binds them and after detachment.
     private boundShutdownSignalListeners: ReadonlyArray<{
         readonly signalName: "SIGTERM" | "SIGINT";
         readonly listener: () => void;
@@ -419,6 +432,68 @@ export class Application
     }
 
     /**
+     * Hands SIGTERM and SIGINT to a long-running command for as long as it
+     * runs, as `queue:work` drains its running job on the first press and
+     * stops waiting on a second. One press of Ctrl+C can reach the process
+     * more than once (see `DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS`), so
+     * deliveries inside that window count as one, and `listener` hears each
+     * press once, with `isRepeat` set on every press after the first.
+     *
+     * The listeners stay bound until `shutdown()` settles, so a press during
+     * the shutdown that follows the command is never left to the runtime's
+     * default, which would end the process with its logs unflushed. If no
+     * press came before the shutdown began, the first press during it waits
+     * for the shutdown, which the entry exits after. A press when one has
+     * already come, before the shutdown or during it, forces the exit, as it
+     * does for `serve`.
+     *
+     * Bound once per application, and never beside `run()`'s own handlers.
+     * Refused once shutdown has begun: the listeners are detached when it
+     * settles, so ones bound after that would never be detached, and
+     * SIGTERM and SIGINT would never again end the process.
+     */
+    public onTerminationSignal(listener: TerminationSignalListener): this
+    {
+        if (this.activeShutdown !== null)
+        {
+            throw new Error("Cannot hand termination signals to a command once shutdown has begun.");
+        }
+
+        const handleTerminationSignal = (signalName: "SIGTERM" | "SIGINT"): void =>
+        {
+            const lastPressAtMs = this.lastTerminationPressAtMs;
+
+            if (lastPressAtMs !== null && this.isDuplicateSignalDelivery(lastPressAtMs))
+            {
+                return;
+            }
+
+            this.lastTerminationPressAtMs = performance.now();
+
+            if (this.activeShutdown !== null)
+            {
+                if (lastPressAtMs !== null)
+                {
+                    this.announceForcedExit(signalName);
+                    process.exit(1);
+                }
+
+                log().channel("Application").info(
+                    `Received ${signalName} during an in-progress shutdown; exiting when it completes...`
+                );
+
+                return;
+            }
+
+            listener({ signalName: signalName, isRepeat: lastPressAtMs !== null });
+        };
+
+        this.bindShutdownSignalListeners(handleTerminationSignal);
+
+        return this;
+    }
+
+    /**
      * Register command classes that live OUTSIDE the conventional scan
      * roots (e.g. shipped by a package). Commands inside
      * `modules/<M>/Interface/Commands/` or `shared/Interface/Commands/`
@@ -454,6 +529,32 @@ export class Application
         this.registeredConsoleExceptionHandlers.push(...mappings);
 
         return this;
+    }
+
+    /**
+     * Register job-channel exception handler mappings. Same dispatch
+     * semantics as the other channels: prototype-chain matching, closest
+     * registered ancestor wins, duplicates rejected at boot.
+     */
+    public jobExceptionHandlers(...mappings: JobExceptionHandlerMapping[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register job exception handlers after the application has booted.");
+        }
+
+        this.registeredJobExceptionHandlers.push(...mappings);
+
+        return this;
+    }
+
+    /**
+     * The job-channel exception handler mappings, which the job runtime
+     * reads at boot.
+     */
+    public get jobExceptionHandlerMappings(): readonly JobExceptionHandlerMapping[]
+    {
+        return this.registeredJobExceptionHandlers;
     }
 
     /** Register shorthand → full command name aliases (e.g. `{ migrate: "db:migrate" }`). */
@@ -550,8 +651,8 @@ export class Application
      * boot narrative stays out of the command's terminal output. The cap
      * derives from the argv's global verbosity flags (default WARN; `-v`
      * restores INFO, `-vv`/`-vvv` the full narrative, `--quiet` errors
-     * only) and is skipped entirely for `serve`, where the terminal is
-     * the dev server console. File transports always receive the full
+     * only) and is skipped entirely for `serve` and `queue:work`, whose
+     * terminal is their console. File transports always receive the full
      * boot log regardless.
      *
      * Entry points that dispatch commands (`bin/voltis`, the argv-aware
@@ -565,7 +666,7 @@ export class Application
 
         if (this.consoleTransportSuppressed === true)
         {
-            // A detached serve child's stdout is a capture file nobody
+            // A detached child's stdout is a capture file nobody
             // tails. Phase 1 of the logger bootstrap is console-only, and
             // the root gate treats a SILENT minimum as suppress-all — the
             // pre-config equivalent of the NullTransport swap that
@@ -601,6 +702,15 @@ export class Application
      *     signal handlers own teardown and process exit), so the
      *     `process.exit` wrapping this only ever fires for one-shot
      *     commands.
+     *   - A framework command on the bootless tier (such as `queue:stop`,
+     *     `server:status`, `key:generate`, `build`, or
+     *     `queue:start --supervise`, which runs the queue supervisor)
+     *     dispatches on the bootless console kernel before anything boots,
+     *     as `bun voltis` dispatches it, so it works when the app's config
+     *     or code would fail to boot. Nothing has booted, so nothing is
+     *     shut down after it, and a failure in it meets only the
+     *     framework's default exception handler, never the handlers the
+     *     app's console kernel declares.
      *   - A boot failure returns `ExitCode.Failure` with nothing to
      *     tear down. `boot()` renders the fatal banner via
      *     `FatalBootErrorReporter` for failures inside its lifecycle
@@ -630,6 +740,28 @@ export class Application
         argumentVector: readonly string[] = process.argv.slice(2)
     ): Promise<number>
     {
+        // A queue worker's lease thread re-enters this entry, with no argv
+        // of its own, so it hands over here before anything boots or
+        // serves. Its exit code, once the thread has finished, ends the
+        // thread through the entry's own process.exit().
+        if (LeaseThread.isCurrentThread())
+        {
+            return await LeaseThread.serve();
+        }
+
+        // The framework's bootless commands run without booting, found by
+        // name as `bun voltis` finds them, so `queue:stop` and `server:stop`
+        // can stop processes whose app no longer boots, and the supervisor
+        // `queue:start` spawns from this entry runs from a deploy that has
+        // only the bundle: it needs neither the config nor the env, and
+        // each worker it starts boots the app itself.
+        const frameworkCommandRegistry = FrameworkCommandRegistry.standard();
+
+        if (frameworkCommandRegistry.isBootlessInvocation(argumentVector))
+        {
+            return await this.runOnBootlessKernel(argumentVector, frameworkCommandRegistry);
+        }
+
         const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ["serve"];
 
         try
@@ -646,7 +778,7 @@ export class Application
             if (this.fatalBootErrorReporter.hasReported(bootError) === false)
             {
                 console.error(ControlCharacterSanitiser.sanitiseMultiline(
-                    bootError instanceof Error ? bootError.message : String(bootError)
+                    ThrownValueDescriber.messageOf(bootError)
                 ));
             }
 
@@ -665,7 +797,7 @@ export class Application
             // FatalBootErrorReporter: the message must reach the
             // terminal regardless of the one-shot console log floor.
             console.error(ControlCharacterSanitiser.sanitiseMultiline(
-                dispatchError instanceof Error ? dispatchError.message : String(dispatchError)
+                ThrownValueDescriber.messageOf(dispatchError)
             ));
 
             exitCode = ExitCode.Failure;
@@ -682,7 +814,7 @@ export class Application
             // operator is looking, and the run exits non-zero even when
             // the command itself succeeded.
             console.error(ControlCharacterSanitiser.sanitiseMultiline(
-                shutdownError instanceof Error ? shutdownError.message : String(shutdownError)
+                ThrownValueDescriber.messageOf(shutdownError)
             ));
 
             return ExitCode.Failure;
@@ -691,8 +823,34 @@ export class Application
         return exitCode;
     }
 
+    /**
+     * Dispatches on the bootless console kernel, with no config tree, no
+     * container and nothing booted, as `bin/voltis` dispatches a bootless
+     * command.
+     */
+    private async runOnBootlessKernel(
+        argumentVector: readonly string[],
+        frameworkCommandRegistry: FrameworkCommandRegistry
+    ): Promise<number>
+    {
+        return await new ConsoleKernel({
+            basePath: this.basePath,
+            frameworkCommandRegistry: frameworkCommandRegistry,
+            consoleConfig: defaultConsoleConfig,
+        }).handle(argumentVector);
+    }
+
     public async boot(): Promise<void>
     {
+        // A queue worker's lease thread must be handed over by its entry
+        // file before anything boots, as runFromCommandLine() does. An
+        // entry that boots without doing so is refused here, before any
+        // config or module loads and before any port is bound.
+        if (LeaseThread.isCurrentThread())
+        {
+            throw new LeaseThreadBootRefusedError();
+        }
+
         if (this.booted)
         {
             throw new Error("Application has already been booted.");
@@ -856,6 +1014,22 @@ export class Application
         }
 
         return this.kernel.serverPort;
+    }
+
+    /**
+     * The overall shutdown ceiling the application resolved at boot,
+     * `app.shutdown.timeoutMs` with its default applied, in milliseconds.
+     * A queue worker reports it to its supervisor, which waits that long,
+     * plus the worker's drain, before it force-kills the worker.
+     */
+    public get shutdownTimeoutMs(): number
+    {
+        if (this.resolvedShutdownConfig === null)
+        {
+            throw new Error("Cannot read the shutdown timeout before the application has booted.");
+        }
+
+        return this.resolvedShutdownConfig.timeoutMs;
     }
 
     /**
@@ -1135,8 +1309,26 @@ export class Application
             this.exitWhenShutdownSettles();
         };
 
-        const terminationListener = (): void => handleShutdownSignal("SIGTERM");
-        const interruptListener = (): void => handleShutdownSignal("SIGINT");
+        this.bindShutdownSignalListeners(handleShutdownSignal);
+    }
+
+    /**
+     * Binds one handler to SIGTERM and SIGINT, kept for
+     * {@link detachShutdownSignalListeners}. Two owners would each act on
+     * every press, so a second binding is refused.
+     */
+    private bindShutdownSignalListeners(handleSignal: (signalName: "SIGTERM" | "SIGINT") => void): void
+    {
+        if (this.boundShutdownSignalListeners.length > 0)
+        {
+            throw new Error(
+                "SIGTERM and SIGINT are already handled by this application: run() and onTerminationSignal() " +
+                "each bind them once, and never both."
+            );
+        }
+
+        const terminationListener = (): void => handleSignal("SIGTERM");
+        const interruptListener = (): void => handleSignal("SIGINT");
 
         process.on("SIGTERM", terminationListener);
         process.on("SIGINT", interruptListener);
@@ -1148,12 +1340,13 @@ export class Application
     }
 
     /**
-     * Remove the SIGTERM/SIGINT listeners `run()` bound. Called once the
-     * shutdown sequence settles — their job (starting a graceful shutdown,
-     * force-exiting on an insisting second signal) ends with the sequence,
-     * and leaving them attached would accumulate listeners over disposed
-     * applications in a process that boots more than one app. Idempotent,
-     * and a no-op for an application that never ran.
+     * Remove the SIGTERM/SIGINT listeners `run()` or `onTerminationSignal()`
+     * bound. Called once the shutdown sequence settles — their job (starting
+     * a graceful shutdown or a drain, force-exiting on an insisting second
+     * signal) ends with the sequence, and leaving them attached would
+     * accumulate listeners over disposed applications in a process that
+     * boots more than one app. Idempotent, and a no-op when neither bound
+     * them.
      */
     private detachShutdownSignalListeners(): void
     {
@@ -1218,7 +1411,7 @@ export class Application
                 // observer failure synchronously (the logger cannot be
                 // trusted this close to process.exit).
                 process.stderr.write(
-                    `A shutdown observer failed while announcing the forced exit: ${String(observerError)}\n`
+                    `A shutdown observer failed while announcing the forced exit: ${ThrownValueDescriber.textOf(observerError)}\n`
                 );
             }
         }

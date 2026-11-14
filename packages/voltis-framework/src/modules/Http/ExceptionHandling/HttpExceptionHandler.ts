@@ -13,9 +13,9 @@ import { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHan
  *
  * Inherits the channel-agnostic `report()` contract from `ExceptionHandler`
  * and adds an HTTP-specific `render()` whose return type is
- * `Promise<HttpResponse | null>`. Future channels (jobs, queues, CLI
- * commands) provide their own subclass of `ExceptionHandler` with a
- * channel-appropriate render contract.
+ * `Promise<HttpResponse | null>`. The console and job channels provide
+ * their own subclass of `ExceptionHandler` with a channel-appropriate
+ * render contract.
  *
  * Two modes:
  *

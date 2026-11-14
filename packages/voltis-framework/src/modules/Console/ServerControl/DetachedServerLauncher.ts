@@ -1,8 +1,8 @@
-import { closeSync, existsSync } from "node:fs";
+import { closeSync } from "node:fs";
 
 import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 import type { SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import type { ResolvedServerEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
 import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
 import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
@@ -97,11 +97,11 @@ export class DetachedServerLauncher
     }
 
     public async launch(options: {
-        readonly entry: ResolvedServerEntry;
+        readonly entry: ResolvedEntry;
         readonly readinessTimeoutMs?: number;
     }): Promise<LaunchReport>
     {
-        if (existsSync(options.entry.absolutePath) === false)
+        if (EntryResolver.isRunnableFile(options.entry.absolutePath) === false)
         {
             return { outcome: "entry-missing", attemptedPath: options.entry.absolutePath };
         }
@@ -195,7 +195,7 @@ export class DetachedServerLauncher
         };
     }
 
-    private spawnDetachedChild(entry: ResolvedServerEntry): SpawnedDetachedProcess
+    private spawnDetachedChild(entry: ResolvedEntry): SpawnedDetachedProcess
     {
         const captureFileDescriptor = this.captureLog.openForAppend();
 

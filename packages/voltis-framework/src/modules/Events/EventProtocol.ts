@@ -66,6 +66,17 @@ export abstract class EventProtocol
         return EventProtocol.carriesBrand(value, EventProtocol.LISTENER_BRAND);
     }
 
+    /**
+     * Whether a listener class runs on the queue rather than inside the
+     * code that dispatched: its static `queued` is `true`. Read by name,
+     * since `Listener`, which declares it, is not the Events module's to
+     * import.
+     */
+    public static isQueuedListener(listenerClass: unknown): boolean
+    {
+        return EventProtocol.isListenerClass(listenerClass) && Reflect.get(listenerClass as object, "queued") === true;
+    }
+
     /** Whether `value` is a subscriber class: one carrying the subscriber brand. */
     public static isSubscriberClass(value: unknown): boolean
     {

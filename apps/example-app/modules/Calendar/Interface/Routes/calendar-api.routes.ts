@@ -18,6 +18,16 @@ export function registerCalendarApiRoutes(router: Router): void
         group.post('/', CalendarController.store);
         group.get('/:id', CalendarController.show);
 
+        // Queues SyncCalendarJob with a one-minute delay. The e2e build smoke
+        // posts here to prove a job and a queued listener run from the
+        // minified bundle under the sync driver:
+        //   curl -X POST .../api/calendar/sync/google       -> 202, synced
+        //   curl -X POST .../api/calendar/sync/outlook      -> 202, dropped by the kernel's handler
+        //   curl -X POST .../api/calendar/sync/unavailable  -> 503, its failed() hook run
+        // Under the database driver every call answers 202, and a worker
+        // gives `unavailable` five attempts before it fails.
+        group.post('/sync/:provider', CalendarController.queueSync);
+
         // Demonstrates middleware params applied directly at the route level.
         // The export endpoint is more restricted — 5 exports per hour.
         group.get('/export', CalendarController.index)

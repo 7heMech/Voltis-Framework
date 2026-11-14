@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 
-import { Clock, Instant } from "voltis/datetime";
-
+import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
 import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
 import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
@@ -62,18 +62,17 @@ export class DetachedServerStopper
     public static readonly HEARTBEAT_FRESHNESS_WINDOW_MS: number =
         ServerInstanceRecorder.HEARTBEAT_INTERVAL_MS * 3 + 10_000;
 
-    private static readonly LIVENESS_POLL_INTERVAL_MS: number = 150;
-    private static readonly FORCED_KILL_WAIT_MS: number = 2_000;
-
     private readonly pidFile: ServerPidFile;
     private readonly statusFile: ServerStatusFile;
     private readonly signaller: ProcessSignaller;
+    private readonly terminator: ProcessTerminator;
 
     public constructor(options: DetachedServerStopperOptions)
     {
         this.pidFile = options.pidFile ?? new ServerPidFile(options.basePath);
         this.statusFile = options.statusFile ?? new ServerStatusFile(options.basePath);
         this.signaller = options.signaller ?? new ProcessSignaller();
+        this.terminator = new ProcessTerminator(this.signaller);
     }
 
     public async stop(options?: { readonly timeoutOverrideMs?: number }): Promise<StopReport>
@@ -101,76 +100,32 @@ export class DetachedServerStopper
         const identityCorroborated = this.corroboratesIdentity(snapshot, recordedPid);
         const waitBudgetMs = this.resolveWaitBudget(options?.timeoutOverrideMs, snapshot, recordedPid);
 
-        try
-        {
-            const signalDelivered = this.signaller.terminate(recordedPid);
+        const termination = await this.terminator.terminate(recordedPid, {
+            gracefulWaitMs: waitBudgetMs,
+            mayForceKill: identityCorroborated,
+        });
 
-            if (signalDelivered === false)
-            {
+        switch (termination.outcome)
+        {
+            case "already-gone":
                 // Gone between the liveness check and the signal — the
                 // goal is already achieved.
                 this.removeInstanceFiles();
 
                 return { outcome: "stopped", pid: recordedPid, forced: false, waitedMs: 0 };
-            }
+            case "exited":
+                // A clean sequence removed its own files; this sweeps the
+                // leftovers of a force-exit inside the child or a SIGKILL.
+                this.removeInstanceFiles();
+
+                return { outcome: "stopped", pid: recordedPid, forced: termination.forced, waitedMs: termination.waitedMs };
+            case "kill-withheld":
+                return { outcome: "kill-skipped-uncorroborated", pid: recordedPid, waitedMs: termination.waitedMs };
+            case "survived-kill":
+                return { outcome: "still-running", pid: recordedPid, waitedMs: termination.waitedMs };
+            case "unsignallable":
+                return { outcome: "unsignallable", pid: recordedPid, reason: termination.reason };
         }
-        catch (signalError)
-        {
-            return {
-                outcome: "unsignallable",
-                pid: recordedPid,
-                reason: signalError instanceof Error ? signalError.message : String(signalError),
-            };
-        }
-
-        const gracefulWait = await this.pollUntilDead(recordedPid, waitBudgetMs);
-
-        if (gracefulWait.dead === true)
-        {
-            // A clean sequence removed its own files; this sweeps the
-            // leftovers of a force-exit inside the child.
-            this.removeInstanceFiles();
-
-            return { outcome: "stopped", pid: recordedPid, forced: false, waitedMs: gracefulWait.elapsedMs };
-        }
-
-        if (identityCorroborated === false)
-        {
-            return { outcome: "kill-skipped-uncorroborated", pid: recordedPid, waitedMs: gracefulWait.elapsedMs };
-        }
-
-        try
-        {
-            this.signaller.kill(recordedPid);
-        }
-        catch (killError)
-        {
-            return {
-                outcome: "unsignallable",
-                pid: recordedPid,
-                reason: killError instanceof Error ? killError.message : String(killError),
-            };
-        }
-
-        const forcedWait = await this.pollUntilDead(recordedPid, DetachedServerStopper.FORCED_KILL_WAIT_MS);
-
-        if (forcedWait.dead === true)
-        {
-            this.removeInstanceFiles();
-
-            return {
-                outcome: "stopped",
-                pid: recordedPid,
-                forced: true,
-                waitedMs: gracefulWait.elapsedMs + forcedWait.elapsedMs,
-            };
-        }
-
-        return {
-            outcome: "still-running",
-            pid: recordedPid,
-            waitedMs: gracefulWait.elapsedMs + forcedWait.elapsedMs,
-        };
     }
 
     /**
@@ -193,30 +148,16 @@ export class DetachedServerStopper
         this.statusFile.remove();
     }
 
+    /**
+     * A matching pid and a fresh heartbeat, bounded on both sides, since a
+     * future-dated one proves no more than a stale one. An unparseable
+     * heartbeat cannot corroborate anything.
+     */
     private corroboratesIdentity(snapshot: ServerStatusSnapshot | null, recordedPid: number): boolean
     {
-        if (snapshot === null || snapshot.pid !== recordedPid)
-        {
-            return false;
-        }
-
-        // An unparseable heartbeat cannot corroborate anything — the
-        // freshness judgement honestly lapses with it.
-        const parsedHeartbeat = Instant.tryFromIso(snapshot.heartbeatAt);
-
-        if (parsedHeartbeat.ok === false)
-        {
-            return false;
-        }
-
-        const heartbeatAgeMs = Clock.now().toEpochMilliseconds() - parsedHeartbeat.value.toEpochMilliseconds();
-
-        // Bounded on BOTH sides: a future-dated heartbeat — the wall
-        // clock stepped back since the write (NTP correction, VM
-        // resume), or an edited file — is as uncorroborating as a stale
-        // one. A one-sided check would let it corroborate SIGKILL
-        // forever, precisely the recycled-pid case the gate exists for.
-        return Math.abs(heartbeatAgeMs) <= DetachedServerStopper.HEARTBEAT_FRESHNESS_WINDOW_MS;
+        return snapshot !== null
+            && snapshot.pid === recordedPid
+            && InstanceHeartbeat.isFresh(snapshot.heartbeatAt, DetachedServerStopper.HEARTBEAT_FRESHNESS_WINDOW_MS);
     }
 
     private resolveWaitBudget(
@@ -236,29 +177,5 @@ export class DetachedServerStopper
         }
 
         return DetachedServerStopper.FALLBACK_WAIT_MS;
-    }
-
-    private async pollUntilDead(pid: number, budgetMs: number): Promise<{ dead: boolean; elapsedMs: number }>
-    {
-        const startedAtMs = performance.now();
-
-        for (;;)
-        {
-            if (this.signaller.isAlive(pid) === false)
-            {
-                return { dead: true, elapsedMs: Math.round(performance.now() - startedAtMs) };
-            }
-
-            const elapsedMs = performance.now() - startedAtMs;
-
-            if (elapsedMs >= budgetMs)
-            {
-                return { dead: false, elapsedMs: Math.round(elapsedMs) };
-            }
-
-            await Bun.sleep(
-                Math.min(DetachedServerStopper.LIVENESS_POLL_INTERVAL_MS, budgetMs - elapsedMs)
-            );
-        }
     }
 }

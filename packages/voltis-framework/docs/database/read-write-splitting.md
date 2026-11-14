@@ -99,7 +99,7 @@ Every operation resolves to a side by the first rule that applies:
     - From the query builder, every write statement — `insert` / `update` / `delete` / `merge` / `truncate` over a declared table, their `returning()` forms included ([Writing](./query-builder/writing.md)) — plus **a select whose `with` clause carries a data-modifying query** ([Composing queries](./query-builder/composing-queries.md#data-modifying-ctes)): the write runs wherever the select runs, so it is write-natured like the `…Returning` verbs. A builder's nature is derived from the statement it compiled, never sniffed from its SQL text.
     - A locking select — `lockForUpdate()` and its siblings — is not a nature: it is refused outside a transaction and inside one runs on the transaction's own connection, so a replica is never asked to grant a row lock ([Locking reads](./query-builder/locking.md)).
     - A transaction's `BEGIN` routes by its mode — write-natured unless `readOnly: true` — and flags sticky when it lands on the write side, like any write.
-4. **Sticky read-your-writes** — a read-natured operation, inside a request that has already run a **write-natured** operation on this connection (the same write-natured set as above — tagged templates included), goes to the **write** side.
+4. **Sticky read-your-writes** — a read-natured operation, inside a request that has already run a **write-natured** operation on this connection (the same write-natured set as above — tagged templates included), goes to the **write** side. So does every read-natured operation in a [job](#sticky-read-your-writes), from its start.
 5. **Otherwise, reads go to the read side.**
 
 With no read side declared, there is nothing to route between — everything runs on the entry's single pool, and every rule above is a no-op.
@@ -157,8 +157,9 @@ The write routing carries a second consequence: **executing an unpinned tagged t
 
 Replication lag is real: commit an order on the primary, redirect, and the follow-up read may hit a replica that hasn't seen the order yet. Sticky closes exactly this gap, and it is **on by default** (`sticky: true`):
 
-- **Scope: one request.** The flag lives in the ambient request scope — one HTTP request, or one console command run. It is not a process-wide mode and never leaks between concurrent requests.
+- **Scope: one request.** The flag lives in the ambient request scope — one HTTP request, one console command run, or one attempt at a job. It is not a process-wide mode and never leaks between concurrent requests.
 - **A command called in-process shares its caller's flags.** `Application.callCommand(...)` runs the command as part of its caller's request, so the command's reads see the writes its caller made, and the command's writes send the caller's later reads to the write side. Work run through `container.runInScope()` is a request of its own, with flags of its own. A command that declares `runsInRequestScope = false` runs outside any request scope instead, where sticky does nothing. See [Where state lives](./orm/where-state-lives.md).
+- **A job reads from the write side from its start.** A job is usually queued because of a write, which a replica may not have caught up with, so each attempt counts as sticky on every connection, before it has written anything. A `read` pin still reads the replica, and `sticky: false` opts out. A command a job calls in-process belongs to the job's request, so it reads the same way ([Where jobs run](../queue/where-jobs-run.md)).
 - **Recorded on the write *attempt*.** The flag is set as the write routes, before it executes — so even a write that then *fails* flags the request, which is the safe direction: the transaction may have made progress, and your next read should look at the primary.
 - **"Write" means the routing rules' write-natured set — tagged templates included.** An unpinned `` sql`select …` `` flags the request even though its text only read, because [templates are never parsed](#tagged-templates-route-write); `db().read.sql` is the opt-out that neither leaves the replica nor flags.
 - **A fresh request starts clean.** The next request routes its reads to the replicas again.
@@ -200,3 +201,4 @@ In-process, `db().stats()` reports the two pools separately — `{ write, read }
 - [Database rules](../validation/database-rules.md) — the validation checks that read the write side, and join a transaction's session like any query.
 - [Query builder](./query-builder/index.md) — the builders whose nature is derived from the statement they compile, and the locking reads that need a transaction.
 - [Table repositories](./orm/table-repositories.md) — the `.read` / `.write` views on a repository, and where its reads route.
+- [Where jobs run](../queue/where-jobs-run.md) — the request scope each attempt at a job runs in, which reads from the write side from its start.

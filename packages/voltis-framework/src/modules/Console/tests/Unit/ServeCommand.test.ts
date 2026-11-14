@@ -67,14 +67,18 @@ type StartupBoxSources = {
 
     /** What the Database rows are rendered from; defaults to a database nobody configured. */
     readonly bootCheckReport?: BootCheckReport;
+
+    /** The default queue connection's name, which comes from config. */
+    readonly queueConnectionName?: string;
 };
 
 /**
  * A stand-in `Application` exposing only what `ServeCommand.handle()` touches,
  * recording the order in which it is touched. `serverUrl` and `config` are
- * read for the startup box, and `container.resolve` hands back a stub
- * `DatabaseManager` for the box's Database line and the shutdown
- * narrative's drain-report source; `run()` binds nothing here.
+ * read for the startup box, and `container.resolve` hands back one stub
+ * standing in for the `DatabaseManager` behind the box's Database line and
+ * the shutdown narrative's drain-report source, and for the `QueueManager`
+ * behind its Queue line; `run()` binds nothing here.
  */
 function createRecordingApplication(
     attachedObservers: ShutdownObserver[],
@@ -109,6 +113,10 @@ function createRecordingApplication(
                     shutdownReport: function (): null
                     {
                         return null;
+                    },
+                    defaultConnection: function (): { readonly connectionName: string; readonly driverName: string }
+                    {
+                        return { connectionName: boxSources.queueConnectionName ?? "sync", driverName: "sync" };
                     },
                 };
             },
@@ -310,6 +318,23 @@ describe("ServeCommand — the startup box and --detached", () => {
         expect(probe.stdout()).toContain("produc]0;pwnedtion");
     });
 
+    test("the Queue row names the default connection and its driver, so an operator can see whether jobs run inside requests", async () => {
+        const probe = createServeCommandProbe();
+
+        await runServeUntilItParks(probe, { detached: false });
+
+        expect(probe.stdout()).toContain("Queue");
+        expect(probe.stdout()).toContain("sync — sync driver");
+    });
+
+    test("the Queue row sanitises the connection's name, which comes from config", async () => {
+        const probe = createServeCommandProbe({ queueConnectionName: "side\u001B[2Jjobs" });
+
+        await runServeUntilItParks(probe, { detached: false });
+
+        expect(probe.stdout()).not.toContain("\u001B");
+        expect(probe.stdout()).toContain("side[2Jjobs — sync driver");
+    });
 
     test("an unsupported server is rendered as its own Database row — the version, the verdict, and the server's own detail", async () => {
         // The floor aborts the boot under every mode, so this row is

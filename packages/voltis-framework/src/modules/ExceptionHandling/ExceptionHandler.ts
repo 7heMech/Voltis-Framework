@@ -1,16 +1,17 @@
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Channel-agnostic abstract base for userland exception handlers.
  *
- * Each concrete channel (HTTP and the console today; jobs and queues
- * when they land) provides its own subclass that fixes the context type
- * and adds a channel-specific `render()` method whose return type
- * matches that channel's response shape:
+ * Each concrete channel (HTTP, the console and jobs) provides its own
+ * subclass that fixes the context type and adds a channel-specific
+ * `render()` method whose return type matches that channel's response
+ * shape:
  *
  *   - HTTP renders return `Promise<HttpResponse | null>`
  *   - Console renders return `Promise<number | null>`, an exit code
- *   - Job renders, once jobs land, might return `Promise<JobOutcome | null>`
+ *   - Job renders return `Promise<JobOutcome | null>`
  *
  * Userland code typically extends the channel's subclass — for example
  * `HttpExceptionHandler` from `voltis/http` — rather than this base
@@ -51,12 +52,14 @@ export abstract class ExceptionHandler<ContextType>
      */
     public report(error: unknown, _context: ContextType): ExceptionReport
     {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = ThrownValueDescriber.messageOf(error);
         const reportContext: Record<string, unknown> = { error: message };
 
-        if (error instanceof Error && error.stack !== undefined)
+        const stack = ThrownValueDescriber.stackOf(error);
+
+        if (stack !== undefined)
         {
-            reportContext.stack = error.stack;
+            reportContext.stack = stack;
         }
 
         return ExceptionReport.error(message, reportContext);

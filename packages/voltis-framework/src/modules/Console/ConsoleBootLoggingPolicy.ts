@@ -8,10 +8,11 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
  *
  * A one-shot command run wants the command's own output, not the boot
  * narrative: INFO/DEBUG boot logs on stdout bury the result and
- * contaminate piped output. `serve` is the deliberate exception — the
- * terminal IS the dev server console there, so it keeps the full
- * narrative. File transports are never touched by this policy; the
- * complete boot log always lands in the log files.
+ * contaminate piped output. The long-running commands are the
+ * deliberate exception — `serve` and `queue:work` — because the terminal
+ * IS their console there, so they keep the full narrative. File
+ * transports are never touched by this policy; the complete boot log
+ * always lands in the log files.
  *
  * The returned floor only ever RAISES the console transport's minimum
  * level (a config-declared stricter level wins), mapped from the
@@ -22,20 +23,23 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
  * - `-v`           → INFO
  * - `-vv` / `-vvv` → no floor (full narrative, config decides)
  *
- * The serve check reads the first token after global-flag extraction,
+ * The command check reads the first token after global-flag extraction,
  * before the booted app's alias table exists — an alias that expands
- * to `serve` therefore boots with the command floor. The canonical
- * `voltis serve` (what the packaged scripts use) is unaffected.
+ * to `serve` or `queue:work` therefore boots with the command floor. The
+ * canonical names (what the packaged scripts use) are unaffected.
  */
 export class ConsoleBootLoggingPolicy
 {
     public static readonly displayName: string = "ConsoleBootLoggingPolicy";
 
+    /** The commands whose terminal is their console, so they keep the whole narrative. */
+    private static readonly LONG_RUNNING_COMMANDS: ReadonlySet<string> = new Set(["serve", "queue:work"]);
+
     public static resolveConsoleTransportFloor(argumentVector: readonly string[]): LogLevel | null
     {
         const extraction = new GlobalFlagExtractor().extract(argumentVector);
 
-        if (extraction.remainingArgv[0] === "serve")
+        if (ConsoleBootLoggingPolicy.LONG_RUNNING_COMMANDS.has(extraction.remainingArgv[0] ?? ""))
         {
             return null;
         }
@@ -60,13 +64,14 @@ export class ConsoleBootLoggingPolicy
 
     /**
      * Whether this run should suppress the console log transport
-     * entirely — true only for a detached serve child
-     * (`serve --detached`, spawned by `server:start`), whose stdout is
-     * a capture file nobody tails. File transports are untouched, so
-     * the logging module keeps the full record; the pre-config phase-1
-     * logger is silenced separately by `Application.bootForCommand()`.
+     * entirely — true only for a detached child of a long-running command
+     * (`serve --detached`, spawned by `server:start`, and
+     * `queue:work --detached`, spawned by `queue:start`), whose stdout is a
+     * capture file nobody tails. File transports are untouched, so the
+     * logging module keeps the full record; the pre-config phase-1 logger
+     * is silenced separately by `Application.bootForCommand()`.
      *
-     * Like the serve check above, this reads raw argv before any parse.
+     * Like the command check above, this reads raw argv before any parse.
      * Tokens after a `--` separator are positional values, never flags,
      * so the scan stops there.
      */
@@ -74,7 +79,7 @@ export class ConsoleBootLoggingPolicy
     {
         const extraction = new GlobalFlagExtractor().extract(argumentVector);
 
-        if (extraction.remainingArgv[0] !== "serve")
+        if (ConsoleBootLoggingPolicy.LONG_RUNNING_COMMANDS.has(extraction.remainingArgv[0] ?? "") === false)
         {
             return false;
         }

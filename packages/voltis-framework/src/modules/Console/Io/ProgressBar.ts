@@ -1,6 +1,7 @@
 import type { SingleBar } from "cli-progress";
 
 import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * The Voltis-defined progress surface handed back by `io.progress()` —
@@ -91,7 +92,7 @@ export class ProgressBar implements ProgressHandle
                     // A cosmetic component must never take a command down:
                     // surface the failure, then degrade like every other
                     // plain-mode path.
-                    const reason = barStartError instanceof Error ? barStartError.message : String(barStartError);
+                    const reason = ThrownValueDescriber.messageOf(barStartError);
                     fallbackWriters.writeWarning(
                         `The 'cli-progress' bar failed to start — falling back to plain output. Reason: ${reason}`
                     );

@@ -18,9 +18,10 @@ import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScrip
  * This scan proves the ORM's own source reads no class's or function's
  * name: the repositories and the unit of work, the domain and
  * application layers, resources, the controller, middleware and
- * command bases whose commit methods reach the unit of work, and the
+ * command bases whose commit methods reach the unit of work, the
  * Events module, which keys listeners by event class and names a
- * listener or an event in its messages. The
+ * listener or an event in its messages, and the Job and Queue modules,
+ * which name a job in their messages and logs. The
  * compiler's types tell such a read apart from the `name` a column or a
  * relation carries as data, and from the `name` an error sets on
  * itself. A scan builds one compiler program over much of the
@@ -33,7 +34,7 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRAMEWORK_TSCONFIG = fileURLToPath(new URL("../../../../../tsconfig.json", import.meta.url));
 
-const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events"];
+const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue"];
 const SCANNED_FILES: readonly string[] = ["Http/Controllers/Controller.ts", "Http/Middleware/Middleware.ts", "Console/Command.ts"];
 
 function collectSourceFiles(directory: string): readonly string[]
@@ -84,6 +85,11 @@ describe("the ORM reads no class's or function's name", () => {
             "Events/EventDispatcher.ts",
             "Events/ListenerRegistry.ts",
             "Database/Orm/UnitOfWork/DomainEventReleaser.ts",
+            "Application/Job.ts",
+            "Job/JobKernel.ts",
+            "Job/Invocation/JobActionInvoker.ts",
+            "Queue/QueueManager.ts",
+            "Queue/Internal/JobPlacement.ts",
         ]));
         expect(scanned.some((filePath) => filePath.includes("/tests/"))).toBe(false);
     });

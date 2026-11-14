@@ -1,10 +1,13 @@
 import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 
 /**
- * Thrown at manifest compile time when two command classes declare the
- * same command name, or a userland command collides with a
- * framework-owned one. Surfacing this while extracting — not at some
- * later dispatch — is what keeps "which class runs?" deterministic.
+ * Thrown when two command classes declare the same command name: two
+ * scanned commands, when the manifest is compiled, or a userland command
+ * and one the framework answers itself (its own commands and `list`),
+ * when the console kernel is built — whether the userland command was
+ * scanned or registered on the kernel. Surfacing this before any command
+ * runs, not at some later dispatch, is what keeps "which class runs?"
+ * deterministic.
  */
 export class DuplicateCommandNameError extends ConsoleError
 {

@@ -21,8 +21,9 @@ type RequestScopeStorageBox = {
 /**
  * The ambient carrier for per-invocation state: each kernel opens a
  * {@link RequestScopeFrame} around one unit of work (`HttpKernel` per
- * HTTP request, `ConsoleKernel` per command invocation), and anything
- * running inside it — middleware, handlers, exception layers, facades,
+ * HTTP request, `ConsoleKernel` per command invocation, `JobKernel` per
+ * job attempt), and anything running inside it — middleware, handlers,
+ * exception layers, facades,
  * helpers — can read the frame without the store being threaded by
  * parameter. This is what lets a static facade resolve request-scoped
  * services without leaking state across concurrent requests.

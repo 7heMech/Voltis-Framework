@@ -29,6 +29,22 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["compile", FrameworkCommandTier.Bootless],
     ["build", FrameworkCommandTier.Bootless],
     ["serve", FrameworkCommandTier.Application],
+    // The queue's job commands read config/queue.ts and
+    // config/database.ts, and a worker runs jobs through the booted
+    // container, so each needs the booted application.
+    ["queue:install-tables", FrameworkCommandTier.Application],
+    ["queue:work", FrameworkCommandTier.Application],
+    ["queue:failed", FrameworkCommandTier.Application],
+    ["queue:retry", FrameworkCommandTier.Application],
+    ["queue:stats", FrameworkCommandTier.Application],
+    // The supervisor's commands are Bootless as the server:* ones are:
+    // stop/status/restart must work even when the app's current code
+    // would not boot, and the supervisor needs no config or env, since
+    // each worker it starts boots the app itself.
+    ["queue:start", FrameworkCommandTier.Bootless],
+    ["queue:stop", FrameworkCommandTier.Bootless],
+    ["queue:restart", FrameworkCommandTier.Bootless],
+    ["queue:status", FrameworkCommandTier.Bootless],
     // The server:* commands are Bootless by necessity: stop/status/
     // restart must work even when the app's current code would not
     // boot, and start spawns a child that boots anyway (the
@@ -70,7 +86,7 @@ describe("FrameworkCommandRegistry", () => {
             expect(actualNames).toEqual(expectedNames);
         });
 
-        test("every command sits on its declared tier — only serve requires the booted application", () => {
+        test("every command sits on its declared tier — only serve and the queue's job commands require the booted application", () => {
             const registry = FrameworkCommandRegistry.standard();
 
             for (const [commandName, expectedTier] of expectedTiersByCommandName)
@@ -150,6 +166,31 @@ describe("FrameworkCommandRegistry", () => {
             const registry = FrameworkCommandRegistry.standard();
 
             expect(registry.findBootless("frobnicate")).toBeNull();
+        });
+    });
+
+    // `bun voltis` and an entry file's runFromCommandLine() both decide
+    // through this check, so a command runs bootless through both or
+    // through neither.
+    describe("isBootlessInvocation()", () => {
+        test.each([
+            ["a bootless command alone", ["queue:stop"]],
+            ["a bootless command with its own options", ["queue:start", "--workers=2", "--supervise"]],
+            ["a bootless command after a global flag", ["--no-ansi", "server:status"]],
+            ["a bootless command between global flags", ["-q", "key:generate", "--no-interaction"]],
+        ])("is true for %s", (_label, argumentVector) => {
+            expect(FrameworkCommandRegistry.standard().isBootlessInvocation(argumentVector)).toBe(true);
+        });
+
+        test.each([
+            ["an application-tier command", ["queue:work"]],
+            ["serve, which the registry knows but on the application tier", ["serve"]],
+            ["a userland command name", ["calendar:sync"]],
+            ["an empty command line", []],
+            ["global flags with no command", ["--no-ansi", "-q"]],
+            ["a bootless command name that is not the first word", ["queue:work", "queue:stop"]],
+        ])("is false for %s", (_label, argumentVector) => {
+            expect(FrameworkCommandRegistry.standard().isBootlessInvocation(argumentVector)).toBe(false);
         });
     });
 

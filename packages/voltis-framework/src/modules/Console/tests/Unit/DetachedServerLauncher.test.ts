@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, closeSync, existsSync, mkdirSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join as joinPath } from "node:path";
+import { join as joinPath } from "node:path";
 
-import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import type { DetachedSpawnOptions, SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import type { ResolvedServerEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
 import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
 import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { CaptureLogSeeder } from "@voltis/modules/Testing/Internal/Console/CaptureLogSeeder";
+import { FakeDetachedProcessSpawner } from "@voltis/modules/Testing/Internal/Process/FakeDetachedProcessSpawner";
+import { LowestFreeDescriptorProbe } from "@voltis/modules/Testing/Internal/Process/LowestFreeDescriptorProbe";
+import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 
 // The no-response readiness-timeout case genuinely elapses the
@@ -32,114 +33,14 @@ import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/Serve
  * ever spawns, signals, or fetches anything real. The test itself plays
  * the child's role by writing the pid/status/capture files a booting
  * server would write.
+ *
+ * The spawner and the signaller are the shared `FakeDetachedProcessSpawner`
+ * and `ScriptedProcessSignaller` the queue's suites use too. The child a
+ * launch spawned is `spawner.latest`, which exists as soon as `launch()`
+ * has been called, since the launcher spawns before its first await.
  */
 
 const FAKE_CHILD_PID = 43_210;
-
-type KillSignalName = "SIGTERM" | "SIGKILL";
-
-/**
- * Records every spawn request, kill signal, and unref call, and hands
- * back a scripted child whose `exited` promise the test settles (or
- * never settles) on demand. Supports one spawn per instance — each
- * test performs a single launch.
- */
-class FakeDetachedProcessSpawner extends DetachedProcessSpawner
-{
-    public readonly spawnCalls: DetachedSpawnOptions[] = [];
-    public readonly killSignalsReceived: KillSignalName[] = [];
-    public unrefCallCount: number = 0;
-    public onKillSignal: ((signalName: KillSignalName) => void) | null = null;
-
-    private readonly childPid: number;
-    private settleExitWithCode: ((exitCode: number) => void) | null = null;
-    private settleExitWithRejection: ((reason: Error) => void) | null = null;
-
-    public constructor(childPid: number)
-    {
-        super();
-        this.childPid = childPid;
-    }
-
-    public override spawn(options: DetachedSpawnOptions): SpawnedDetachedProcess
-    {
-        this.spawnCalls.push(options);
-
-        const exitPromise = new Promise<number>((resolve, reject) =>
-        {
-            this.settleExitWithCode = resolve;
-            this.settleExitWithRejection = reject;
-        });
-
-        return {
-            pid: this.childPid,
-            exited: exitPromise,
-            unref: () =>
-            {
-                this.unrefCallCount += 1;
-            },
-            kill: (signalName: KillSignalName) =>
-            {
-                this.killSignalsReceived.push(signalName);
-                this.onKillSignal?.(signalName);
-            },
-        };
-    }
-
-    public resolveChildExit(exitCode: number): void
-    {
-        if (this.settleExitWithCode === null)
-        {
-            throw new Error("resolveChildExit called before any spawn happened");
-        }
-
-        this.settleExitWithCode(exitCode);
-    }
-
-    public rejectChildExit(reason: Error): void
-    {
-        if (this.settleExitWithRejection === null)
-        {
-            throw new Error("rejectChildExit called before any spawn happened");
-        }
-
-        this.settleExitWithRejection(reason);
-    }
-}
-
-/** A spawner that always fails — for the fd-cleanup-on-failure path. */
-class ThrowingDetachedProcessSpawner extends DetachedProcessSpawner
-{
-    public spawnAttemptCount: number = 0;
-
-    private readonly errorToThrow: Error;
-
-    public constructor(errorToThrow: Error)
-    {
-        super();
-        this.errorToThrow = errorToThrow;
-    }
-
-    public override spawn(_options: DetachedSpawnOptions): SpawnedDetachedProcess
-    {
-        this.spawnAttemptCount += 1;
-        throw this.errorToThrow;
-    }
-}
-
-/** Scripted liveness — a pid is alive only when a test enrols it. */
-class FakeProcessSignaller extends ProcessSignaller
-{
-    public readonly livenessChecks: number[] = [];
-    public readonly alivePids: Set<number> = new Set();
-
-    public override isAlive(pid: number): boolean
-    {
-        this.livenessChecks.push(pid);
-
-        return this.alivePids.has(pid);
-    }
-}
 
 /** Records probed urls and answers with one scripted result. */
 class FakeServerHttpProbe extends ServerHttpProbe
@@ -159,7 +60,7 @@ type LauncherHarness = {
     readonly launcher: DetachedServerLauncher;
     readonly spawner: FakeDetachedProcessSpawner;
     readonly probe: FakeServerHttpProbe;
-    readonly signaller: FakeProcessSignaller;
+    readonly signaller: ScriptedProcessSignaller;
     readonly pidFile: ServerPidFile;
     readonly statusFile: ServerStatusFile;
     readonly captureLog: ServerCaptureLog;
@@ -171,7 +72,7 @@ function createHarness(): LauncherHarness
 {
     const spawner = new FakeDetachedProcessSpawner(FAKE_CHILD_PID);
     const probe = new FakeServerHttpProbe();
-    const signaller = new FakeProcessSignaller();
+    const signaller = new ScriptedProcessSignaller();
     const pidFile = new ServerPidFile(tempRoot);
     const statusFile = new ServerStatusFile(tempRoot);
     const captureLog = new ServerCaptureLog(tempRoot);
@@ -197,7 +98,7 @@ function createHarness(): LauncherHarness
     };
 }
 
-function writeEntryFile(): ResolvedServerEntry
+function writeEntryFile(): ResolvedEntry
 {
     const absolutePath = joinPath(tempRoot, "main.ts");
 
@@ -226,12 +127,6 @@ function buildStatusSnapshot(overrides: Partial<ServerStatusSnapshot>): ServerSt
     };
 }
 
-function preSeedCaptureLog(captureLog: ServerCaptureLog, contents: string): void
-{
-    mkdirSync(dirname(captureLog.path), { recursive: true });
-    writeFileSync(captureLog.path, contents, "utf-8");
-}
-
 describe("DetachedServerLauncher", () => {
     beforeEach(async () => {
         tempRoot = await mkdtemp(joinPath(tmpdir(), "voltis-detached-launcher-"));
@@ -244,7 +139,7 @@ describe("DetachedServerLauncher", () => {
     describe("pre-flight refusals", () => {
         test("a missing entry file reports entry-missing with the attempted absolute path and never invokes the spawner", async () => {
             const harness = createHarness();
-            const missingEntry: ResolvedServerEntry = {
+            const missingEntry: ResolvedEntry = {
                 absolutePath: joinPath(tempRoot, "dist", "main.compiled.js"),
                 relativePath: "dist/main.compiled.js",
             };
@@ -259,7 +154,21 @@ describe("DetachedServerLauncher", () => {
             }
 
             expect(report.attemptedPath).toBe(missingEntry.absolutePath);
-            expect(harness.spawner.spawnCalls).toHaveLength(0);
+            expect(harness.spawner.spawnAttemptCount).toBe(0);
+        });
+
+        // Regression: only the path's existence was checked, so a directory
+        // passed and the server failed later, inside bun.
+        test("regression: a directory at the entry's path reports entry-missing and never invokes the spawner", async () => {
+            const harness = createHarness();
+            const directoryEntry: ResolvedEntry = { absolutePath: joinPath(tempRoot, "main.ts"), relativePath: "main.ts" };
+
+            mkdirSync(directoryEntry.absolutePath);
+
+            const report = await harness.launcher.launch({ entry: directoryEntry, readinessTimeoutMs: 400 });
+
+            expect(report.outcome).toBe("entry-missing");
+            expect(harness.spawner.spawnAttemptCount).toBe(0);
         });
 
         test("a pid file whose pid the signaller reports alive refuses with already-running, that pid, and no spawn — the lock file is left in place", async () => {
@@ -267,7 +176,7 @@ describe("DetachedServerLauncher", () => {
             const entry = writeEntryFile();
 
             harness.pidFile.write(55_555);
-            harness.signaller.alivePids.add(55_555);
+            harness.signaller.script(55_555, { liveness: "always-alive" });
 
             const report = await harness.launcher.launch({ entry: entry, readinessTimeoutMs: 400 });
 
@@ -279,8 +188,8 @@ describe("DetachedServerLauncher", () => {
             }
 
             expect(report.pid).toBe(55_555);
-            expect(harness.signaller.livenessChecks).toEqual([55_555]);
-            expect(harness.spawner.spawnCalls).toHaveLength(0);
+            expect(harness.signaller.alivenessCheckedPids).toEqual([55_555]);
+            expect(harness.spawner.spawnAttemptCount).toBe(0);
             expect(harness.pidFile.read()).toBe(55_555);
         });
 
@@ -299,8 +208,8 @@ describe("DetachedServerLauncher", () => {
             const report = await launchPromise;
 
             expect(report.outcome).toBe("started");
-            expect(harness.signaller.livenessChecks).toEqual([77_777]);
-            expect(harness.spawner.spawnCalls).toHaveLength(1);
+            expect(harness.signaller.alivenessCheckedPids).toEqual([77_777]);
+            expect(harness.spawner.spawned).toHaveLength(1);
         });
     });
 
@@ -342,7 +251,7 @@ describe("DetachedServerLauncher", () => {
             expect(report.statusFilePath).toBe(harness.statusFile.path);
             expect(report.logFiles).toEqual(["/var/log/voltis/app \u{1F642}.log", "/var/log/voltis/framework.log"]);
             expect(harness.probe.probedUrls).toEqual(["http://127.0.0.1:8123"]);
-            expect(harness.spawner.unrefCallCount).toBe(1);
+            expect(harness.spawner.latest.unrefCallCount).toBe(1);
         });
 
         test("the spawn request is exactly bun running the absolute entry with serve --detached --no-ansi, from the base path, with a real capture fd", async () => {
@@ -355,9 +264,9 @@ describe("DetachedServerLauncher", () => {
 
             await launchPromise;
 
-            expect(harness.spawner.spawnCalls).toHaveLength(1);
+            expect(harness.spawner.spawned).toHaveLength(1);
 
-            const spawnOptions = harness.spawner.spawnCalls[0];
+            const spawnOptions = harness.spawner.spawned[0]?.spawnOptions;
 
             expect(spawnOptions?.argumentVector).toEqual(["bun", entry.absolutePath, "serve", "--detached", "--no-ansi"]);
             expect(spawnOptions?.workingDirectory).toBe(tempRoot);
@@ -376,18 +285,21 @@ describe("DetachedServerLauncher", () => {
                 url: "http://127.0.0.1:9999",
             }));
 
+            const launchPromise = harness.launcher.launch({ entry: entry, readinessTimeoutMs: 400 });
+            const child = harness.spawner.latest;
+
             // Script the child to die on SIGTERM so the terminate sweep
             // settles immediately — the assertion is about the readiness
             // loop, not the sweep.
-            harness.spawner.onKillSignal = (signalName) =>
+            child.onKillSignal = (signalName) =>
             {
                 if (signalName === "SIGTERM")
                 {
-                    harness.spawner.resolveChildExit(0);
+                    child.exitWith(0);
                 }
             };
 
-            const report = await harness.launcher.launch({ entry: entry, readinessTimeoutMs: 400 });
+            const report = await launchPromise;
 
             expect(report.outcome).toBe("readiness-timed-out");
             expect(harness.probe.probedUrls).toEqual([]);
@@ -403,13 +315,13 @@ describe("DetachedServerLauncher", () => {
             // The emoji makes the pre-seed's byte length (19) differ from
             // its UTF-16 length (17), so a tail offset that confused the
             // two measures would leak old bytes into the report.
-            preSeedCaptureLog(harness.captureLog, "old run noise \u{1F642}\n");
+            CaptureLogSeeder.seed(harness.captureLog, "old run noise \u{1F642}\n");
 
             const launchPromise = harness.launcher.launch({ entry: entry, readinessTimeoutMs: 400 });
 
             appendFileSync(harness.captureLog.path, "FATAL: boot exploded before bind\n", "utf-8");
             harness.pidFile.write(FAKE_CHILD_PID);
-            harness.spawner.resolveChildExit(1);
+            harness.spawner.latest.exitWith(1);
 
             const report = await launchPromise;
 
@@ -436,7 +348,7 @@ describe("DetachedServerLauncher", () => {
 
             harness.pidFile.write(foreignPid);
             harness.statusFile.write(buildStatusSnapshot({ pid: foreignPid }));
-            harness.spawner.resolveChildExit(7);
+            harness.spawner.latest.exitWith(7);
 
             const report = await launchPromise;
 
@@ -458,7 +370,7 @@ describe("DetachedServerLauncher", () => {
 
             const launchPromise = harness.launcher.launch({ entry: entry, readinessTimeoutMs: 400 });
 
-            harness.spawner.rejectChildExit(new Error("exit code lost in the runtime"));
+            harness.spawner.latest.failExit(new Error("exit code lost in the runtime"));
 
             const report = await launchPromise;
 
@@ -497,7 +409,7 @@ describe("DetachedServerLauncher", () => {
 
             expect(report.waitedMs).toBe(400);
             expect(report.childTerminated).toBe(false);
-            expect(harness.spawner.killSignalsReceived).toEqual(["SIGTERM", "SIGKILL"]);
+            expect(harness.spawner.latest.killSignalsReceived).toEqual(["SIGTERM", "SIGKILL"]);
             expect(report.captureTail).toContain("still compiling, never bound");
             expect(report.capturePath).toBe(harness.captureLog.path);
         }, 15_000);
@@ -506,7 +418,10 @@ describe("DetachedServerLauncher", () => {
             const harness = createHarness();
             const entry = writeEntryFile();
 
-            harness.spawner.onKillSignal = (signalName) =>
+            const launchPromise = harness.launcher.launch({ entry: entry, readinessTimeoutMs: 400 });
+            const child = harness.spawner.latest;
+
+            child.onKillSignal = (signalName) =>
             {
                 if (signalName === "SIGTERM")
                 {
@@ -514,11 +429,11 @@ describe("DetachedServerLauncher", () => {
                     // carry OUR child's pid — both must be swept away.
                     harness.pidFile.write(FAKE_CHILD_PID);
                     harness.statusFile.write(buildStatusSnapshot({ pid: FAKE_CHILD_PID }));
-                    harness.spawner.resolveChildExit(0);
+                    child.exitWith(0);
                 }
             };
 
-            const report = await harness.launcher.launch({ entry: entry, readinessTimeoutMs: 400 });
+            const report = await launchPromise;
 
             expect(report.outcome).toBe("readiness-timed-out");
 
@@ -529,7 +444,7 @@ describe("DetachedServerLauncher", () => {
 
             expect(report.waitedMs).toBe(400);
             expect(report.childTerminated).toBe(true);
-            expect(harness.spawner.killSignalsReceived).toEqual(["SIGTERM"]);
+            expect(child.killSignalsReceived).toEqual(["SIGTERM"]);
             expect(existsSync(harness.pidFile.path)).toBe(false);
             expect(existsSync(harness.statusFile.path)).toBe(false);
         }, 10_000);
@@ -538,24 +453,21 @@ describe("DetachedServerLauncher", () => {
     describe("spawn failure", () => {
         test("a spawner that throws propagates its error, and the capture fd was closed on the failure path so the same descriptor slot is free to reopen", async () => {
             const spawnRefusal = new Error("scripted spawn refusal: EAGAIN");
-            const throwingSpawner = new ThrowingDetachedProcessSpawner(spawnRefusal);
+            const throwingSpawner = new FakeDetachedProcessSpawner().failNextSpawn(spawnRefusal);
             const captureLog = new ServerCaptureLog(tempRoot);
             const entry = writeEntryFile();
 
             const launcher = new DetachedServerLauncher({
                 basePath: tempRoot,
-                signaller: new FakeProcessSignaller(),
+                signaller: new ScriptedProcessSignaller(),
                 spawner: throwingSpawner,
                 probe: new FakeServerHttpProbe(),
                 captureLog: captureLog,
             });
 
-            // POSIX hands out the lowest free descriptor: opening and
-            // closing now records the number the launcher's own append
-            // fd will receive during the launch attempt.
-            const baselineDescriptor = captureLog.openForAppend();
-
-            closeSync(baselineDescriptor);
+            // The launcher's own append fd receives the descriptor number
+            // recorded now, and a leaked fd would still hold it.
+            const descriptorProbe = LowestFreeDescriptorProbe.record(() => captureLog.openForAppend());
 
             let caughtError: unknown = null;
 
@@ -570,20 +482,7 @@ describe("DetachedServerLauncher", () => {
 
             expect(caughtError).toBe(spawnRefusal);
             expect(throwingSpawner.spawnAttemptCount).toBe(1);
-
-            // A leaked fd would still occupy the baseline slot, forcing
-            // this reopen onto a higher descriptor number.
-            const reopenedDescriptor = captureLog.openForAppend();
-
-            try
-            {
-                expect(reopenedDescriptor).toBe(baselineDescriptor);
-                expect(writeSync(reopenedDescriptor, "post-failure append still works\n")).toBeGreaterThan(0);
-            }
-            finally
-            {
-                closeSync(reopenedDescriptor);
-            }
+            descriptorProbe.expectFreeAgain("post-failure append still works\n");
         });
     });
 });

@@ -47,8 +47,10 @@ export class DomainEventReleaser
 
     /**
      * Refuses, before any SQL, a declared array holding something that
-     * is not an event, or a domain event. A function is checked when it
-     * is called, each event as its hook delivers it.
+     * is not an event, a domain event, an event that has listeners and
+     * holds an object the ORM handed out, or one the queue could not
+     * carry to a queued listener of its class. A function is checked when
+     * it is called, each event as its hook delivers it.
      */
     public requireDeclarable(declaredEvents: CommitOptions["events"]): void
     {
@@ -67,7 +69,10 @@ export class DomainEventReleaser
      * What `plan` hands on as events, captured in the synchronous step
      * that planned it: each aggregate root it takes with the events it
      * holds now, and a copy of a declared array, so a later change to the
-     * caller's array changes nothing.
+     * caller's array changes nothing. Refuses, before any SQL, a held
+     * domain event that has listeners and holds an object the ORM handed
+     * out (`EventPayloadError`), since once its commit stood it could no
+     * longer be refused without the write standing.
      */
     public capture(plan: CommitPlan, declaredEvents: CommitOptions["events"]): CommitEventCapture
     {
@@ -83,6 +88,11 @@ export class DomainEventReleaser
             }
 
             const heldEvents = DomainBridge.heldDomainEvents(stagedObject);
+
+            for (const heldEvent of heldEvents)
+            {
+                this.delivery.requireReleasable(heldEvent);
+            }
 
             if (heldEvents.length > 0)
             {

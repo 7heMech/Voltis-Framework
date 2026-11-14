@@ -20,6 +20,13 @@ import { Result } from "@voltis/modules/Utilities/Result/Result";
 const MILLISECONDS_PER_SECOND = 1_000;
 
 /**
+ * The furthest from the Unix epoch an `Instant` reaches, in milliseconds
+ * either way: the range of a JavaScript date, which the formatting and
+ * the native `Date` interop rest on.
+ */
+const EPOCH_MILLISECONDS_LIMIT = 8_640_000_000_000_000;
+
+/**
  * A point on the global UTC timeline, stored as integer milliseconds
  * since the Unix epoch.
  *
@@ -30,6 +37,13 @@ const MILLISECONDS_PER_SECOND = 1_000;
  *
  * Immutable: every "mutating-looking" method returns a new `Instant`.
  * Equality and ordering are by underlying epoch millisecond.
+ *
+ * An `Instant` lies between {@link EARLIEST} (`-271821-04-20T00:00:00Z`)
+ * and {@link LATEST} (`+275760-09-13T00:00:00Z`), the range of a
+ * JavaScript date. Building one outside it, from epoch milliseconds or
+ * seconds, or with `plus()` or `minus()`, throws `RangeError`, and
+ * `tryFromIso()` answers `InvalidIsoStringError`, so no `Instant` can hold
+ * a time it could not write as ISO 8601 or hand to a `Date`.
  */
 export class Instant
 {
@@ -38,10 +52,26 @@ export class Instant
     /** The Unix epoch: `1970-01-01T00:00:00Z`. */
     public static readonly EPOCH: Instant = new Instant(0);
 
+    /** The earliest instant: `-271821-04-20T00:00:00Z`. */
+    public static readonly EARLIEST: Instant = new Instant(-EPOCH_MILLISECONDS_LIMIT);
+
+    /** The latest instant: `+275760-09-13T00:00:00Z`. */
+    public static readonly LATEST: Instant = new Instant(EPOCH_MILLISECONDS_LIMIT);
+
     private readonly epochMilliseconds: number;
 
+    /** Every instant is built here, so none lies outside the range. */
     private constructor(epochMilliseconds: number)
     {
+        if (Instant.isWithinRange(epochMilliseconds) === false)
+        {
+            throw new RangeError(
+                `An Instant must lie between ${-EPOCH_MILLISECONDS_LIMIT} and ${EPOCH_MILLISECONDS_LIMIT} epoch ` +
+                "milliseconds (-271821-04-20T00:00:00Z to +275760-09-13T00:00:00Z), the range of a JavaScript " +
+                `date; received ${epochMilliseconds}.`
+            );
+        }
+
         this.epochMilliseconds = epochMilliseconds;
     }
 
@@ -135,6 +165,17 @@ export class Instant
         );
         const offsetMilliseconds = fields.offsetMinutes * 60 * MILLISECONDS_PER_SECOND;
         const epochMilliseconds = utcMilliseconds - offsetMilliseconds;
+
+        // Past the range, the date arithmetic answers NaN, or a time no
+        // Instant holds once the offset is taken off.
+        if (Instant.isWithinRange(epochMilliseconds) === false)
+        {
+            return Result.error(new InvalidIsoStringError(
+                input,
+                "ISO 8601 instant with offset (YYYY-MM-DDTHH:MM:SS[.SSS]Z|±HH:MM)",
+                "It lies outside the range an Instant holds, -271821-04-20T00:00:00Z to +275760-09-13T00:00:00Z."
+            ));
+        }
 
         return Result.ok(new Instant(epochMilliseconds));
     }
@@ -415,6 +456,12 @@ export class Instant
     public toString(): string
     {
         return this.toIso();
+    }
+
+    /** Whether `epochMilliseconds` is a number an Instant can hold. */
+    private static isWithinRange(epochMilliseconds: number): boolean
+    {
+        return Math.abs(epochMilliseconds) <= EPOCH_MILLISECONDS_LIMIT;
     }
 
     private static assertFiniteEpoch(value: number, label: string): void

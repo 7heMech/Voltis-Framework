@@ -142,18 +142,20 @@ This works because `AsyncLocalStorage` propagates through every form of async wo
 
 ## Request-id outside HTTP
 
-The same `RequestIdProcessor` is reusable from any code that wants to stamp a batch of logs with a correlation id — queue jobs, cron tasks, scripts.
+The same `RequestIdProcessor` is reusable from any code that wants to stamp a batch of logs with a correlation id — cron tasks, scripts, a warm-up.
 
-Call `log().runWithRequestId(id, fn)` directly. The method is available on the `Logger` instance returned by `log()`, so there is nothing extra to import:
+Queue jobs need none of this. The framework runs every attempt at a job, on either queue driver, and its `failed()` hook, with the job's id as the request id, so every line a job logs carries it ([Workers](../queue/workers.md)).
+
+For other work, call `log().runWithRequestId(id, fn)` directly. The method is available on the `Logger` instance returned by `log()`, so there is nothing extra to import:
 
 ```typescript
-// Illustrative — assumes processJob, a function of your own
+// Illustrative — assumes importCatalogue, a function of your own
 import { log } from 'voltis/logging';
 
-await log().runWithRequestId('job-' + crypto.randomUUID(), async () => {
-    log().channel('Worker').info('Processing job');
-    await processJob();
-    log().channel('Worker').info('Job complete');
+await log().runWithRequestId('import-' + crypto.randomUUID(), async () => {
+    log().channel('Catalogue').info('Importing the catalogue');
+    await importCatalogue();
+    log().channel('Catalogue').info('Catalogue imported');
 });
 ```
 
@@ -209,3 +211,4 @@ If the change you need cannot be achieved through extension, remove the middlewa
 - [Kernels](../system/kernels.md#httpkernel) — the userland `HttpKernel` and its `globalBeforeMiddleware`, where the middleware is registered.
 - [Middleware](../core-concepts/middleware.md) — writing the `Middleware` subclass a replacement logger extends.
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — what `request.clientIp()` returns behind a proxy, and so what `includeIp` logs.
+- [Workers](../queue/workers.md) — the job's id that every line a queue job logs carries as its request id.

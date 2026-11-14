@@ -412,6 +412,16 @@ export class PostgresDriver implements DatabaseDriver
             return null;
         }
 
+        // A plain string would pass the checks below one character at a time,
+        // then fail at connect, where the list is written into `set search_path`.
+        if (Array.isArray(configuredSearchPath) === false)
+        {
+            throw new ConnectionFailedError(
+                entryDescription,
+                "'searchPath' must be a list of schema names, or null to leave the server default"
+            );
+        }
+
         if (configuredSearchPath.length === 0)
         {
             throw new ConnectionFailedError(

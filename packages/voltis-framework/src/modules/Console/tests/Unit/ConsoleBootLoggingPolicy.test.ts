@@ -6,8 +6,9 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 /**
  * The argv → console-log-floor mapping used by `Application.bootForCommand()`:
  * one-shot command boots cap the console transport (file transports always
- * keep the full boot log), `serve` keeps the full terminal narrative, and
- * the global verbosity flags raise the cap per run.
+ * keep the full boot log), the long-running commands (`serve` and
+ * `queue:work`) keep the full terminal narrative, and the global verbosity
+ * flags raise the cap per run.
  */
 describe("ConsoleBootLoggingPolicy", () => {
     describe("serve keeps the full narrative", () => {
@@ -30,6 +31,33 @@ describe("ConsoleBootLoggingPolicy", () => {
             // therefore boots with the command floor — the canonical
             // `voltis serve` (what the packaged scripts use) is unaffected.
             expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["s"])).toBe(LogLevel.WARN);
+        });
+    });
+
+    describe("queue:work keeps the full narrative, as serve does", () => {
+        test("a queue:work dispatch returns no floor — its terminal is the worker's console, where each job's lines are read", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["queue:work"])).toBeNull();
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["queue:work", "--connection=database"])).toBeNull();
+        });
+
+        test("queue:work short-circuits before the verbosity mapping — even --quiet, before or after the command, leaves it unfloored", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["queue:work", "--quiet"])).toBeNull();
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["-q", "queue:work"])).toBeNull();
+        });
+
+        test("a detached queue:work is unfloored too — the suppression check, not the floor, decides its console", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["queue:work", "--detached", "--no-ansi"])).toBeNull();
+        });
+
+        test("only the exact token 'queue:work' matches — the queue's one-shot commands get the command floor", () => {
+            for (const commandName of ["queue:works", "queue:wor", "queue:start", "queue:stop", "queue:retry", "queue:failed", "QUEUE:WORK"])
+            {
+                expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor([commandName])).toBe(LogLevel.WARN);
+            }
+        });
+
+        test("queue:work as a value after another command is not the command — only the first token after the global flags is", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["calendar:sync", "queue:work"])).toBe(LogLevel.WARN);
         });
     });
 
@@ -84,13 +112,13 @@ describe("ConsoleBootLoggingPolicy", () => {
     });
 
     /**
-     * The detached-serve suppression check: a `serve --detached` child
-     * (spawned by `server:start`) writes to a capture file nobody tails,
-     * so its console log transport is switched off entirely. File
-     * transports are untouched — suppression only ever silences the
-     * terminal copy, never the record.
+     * The detached suppression check: a `serve --detached` child (spawned
+     * by `server:start`) and a `queue:work --detached` child (spawned by
+     * `queue:start`) write to a capture file nobody tails, so their console
+     * log transport is switched off entirely. File transports are untouched
+     * — suppression only ever silences the terminal copy, never the record.
      */
-    describe("resolveConsoleTransportSuppression — only a detached serve child is suppressed", () => {
+    describe("resolveConsoleTransportSuppression — only a detached child of a long-running command is suppressed", () => {
         test("serve --detached suppresses the console transport — its stdout is a capture file, not a terminal", () => {
             expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["serve", "--detached"])).toBe(true);
         });
@@ -99,7 +127,7 @@ describe("ConsoleBootLoggingPolicy", () => {
             expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["serve"])).toBe(false);
         });
 
-        test("only serve qualifies — another command carrying a --detached token keeps its console transport", () => {
+        test("only the long-running commands qualify — another command carrying a --detached token keeps its console transport", () => {
             expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["build", "--detached"])).toBe(false);
         });
 
@@ -126,6 +154,63 @@ describe("ConsoleBootLoggingPolicy", () => {
             expect(
                 ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["serve", "--detached", "--no-ansi"])
             ).toBe(true);
+        });
+
+        test("queue:work --detached suppresses the console transport — the supervisor's worker writes to a capture file, not a terminal", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["queue:work", "--detached"])).toBe(true);
+        });
+
+        test("a foreground queue:work is never suppressed — the terminal is the worker's console", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["queue:work"])).toBe(false);
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["queue:work", "--connection=database", "--max-jobs=5"])
+            ).toBe(false);
+        });
+
+        test("the exact vector queue:start spawns each worker with is recognised, whatever worker options follow --detached", () => {
+            // Pins the producer/consumer agreement: QueueSupervisor spawns
+            // `<entry> queue:work --detached --no-ansi` followed by the
+            // options queue:start was given, and this policy must
+            // recognise that vector after global-flag extraction.
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression([
+                    "queue:work",
+                    "--detached",
+                    "--no-ansi",
+                    "--connection=database",
+                    "--queue=high,low",
+                    "--max-jobs=500",
+                    "--max-seconds=3600",
+                ])
+            ).toBe(true);
+        });
+
+        test("--detached is found wherever it stands among queue:work's options, a global flag before the command included", () => {
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["queue:work", "--check", "--queue=high", "--detached"])
+            ).toBe(true);
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["--no-ansi", "queue:work", "--detached"])
+            ).toBe(true);
+        });
+
+        test("a queue:work --detached after the -- terminator is a positional value, not the detached flag", () => {
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["queue:work", "--", "--detached"])
+            ).toBe(false);
+        });
+
+        test("queue:start --detached keeps its console transport — it is a one-shot launcher, not the worker it starts", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["queue:start", "--detached"])).toBe(false);
+        });
+
+        test("only the exact token --detached counts — a value spelled after it, or a near spelling, does not", () => {
+            for (const detachedLookalike of ["--detached=true", "--detach", "-detached", "--DETACHED"])
+            {
+                expect(
+                    ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["queue:work", detachedLookalike])
+                ).toBe(false);
+            }
         });
     });
 });

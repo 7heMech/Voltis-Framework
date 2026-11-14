@@ -1,4 +1,5 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ConditionalRequestEvaluator } from "@voltis/modules/Http/Conditional/ConditionalRequestEvaluator";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
@@ -960,7 +961,7 @@ export class HttpResponse
                         "Cancelling a discarded streamed response body failed — the replacement body is used regardless.",
                         {
                             ...(this.abortBroker?.describeRequest() ?? {}),
-                            error: cancelError instanceof Error ? cancelError.message : String(cancelError),
+                            error: ThrownValueDescriber.messageOf(cancelError),
                         }
                     );
                 });

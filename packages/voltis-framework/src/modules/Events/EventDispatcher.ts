@@ -11,14 +11,20 @@ import { EventDispatchDepthExceededError } from "@voltis/modules/Events/Errors/E
 import { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventDispatcherClosedError";
 import { EventDispatcherNotReadyError } from "@voltis/modules/Events/Errors/EventDispatcherNotReadyError";
 import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
+import { QueuedDomainEventError } from "@voltis/modules/Events/Errors/QueuedDomainEventError";
 import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
 import { DispatchChain } from "@voltis/modules/Events/Internal/DispatchChain";
+import { EventPayloadGuard } from "@voltis/modules/Events/Internal/EventPayloadGuard";
 import { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
 import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
 import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
 import type { ListenerRegistration } from "@voltis/modules/Events/Types/ListenerRegistration";
+import type { QueuedListenerQueue } from "@voltis/modules/Events/Types/QueuedListenerQueue";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
  * How a delivery treats a listener's failure: `rethrow` hands the
@@ -27,6 +33,9 @@ import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConst
  * commit has stood.
  */
 type FailureHandling = "rethrow" | "wrap";
+
+/** A queued listener's registration. */
+type QueuedListenerRegistration = Extract<ListenerRegistration, { kind: "queued-listener" }>;
 
 /**
  * Delivers events to the listeners the application's modules
@@ -41,9 +50,12 @@ type FailureHandling = "rethrow" | "wrap";
  * An event reaches the listeners registered for its class, then those
  * registered for each class it extends. A listener class is resolved
  * from the container for each dispatch, in the calling code's request
- * scope, so it may inject request-scoped services. The first listener
- * to fail stops the dispatch, and its error is rethrown as it is, so an
- * exception handler still matches it.
+ * scope, so it may inject request-scoped services. A queued listener —
+ * one declaring `queued = true` — is not run here: its turn queues one
+ * delivery of the event, which a queue worker runs, so the dispatch
+ * resolves once the delivery is queued. The first listener to fail, or
+ * the first delivery that cannot be queued, stops the dispatch, and its
+ * error is rethrown as it is, so an exception handler still matches it.
  *
  * Refused, before any listener runs: something that is not an event
  * (`InvalidEventError`); a domain event, which only the commit that
@@ -51,14 +63,19 @@ type FailureHandling = "rethrow" | "wrap";
  * dispatch before every module's `events()` hook has run
  * (`EventDispatcherNotReadyError`) or after the dispatcher closed at
  * shutdown (`EventDispatcherClosedError`); one from work whose request
- * scope has ended (`RequestScopeEndedError`); and one nested more than
+ * scope has ended (`RequestScopeEndedError`); one nested more than
  * `DispatchChain.MAXIMUM_DISPATCH_DEPTH` deep inside other deliveries
- * (`EventDispatchDepthExceededError`), almost always a cycle.
+ * (`EventDispatchDepthExceededError`), almost always a cycle; an event
+ * that has listeners and holds an object the ORM handed out
+ * (`EventPayloadError`); and, when one of its listeners is queued, a
+ * domain event (`QueuedDomainEventError`) or an event the queue could
+ * not carry, with the queue's own error.
  *
  * One dispatcher serves the application, built fresh on every boot,
  * and is reached through the container, the `Events` facade or the
- * `events()` helper. Its two framework seams, `openRegistration()` and
- * `connectUnitOfWork()`, are the boot's own wiring, each called once.
+ * `events()` helper. Its three framework seams, `openRegistration()`,
+ * `connectUnitOfWork()` and `connectQueuedDelivery()`, are the boot's
+ * own wiring, each called once.
  */
 export class EventDispatcher
 {
@@ -81,6 +98,8 @@ export class EventDispatcher
     private registrationOpened: boolean = false;
 
     private unitOfWorkConnected: boolean = false;
+
+    private queuedDeliveryConnected: boolean = false;
 
     private closedAtShutdown: boolean = false;
 
@@ -142,15 +161,37 @@ export class EventDispatcher
 
         this.unitOfWorkConnected = true;
 
-        return new CommittedEventDelivery(
-            async (event) => await this.releaseDomainEvent(event),
-            async (event) => await this.deliverDeclaredEvent(event),
-            async (events) => await this.dispatchDeclaredAtOnce(events),
-            (event) =>
+        return new CommittedEventDelivery({
+            requireDeclarable: (event) =>
             {
                 this.requireApplicationEvent(event);
-            }
-        );
+                this.requireDeliverable(event, this.registry.listenersFor(event.constructor as EventConstructor));
+            },
+            requireReleasable: (event) =>
+            {
+                this.requireDeliverable(event, this.registry.listenersFor(event.constructor as EventConstructor));
+            },
+            releaseDomainEvent: async (event) => await this.releaseDomainEvent(event),
+            deliverDeclared: async (event) => await this.deliverDeclaredEvent(event),
+            dispatchDeclaredAtOnce: async (events) => await this.dispatchDeclaredAtOnce(events),
+        });
+    }
+
+    /**
+     * Connects the queue: the Queue module's, called once per boot,
+     * before any `events()` hook runs. From here a queued listener can be
+     * registered, and its deliveries are queued through `queue`. Without
+     * it, registering one fails the boot. Refused a second time.
+     */
+    public connectQueuedDelivery(queue: QueuedListenerQueue): void
+    {
+        if (this.queuedDeliveryConnected)
+        {
+            throw new EventDispatcherWiringError("queued-delivery-already-connected");
+        }
+
+        this.queuedDeliveryConnected = true;
+        this.registry.connectQueue(queue);
     }
 
     /**
@@ -163,8 +204,6 @@ export class EventDispatcher
         this.closedAtShutdown = true;
     }
 
-    // TODO: queued delivery — a listener marked to run on the queue is
-    // handed to the Jobs module instead of being invoked here.
     private async deliver(event: DispatchableEvent, failureHandling: FailureHandling): Promise<void>
     {
         const eventClass = event.constructor as EventConstructor;
@@ -174,6 +213,8 @@ export class EventDispatcher
         {
             return;
         }
+
+        this.requireDeliverable(event, registrations);
 
         const chain = DispatchChain.current();
 
@@ -232,6 +273,10 @@ export class EventDispatcher
 
                 return;
             }
+            case "queued-listener":
+                await registration.queue.push(registration.listenerClass, event);
+
+                return;
             case "closure":
                 await registration.closure(event);
 
@@ -299,6 +344,7 @@ export class EventDispatcher
             this.requireApplicationEvent(event);
             this.requireReadyAndNotShutDown(event);
             this.requireLiveScope(event, "dispatch");
+            this.requireDeliverable(event, this.registry.listenersFor(event.constructor as EventConstructor));
             checkedEvents.push(event);
         }
 
@@ -332,6 +378,88 @@ export class EventDispatcher
         {
             throw new DomainEventDispatchError(this.nameOf(Reflect.get(event, "constructor")));
         }
+    }
+
+    /**
+     * The refusals an event with listeners meets before any of them runs:
+     * an object the ORM handed out held inside it, and, when one of its
+     * listeners is queued, a domain event, or an event the queue could not
+     * carry, refused by the queue with its own error. An event nothing
+     * listens to is not looked at, so it costs nothing.
+     *
+     * An event a commit declares is checked twice, deliberately: once
+     * before the commit sends any SQL, and again as its delivery starts.
+     * An event is not frozen, so code can put a row into it between the
+     * two, and only the second check would see it.
+     */
+    private requireDeliverable(event: DispatchableEvent, registrations: readonly ListenerRegistration[]): void
+    {
+        if (registrations.length === 0)
+        {
+            return;
+        }
+
+        this.requireNoRequestOwnedField(event);
+
+        const queuedRegistration = registrations.find(
+            (registration): registration is QueuedListenerRegistration => registration.kind === "queued-listener"
+        );
+
+        if (queuedRegistration === undefined)
+        {
+            return;
+        }
+
+        if (EventProtocol.isReleasedByCommit(event.constructor))
+        {
+            throw new QueuedDomainEventError(this.nameOf(event.constructor), this.nameOf(queuedRegistration.listenerClass));
+        }
+
+        queuedRegistration.queue.requireQueueableEvent(event);
+    }
+
+    /**
+     * Refuses an event that holds an object the ORM handed out. An event
+     * too large for the guard to walk whole passes: it is checked only as
+     * far as the guard's limit, never failed for its size, and that is
+     * logged at debug on the `Events` channel, so a check that stopped
+     * short can be seen. With no logger bound, as in a unit test, nothing
+     * is logged.
+     */
+    private requireNoRequestOwnedField(event: DispatchableEvent): void
+    {
+        const inspection = EventPayloadGuard.inspect(event);
+
+        switch (inspection.outcome)
+        {
+            case "clean":
+                return;
+            case "limit-reached":
+                this.reportCheckStoppedAtLimit(event, inspection.visitedObjectCount);
+
+                return;
+            case "request-owned":
+                throw new EventPayloadError(this.nameOf(event.constructor), inspection.fieldPath);
+        }
+    }
+
+    private reportCheckStoppedAtLimit(event: DispatchableEvent, visitedObjectCount: number): void
+    {
+        if (hasGlobalLogger() === false)
+        {
+            return;
+        }
+
+        log().channel("Events").debug(
+            "An event was checked for objects the ORM handed out only as far as the check's limit: it holds more " +
+            "objects than the check looks at, so the rest of it was not checked. It is delivered as usual. An " +
+            "object the ORM handed out in the part not checked would be refused when another request reads it.",
+            {
+                event: this.nameOf(event.constructor),
+                visitedObjectCount: visitedObjectCount,
+                maximumVisitedObjects: EventPayloadGuard.MAXIMUM_VISITED_OBJECTS,
+            }
+        );
     }
 
     /**
@@ -395,6 +523,8 @@ export class EventDispatcher
         {
             case "listener-class":
                 return this.nameOf(registration.listenerClass);
+            case "queued-listener":
+                return `The queued delivery to ${this.nameOf(registration.listenerClass)}`;
             case "closure":
                 return `The closure ${registration.origin.moduleLabel} registered (registration ${registration.origin.position})`;
             case "subscriber":

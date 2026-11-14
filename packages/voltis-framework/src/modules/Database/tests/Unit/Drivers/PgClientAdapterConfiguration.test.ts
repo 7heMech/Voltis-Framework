@@ -381,6 +381,43 @@ describe("PgClientAdapter — client configuration", () => {
             expect(capturedQuery.values[5]).toBe(boundDate);
             expect(capturedQuery.values[6]).toBe(boundDocument);
         });
+
+        test("an Instant past the year 9999 binds unsigned, as Postgres writes such a year, and every other year as it is", async () => {
+            // Regression: an Instant past 9999 writes ISO 8601's expanded
+            // year (`+010000-…`), whose sign Postgres reads as a time zone
+            // offset and refuses (22009), so a row read with such a time
+            // could not be written back. The local types write those
+            // years unsigned already, so they pass as they are.
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+
+            await adapter.execute({
+                text: "insert into events values ($1, $2, $3, $4, $5, $6, $7, $8)",
+                parameters: [
+                    Instant.fromIso("+010000-01-01T00:00:00.001Z"),
+                    Instant.LATEST,
+                    Instant.fromIso("9999-12-31T23:59:59.999Z"),
+                    Instant.fromIso("0001-01-01T00:00:00.000Z"),
+                    Instant.EARLIEST,
+                    [Instant.fromIso("+100000-06-15T12:00:00.000Z"), null],
+                    LocalDate.of(10000, 1, 1),
+                    LocalDateTime.of(10000, 1, 1, 0, 0, 0, 1),
+                ],
+            });
+
+            const capturedQuery = capture.capturedQueryArguments[0] as { values: unknown[] };
+
+            expect(capturedQuery.values[0]).toBe("10000-01-01T00:00:00.001Z");
+            expect(capturedQuery.values[1]).toBe("275760-09-13T00:00:00.000Z");
+            expect(capturedQuery.values[2]).toBe("9999-12-31T23:59:59.999Z");
+            expect(capturedQuery.values[3]).toBe("0001-01-01T00:00:00.000Z");
+            // A year before 1 keeps its sign: Postgres refuses it with a
+            // data exception, as it refuses any year before 1 written so.
+            expect(capturedQuery.values[4]).toBe("-271821-04-20T00:00:00.000Z");
+            expect(capturedQuery.values[5]).toEqual(["100000-06-15T12:00:00.000Z", null]);
+            expect(capturedQuery.values[6]).toBe("10000-01-01");
+            expect(capturedQuery.values[7]).toBe("10000-01-01T00:00:00.001");
+        });
     });
 
     describe("the bounded close", () => {

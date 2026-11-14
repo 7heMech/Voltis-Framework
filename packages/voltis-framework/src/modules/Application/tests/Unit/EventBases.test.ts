@@ -69,6 +69,34 @@ describe("the application layer's event bases", () => {
         expect([readConstructorName(SendWelcomeEmail), readConstructorName(UserRegisteredEvent)]).toEqual(["SendWelcomeEmail", "UserRegisteredEvent"]);
     });
 
+    test("a listener runs inside the dispatch unless it declares queued, and the base leaves every delivery option to config/queue.ts", () => {
+        class DigestListener extends Listener
+        {
+            public static override queued = true;
+        }
+
+        class InlineListener extends Listener
+        {
+            public static override queued = false;
+        }
+
+        for (const optionName of ["queue", "connection", "maxAttempts", "timeout", "backoff", "delay"])
+        {
+            // A timeout of null means no limit, so a base declaring null
+            // would end every delivery's timeout; undefined leaves it to config.
+            expect(Reflect.get(Listener, optionName)).toBeUndefined();
+            expect(Reflect.get(SendWelcomeEmail, optionName)).toBeUndefined();
+        }
+
+        expect([SendWelcomeEmail, DigestListener, InlineListener].map((listenerClass) => EventProtocol.isQueuedListener(listenerClass)))
+            .toEqual([false, true, false]);
+    });
+
+    test("a listener has no failed() hook: when a queued delivery fails for the last time, nothing of the listener's runs", () => {
+        expect("failed" in Listener.prototype).toBe(false);
+        expect("failed" in SendWelcomeEmail.prototype).toBe(false);
+    });
+
     test("a publisher is declaration only: the base gives it nothing to call", () => {
         const memberNames = Object.getOwnPropertyNames(Publisher.prototype).filter((name) => name !== "constructor");
 

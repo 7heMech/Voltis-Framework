@@ -163,11 +163,11 @@ export class LoggerConfigurator
     /**
      * The detached-mode sink guard: suppression replaces every console
      * transport with a discard sink, so a config whose transports were
-     * all consoles would leave the server logging nowhere — silently.
-     * A server with no log sink is a misconfiguration, not a mode, so
-     * the boot fails loudly with the fix spelled out; `server:start`'s
-     * all-or-nothing contract surfaces this message in the operator's
-     * terminal.
+     * all consoles would leave a detached server or queue worker logging
+     * nowhere — silently. A detached process with no log sink is a
+     * misconfiguration, not a mode, so the boot fails loudly with the fix
+     * spelled out; the all-or-nothing contracts of `server:start` and
+     * `queue:start` surface this message in the operator's terminal.
      */
     private assertSurvivingSinkExists(transports: readonly TransportContract[]): void
     {
@@ -178,12 +178,13 @@ export class LoggerConfigurator
         if (survivingSinkExists === false)
         {
             throw new LoggerError(
-                "Detached mode would leave this app with no log sink: a detached server's console " +
+                "Detached mode would leave this app with no log sink: a detached process's console " +
                 "transports are replaced with discard sinks (its terminal is nobody's terminal), and " +
                 "no other transport in config/logging.ts survives to receive records — nothing would " +
                 "ever be logged anywhere. Add a file-backed transport — for example " +
                 "{ driver: 'rotating-file', path: 'storage/logs/app.log', rotation: { strategy: 'daily' }, " +
-                "format: 'json' } — or run the server in the foreground with 'bun voltis serve'."
+                "format: 'json' } — or run it in the foreground: the server with 'bun voltis serve', a " +
+                "queue worker with 'bun voltis queue:work'."
             );
         }
     }

@@ -3,6 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute as isAbsolutePath, join as joinPath, relative as relativePath, sep as pathSeparator } from "node:path";
 
 import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
 import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
 import type { SchemaSource } from "@voltis/modules/Database/Schema/Registry/Types/SchemaSource";
@@ -159,6 +160,6 @@ export class SchemaSourceDiscoverer
 
     private static describeError(error: unknown): string
     {
-        return error instanceof Error ? error.message : String(error);
+        return ThrownValueDescriber.messageOf(error);
     }
 }

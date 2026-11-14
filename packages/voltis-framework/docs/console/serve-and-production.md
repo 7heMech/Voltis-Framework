@@ -17,6 +17,7 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 │   Env        development                                   │
 │   Version    voltis 0.0.0 · bun 1.4.2                      │
 │   Database   primary — PostgreSQL 18.6 — connected (3ms)   │
+│   Queue      sync — sync driver                            │
 │                                                            │
 │   Press Ctrl+C to stop                                     │
 │                                                            │
@@ -24,6 +25,8 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 ```
 
 The `Database` row is always there: the database boot check's verdict for each configured connection, with a row per side for a connection split into read and write sides; one `<name> — bootCheck off` row per connection when `database.bootCheck` is `'off'`; or `not configured` when the app configures none ([The serve startup box](../database/monitoring.md#the-serve-startup-box)).
+
+The `Queue` row names the default queue connection and its driver, so you can see whether jobs go to a worker or run inside the request that queues them ([Connections and drivers](../queue/connections-and-drivers.md)).
 
 Serve is the one command that calls `Application.run()` in *your* terminal — every other application-tier command boots the app but never binds a socket, and the [bootless commands](#the-two-dispatch-tiers) never boot it. Ctrl+C triggers the framework's [graceful shutdown](../system/shutdown.md).
 
@@ -54,10 +57,10 @@ Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired
 
 ## The two dispatch tiers
 
-`bin/voltis` routes every invocation through one of two tiers:
+`bin/voltis` routes every invocation through one of two tiers, and so does the app's own entry (`bun main.ts <command>`, or the compiled bundle):
 
-- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, `schema:validate`, the `create:*` generators, and the [`server:*` lifecycle commands](./detached-server.md) run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` stop a server whose current code no longer boots. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier.
-- **Application** — `serve` and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
+- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, `schema:validate`, the `create:*` generators, the [`server:*` lifecycle commands](./detached-server.md), and the queue supervisor's commands (`queue:start`, `queue:stop`, `queue:restart`, `queue:status`) run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` and `queue:stop` stop processes whose current code no longer boots, whether they are run through `bun voltis`, `bun main.ts` or the bundle. The supervisor `queue:start` spawns runs bootless too, from the app's entry (the compiled bundle under `--dist`): it reads no config and no env, and each worker it starts boots the app itself, so the deploy still needs what a booting app needs, its `config/*.ts` files among them. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier. With nothing booted, a failure in one meets only the framework's [default handler](./exception-handling.md#the-default-handler), never the handlers your `ConsoleKernel` declares.
+- **Application** — `serve`, the queue's job commands (`queue:install-tables`, `queue:work`, `queue:failed`, `queue:retry`, `queue:stats`) and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
 
 Bare `voltis`, `voltis list`, and `--help` render entirely from the command manifest — your command classes are never loaded or instantiated just to be listed.
 
@@ -89,7 +92,7 @@ The console channel resolves this with a per-run policy:
 - **One-shot commands** cap the console log transport at warnings by default — the command's own output is all you see, while failures stay visible.
 - `-v` restores the INFO boot narrative; `-vv` and above restore everything.
 - `--quiet` tightens the cap to errors only.
-- **`serve` is the exception** — the terminal is the dev server console, so the full narrative always shows.
+- **`serve` and `queue:work` are the exception** — their terminal is their console, the dev server's or the worker's, so the full narrative always shows. Started detached (`serve --detached`, `queue:work --detached`), they write nothing to the console at all: the log files keep the record.
 
 File log transports are never capped: the complete boot narrative always lands in the log files regardless of what the terminal shows.
 
@@ -103,9 +106,9 @@ const app = createApplication(import.meta.dir);
 process.exit(await app.runFromCommandLine());
 ```
 
-`runFromCommandLine(argv?)` owns the whole sequence — an empty argv dispatches `serve`; boot (with the log policy above); dispatch; the graceful shutdown; the exit code — so its ordering and failure semantics evolve as framework updates rather than as edits to every app's `main.ts`. The failure semantics it guarantees: a boot failure exits `1` (the fatal banner has already printed); a dispatch failure prints its message and *still runs the shutdown* — a failed command drains database pools and flushes the log transports carrying the failure's own log lines; a teardown failure exits non-zero even when the command succeeded. `serve` never settles the returned promise — its signal handlers own teardown and exit, so the `process.exit` only fires for one-shot commands.
+`runFromCommandLine(argv?)` owns the whole sequence — an empty argv dispatches `serve`; a [bootless command](#the-two-dispatch-tiers) dispatches at once, with nothing booted and so nothing to shut down; any other command gets boot (with the log policy above), dispatch, and the graceful shutdown; then the exit code — so its ordering and failure semantics evolve as framework updates rather than as edits to every app's `main.ts`. The failure semantics it guarantees: a boot failure exits `1` (the fatal banner has already printed); a dispatch failure prints its message and *still runs the shutdown* — a failed command drains database pools and flushes the log transports carrying the failure's own log lines; a teardown failure exits non-zero even when the command succeeded. `serve` never settles the returned promise — its signal handlers own teardown and exit, so the `process.exit` only fires for one-shot commands.
 
-For embedders that need to interleave their own work between the stages, the granular calls stay public: `bootForCommand(argv)` (which is `boot()` plus the console log policy — plain HTTP entry points keep calling `boot()`), `handleCommand(argv)`, and `shutdown()`. `runFromCommandLine` is their blessed composition. For invoking commands from *inside* the running app, see [`callCommand`](./commands.md#calling-commands-from-application-code): a command called that way from inside a request runs as part of it, with a unit of work of its own, unless it declares `runsInRequestScope = false` ([A command called in-process](./commands.md#a-command-called-in-process)).
+For embedders that need to interleave their own work between the stages, the granular calls stay public: `bootForCommand(argv)` (which is `boot()` plus the console log policy — plain HTTP entry points keep calling `boot()`), `handleCommand(argv)`, and `shutdown()`. `runFromCommandLine` is their blessed composition. It also hands a queue worker's lease thread over: the thread re-runs the entry file that started the worker, and `runFromCommandLine()` passes it to the worker before anything boots. An entry built from the granular calls cannot do that, so a worker started from one fails at its start, its lease thread refused with `LeaseThreadBootRefusedError` ([Workers](../queue/workers.md)). For invoking commands from *inside* the running app, see [`callCommand`](./commands.md#calling-commands-from-application-code): a command called that way from inside a request runs as part of it, with a unit of work of its own, unless it declares `runsInRequestScope = false` ([A command called in-process](./commands.md#a-command-called-in-process)).
 
 ---
 
@@ -118,3 +121,5 @@ For embedders that need to interleave their own work between the stages, the gra
 - [Application boot](../system/application-boot.md) — what the boot narrative is narrating.
 - [Graceful shutdown](../system/shutdown.md) — what Ctrl+C on `serve` actually does.
 - [Where state lives](../database/orm/where-state-lives.md) — what runs outside a request scope in the serve process, and `container.runInScope()` for work of its own.
+- [Workers](../queue/workers.md) — `queue:work`, the other application-tier command whose terminal is its console, and the entry file its lease thread starts from.
+- [The supervisor](../queue/supervisor.md) — the queue's bootless commands, and the supervisor `queue:start` runs from the app's entry.

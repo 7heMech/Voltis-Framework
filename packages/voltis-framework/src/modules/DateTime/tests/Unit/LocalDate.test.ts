@@ -56,7 +56,7 @@ describe("LocalDate.tryParse — field range validation (defence-in-depth)", () 
         }
     });
 
-    test("accepts the valid lower boundary 0001-01-01", () =>
+    test("accepts 0001-01-01, the first four-digit year (the range's own ends are pinned in LocalDateRange)", () =>
     {
         const result = LocalDate.tryParse("0001-01-01");
 

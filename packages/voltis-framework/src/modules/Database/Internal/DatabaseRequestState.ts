@@ -1,3 +1,4 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { OpenManualTransaction } from "@voltis/modules/Database/Types/OpenManualTransaction";
 import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
@@ -6,8 +7,8 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
 /**
  * Per-invocation database state, resolved through the active request
  * scope's instance store — one instance per HTTP request, console
- * command invocation, or out-of-band frame, never shared across
- * concurrent work.
+ * command invocation, job attempt or out-of-band frame, never shared
+ * across concurrent work.
  *
  * It carries three concerns. The sticky read-your-writes flags: once a
  * request performs a write-routed query on a connection, that
@@ -72,6 +73,25 @@ export class DatabaseRequestState
         for (const handle of this.openManualTransactionRegisteredAtMs.keys())
         {
             if (handle.connectionName === connectionName && handle.isSettled === false)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether any `beginTransaction()` handle is still open in this
+     * invocation, on any connection — what a queue push refuses to run
+     * beside, since a handle is not ambient and nothing can tell whether the
+     * pushing code is part of it.
+     */
+    public hasOpenManualTransaction(): boolean
+    {
+        for (const handle of this.openManualTransactionRegisteredAtMs.keys())
+        {
+            if (handle.isSettled === false)
             {
                 return true;
             }
@@ -193,7 +213,7 @@ export class DatabaseRequestState
                 `gone, and its pool heals independently.`,
                 {
                     connection: stream.connectionName,
-                    error: sweepFailure instanceof Error ? sweepFailure.message : String(sweepFailure),
+                    error: ThrownValueDescriber.messageOf(sweepFailure),
                 }
             );
         }
@@ -278,7 +298,7 @@ export class DatabaseRequestState
                 `the connection is likely already gone, and its pool heals independently.`,
                 {
                     connection: handle.connectionName,
-                    error: sweepFailure instanceof Error ? sweepFailure.message : String(sweepFailure),
+                    error: ThrownValueDescriber.messageOf(sweepFailure),
                 }
             );
         }

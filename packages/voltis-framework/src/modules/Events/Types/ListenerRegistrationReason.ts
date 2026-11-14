@@ -29,6 +29,14 @@
  *   registered after its first `await` would be refused.
  * - `no-event-dispatcher`: a registration in an application booted
  *   without the Events module, where nothing would deliver an event.
+ * - `queued-domain-event`: a queued listener registered for a domain
+ *   event. A domain event stays inside its module, and its aggregate's id
+ *   would not survive the queue; the module publishes it as an
+ *   application event, and that is what a listener queues on.
+ * - `no-queued-delivery`: a queued listener in an application booted
+ *   without the Queue module, where nothing would queue its delivery.
+ * - `unqueueable-listener`: a queued listener the queue refused: a class
+ *   a worker could not find again, or a queue option outside its domain.
  */
 export type ListenerRegistrationReason =
     | "not-an-event"
@@ -45,4 +53,7 @@ export type ListenerRegistrationReason =
     | "invalid-publication-target"
     | "duplicate-publication"
     | "async-events-hook"
-    | "no-event-dispatcher";
+    | "no-event-dispatcher"
+    | "queued-domain-event"
+    | "no-queued-delivery"
+    | "unqueueable-listener";

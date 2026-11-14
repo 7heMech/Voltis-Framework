@@ -2,7 +2,7 @@ import { Command } from "@voltis/modules/Console/Command";
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
+import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -15,7 +15,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * current code would not boot. Idempotent — stopping a stopped server
  * is a success, because the goal state is already true.
  */
-export class ServerStopCommand extends ServerControlCommand
+export class ServerStopCommand extends DetachedControlCommand
 {
     public static override readonly displayName: string = "ServerStopCommand";
 

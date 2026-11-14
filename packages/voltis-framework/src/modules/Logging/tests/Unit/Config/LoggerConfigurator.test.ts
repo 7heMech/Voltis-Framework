@@ -19,6 +19,7 @@ import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestId
 import {
     resetGlobalLogger,
 } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
@@ -139,6 +140,40 @@ describe("LoggerConfigurator", () => {
             expect(() => configurator.apply(logger, makeMinimalConfig({
                 default: "Router",
             }))).toThrow(/'Router' is a reserved framework channel/u);
+        });
+    });
+
+    describe("apply — the queue's and the event system's channels are reserved", () =>
+    {
+        // The Queue module logs its workers, its schedule and every job's
+        // failure on `Queue`, and the Events module its dispatches on
+        // `Events`. An app that declared either would take control of
+        // those records from logging.framework.level.
+        test.each(["Queue", "Events"])("an app declaring a '%s' channel in logging.channels fails at boot", (channelName) =>
+        {
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const refusal = FailureCapture.thrown(
+                () => configurator.apply(buildLogger(), makeMinimalConfig({ channels: [{ name: "app" }, { name: channelName }] })),
+                LoggerError
+            );
+
+            expect(refusal.message).toBe(
+                `'${channelName}' is a reserved framework channel and cannot be declared in logging.channels. ` +
+                "Use logging.framework.level to control framework channel verbosity."
+            );
+        });
+
+        test.each(["Queue", "Events"])("an app naming '%s' as logging.default fails at boot", (channelName) =>
+        {
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const refusal = FailureCapture.thrown(
+                () => configurator.apply(buildLogger(), makeMinimalConfig({ default: channelName })),
+                LoggerError
+            );
+
+            expect(refusal.message).toStartWith(
+                `'${channelName}' is a reserved framework channel and cannot be used as logging.default.`
+            );
         });
     });
 
@@ -673,7 +708,10 @@ describe("LoggerConfigurator", () => {
             expect(sinkError.message).toContain("config/logging.ts");
             expect(sinkError.message).toContain("Add a file-backed transport");
             expect(sinkError.message).toContain("driver: 'rotating-file'");
-            expect(sinkError.message).toContain("bun voltis serve");
+            expect(sinkError.message).toContain("the server with 'bun voltis serve'");
+            // A detached queue worker meets the same guard, so the fix names it too.
+            expect(sinkError.message).toContain("a queue worker with 'bun voltis queue:work'");
+            expect(sinkError.message).not.toContain("detached server's");
         });
 
         test("a multi-console config with no file transport also throws under suppression — many consoles are still zero sinks", () => {
