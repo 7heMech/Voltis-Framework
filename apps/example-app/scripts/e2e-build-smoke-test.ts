@@ -1670,6 +1670,40 @@ const directSmokeTests: readonly SmokeTest[] = [
         },
     },
 
+    // The session in the bundle: the same route runs the session middleware,
+    // and a visitor who sends no session cookie and only reads gets an empty
+    // session, no cookie and no query (this smoke has no database, so a
+    // query would fail the request). Its response has no Cache-Control of
+    // its own, so it leaves with the private default no shared cache stores.
+    {
+        description: "GET /api/calendar/export with no session cookie sets none and leaves private, no-cache",
+        method: "GET",
+        path: "/api/calendar/export",
+        expectedStatus: 200,
+        bodyCheck: (body) => typeof body === "object" && body !== null,
+        headerCheck: (headers) =>
+        {
+            return headers.get("Cache-Control") === "private, no-cache"
+                && headers.getSetCookie().length === 0;
+        },
+    },
+
+    // A response that sets cookies is never one a shared cache may store,
+    // whatever cache header it carried: the cookie demo's three cookies
+    // leave on a private response.
+    {
+        description: "GET /cookie-demo sets its cookies on a private response",
+        method: "GET",
+        path: "/cookie-demo",
+        expectedStatus: 200,
+        bodyCheck: (body) => typeof body === "object" && body !== null,
+        headerCheck: (headers) =>
+        {
+            return headers.getSetCookie().length === 3
+                && (headers.get("Cache-Control") ?? "").startsWith("private");
+        },
+    },
+
     // Proves the whole `voltis/hashing` surface survives minification:
     //   - `Hash.make` produced an `$argon2id$` PHC string (the default
     //     driver was correctly looked up by HashAlgorithm token, not
@@ -2430,6 +2464,24 @@ else
     console.error(
         `  FAIL [bundle calendar:sync --help]: exit ${bundleHelpResult.exitCode}. ` +
         `Stdout tail: ${JSON.stringify(bundleHelpResult.stdout.slice(-400))}`
+    );
+    consolePassed = false;
+}
+
+// The session's commands are in the bundle's manifest, and `session:revoke`
+// names the flag that signs everyone out as --everyone, so it cannot be read
+// as "all of one user's sessions".
+const sessionRevokeHelpResult = await runBundleCommand(["session:revoke", "--help", "--no-ansi"]);
+
+if (sessionRevokeHelpResult.exitCode === 0 && sessionRevokeHelpResult.stdout.includes("--everyone"))
+{
+    log("  PASS — bundle `session:revoke --help` shows --everyone and exits 0");
+}
+else
+{
+    console.error(
+        `  FAIL [bundle session:revoke --help]: exit ${sessionRevokeHelpResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(sessionRevokeHelpResult.stdout.slice(-400))}`
     );
     consolePassed = false;
 }

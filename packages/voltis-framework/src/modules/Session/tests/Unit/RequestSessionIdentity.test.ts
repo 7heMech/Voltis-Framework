@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { Instant } from "@voltis/modules/DateTime/Instant";
+import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
 import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
@@ -327,6 +328,24 @@ describe("RequestSession — the CSRF token", () =>
         for (const candidate of REFUSED)
         {
             expect([candidate, session.verifyCsrfToken(candidate)]).toEqual([candidate, false]);
+        }
+    });
+
+    test("verifyCsrfToken() compares through the timing-safe Hasher.verifyToken(), the candidate against the stored token's hash, so both sides are always one length", () =>
+    {
+        const { session } = sessionFor(null);
+        const token = session.csrfToken();
+        const verifyToken = spyOn(Hasher, "verifyToken");
+
+        try
+        {
+            expect(session.verifyCsrfToken("a-guess")).toBe(false);
+            expect(session.verifyCsrfToken(token)).toBe(true);
+            expect(verifyToken.mock.calls).toEqual([["a-guess", Hasher.sha512(token)], [token, Hasher.sha512(token)]]);
+        }
+        finally
+        {
+            verifyToken.mockRestore();
         }
     });
 

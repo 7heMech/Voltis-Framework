@@ -31,6 +31,17 @@ const ONE_HOUR_MS: number = 60 * 60 * 1000;
 
 const ONE_DAY_MS: number = 24 * ONE_HOUR_MS;
 
+/** Lock owners, each a uuid, as the lifecycle's are and as the `lock_owner` column holds. */
+const OWNER: string = "0197a77e-2000-7000-8000-000000000001";
+
+const FIRST_OWNER: string = "0197a77e-2000-7000-8000-000000000002";
+
+const SECOND_OWNER: string = "0197a77e-2000-7000-8000-000000000003";
+
+const STALE_OWNER: string = "0197a77e-2000-7000-8000-000000000004";
+
+const STRANGER: string = "0197a77e-2000-7000-8000-000000000005";
+
 /** The idle timeout the listing and pruning cases judge by. */
 const IDLE_TIMEOUT_MS: number = 7 * ONE_DAY_MS;
 
@@ -442,12 +453,12 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
 
             await driver.create(record);
 
-            const taken = await driver.acquireLock(record.id, record.tokenHash, "first-owner", NOW, leaseEnds);
+            const taken = await driver.acquireLock(record.id, record.tokenHash, FIRST_OWNER, NOW, leaseEnds);
 
             expect(taken.outcome).toBe("acquired");
             expect(taken.outcome === "acquired" ? taken.record.values : null).toEqual(STORED_VALUES);
-            expect(await driver.acquireLock(record.id, record.tokenHash, "second-owner", NOW.plus({ seconds: 29 }), leaseEnds)).toEqual({ outcome: "unavailable" });
-            expect((await driver.acquireLock(record.id, record.tokenHash, "second-owner", leaseEnds, leaseEnds.plus({ seconds: 30 }))).outcome).toBe("acquired");
+            expect(await driver.acquireLock(record.id, record.tokenHash, SECOND_OWNER, NOW.plus({ seconds: 29 }), leaseEnds)).toEqual({ outcome: "unavailable" });
+            expect((await driver.acquireLock(record.id, record.tokenHash, SECOND_OWNER, leaseEnds, leaseEnds.plus({ seconds: 30 }))).outcome).toBe("acquired");
         });
 
         test("a lease is refused to a request that no longer holds the session's ID", async () =>
@@ -458,7 +469,7 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             await driver.create(record);
             await driver.save({ ...saveFor(record), token: { change: "rotated", tokenHash: SessionToken.issue().hash } });
 
-            expect(await driver.acquireLock(record.id, record.tokenHash, "stale-owner", NOW, NOW.plus({ seconds: 30 }))).toEqual({ outcome: "unavailable" });
+            expect(await driver.acquireLock(record.id, record.tokenHash, STALE_OWNER, NOW, NOW.plus({ seconds: 30 }))).toEqual({ outcome: "unavailable" });
         });
 
         test("only the owner's release frees a lease, after which another owner can take it", async () =>
@@ -468,13 +479,13 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             const leaseEnds = NOW.plus({ seconds: 30 });
 
             await driver.create(record);
-            await driver.acquireLock(record.id, record.tokenHash, "owner", NOW, leaseEnds);
+            await driver.acquireLock(record.id, record.tokenHash, OWNER, NOW, leaseEnds);
 
-            expect(await driver.releaseLock(record.id, "stranger")).toEqual({ outcome: "not-held" });
-            expect(await driver.acquireLock(record.id, record.tokenHash, "stranger", NOW, leaseEnds)).toEqual({ outcome: "unavailable" });
-            expect(await driver.releaseLock(record.id, "owner")).toEqual({ outcome: "released" });
-            expect(await driver.releaseLock(record.id, "owner")).toEqual({ outcome: "not-held" });
-            expect((await driver.acquireLock(record.id, record.tokenHash, "stranger", NOW, leaseEnds)).outcome).toBe("acquired");
+            expect(await driver.releaseLock(record.id, STRANGER)).toEqual({ outcome: "not-held" });
+            expect(await driver.acquireLock(record.id, record.tokenHash, STRANGER, NOW, leaseEnds)).toEqual({ outcome: "unavailable" });
+            expect(await driver.releaseLock(record.id, OWNER)).toEqual({ outcome: "released" });
+            expect(await driver.releaseLock(record.id, OWNER)).toEqual({ outcome: "not-held" });
+            expect((await driver.acquireLock(record.id, record.tokenHash, STRANGER, NOW, leaseEnds)).outcome).toBe("acquired");
         });
 
         test("a user id is matched as the column compares it", async () =>

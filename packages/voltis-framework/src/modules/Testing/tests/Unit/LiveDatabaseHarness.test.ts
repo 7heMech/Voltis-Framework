@@ -202,6 +202,7 @@ describe("the live tiers' file tags", () => {
         // Anti-vacuous: the scan reaches both tiers and finds their harnesses.
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Database", "tests", "Live"))).length).toBeGreaterThan(20);
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Queue", "tests", "Live"))).length).toBeGreaterThan(0);
+        expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Session", "tests", "Live"))).length).toBeGreaterThan(0);
         expect(tagsByFile.filter((file) => file.tags.length === 0).map((file) => file.filePath)).toEqual([]);
         expect(everyTag.filter((tag, position) => everyTag.indexOf(tag) !== position)).toEqual([]);
     });
