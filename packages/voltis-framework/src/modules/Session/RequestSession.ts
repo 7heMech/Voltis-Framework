@@ -1,8 +1,18 @@
+import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
+import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
+import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
+import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
 import type { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
 import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
 import type { SessionState } from "@voltis/modules/Session/Internal/SessionState";
 import type { SessionKey } from "@voltis/modules/Session/SessionKey";
+import type { RequestSessionOptions } from "@voltis/modules/Session/Types/RequestSessionOptions";
+import type { SessionDevice } from "@voltis/modules/Session/Types/SessionDevice";
+import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 
@@ -12,10 +22,13 @@ import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
  *
  * Values are read and written through the typed keys a module declares
  * with `SessionSchema.define()`. Every change is held in memory, in the
- * `SessionState` this class is the public face of, and nothing here
- * reaches the store: the HTTP kernel saves the changes once, as it
- * finalises the response. A request with no stored session reads as
- * empty.
+ * `SessionState` and `SessionIdentity` this class is the public face
+ * of, and the HTTP kernel saves them once, as it finalises the response.
+ * That includes a new ID, a user attached or detached, and an
+ * invalidation: each takes effect for this request at once, and reaches
+ * the store with the save. `revokeOthers()` is the one member that
+ * writes to the store when it is called. A request with no stored
+ * session reads as empty.
  *
  * Using any member marks the response as one no shared cache may store.
  * Once the response is finalised the session is closed, and every member
@@ -25,10 +38,212 @@ export class RequestSession
 {
     public static readonly displayName: string = "RequestSession";
 
+    /** 256 bits, as a session's ID has. */
+    private static readonly CSRF_TOKEN_BYTES: number = 32;
+
+    private static readonly UUID_PATTERN: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+    /** The device is read from the user agent the first time it is asked for, and kept. */
+    private deviceReading:
+        | { readonly state: "not-read" }
+        | { readonly state: "read"; readonly device: SessionDevice | null } = { state: "not-read" };
+
     public constructor(
         private readonly state: SessionState,
-        private readonly neverFlashedInputNames: readonly string[]
+        private readonly identity: SessionIdentity,
+        private readonly options: RequestSessionOptions
     ) {}
+
+    /**
+     * The stored session's own id, a uuid that stays the same when the
+     * session's ID rotates: what a list of a user's devices marks as "this
+     * one". Never the ID in the visitor's cookie. `null` until the session
+     * is stored, and once it is invalidated.
+     */
+    public get id(): string | null
+    {
+        this.use("id");
+
+        return this.identity.id;
+    }
+
+    /** The user attached to the session, or `null` when it has none. */
+    public get userId(): SessionUserId | null
+    {
+        this.use("userId");
+
+        return this.identity.userId;
+    }
+
+    /** When the session was first stored, or `null` when it is not stored. */
+    public get createdAt(): Instant | null
+    {
+        this.use("createdAt");
+
+        return this.identity.createdAt;
+    }
+
+    /**
+     * When the session's activity was last written, or `null` when it is
+     * not stored. It is written at most once per
+     * `session.activityRenewalInterval`, so it can trail the last request
+     * by that long.
+     */
+    public get lastActivityAt(): Instant | null
+    {
+        this.use("lastActivityAt");
+
+        return this.identity.lastActivityAt;
+    }
+
+    /** The session's absolute deadline, or `null` when it is not stored. */
+    public get expiresAt(): Instant | null
+    {
+        this.use("expiresAt");
+
+        return this.identity.expiresAt;
+    }
+
+    /**
+     * What this request's user agent says about its device, or `null` when
+     * it says nothing usable. The client's own claim, so never a security
+     * signal.
+     */
+    public get device(): SessionDevice | null
+    {
+        this.use("device");
+
+        if (this.deviceReading.state === "not-read")
+        {
+            this.deviceReading = { state: "read", device: UserAgentDescriber.describe(this.options.userAgent) };
+        }
+
+        return this.deviceReading.device;
+    }
+
+    /**
+     * Gives the session a new ID and keeps its values. The ID the visitor
+     * held stops working once this request's session is saved. A session
+     * that is not stored yet gets a fresh ID when it is, so this changes
+     * nothing for one.
+     */
+    public regenerate(): void
+    {
+        this.use("regenerate()");
+        this.identity.requestRotation();
+    }
+
+    /**
+     * Discards the session: its values are removed now, and its stored row
+     * is deleted when this request's session is saved. This is how a user
+     * is signed out. Anything written to the session afterwards, in the
+     * same request, starts a new session with no user.
+     */
+    public invalidate(): void
+    {
+        this.use("invalidate()");
+        this.state.clear();
+        this.identity.invalidate();
+    }
+
+    /**
+     * Makes `userId` the session's user, as signing in does. The session
+     * keeps its values, gets a new ID and a new CSRF token, and its
+     * absolute timeout starts again. A guest's session is stored by this,
+     * even with no values in it. Throws `SessionUserIdError` when the id
+     * does not fit `session.userIdType`.
+     */
+    public attachUser(userId: SessionUserId): void
+    {
+        this.use("attachUser()");
+        this.requireStorableUserId(userId);
+        this.identity.attachUser(userId);
+        this.state.remove(SessionFrameworkKeys.CSRF_TOKEN);
+    }
+
+    /**
+     * Removes the session's user and keeps its values, giving it a new ID
+     * and a new CSRF token. To sign a user out, `invalidate()` instead:
+     * this is for an app that means to keep the visitor's data. A session
+     * with no user is left as it is.
+     */
+    public detachUser(): void
+    {
+        this.use("detachUser()");
+
+        if (this.identity.userId === null)
+        {
+            return;
+        }
+
+        this.identity.detachUser();
+        this.state.remove(SessionFrameworkKeys.CSRF_TOKEN);
+    }
+
+    /**
+     * Deletes every other session of this session's user, now: "sign out
+     * my other devices". Answers how many it deleted. Throws
+     * `SessionUserNotAttachedError` when the session has no user, and
+     * `SessionInTransactionError` inside a database transaction.
+     */
+    public async revokeOthers(): Promise<number>
+    {
+        this.use("revokeOthers()");
+
+        const userId = this.identity.userId;
+
+        if (userId === null)
+        {
+            throw new SessionUserNotAttachedError();
+        }
+
+        return await this.options.revokeOtherSessions(userId, this.identity.id);
+    }
+
+    /**
+     * The session's CSRF token, made on the first call, which stores the
+     * session. Put it in a form or a header, and check what comes back
+     * with `verifyCsrfToken()`. It is replaced when the session's user
+     * changes and when the session is invalidated.
+     */
+    public csrfToken(): string
+    {
+        this.use("csrfToken()");
+
+        const storedToken = this.state.read(SessionFrameworkKeys.CSRF_TOKEN);
+
+        if (typeof storedToken === "string" && storedToken !== "")
+        {
+            return storedToken;
+        }
+
+        const newToken = Hasher.randomString(RequestSession.CSRF_TOKEN_BYTES);
+
+        this.state.write(SessionFrameworkKeys.CSRF_TOKEN, newToken);
+
+        return newToken;
+    }
+
+    /**
+     * Whether `candidate` is the session's CSRF token, compared in constant
+     * time. Anything but a non-empty string is refused, as is every
+     * candidate while the session has no token.
+     */
+    public verifyCsrfToken(candidate: unknown): boolean
+    {
+        this.use("verifyCsrfToken()");
+
+        const storedToken = this.state.read(SessionFrameworkKeys.CSRF_TOKEN);
+
+        if (typeof candidate !== "string" || candidate === "" || typeof storedToken !== "string" || storedToken === "")
+        {
+            return false;
+        }
+
+        // Both sides of the constant-time comparison are hashes, so they
+        // are always the same length whatever was submitted.
+        return Hasher.verifyToken(candidate, Hasher.sha512(storedToken));
+    }
 
     /**
      * The value under `key`, or `undefined` when the session holds none.
@@ -199,6 +414,35 @@ export class RequestSession
         this.state.noteUse();
     }
 
+    /** Refuses a user id the `user_id` column could not hold, naming what was given by kind. */
+    private requireStorableUserId(userId: unknown): void
+    {
+        const isStorable = this.options.userIdType === SessionUserIdType.Bigint
+            ? typeof userId === "number" && Number.isSafeInteger(userId)
+            : typeof userId === "string" && RequestSession.UUID_PATTERN.test(userId);
+
+        if (isStorable === false)
+        {
+            throw new SessionUserIdError(this.options.userIdType, this.describeRefusedUserId(userId));
+        }
+    }
+
+    /** What a refused user id was, by kind, never its value. */
+    private describeRefusedUserId(userId: unknown): string
+    {
+        if (typeof userId === "number" && this.options.userIdType === SessionUserIdType.Bigint)
+        {
+            return "a number that is not a safe integer";
+        }
+
+        if (typeof userId === "string" && this.options.userIdType === SessionUserIdType.Uuid)
+        {
+            return "a string that is not a uuid";
+        }
+
+        return userId === null ? "null" : `a ${typeof userId}`;
+    }
+
     /**
      * A copy of `value` without the input names that are never flashed, and
      * without files, at any depth. Anything else is left for the session's
@@ -222,7 +466,7 @@ export class RequestSession
 
         for (const [inputName, inputValue] of Object.entries(value))
         {
-            if (this.neverFlashedInputNames.includes(inputName) || RequestSession.isFile(inputValue))
+            if (this.options.neverFlashedInputNames.includes(inputName) || RequestSession.isFile(inputValue))
             {
                 continue;
             }
@@ -250,11 +494,19 @@ export class RequestSession
         return value instanceof Blob;
     }
 
+    /**
+     * Whether `value` is an object of plain data: one with the plain object
+     * prototype, or with none, which is how a parsed request body arrives.
+     */
     private static isPlainObject(value: unknown): value is Readonly<Record<string, unknown>>
     {
-        return typeof value === "object"
-            && value !== null
-            && Array.isArray(value) === false
-            && Object.getPrototypeOf(value) === Object.prototype;
+        if (typeof value !== "object" || value === null || Array.isArray(value))
+        {
+            return false;
+        }
+
+        const prototype: unknown = Object.getPrototypeOf(value);
+
+        return prototype === Object.prototype || prototype === null;
     }
 }

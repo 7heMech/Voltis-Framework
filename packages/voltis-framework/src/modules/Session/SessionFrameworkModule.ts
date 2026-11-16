@@ -2,6 +2,9 @@ import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
+import { Events } from "@voltis/modules/Events/Events";
+import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
 import { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
@@ -9,6 +12,7 @@ import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/Sessio
 import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/SessionConfigMissingError";
 import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
 import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
@@ -31,9 +35,12 @@ const REQUIRED_SESSION_CONFIG_KEYS: readonly string[] = [
  *   - `register()`  validates the `session.*` tree, builds the settings,
  *                   and registers the `SessionManager`, the
  *                   `SessionLifecycle` the HTTP kernel finalises each
- *                   request's session through, and the `SessionMiddleware`
- *                   that starts one. Nothing here reaches the database: the
- *                   driver is built the first time it is needed.
+ *                   request's session through, the `SessionMiddleware`
+ *                   that starts one and the `SessionLockMiddleware`. It
+ *                   takes the dispatcher the session's events go through
+ *                   from the Events module, which registers before this
+ *                   one. Nothing here reaches the database: the driver is
+ *                   built the first time it is needed.
  *
  *   - `boot()`      with sessions on, checks what only the other modules
  *                   can answer: that the database connection the table is
@@ -67,7 +74,21 @@ export class SessionFrameworkModule extends FrameworkModule
         const settings = SessionSettings.fromConfig(sessionConfig);
         const driverSource = new SessionDriverSource(container, settings);
         const manager = new SessionManager(settings, driverSource);
-        const lifecycle = new SessionLifecycle(settings, driverSource, new SessionCookie(settings, isProductionEnvironment));
+        // The Events module registered before this one, so its facade is
+        // bound here, and this is the only time a framework event
+        // dispatcher is handed out: the kernel closes that seam before any
+        // application code loads. A kernel booted without the Events
+        // module has no listeners, so its session events go nowhere.
+        const frameworkEvents = container.has(EventDispatcher)
+            ? Events.current().connectFrameworkEvents()
+            : FrameworkEventDispatcher.withoutDispatcher();
+
+        const lifecycle = new SessionLifecycle(
+            settings,
+            driverSource,
+            new SessionCookie(settings, isProductionEnvironment),
+            frameworkEvents
+        );
 
         container.registerFrameworkSingleton(
             SessionManager as unknown as ServiceConstructor<SessionManager>,
@@ -85,6 +106,12 @@ export class SessionFrameworkModule extends FrameworkModule
             SessionMiddleware as unknown as ServiceConstructor<SessionMiddleware>,
             new SessionMiddleware(lifecycle),
             "SessionMiddleware"
+        );
+
+        container.registerFrameworkSingleton(
+            SessionLockMiddleware as unknown as ServiceConstructor<SessionLockMiddleware>,
+            new SessionLockMiddleware(lifecycle),
+            "SessionLockMiddleware"
         );
     }
 

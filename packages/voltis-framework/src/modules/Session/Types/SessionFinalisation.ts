@@ -19,7 +19,10 @@ export type SessionFinalisation =
  *
  * - `unchanged`: the browser's cookie, or its lack of one, is still right.
  * - `issued`: a new ID was stored, and `cookie` carries it.
+ * - `expired`: the session was deleted and none replaced it, and `cookie`
+ *   tells the browser to drop the one it holds.
  */
 export type SessionCookieChange =
     | { readonly change: "unchanged" }
-    | { readonly change: "issued"; readonly cookie: Cookie };
+    | { readonly change: "issued"; readonly cookie: Cookie }
+    | { readonly change: "expired"; readonly cookie: Cookie };

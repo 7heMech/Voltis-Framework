@@ -5,6 +5,7 @@ import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDri
 import { DatabaseSessionDriver } from "@voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
 import { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/SessionTableInstaller";
 import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/SessionConfigInvalidError";
+import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
 import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
 
 /**
@@ -44,6 +45,32 @@ export class SessionDriverSource
     public async tableInstaller(): Promise<SessionTableInstaller>
     {
         return new SessionTableInstaller(await this.databaseConnection(), this.settings.tableName, this.settings.userIdType);
+    }
+
+    /**
+     * Refuses to go on inside a database transaction, whichever connection
+     * it is on, with `operation` naming what was attempted. A session
+     * write that joined a transaction would roll back with it, and one on
+     * another connection could wait for ever on a row that transaction
+     * holds, so every write made outside a request's own save asks first.
+     */
+    public async requireOutsideTransaction(operation: string): Promise<void>
+    {
+        if (this.container.has(DatabaseManager) === false)
+        {
+            return;
+        }
+
+        const databaseManager = await this.container.resolve(DatabaseManager);
+
+        // `null`: the write may join no transaction, so anything but
+        // `none` says a transaction runs around the calling code.
+        const placement = await databaseManager.transactionPlacementFor(null);
+
+        if (placement.outcome !== "none")
+        {
+            throw new SessionInTransactionError(operation, placement.outcome);
+        }
     }
 
     private async databaseConnection(): Promise<DatabaseConnection>

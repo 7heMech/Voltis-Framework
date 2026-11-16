@@ -64,8 +64,10 @@ export const frameworkModules: readonly FrameworkModule[] = [
     // Before Database, so that at shutdown, which runs this array in
     // reverse, the event dispatcher closes after Database's hooks.
     new EventsFrameworkModule(),
-    // Before Database and Queue, which it reaches only in boot(): they
-    // stay the last two entries, and so the first two to shut down.
+    // After Events, whose dispatcher its register() takes the session's
+    // events path from. Before Database and Queue, which it reaches only
+    // in boot(): they stay the last two entries, and so the first two to
+    // shut down.
     new SessionFrameworkModule(),
     new DatabaseFrameworkModule(),
     // After Database, so that at shutdown, which runs this array in reverse,

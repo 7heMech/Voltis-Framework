@@ -10,6 +10,8 @@ import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/Unkno
 import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import type { RequestSession } from "@voltis/modules/Session/RequestSession";
 
 /**
  * Unit tests for {@link Redirector} — the fluent redirect builder reached via
@@ -61,13 +63,31 @@ function buildUrlGenerator(router: Router): UrlGenerator
     );
 }
 
+/**
+ * A Redirector over `response`, for the methods that need neither the
+ * request nor a session: its request is a plain GET, and reading its session
+ * fails loudly, so a test that reached for one by mistake would see it.
+ */
+function buildRedirector(response: HttpResponse): Redirector
+{
+    return new Redirector(
+        response,
+        buildUrlGenerator(buildCompiledRouter()),
+        testRequest(new Request(`${APPLICATION_BASE_URL}/current`)),
+        (): RequestSession =>
+        {
+            throw new Error("This Redirector test builds no session.");
+        }
+    );
+}
+
 describe("Redirector", () => {
     let response: HttpResponse;
     let redirector: Redirector;
 
     beforeEach(() => {
         response = new HttpResponse();
-        redirector = new Redirector(response, buildUrlGenerator(buildCompiledRouter()));
+        redirector = buildRedirector(response);
     });
 
     describe("to(path)", () => {
@@ -357,10 +377,7 @@ describe("Redirector", () => {
             const permanentStatus = permanentResult.status;
 
             const temporaryResponse = new HttpResponse();
-            const temporaryRedirector = new Redirector(
-                temporaryResponse,
-                buildUrlGenerator(buildCompiledRouter())
-            );
+            const temporaryRedirector = buildRedirector(temporaryResponse);
             const temporaryResult = temporaryRedirector.to("/dashboard");
 
             expect(permanentLocation).toBe(temporaryResult.headers.get("Location"));

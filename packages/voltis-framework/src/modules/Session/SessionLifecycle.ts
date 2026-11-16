@@ -1,18 +1,30 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
+import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { Context } from "@voltis/modules/Http/Context";
 import { CookieHeaderParser } from "@voltis/modules/Http/Cookies/CookieHeaderParser";
+import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { CacheHeaderGuard } from "@voltis/modules/Http/Headers/CacheHeaderGuard";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
 import type { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
 import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
+import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
+import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
+import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
+import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
+import { SessionUserAttachedEvent } from "@voltis/modules/Session/Events/SessionUserAttachedEvent";
+import { SessionUserDetachedEvent } from "@voltis/modules/Session/Events/SessionUserDetachedEvent";
 import { SessionClientReader } from "@voltis/modules/Session/Internal/SessionClientReader";
 import type { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
 import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import { StartedSession } from "@voltis/modules/Session/Internal/StartedSession";
@@ -20,8 +32,10 @@ import { RequestSession } from "@voltis/modules/Session/RequestSession";
 import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
 import type { SessionCookieChange } from "@voltis/modules/Session/Types/SessionFinalisation";
 import type { SessionAbsenceReason, SessionLoading } from "@voltis/modules/Session/Types/SessionLoading";
+import type { SessionLockOutcome } from "@voltis/modules/Session/Types/SessionLockOutcome";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionWriteOutcome } from "@voltis/modules/Session/Types/SessionWriteOutcome";
+import type { SessionSaveResult } from "@voltis/modules/Session/Types/SessionSaveResult";
+import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Runs a session through one HTTP request: `start()` loads it from the
@@ -42,13 +56,22 @@ import type { SessionWriteOutcome } from "@voltis/modules/Session/Types/SessionW
  * - **A request that sends no usable cookie runs no query.** A session's
  *   row and cookie are created by the first request that leaves a value
  *   in it, so a visitor who only reads gets neither.
- * - **One save per request.** A request's changes go in one statement,
- *   which applies only while the row still holds the ID the request
- *   loaded it by.
+ * - **One save per request.** A request's changes to a stored session,
+ *   a new ID and a change of user among them, go in one statement, which
+ *   applies only while the row still holds the ID the request loaded it
+ *   by. A write that finds otherwise writes nothing, and nothing more is
+ *   written or sent for the request. An invalidation deletes the row
+ *   under the same condition; what the request wrote afterwards is then
+ *   stored as a new session, in a second statement.
+ * - **The ID changes whenever the user does.** A user attached or
+ *   detached is saved with a new ID in the same statement, so the ID a
+ *   visitor held before signing in never names the signed-in session.
  * - **An aborted request saves nothing,** since whoever made it may never
  *   receive the cookie a save would need them to hold.
  * - **Once finalised, a request's session is closed,** and a second call
  *   for the same request saves nothing.
+ * - **Events report what stands.** Each is dispatched after the save it
+ *   reports, and a listener that fails changes nothing.
  *
  * Each request's session is kept here, keyed by its `Context`, so nothing
  * application code can reach holds the hash of the request's ID.
@@ -57,12 +80,22 @@ export class SessionLifecycle implements RequestSessionBinding
 {
     public static readonly displayName: string = "SessionLifecycle";
 
+    /** How long a request waits before it first asks again for a lock another request holds. */
+    private static readonly FIRST_LOCK_RETRY_PAUSE_MS: number = 25;
+
+    /** The longest it waits between two asks: each pause is double the one before, up to this. */
+    private static readonly LONGEST_LOCK_RETRY_PAUSE_MS: number = 250;
+
+    /** The `Retry-After` a request is given when its wait for the lock runs out, in seconds. */
+    private static readonly LOCK_RETRY_AFTER_SECONDS: number = 1;
+
     private readonly startedSessions: WeakMap<Context, StartedSession> = new WeakMap();
 
     public constructor(
         private readonly settings: SessionSettings,
         private readonly driverSource: SessionDriverSource,
-        private readonly cookie: SessionCookie
+        private readonly cookie: SessionCookie,
+        private readonly frameworkEvents: FrameworkEventDispatcher
     ) {}
 
     /**
@@ -79,16 +112,20 @@ export class SessionLifecycle implements RequestSessionBinding
         }
 
         const loading = await this.loadStoredSession(context.request);
+        const loadedRecord = loading.outcome === "loaded" ? loading.record : null;
+        const client = SessionClientReader.read(context.request);
         const state = new SessionState(
-            loading.outcome === "loaded" ? loading.record.values : null,
+            loadedRecord === null ? null : loadedRecord.values,
             () => context.response.forbidSharedCaching()
         );
-        const startedSession = new StartedSession(
-            loading,
-            state,
-            new RequestSession(state, this.settings.neverFlashedInputNames),
-            SessionClientReader.read(context.request)
-        );
+        const identity = new SessionIdentity(loadedRecord);
+        const session = new RequestSession(state, identity, {
+            neverFlashedInputNames: this.settings.neverFlashedInputNames,
+            userIdType: this.settings.userIdType,
+            userAgent: client.userAgent,
+            revokeOtherSessions: async (userId, sparedSessionId) => await this.revokeOtherSessions(userId, sparedSessionId),
+        });
+        const startedSession = new StartedSession(loading, state, identity, session, client);
 
         this.startedSessions.set(context, startedSession);
         this.reportIfNeverFinalised(context, startedSession);
@@ -129,31 +166,162 @@ export class SessionLifecycle implements RequestSessionBinding
         // no failure of it, leaves a session that can still be written to.
         startedSession.state.close();
 
-        if (requestEnding === "aborted")
-        {
-            startedSession.recordFinalised({ change: "unchanged" });
-            SessionLifecycle.applyToResponse(context.response, startedSession);
-
-            return;
-        }
-
-        startedSession.state.ageFlashedValues();
-
-        try
-        {
-            // Recorded as soon as the driver has answered, before anything
-            // else can throw: a later failure must not lead to a second save.
-            startedSession.recordFinalised(await this.saveChanges(context, startedSession, Clock.now()));
-        }
-        catch (saveFailure)
-        {
-            startedSession.recordSaveFailed();
-
-            throw saveFailure;
-        }
+        const saved = await this.saveAndReleaseLock(context, startedSession, requestEnding);
 
         startedSession.state.clearTrackedChanges();
         SessionLifecycle.applyToResponse(context.response, startedSession);
+
+        for (const event of saved.events)
+        {
+            await this.frameworkEvents.dispatch(event);
+        }
+    }
+
+    /**
+     * Takes the lock of the request's session, for `SessionLockMiddleware`:
+     * waits until no other request holds it, then reads the session again,
+     * so the request works on what the last holder saved. What the request
+     * has already changed is kept on top of that.
+     *
+     * With sessions turned off, or no stored session to lock, it does
+     * nothing. It asks again at growing intervals until
+     * `session.lock.wait` has passed or the request is aborted, and then
+     * refuses the request with a 503 and `Retry-After`. The lease lasts
+     * `session.lock.lease` and is not renewed.
+     */
+    public async lock(context: Context): Promise<void>
+    {
+        if (this.settings.isEnabled === false)
+        {
+            return;
+        }
+
+        const startedSession = this.startedSessions.get(context);
+
+        if (startedSession === undefined)
+        {
+            throw new SessionNotStartedError("no-session-middleware");
+        }
+
+        const loadedRecord = startedSession.identity.loadedRecord;
+
+        if (loadedRecord === null || startedSession.lock.state === "held")
+        {
+            return;
+        }
+
+        await this.driverSource.requireOutsideTransaction("take a session's lock");
+
+        const driver = await this.driverSource.driver();
+        const lockOwner = Bun.randomUUIDv7();
+        const waitStartedAtMs = performance.now();
+        let pauseMs = SessionLifecycle.FIRST_LOCK_RETRY_PAUSE_MS;
+        let request = await this.requestLock(driver, loadedRecord, lockOwner);
+
+        while (request.lockOutcome.outcome === "unavailable")
+        {
+            const waitedMs = performance.now() - waitStartedAtMs;
+
+            if (waitedMs >= this.settings.lockWaitMs || context.request.signal.aborted === true)
+            {
+                throw new ServiceUnavailableException(
+                    SessionLifecycle.LOCK_RETRY_AFTER_SECONDS,
+                    "Another request is using this session. Try again shortly."
+                );
+            }
+
+            await Bun.sleep(Math.min(pauseMs, this.settings.lockWaitMs - waitedMs));
+
+            pauseMs = Math.min(pauseMs * 2, SessionLifecycle.LONGEST_LOCK_RETRY_PAUSE_MS);
+            request = await this.requestLock(driver, loadedRecord, lockOwner);
+        }
+
+        startedSession.recordLockHeld({
+            state: "held",
+            sessionId: loadedRecord.id,
+            owner: lockOwner,
+            leaseUntil: request.leaseUntil,
+        });
+        startedSession.identity.refreshLoadedRecord(request.lockOutcome.record);
+        startedSession.state.reload(request.lockOutcome.record.values);
+    }
+
+    /** One ask for the lock, with the instant the lease it asked for runs out. */
+    private async requestLock(
+        driver: SessionDriver,
+        loadedRecord: SessionRecord,
+        lockOwner: string
+    ): Promise<{ readonly lockOutcome: SessionLockOutcome; readonly leaseUntil: Instant }>
+    {
+        const now = Clock.now();
+        const leaseUntil = now.plus({ milliseconds: this.settings.lockLeaseMs });
+
+        return {
+            lockOutcome: await driver.acquireLock(loadedRecord.id, loadedRecord.tokenHash, lockOwner, now, leaseUntil),
+            leaseUntil: leaseUntil,
+        };
+    }
+
+    /**
+     * Deletes a user's sessions now, sparing the one named, for
+     * `session.revokeOthers()`, and dispatches the event that reports it.
+     */
+    private async revokeOtherSessions(userId: SessionUserId, sparedSessionId: string | null): Promise<number>
+    {
+        await this.driverSource.requireOutsideTransaction("revoke a user's other sessions");
+
+        const revokedCount = await (await this.driverSource.driver()).deleteForUser(userId, sparedSessionId);
+
+        await this.frameworkEvents.dispatch(
+            new SessionsRevokedEvent({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount)
+        );
+
+        return revokedCount;
+    }
+
+    /**
+     * Makes the request's one save and records how it went, then releases
+     * the lock the request holds, whether the save stood, wrote nothing or
+     * failed. An aborted request saves nothing.
+     */
+    private async saveAndReleaseLock(
+        context: Context,
+        startedSession: StartedSession,
+        requestEnding: RequestEnding
+    ): Promise<SessionSaveResult>
+    {
+        try
+        {
+            if (requestEnding === "aborted")
+            {
+                startedSession.recordFinalised({ change: "unchanged" });
+
+                return SessionLifecycle.nothingToCarry();
+            }
+
+            startedSession.state.ageFlashedValues();
+
+            const saved = await this.saveChanges(context, startedSession, Clock.now());
+
+            // Recorded as soon as the store has answered, before anything
+            // else can throw: a later failure must not lead to a second save.
+            startedSession.recordFinalised(saved.cookie);
+
+            return saved;
+        }
+        catch (saveFailure)
+        {
+            if (startedSession.finalisation.stage === "pending")
+            {
+                startedSession.recordSaveFailed();
+            }
+
+            throw saveFailure;
+        }
+        finally
+        {
+            await this.releaseHeldLock(context, startedSession);
+        }
     }
 
     /**
@@ -244,86 +412,273 @@ export class SessionLifecycle implements RequestSessionBinding
     }
 
     /**
-     * Makes the one write this request's session needs, if it needs one,
-     * and answers what the response must carry for it:
+     * Makes the write this request's session needs, if it needs one, and
+     * answers what the response must carry for it and which events report
+     * it:
      *
-     * - no stored session, and values to store: a row is created under a
-     *   new ID, which the cookie carries;
-     * - a stored session the request changed: the changes are saved;
-     * - a stored session left unchanged, whose last activity is older than
-     *   `session.activityRenewalInterval`: its activity is written;
-     * - anything else: nothing is written.
+     * - no stored session: one is created when the request left a value in
+     *   it or attached a user;
+     * - a stored session the request invalidated: its row is deleted, and
+     *   what the request wrote afterwards is stored as a new session;
+     * - any other stored session: its changes are saved, or its activity
+     *   written, when either is due.
      */
-    private async saveChanges(context: Context, startedSession: StartedSession, now: Instant): Promise<SessionCookieChange>
+    private async saveChanges(context: Context, startedSession: StartedSession, now: Instant): Promise<SessionSaveResult>
     {
-        const { loading, state, client } = startedSession;
+        const loadedRecord = startedSession.identity.loadedRecord;
 
-        if (loading.outcome === "none")
+        if (loadedRecord === null)
         {
-            if (state.holdsValues === false)
-            {
-                return { change: "unchanged" };
-            }
-
-            const issuedId = SessionToken.issue();
-            const expiresAt = now.plus({ milliseconds: this.settings.absoluteTimeoutMs });
-
-            await (await this.driverSource.driver()).create({
-                id: Bun.randomUUIDv7(),
-                tokenHash: issuedId.hash,
-                userId: null,
-                values: state.encodedValues(),
-                ipAddress: client.ipAddress,
-                userAgent: client.userAgent,
-                createdAt: now,
-                lastActivityAt: now,
-                expiresAt: expiresAt,
-            });
-
-            return { change: "issued", cookie: this.cookie.carrying(issuedId.id, expiresAt, now, client.isSecureRequest) };
+            return await this.createIfThereIsSomethingToStore(startedSession, now, [], { change: "unchanged" });
         }
 
-        const loadedRecord = loading.record;
-
-        if (state.hasChanges)
+        if (startedSession.identity.wasInvalidated === false)
         {
-            const saveOutcome = await (await this.driverSource.driver()).save({
-                sessionId: loadedRecord.id,
-                loadedTokenHash: loadedRecord.tokenHash,
-                removedKeys: state.removedKeyNames(),
-                changedValues: state.changedValues(),
-                token: { change: "unchanged" },
-                user: { change: "unchanged" },
-                deadline: { change: "unchanged" },
-                lastActivityAt: now,
-                ipAddress: client.ipAddress,
-                userAgent: client.userAgent,
-            });
-
-            SessionLifecycle.reportIfSuperseded(context, saveOutcome);
-
-            return { change: "unchanged" };
+            return await this.saveStoredSession(context, startedSession, loadedRecord, now);
         }
 
-        if (this.isActivityRenewalDue(loadedRecord, now))
-        {
-            const touchOutcome = await (await this.driverSource.driver()).touch(
-                loadedRecord.id,
-                loadedRecord.tokenHash,
-                { at: now, ipAddress: client.ipAddress, userAgent: client.userAgent }
-            );
+        const deletion = await (await this.driverSource.driver()).delete(loadedRecord.id, loadedRecord.tokenHash);
 
-            SessionLifecycle.reportIfSuperseded(context, touchOutcome);
+        if (deletion.outcome === "superseded")
+        {
+            SessionLifecycle.reportSuperseded(context);
+
+            return SessionLifecycle.nothingToCarry();
         }
 
-        return { change: "unchanged" };
+        const client = startedSession.client;
+
+        return await this.createIfThereIsSomethingToStore(
+            startedSession,
+            now,
+            [new SessionInvalidatedEvent(loadedRecord.id, loadedRecord.userId, client.ipAddress, client.userAgent)],
+            { change: "expired", cookie: this.cookie.expiring(client.isSecureRequest) }
+        );
     }
 
-    private isActivityRenewalDue(loadedRecord: SessionRecord, now: Instant): boolean
+    /**
+     * Stores a new session, under a new row id and a new ID, when the
+     * request left a value in it or attached a user. Otherwise nothing is
+     * stored, and the response carries `cookieWhenNothingIsStored`.
+     * `earlierEvents` are the events of what was already written for this
+     * request, dispatched before the new session's own.
+     */
+    private async createIfThereIsSomethingToStore(
+        startedSession: StartedSession,
+        now: Instant,
+        earlierEvents: readonly FrameworkEvent[],
+        cookieWhenNothingIsStored: SessionCookieChange
+    ): Promise<SessionSaveResult>
+    {
+        const { state, identity, client } = startedSession;
+        const requestedUser = identity.requestedUser;
+        const userId = requestedUser.change === "set" ? requestedUser.userId : null;
+
+        if (state.holdsValues === false && userId === null)
+        {
+            return { cookie: cookieWhenNothingIsStored, events: earlierEvents };
+        }
+
+        const issuedId = SessionToken.issue();
+        const sessionId = Bun.randomUUIDv7();
+        const expiresAt = now.plus({ milliseconds: this.settings.absoluteTimeoutMs });
+
+        await (await this.driverSource.driver()).create({
+            id: sessionId,
+            tokenHash: issuedId.hash,
+            userId: userId,
+            values: state.encodedValues(),
+            ipAddress: client.ipAddress,
+            userAgent: client.userAgent,
+            createdAt: now,
+            lastActivityAt: now,
+            expiresAt: expiresAt,
+        });
+
+        const startedEvent = new SessionStartedEvent(sessionId, userId, client.ipAddress, client.userAgent);
+
+        return {
+            cookie: { change: "issued", cookie: this.cookie.carrying(issuedId.id, expiresAt, now, client.isSecureRequest) },
+            events: userId === null
+                ? [...earlierEvents, startedEvent]
+                : [
+                    ...earlierEvents,
+                    startedEvent,
+                    new SessionUserAttachedEvent(sessionId, userId, null, client.ipAddress, client.userAgent),
+                ],
+        };
+    }
+
+    /**
+     * Saves what the request changed on the stored session it loaded, in
+     * one statement: its values, a new ID when one was asked for, a change
+     * of user, and a new absolute deadline when a user was attached. With
+     * nothing changed, it writes the session's activity when that is due.
+     */
+    private async saveStoredSession(
+        context: Context,
+        startedSession: StartedSession,
+        loadedRecord: SessionRecord,
+        now: Instant
+    ): Promise<SessionSaveResult>
+    {
+        const { state, identity, client } = startedSession;
+        const requestedUser = identity.requestedUser;
+
+        if (state.hasChanges === false && identity.isRotationRequested === false && requestedUser.change === "unchanged")
+        {
+            await this.writeActivityWhenDue(context, loadedRecord, client, now);
+
+            return SessionLifecycle.nothingToCarry();
+        }
+
+        // A user attached starts the absolute timeout again: the session
+        // is as old as its sign-in.
+        const isUserAttached = requestedUser.change === "set" && requestedUser.userId !== null;
+        const expiresAt = isUserAttached ? now.plus({ milliseconds: this.settings.absoluteTimeoutMs }) : loadedRecord.expiresAt;
+        const rotation: { readonly change: "unchanged" } | { readonly change: "rotated"; readonly id: string; readonly hash: string } =
+            identity.isRotationRequested ? { change: "rotated", ...SessionToken.issue() } : { change: "unchanged" };
+
+        const saveOutcome = await (await this.driverSource.driver()).save({
+            sessionId: loadedRecord.id,
+            loadedTokenHash: loadedRecord.tokenHash,
+            removedKeys: state.removedKeyNames(),
+            changedValues: state.changedValues(),
+            token: rotation.change === "rotated" ? { change: "rotated", tokenHash: rotation.hash } : { change: "unchanged" },
+            user: requestedUser,
+            deadline: isUserAttached ? { change: "moved", expiresAt: expiresAt } : { change: "unchanged" },
+            lastActivityAt: now,
+            ipAddress: client.ipAddress,
+            userAgent: client.userAgent,
+        });
+
+        if (saveOutcome.outcome === "superseded")
+        {
+            SessionLifecycle.reportSuperseded(context);
+
+            return SessionLifecycle.nothingToCarry();
+        }
+
+        return {
+            cookie: rotation.change === "rotated"
+                ? { change: "issued", cookie: this.cookie.carrying(rotation.id, expiresAt, now, client.isSecureRequest) }
+                : { change: "unchanged" },
+            events: SessionLifecycle.eventsOfSavedSession(startedSession, loadedRecord),
+        };
+    }
+
+    /**
+     * The event that reports what a save changed about a stored session's
+     * identity: a user attached, a user detached, or a new ID alone. A
+     * save that changed only values has none.
+     */
+    private static eventsOfSavedSession(startedSession: StartedSession, loadedRecord: SessionRecord): readonly FrameworkEvent[]
+    {
+        const { identity, client } = startedSession;
+        const requestedUser = identity.requestedUser;
+
+        if (requestedUser.change === "set" && requestedUser.userId !== null)
+        {
+            return [new SessionUserAttachedEvent(
+                loadedRecord.id, requestedUser.userId, loadedRecord.userId, client.ipAddress, client.userAgent
+            )];
+        }
+
+        if (requestedUser.change === "set" && loadedRecord.userId !== null)
+        {
+            return [new SessionUserDetachedEvent(loadedRecord.id, loadedRecord.userId, client.ipAddress, client.userAgent)];
+        }
+
+        if (identity.isRotationRequested)
+        {
+            // The user the session has now: unchanged, or none where a
+            // user was attached and detached again in the one request.
+            return [new SessionRegeneratedEvent(loadedRecord.id, identity.userId, client.ipAddress, client.userAgent)];
+        }
+
+        return [];
+    }
+
+    /**
+     * Writes that the session was used, when its stored last activity is
+     * older than `session.activityRenewalInterval`: the one write a request
+     * that changed nothing makes.
+     */
+    private async writeActivityWhenDue(
+        context: Context,
+        loadedRecord: SessionRecord,
+        client: StartedSession["client"],
+        now: Instant
+    ): Promise<void>
     {
         const sinceLastActivityMs = now.toEpochMilliseconds() - loadedRecord.lastActivityAt.toEpochMilliseconds();
 
-        return sinceLastActivityMs >= this.settings.activityRenewalIntervalMs;
+        if (sinceLastActivityMs < this.settings.activityRenewalIntervalMs)
+        {
+            return;
+        }
+
+        const touchOutcome = await (await this.driverSource.driver()).touch(
+            loadedRecord.id,
+            loadedRecord.tokenHash,
+            { at: now, ipAddress: client.ipAddress, userAgent: client.userAgent }
+        );
+
+        if (touchOutcome.outcome === "superseded")
+        {
+            SessionLifecycle.reportSuperseded(context);
+        }
+    }
+
+    /**
+     * Gives up the lock the request holds, when it holds one. It never
+     * throws: a release that fails is logged, and the lease then runs out
+     * by itself. A lease that had already run out, or that the row no
+     * longer shows as this request's, means the request was not alone for
+     * all of its run, which is logged as a warning.
+     */
+    private async releaseHeldLock(context: Context, startedSession: StartedSession): Promise<void>
+    {
+        const heldLock = startedSession.lock;
+
+        if (heldLock.state === "not-held")
+        {
+            return;
+        }
+
+        startedSession.recordLockReleased();
+
+        const outlivedLease = Clock.now().isAfter(heldLock.leaseUntil);
+
+        try
+        {
+            const release = await (await this.driverSource.driver()).releaseLock(heldLock.sessionId, heldLock.owner);
+
+            // An invalidated session's row is gone, so there is no lease
+            // left on it to find.
+            const lostLease = release.outcome === "not-held" && startedSession.identity.wasInvalidated === false;
+
+            if (outlivedLease || lostLease)
+            {
+                log().channel("Session").warn(
+                    "A request ran for longer than its session lock's lease, so another request on the same session " +
+                    "may have run beside it. Raise session.lock.lease, or shorten what the route does while it holds the lock.",
+                    { method: context.request.method, path: context.request.path }
+                );
+            }
+        }
+        catch (releaseFailure)
+        {
+            log().channel("Session").error(
+                "A session's lock could not be released, so requests on that session wait until its lease runs out.",
+                {
+                    method: context.request.method,
+                    path: context.request.path,
+                    error: ThrownValueDescriber.messageOf(releaseFailure),
+                    stack: ThrownValueDescriber.stackOf(releaseFailure),
+                }
+            );
+        }
     }
 
     /**
@@ -359,15 +714,15 @@ export class SessionLifecycle implements RequestSessionBinding
 
     /**
      * Puts on the response what the finalised session needs it to carry: a
-     * newly issued ID's cookie, on a response no cache may store, and
-     * `Vary: Cookie` when application code used the session, since the
-     * response then depends on the cookie.
+     * newly issued ID's cookie, or the one that drops a deleted session's,
+     * on a response no cache may store, and `Vary: Cookie` when application
+     * code used the session, since the response then depends on the cookie.
      */
     private static applyToResponse(response: HttpResponse, startedSession: StartedSession): void
     {
         const finalisation = startedSession.finalisation;
 
-        if (finalisation.stage === "finalised" && finalisation.cookie.change === "issued")
+        if (finalisation.stage === "finalised" && finalisation.cookie.change !== "unchanged")
         {
             response.cookie(finalisation.cookie.cookie);
             response.setHeader("Cache-Control", CacheHeaderGuard.PRIVATE_AND_NEVER_STORED);
@@ -380,22 +735,23 @@ export class SessionLifecycle implements RequestSessionBinding
     }
 
     /**
-     * A write that found the session's ID rotated, or the session revoked,
-     * while the request ran wrote nothing. That is the fence doing its
-     * work, and ordinary for a request that overlaps a sign-in, so it is
-     * recorded at debug level.
+     * Records a write that found the session's ID rotated, or the session
+     * revoked, while the request ran, and so wrote nothing. That is the
+     * fence doing its work, and ordinary for a request that overlaps a
+     * sign-in, so it is recorded at debug level.
      */
-    private static reportIfSuperseded(context: Context, writeOutcome: SessionWriteOutcome): void
+    private static reportSuperseded(context: Context): void
     {
-        if (writeOutcome.outcome === "applied")
-        {
-            return;
-        }
-
         log().channel("Session").debug(
             "A request's session changes were not saved: the session's ID was rotated, or the session revoked, while the request ran.",
             { method: context.request.method, path: context.request.path }
         );
+    }
+
+    /** A save that leaves the browser's cookie as it is and has nothing to report. */
+    private static nothingToCarry(): SessionSaveResult
+    {
+        return { cookie: { change: "unchanged" }, events: [] };
     }
 
     private static absent(reason: SessionAbsenceReason): SessionLoading

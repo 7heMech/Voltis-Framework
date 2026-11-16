@@ -148,6 +148,14 @@ export class SystemKernel
         this.registerFrameworkModules(this.serviceContainer);
         kernelLog.info(`Framework module services registered (${this.frameworkModules.length} module(s)).`);
 
+        // Every framework module that dispatches events of its own took
+        // its dispatcher while it registered. Closed here, before any
+        // application code loads, so nothing else can dispatch one.
+        if (this.serviceContainer.has(EventDispatcher))
+        {
+            (await this.serviceContainer.resolve(EventDispatcher)).closeFrameworkEvents();
+        }
+
         kernelLog.debug("Discovering userland modules...");
         const moduleRegistrar = await this.loadUserlandModules(installedCompiledArtefacts);
         this.moduleRegistrar = moduleRegistrar;

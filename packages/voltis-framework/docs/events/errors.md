@@ -42,6 +42,7 @@ modules/Accounts/AccountsModule.ts made an event registration the event system r
 | `async-events-hook` | An `events()` hook returned a promise. Registration closes once every hook has returned, so anything registered after its first `await` would be refused |
 | `no-event-dispatcher` | A registration in a kernel assembled without the Events module, where nothing would deliver an event. An application booted the usual way always has it |
 | `queued-domain-event` | A [queued listener](./events-and-listeners.md#queued-listeners) is registered for a domain event, which is never queued |
+| `queued-framework-event` | A queued listener is registered for a [framework event](./dispatching.md#framework-events), which is never queued |
 | `no-queued-delivery` | A queued listener in a kernel assembled without the Queue module, where nothing would queue its delivery. An application booted the usual way always has it |
 | `unqueueable-listener` | The queue refused a queued listener: its class could not be found again by a worker, or one of its queue options is outside its domain or names an unknown connection. `cause` holds the queue's own error, whose message ends the detail |
 
@@ -67,7 +68,7 @@ modules/Accounts/AccountsModule.ts registered a listener after the registration 
 |---|---|
 | `code` | `"events-dispatcher-wiring"` |
 | Fields | `reason: EventDispatcherWiringReason` |
-| Fires when | One of the dispatcher's framework seams is called a second time: `openRegistration()` (`registration-already-opened`), `connectUnitOfWork()` (`unit-of-work-already-connected`), or `connectQueuedDelivery()` (`queued-delivery-already-connected`) |
+| Fires when | One of the dispatcher's framework seams is called when it may no longer be. Called a second time: `openRegistration()` (`registration-already-opened`), `connectUnitOfWork()` (`unit-of-work-already-connected`), or `connectQueuedDelivery()` (`queued-delivery-already-connected`). Called after the boot closed it: `connectFrameworkEvents()` (`framework-events-closed`) |
 
 ```
 The event dispatcher's registration window was opened twice. The application's kernel opens it once per boot, to run every module's events() hook; listeners are registered there and nowhere else.
@@ -126,6 +127,20 @@ OrderPlaced is a domain event, so it cannot be dispatched by hand. Record it on 
 ```
 
 **Resolution:** record it on its aggregate ([Domain events](./domain-events.md)), or [publish it](./publishing.md).
+
+### `FrameworkEventDispatchError`
+
+| | |
+|---|---|
+| `code` | `"events-framework-event-dispatch"` |
+| Fields | `eventName: string` |
+| Fires when | A [framework event](./dispatching.md#framework-events) is dispatched by hand, declared on a commit or a transaction, or recorded on an aggregate as a domain event |
+
+```
+SessionStartedEvent is a framework event, so application code cannot dispatch it: only the framework module that owns it does, when the thing it reports has happened. Listen to it in a module's events() hook. To tell listeners about something your own code did, dispatch an application event of your own.
+```
+
+**Resolution:** listen to the framework event, and dispatch an application event of your own for what your code did.
 
 ### `EventDispatcherNotReadyError`
 
@@ -310,6 +325,7 @@ A closure has no name to lose: it is named by its module's file and the position
 | `events-dispatcher-wiring` | `EventDispatcherWiringError` |
 | `events-invalid-event` | `InvalidEventError` |
 | `events-domain-event-dispatch` | `DomainEventDispatchError` |
+| `events-framework-event-dispatch` | `FrameworkEventDispatchError` |
 | `events-dispatcher-not-ready` | `EventDispatcherNotReadyError` |
 | `events-dispatcher-closed` | `EventDispatcherClosedError` |
 | `events-dispatch-depth-exceeded` | `EventDispatchDepthExceededError` |

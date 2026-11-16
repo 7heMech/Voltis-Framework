@@ -9,7 +9,9 @@ import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
  *
  * Every attribute is set here, so none is left for the cookie jar's
  * defaults to fill: a jar-wide `domain`, or `httpOnly: false`, never
- * reaches this cookie. It is always encrypted and always `HttpOnly`.
+ * reaches this cookie. It is always `HttpOnly`, and the one that carries
+ * an ID is always encrypted. The one that expires the cookie is empty,
+ * so it has nothing to encrypt.
  */
 export class SessionCookie
 {
@@ -27,14 +29,7 @@ export class SessionCookie
      */
     public carrying(sessionId: string, expiresAt: Instant, now: Instant, isSecureRequest: boolean): Cookie
     {
-        const cookie = this.withScope(
-            Cookie.create(this.settings.cookieName, sessionId)
-                .encrypted()
-                .httpOnly(true)
-                .secure(this.isSentSecure(isSecureRequest))
-                .sameSite(this.settings.cookieSameSite === SessionSameSite.Strict ? CookieSameSite.Strict : CookieSameSite.Lax)
-                .path(this.settings.cookiePath)
-        );
+        const cookie = this.withAttributes(Cookie.create(this.settings.cookieName, sessionId).encrypted(), isSecureRequest);
 
         if (this.settings.cookieExpiresOnClose)
         {
@@ -46,10 +41,34 @@ export class SessionCookie
         return cookie.maxAge(Math.max(0, Math.floor(millisecondsLeft / 1000)));
     }
 
-    /** With `session.cookie.domain` unset the cookie belongs to the host that set it, and no other. */
-    private withScope(cookie: Cookie): Cookie
+    /**
+     * The cookie that tells the browser to drop the session cookie it
+     * holds: empty, and already expired. A browser removes a cookie only
+     * when the path and domain match the ones it was set with, so this one
+     * carries the same attributes as `carrying()` gives, and is never built
+     * with the cookie jar's defaults, whose domain may differ.
+     */
+    public expiring(isSecureRequest: boolean): Cookie
     {
-        return this.settings.cookieDomain === null ? cookie.hostOnly() : cookie.domain(this.settings.cookieDomain);
+        return this.withAttributes(Cookie.create(this.settings.cookieName, "").plain(), isSecureRequest).maxAge(0);
+    }
+
+    /**
+     * Every attribute the session's cookie has but its lifetime. With
+     * `session.cookie.domain` unset the cookie belongs to the host that set
+     * it, and no other.
+     */
+    private withAttributes(cookie: Cookie, isSecureRequest: boolean): Cookie
+    {
+        const scopedCookie = this.settings.cookieDomain === null
+            ? cookie.hostOnly()
+            : cookie.domain(this.settings.cookieDomain);
+
+        return scopedCookie
+            .httpOnly(true)
+            .secure(this.isSentSecure(isSecureRequest))
+            .sameSite(this.settings.cookieSameSite === SessionSameSite.Strict ? CookieSameSite.Strict : CookieSameSite.Lax)
+            .path(this.settings.cookiePath);
     }
 
     /**

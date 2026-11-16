@@ -136,6 +136,41 @@ export class SessionState
         this.unflash(storedKey);
     }
 
+    /** Removes every value held, the framework's own included: what invalidating a session does. */
+    public clear(): void
+    {
+        for (const storedKey of [...this.storedValues.keys()])
+        {
+            this.removeStored(storedKey);
+        }
+    }
+
+    /**
+     * Replaces the loaded values with a fresher read of the same session,
+     * as taking its lock gives, keeping what this request has already
+     * changed and removed on top of it.
+     */
+    public reload(freshValues: Readonly<Record<string, PlainDataValue>>): void
+    {
+        const changedValues = this.changedValues();
+
+        this.storedValues.clear();
+        this.decodedValues.clear();
+
+        for (const [storedKey, storedValue] of Object.entries(freshValues))
+        {
+            if (this.removedKeys.has(storedKey) === false)
+            {
+                this.storedValues.set(storedKey, storedValue);
+            }
+        }
+
+        for (const [storedKey, changedValue] of Object.entries(changedValues))
+        {
+            this.storedValues.set(storedKey, changedValue);
+        }
+    }
+
     /** Stores `value` so that it is readable on this request and the next, and then removed. */
     public flash(storedKey: string, value: unknown): void
     {

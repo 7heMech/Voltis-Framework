@@ -6,6 +6,7 @@ import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFramew
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
 import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
+import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 
 /**
@@ -33,6 +34,11 @@ describe("the framework module array", () => {
     test("EventsFrameworkModule precedes DatabaseFrameworkModule — Database's register() connects to the bound dispatcher, and at shutdown the dispatcher closes after Database's hooks", () => {
         expect(positionOf(EventsFrameworkModule)).toBeGreaterThanOrEqual(0);
         expect(positionOf(EventsFrameworkModule)).toBeLessThan(positionOf(DatabaseFrameworkModule));
+    });
+
+    test("EventsFrameworkModule precedes SessionFrameworkModule — Session's register() takes the path its events are dispatched through from the bound dispatcher", () => {
+        expect(positionOf(SessionFrameworkModule)).toBeGreaterThanOrEqual(0);
+        expect(positionOf(EventsFrameworkModule)).toBeLessThan(positionOf(SessionFrameworkModule));
     });
 
     test("EventsFrameworkModule precedes QueueFrameworkModule — at shutdown a job's listeners can still be reached while the queue closes", () => {

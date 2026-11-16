@@ -126,8 +126,10 @@ export class Context
 
     /**
      * Fluent redirect builder for this request — `context.redirect.route(...)`,
-     * `.to(...)`, `.away(...)`, `.permanent(...)`. Lazily constructed, so a
-     * request that never redirects pays nothing.
+     * `.to(...)`, `.back(...)`, `.away(...)`, `.permanent(...)`, with
+     * `.with(...)`, `.withErrors(...)` and `.withInput(...)` to flash data to
+     * the session first. Lazily constructed, so a request that never
+     * redirects pays nothing.
      *
      * Requires a {@link UrlGenerator}, which the server threads in during normal
      * request handling. It is absent only in a headless boot or a hand-built
@@ -146,7 +148,12 @@ export class Context
 
         if (this.redirectorInstance === null)
         {
-            this.redirectorInstance = new Redirector(this.responseInstance, this.urlGenerator);
+            this.redirectorInstance = new Redirector(
+                this.responseInstance,
+                this.urlGenerator,
+                this.requestInstance,
+                () => this.session
+            );
         }
 
         return this.redirectorInstance;
