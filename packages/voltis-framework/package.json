@@ -48,6 +48,7 @@
     "./queue": "./src/modules/Queue/main.ts",
     "./security": "./src/modules/Security/main.ts",
     "./server": "./src/modules/Server/main.ts",
+    "./session": "./src/modules/Session/main.ts",
     "./storage": "./src/modules/Storage/main.ts",
     "./system": "./src/modules/System/main.ts",
     "./utilities": "./src/modules/Utilities/main.ts",

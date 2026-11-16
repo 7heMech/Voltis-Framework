@@ -9,6 +9,7 @@ import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
 import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
+import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
 import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
 
 /**
@@ -63,6 +64,9 @@ export const frameworkModules: readonly FrameworkModule[] = [
     // Before Database, so that at shutdown, which runs this array in
     // reverse, the event dispatcher closes after Database's hooks.
     new EventsFrameworkModule(),
+    // Before Database and Queue, which it reaches only in boot(): they
+    // stay the last two entries, and so the first two to shut down.
+    new SessionFrameworkModule(),
     new DatabaseFrameworkModule(),
     // After Database, so that at shutdown, which runs this array in reverse,
     // the queue closes while a job still running can still query.

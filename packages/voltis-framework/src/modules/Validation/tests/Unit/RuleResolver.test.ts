@@ -19,53 +19,53 @@ import { RuleResolver } from "@voltis/modules/Validation/Registry/RuleResolver";
 // Regression: rules resolved with no request store even inside a request,
 // so a request-scoped service a rule's constructor took was a fresh,
 // empty instance rather than the request's — a rule checking the current
-// session or unit of work silently checked against nothing.
+// storefront or unit of work silently checked against nothing.
 
 /** Per-request state of the kind a rule might check against. */
-class RequestSession
+class CurrentStorefront
 {
-    public userId: string | null = null;
+    public currencyCode: string | null = null;
 }
 
-class OwnedByCurrentUserRule implements ValidationRule<unknown>
+class StorefrontCurrencyRule implements ValidationRule<unknown>
 {
-    public readonly name: string = "ownedByCurrentUser";
-    public ownerParameter: unknown = null;
+    public readonly name: string = "storefrontCurrency";
+    public currencyParameter: unknown = null;
 
-    public constructor(public readonly session: RequestSession) {}
+    public constructor(public readonly storefront: CurrentStorefront) {}
 
     public configure(parameters: Record<string, unknown>): void
     {
-        this.ownerParameter = parameters["owner"] ?? null;
+        this.currencyParameter = parameters["currency"] ?? null;
     }
 
     public validate(_value: unknown, _context: ValidationContext): RuleResult
     {
-        return this.session.userId === this.ownerParameter ? true : "The :attribute is not yours.";
+        return this.storefront.currencyCode === this.currencyParameter ? true : "The :attribute is not one this store accepts.";
     }
 }
 
 /**
- * A container that scans `OwnedByCurrentUserRule` — its constructor takes
- * the request-scoped `RequestSession` — and a resolver with the rule
+ * A container that scans `StorefrontCurrencyRule` — its constructor takes
+ * the request-scoped `CurrentStorefront` — and a resolver with the rule
  * registered under its name.
  */
-function createResolverWithSessionRule(): { readonly container: ServiceContainer; readonly resolver: RuleResolver }
+function createResolverWithStorefrontRule(): { readonly container: ServiceContainer; readonly resolver: RuleResolver }
 {
     const container = createTestServiceContainerWith({
         classMetadataEntries: [
             createTestClassMetadata({
-                className: "OwnedByCurrentUserRule",
+                className: "StorefrontCurrencyRule",
                 constructorParameters: [
-                    createTestParameterMetadata({ name: "session", declaredTypeName: "RequestSession" }),
+                    createTestParameterMetadata({ name: "storefront", declaredTypeName: "CurrentStorefront" }),
                 ],
             }),
         ],
     });
-    container.bindFactoryRequestScoped("RequestSession", () => new RequestSession());
+    container.bindFactoryRequestScoped("CurrentStorefront", () => new CurrentStorefront());
 
     const registry = new RuleRegistry(container);
-    registry.register("ownedByCurrentUser", OwnedByCurrentUserRule);
+    registry.register("storefrontCurrency", StorefrontCurrencyRule);
 
     return { container: container, resolver: new RuleResolver(registry, container) };
 }
@@ -80,77 +80,80 @@ function createRequestFrame(container: ServiceContainer): RequestScopeFrame
     };
 }
 
-async function resolveSessionRule(resolver: RuleResolver, owner: string): Promise<OwnedByCurrentUserRule>
+async function resolveStorefrontRule(resolver: RuleResolver, currencyCode: string): Promise<StorefrontCurrencyRule>
 {
-    const rule = await resolver.resolve("ownedByCurrentUser", { owner: owner });
+    const rule = await resolver.resolve("storefrontCurrency", { currency: currencyCode });
 
-    if (rule instanceof OwnedByCurrentUserRule)
+    if (rule instanceof StorefrontCurrencyRule)
     {
         return rule;
     }
 
-    throw new Error("Expected the resolver to build an OwnedByCurrentUserRule.");
+    throw new Error("Expected the resolver to build a StorefrontCurrencyRule.");
 }
 
 describe("RuleResolver — request-scoped dependencies", () => {
     test("inside a request scope, a rule's request-scoped dependency is the request's own instance", async () => {
-        const { container, resolver } = createResolverWithSessionRule();
+        const { container, resolver } = createResolverWithStorefrontRule();
         const requestFrame = createRequestFrame(container);
-        const requestSession = await container.resolve<RequestSession>("RequestSession", requestFrame.requestScopedInstanceStore);
-        requestSession.userId = "user-7";
+        const requestStorefront = await container.resolve<CurrentStorefront>(
+            "CurrentStorefront",
+            requestFrame.requestScopedInstanceStore
+        );
+        requestStorefront.currencyCode = "GBP";
 
-        const rule = await RequestScope.run(requestFrame, () => resolveSessionRule(resolver, "user-7"));
+        const rule = await RequestScope.run(requestFrame, () => resolveStorefrontRule(resolver, "GBP"));
 
-        expect(rule.session).toBe(requestSession);
+        expect(rule.storefront).toBe(requestStorefront);
     });
 
     test("every rule built in one request shares that request's instance, and another request gets its own", async () => {
-        const { container, resolver } = createResolverWithSessionRule();
+        const { container, resolver } = createResolverWithStorefrontRule();
         const firstRequestFrame = createRequestFrame(container);
         const secondRequestFrame = createRequestFrame(container);
 
         const [firstRule, secondRule] = await RequestScope.run(firstRequestFrame, () => Promise.all([
-            resolveSessionRule(resolver, "user-7"),
-            resolveSessionRule(resolver, "user-8"),
+            resolveStorefrontRule(resolver, "GBP"),
+            resolveStorefrontRule(resolver, "EUR"),
         ]));
-        const otherRequestRule = await RequestScope.run(secondRequestFrame, () => resolveSessionRule(resolver, "user-7"));
+        const otherRequestRule = await RequestScope.run(secondRequestFrame, () => resolveStorefrontRule(resolver, "GBP"));
 
         expect(secondRule).not.toBe(firstRule);
-        expect(secondRule.session).toBe(firstRule.session);
-        expect(otherRequestRule.session).not.toBe(firstRule.session);
+        expect(secondRule.storefront).toBe(firstRule.storefront);
+        expect(otherRequestRule.storefront).not.toBe(firstRule.storefront);
     });
 
     test("each resolution is configured with its own parameters — the rule class itself is still built per use", async () => {
-        const { container, resolver } = createResolverWithSessionRule();
+        const { container, resolver } = createResolverWithStorefrontRule();
 
-        const [ownedBySeven, ownedByEight] = await RequestScope.run(createRequestFrame(container), () => Promise.all([
-            resolveSessionRule(resolver, "user-7"),
-            resolveSessionRule(resolver, "user-8"),
+        const [poundsRule, eurosRule] = await RequestScope.run(createRequestFrame(container), () => Promise.all([
+            resolveStorefrontRule(resolver, "GBP"),
+            resolveStorefrontRule(resolver, "EUR"),
         ]));
 
-        expect(ownedBySeven.ownerParameter).toBe("user-7");
-        expect(ownedByEight.ownerParameter).toBe("user-8");
+        expect(poundsRule.currencyParameter).toBe("GBP");
+        expect(eurosRule.currencyParameter).toBe("EUR");
     });
 
     test("outside any request scope the rule still resolves, its request-scoped dependency built per call", async () => {
-        const { resolver } = createResolverWithSessionRule();
+        const { resolver } = createResolverWithStorefrontRule();
 
-        const firstRule = await resolveSessionRule(resolver, "user-7");
-        const secondRule = await resolveSessionRule(resolver, "user-7");
+        const firstRule = await resolveStorefrontRule(resolver, "GBP");
+        const secondRule = await resolveStorefrontRule(resolver, "GBP");
 
-        expect(firstRule.session).toBeInstanceOf(RequestSession);
-        expect(secondRule.session).not.toBe(firstRule.session);
+        expect(firstRule.storefront).toBeInstanceOf(CurrentStorefront);
+        expect(secondRule.storefront).not.toBe(firstRule.storefront);
     });
 
     test("a request that has ended is treated as no scope — the rule never resolves against its disposed store", async () => {
         // A callback that outlived its request still sees the frame, but
         // the frame's store is disposed; resolving against it would throw.
-        const { container, resolver } = createResolverWithSessionRule();
+        const { container, resolver } = createResolverWithStorefrontRule();
         const endedRequestFrame = createRequestFrame(container);
         endedRequestFrame.requestScopedInstanceStore.dispose({ outcome: "completed" });
 
-        const outcome = await RequestScope.run(endedRequestFrame, () => resolveSessionRule(resolver, "user-7")).then(
-            (rule) => rule.session instanceof RequestSession ? "resolved without a store" : "resolved something else",
+        const outcome = await RequestScope.run(endedRequestFrame, () => resolveStorefrontRule(resolver, "GBP")).then(
+            (rule) => rule.storefront instanceof CurrentStorefront ? "resolved without a store" : "resolved something else",
             (failure: unknown) => String(failure)
         );
 
@@ -158,10 +161,10 @@ describe("RuleResolver — request-scoped dependencies", () => {
     });
 
     test("a rule class bound request-scoped after it was registered is refused at resolution, before two uses could share one configured instance", async () => {
-        const { container, resolver } = createResolverWithSessionRule();
-        container.requestScoped(OwnedByCurrentUserRule, OwnedByCurrentUserRule);
+        const { container, resolver } = createResolverWithStorefrontRule();
+        container.requestScoped(StorefrontCurrencyRule, StorefrontCurrencyRule);
 
-        const outcome = await RequestScope.run(createRequestFrame(container), () => resolveSessionRule(resolver, "user-7")).then(
+        const outcome = await RequestScope.run(createRequestFrame(container), () => resolveStorefrontRule(resolver, "GBP")).then(
             () => "resolved",
             (failure: unknown) => failure instanceof RuleLifetimeMismatchError ? failure.registeredLifetime : String(failure)
         );

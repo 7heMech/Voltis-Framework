@@ -46,3 +46,16 @@ export type {
 } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 export { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
 export { UnremovableJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";
+
+// `PlainDataCodec` — the boundary data crosses into a JSON store and back: `encode()` refuses,
+// naming where and why, anything a store could not hold or would change on the way back, and
+// `decode()` rebuilds it prototype-safely. A module's own classes travel, or are refused, through a
+// `PlainDataExtension`. See `docs/utilities/plain-data-codec.md`.
+export { PlainDataCodec } from "@voltis/modules/Utilities/PlainDataCodec/PlainDataCodec";
+export { PlainDataError } from "@voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
+export type { PlainDataClaim } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataClaim";
+export type { PlainDataCodecOptions } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataCodecOptions";
+export type { PlainDataExtension } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
+export type { PlainDataRefusalReason } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRefusalReason";
+export type { PlainDataRestoration } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
+export type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";

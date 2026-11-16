@@ -1,0 +1,145 @@
+import { config } from "@voltis/modules/Config/Helpers/config";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
+import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/SessionConfigInvalidError";
+import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/SessionConfigMissingError";
+import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
+import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionManager } from "@voltis/modules/Session/SessionManager";
+import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+
+/**
+ * Config keys this module requires at boot, so a missing `config/session.ts`
+ * fails loud rather than quietly running with a cookie name and a store the
+ * app never chose.
+ */
+const REQUIRED_SESSION_CONFIG_KEYS: readonly string[] = [
+    "session.driver",
+    "session.cookie.name",
+];
+
+/**
+ * Wires the Session module into the framework:
+ *
+ *   - `register()`  validates the `session.*` tree, builds the settings and
+ *                   the `SessionManager`, and registers the manager on the
+ *                   container. Nothing here reaches the database: the
+ *                   driver is built the first time it is needed.
+ *
+ *   - `boot()`      with sessions on, checks what only the other modules'
+ *                   settings can answer: that the database connection the
+ *                   table is on exists, and that the cookie jar will
+ *                   encrypt the session's cookie.
+ *
+ *   - `shutdown()`  has nothing to close: the Database module owns the
+ *                   connections sessions are stored through.
+ */
+export class SessionFrameworkModule extends FrameworkModule
+{
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "SessionFrameworkModule";
+
+    public override register(container: ServiceContainer): void
+    {
+        for (const requiredKey of REQUIRED_SESSION_CONFIG_KEYS)
+        {
+            if (config.has(requiredKey) === false)
+            {
+                throw new SessionConfigMissingError(requiredKey);
+            }
+        }
+
+        const sessionConfig = config.getOrFail<SessionConfigShape>("session");
+        const isProductionEnvironment = config<string>("app.environment", "development") === "production";
+
+        SessionConfigValidator.validate(sessionConfig, isProductionEnvironment);
+
+        const settings = SessionSettings.fromConfig(sessionConfig);
+        const manager = new SessionManager(settings, new SessionDriverSource(container, settings));
+
+        container.registerFrameworkSingleton(
+            SessionManager as unknown as ServiceConstructor<SessionManager>,
+            manager,
+            "SessionManager"
+        );
+    }
+
+    public override async boot(container: ServiceContainer): Promise<void>
+    {
+        const settings = SessionSettings.fromConfig(config.getOrFail<SessionConfigShape>("session"));
+
+        if (settings.isEnabled === false)
+        {
+            return;
+        }
+
+        await SessionFrameworkModule.requireDatabaseConnection(container, settings);
+        SessionFrameworkModule.requireEncryptedCookie(settings);
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // Nothing to close: sessions are stored through the Database
+        // module's connections, which that module drains.
+    }
+
+    /**
+     * Sessions are stored in a database, so an app with none has to turn
+     * them off: a session that could never be stored should fail the boot,
+     * not the first request that writes to it.
+     */
+    private static async requireDatabaseConnection(container: ServiceContainer, settings: SessionSettings): Promise<void>
+    {
+        const configuredNames = container.has(DatabaseManager)
+            ? (await container.resolve(DatabaseManager)).configuredConnectionNames()
+            : [];
+        const connectionName = settings.connectionName ?? config<string | null>("database.default", null);
+
+        if (connectionName === null)
+        {
+            throw new SessionConfigInvalidError(
+                "session.enabled",
+                "sessions are on, but config/database.ts names no default connection for them to be stored through. " +
+                "Name a connection in session.connection, or set session.enabled to false if this app keeps no sessions."
+            );
+        }
+
+        if (configuredNames.includes(connectionName) === false)
+        {
+            throw new SessionConfigInvalidError(
+                settings.connectionName === null ? "database.default" : "session.connection",
+                `names '${connectionName}', which config/database.ts does not declare. It declares: ` +
+                `${configuredNames.length === 0 ? "(none)" : configuredNames.join(", ")}.`
+            );
+        }
+    }
+
+    /**
+     * The session's cookie is always encrypted. The cookie jar writes a
+     * cookie plain, with only a warning, when encryption is off for every
+     * cookie or for this one's name, so both are refused here.
+     */
+    private static requireEncryptedCookie(settings: SessionSettings): void
+    {
+        if (config<boolean>("http.cookies.encrypt", true) === false)
+        {
+            throw new SessionConfigInvalidError(
+                "http.cookies.encrypt",
+                "is false, which would send the session's cookie unencrypted. Turn cookie encryption on, " +
+                "or set session.enabled to false."
+            );
+        }
+
+        if (config<readonly string[]>("http.cookies.except", []).includes(settings.cookieName))
+        {
+            throw new SessionConfigInvalidError(
+                "http.cookies.except",
+                `lists '${settings.cookieName}', the session's cookie, which would send it unencrypted. Remove it from the list.`
+            );
+        }
+    }
+}

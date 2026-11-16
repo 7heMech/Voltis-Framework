@@ -34,7 +34,7 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRAMEWORK_TSCONFIG = fileURLToPath(new URL("../../../../../tsconfig.json", import.meta.url));
 
-const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue"];
+const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue", "Session"];
 const SCANNED_FILES: readonly string[] = ["Http/Controllers/Controller.ts", "Http/Middleware/Middleware.ts", "Console/Command.ts"];
 
 function collectSourceFiles(directory: string): readonly string[]
@@ -90,6 +90,8 @@ describe("the ORM reads no class's or function's name", () => {
             "Job/Invocation/JobActionInvoker.ts",
             "Queue/QueueManager.ts",
             "Queue/Internal/JobPlacement.ts",
+            "Session/RequestSession.ts",
+            "Session/Drivers/Database/DatabaseSessionDriver.ts",
         ]));
         expect(scanned.some((filePath) => filePath.includes("/tests/"))).toBe(false);
     });

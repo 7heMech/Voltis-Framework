@@ -18,6 +18,7 @@ import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStart
 import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStatusCommand";
 import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
 import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
+import { SessionInstallTableCommand } from "@voltis/modules/Console/Commands/SessionInstallTableCommand";
 import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
@@ -109,6 +110,11 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Application,
                 commandClass: QueueInstallTablesCommand,
                 create: () => new QueueInstallTablesCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: SessionInstallTableCommand,
+                create: () => new SessionInstallTableCommand(),
             },
             {
                 tier: FrameworkCommandTier.Application,

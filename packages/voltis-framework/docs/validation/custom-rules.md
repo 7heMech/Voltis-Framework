@@ -267,28 +267,29 @@ a service the rule takes in its constructor.
 State that outlives one use belongs in a **service the rule takes**, never on the rule class:
 
 - **Shared, process-wide state** — a postcode directory, an API client — goes in a singleton service the rule takes in its constructor.
-- **Per-request state** — the current user, say — goes in a request-scoped service. A rule reaches it in one of three ways:
+- **Per-request state** — the storefront a request is for, say — goes in a request-scoped service. A rule reaches it in one of three ways:
   - **Constructor injection.** When validation runs inside a request, or a console command, the rule resolves against that request's store, so a request-scoped service its constructor takes is the request's own instance — the same one the controller and middleware see.
   - **A [request-scoped facade](../core-concepts/facades-and-helpers.md#request-scoped-facades) read inside `validate()`.** Validation runs inside the request's scope, so the read returns the current request's instance.
   - **A rule parameter**, when the caller already holds the value: `.rule('ownedBy', { ownerId })`.
 
 ```typescript
-// Illustrative — RequestSession is a userland service registered request-scoped:
-//   container.requestScoped(RequestSession, RequestSession);
+// Illustrative — CurrentStorefront is a userland service registered request-scoped,
+// holding the storefront a middleware picked from the request's host:
+//   container.requestScoped(CurrentStorefront, CurrentStorefront);
 import type { RuleResult, ValidationContext, ValidationRule } from 'voltis/validation';
-import { RequestSession } from '@modules/Accounts/Application/Services/RequestSession';
+import { CurrentStorefront } from '@modules/Shop/Application/Services/CurrentStorefront';
 
-export class OwnedByCurrentUserRule implements ValidationRule<string>
+export class AcceptedCurrencyRule implements ValidationRule<string>
 {
-    public readonly name: string = 'ownedByCurrentUser';
+    public readonly name: string = 'acceptedCurrency';
 
-    // The rule class stays unregistered; the session it takes is the
+    // The rule class stays unregistered; the storefront it takes is the
     // current request's instance.
-    public constructor(private readonly session: RequestSession) {}
+    public constructor(private readonly storefront: CurrentStorefront) {}
 
-    public validate(ownerId: string, _context: ValidationContext): RuleResult
+    public validate(currencyCode: string, _context: ValidationContext): RuleResult
     {
-        return ownerId === this.session.userId() ? true : 'You can only use your own :attribute.';
+        return this.storefront.acceptsCurrency(currencyCode) ? true : 'The :attribute is not one this store accepts.';
     }
 }
 ```
