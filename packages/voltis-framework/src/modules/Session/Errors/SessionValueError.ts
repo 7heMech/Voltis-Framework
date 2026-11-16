@@ -21,6 +21,9 @@ export class SessionValueError extends SessionError
     /** The plain-data codec's reason, or an extension's own. */
     public readonly reason: string;
 
+    /** The sentence that says why, as the message ends. */
+    public readonly description: string;
+
     public constructor(storedKey: string, path: string, reason: string, description: string, options?: { cause?: unknown })
     {
         super(`A session cannot store ${path}: ${description}`, options);
@@ -28,5 +31,6 @@ export class SessionValueError extends SessionError
         this.storedKey = storedKey;
         this.path = path;
         this.reason = reason;
+        this.description = description;
     }
 }

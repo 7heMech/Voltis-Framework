@@ -57,6 +57,9 @@ export class PlainDataCodec
 
     private static readonly SIMPLE_KEY_PATTERN: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/u;
 
+    /** An array index as JavaScript writes one: `0`, or digits with no leading zero. */
+    private static readonly ARRAY_INDEX_PATTERN: RegExp = /^(0|[1-9][0-9]*)$/u;
+
     /** Encodes `value` as plain data, or throws `PlainDataError`. */
     public static encode(value: unknown, options: PlainDataCodecOptions = {}): PlainDataValue
     {
@@ -165,21 +168,50 @@ export class PlainDataCodec
         return encoded;
     }
 
+    /**
+     * An array is carried as its elements alone, so anything else it holds
+     * is refused rather than dropped: a hole, a property of its own beside
+     * its elements, a symbol key, and an element that is a getter, which is
+     * never run.
+     */
     private static encodeArray(value: readonly unknown[], path: string, walk: PlainDataEncodingWalk, depth: number): PlainDataValue
     {
+        if (Object.getOwnPropertySymbols(value).length > 0)
+        {
+            return PlainDataCodec.refuse(path, "symbol-key");
+        }
+
+        if (Object.keys(value).some((key) => PlainDataCodec.isArrayIndexBelow(key, value.length) === false))
+        {
+            return PlainDataCodec.refuse(path, "array-property");
+        }
+
         const encoded: PlainDataValue[] = [];
 
         for (let index = 0; index < value.length; index += 1)
         {
-            if (Object.hasOwn(value, index) === false)
+            const descriptor = Object.getOwnPropertyDescriptor(value, index);
+
+            if (descriptor === undefined)
             {
                 return PlainDataCodec.refuse(`${path}[${index}]`, "sparse-array");
             }
 
-            encoded.push(PlainDataCodec.encodeValue(value[index], `${path}[${index}]`, walk, depth + 1));
+            if (Object.hasOwn(descriptor, "value") === false)
+            {
+                return PlainDataCodec.refuse(`${path}[${index}]`, "accessor");
+            }
+
+            encoded.push(PlainDataCodec.encodeValue(descriptor.value, `${path}[${index}]`, walk, depth + 1));
         }
 
         return encoded;
+    }
+
+    /** Whether `key` names one of an array's elements: an index written as JavaScript writes one, below `length`. */
+    private static isArrayIndexBelow(key: string, length: number): boolean
+    {
+        return PlainDataCodec.ARRAY_INDEX_PATTERN.test(key) && Number(key) < length;
     }
 
     private static encodePlainObject(value: object, path: string, walk: PlainDataEncodingWalk, depth: number): PlainDataValue

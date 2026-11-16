@@ -225,6 +225,7 @@ A path names each step into the payload, as in `payload.lines[2].sku`. A key tha
 | `cycle` | An object that refers back to itself | A tree of plain data |
 | `too-deep` | Objects and arrays nested more than 512 levels deep | A flatter shape |
 | `sparse-array` | An array with holes | An array with every index set, `null` where nothing belongs |
+| `array-property` | An array with a property of its own beside its elements, such as `list.label` | The elements alone, with the property beside the array in an object |
 | `symbol-key` | An object with a symbol key | String keys |
 | `accessor` | A getter or a setter | The value itself |
 | `lone-surrogate` | A string or a key holding half of a UTF-16 pair, which has no UTF-8 form | Well-formed text |

@@ -86,7 +86,8 @@ export const sessionConfig: SessionConfigShape = {
 
     input: {
         // Input names never kept for the next request when a redirect
-        // flashes the request's input, at any depth.
+        // flashes the request's input, at any depth, matched whatever
+        // their case.
         neverFlash: ['password', 'password_confirmation', 'current_password'],
     },
 

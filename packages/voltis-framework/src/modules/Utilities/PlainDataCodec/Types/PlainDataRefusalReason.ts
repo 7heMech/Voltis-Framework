@@ -5,8 +5,9 @@
  * - `undefined`, `not-finite`, `bigint`, `date`, `collection`, `function`,
  *   `symbol`, `class-instance`: JSON has no faithful form for them.
  * - `cycle`, `too-deep`: the value has no finite or storable form.
- * - `sparse-array`, `symbol-key`, `accessor`: JSON would quietly change or
- *   drop them, or running a getter would be needed to read them.
+ * - `sparse-array`, `array-property`, `symbol-key`, `accessor`: JSON would
+ *   quietly change or drop them, or running a getter would be needed to
+ *   read them.
  * - `lone-surrogate`, `nul`: a `jsonb` document refuses these, in a value
  *   or a key.
  * - `dangerous-key`: an own `__proto__` key or a `constructor.prototype`
@@ -29,6 +30,7 @@ export type PlainDataRefusalReason =
     | "cycle"
     | "too-deep"
     | "sparse-array"
+    | "array-property"
     | "symbol-key"
     | "accessor"
     | "lone-surrogate"

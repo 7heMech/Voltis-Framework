@@ -386,13 +386,63 @@ describe("RequestSession — flashed errors and input", () =>
         expect(built.session.oldInput()).toEqual({ name: "Ada" });
     });
 
-    test("input holding a key that would set a prototype is refused whole, and nothing of it is flashed", () =>
+    test("input holding a key named __proto__ is refused by name, at its place in the input, and nothing of it is flashed or polluted", () =>
     {
         const built = sessionOver();
-        const polluting: Record<string, unknown> = JSON.parse('{"__proto__": {"isAdmin": true}, "name": "Ada"}');
+        const polluting: Record<string, unknown> = JSON.parse('{"name": "Ada", "profile": {"__proto__": {"isAdmin": true}}}');
+        const refusal = FailureCapture.thrown(() => built.session.flashInput(polluting), SessionValueError);
 
-        expect(() => built.session.flashInput(polluting)).toThrow(SessionValueError);
+        expect(refusal.reason).toBe("dangerous-key");
+        expect(refusal.path).toBe("input.profile");
+        expect(refusal.message).toBe("A session cannot store input.profile: it has a prototype-polluting key, an own __proto__ or a constructor.prototype.");
+        expect(refusal.storedKey).toBe(SessionFrameworkKeys.OLD_INPUT);
+        expect((refusal.cause as SessionValueError).path).toBe(`${SessionFrameworkKeys.OLD_INPUT}.profile`);
         expect(built.state.has(SessionFrameworkKeys.OLD_INPUT)).toBe(false);
         expect(({} as Record<string, unknown>)["isAdmin"]).toBeUndefined();
+    });
+
+    test("a refusal at the top of the input names the input itself, and one inside a list names its index", () =>
+    {
+        const atTheTop = FailureCapture.thrown(() => sessionOver().session.flashInput(JSON.parse('{"__proto__": {"isAdmin": true}}')), SessionValueError);
+        const inAList = FailureCapture.thrown(() => sessionOver().session.flashInput({ tags: ["a", new Date(0)] }), SessionValueError);
+
+        expect(atTheTop.path).toBe("input");
+        expect(inAList.path).toBe("input.tags[1]");
+        expect(inAList.reason).toBe("date");
+    });
+
+    test("a never-flashed name is matched whatever its case, at any depth", () =>
+    {
+        const built = sessionOver();
+
+        built.session.flashInput({
+            name: "Ada",
+            Password: "one",
+            PASSWORD_CONFIRMATION: "two",
+            account: { Current_Password: "three", email: "ada@example.test" },
+        });
+
+        expect(built.session.oldInput()).toEqual({ name: "Ada", account: { email: "ada@example.test" } });
+        expect(JSON.stringify(built.state.encodedValues())).not.toMatch(/one|two|three/u);
+    });
+
+    test("a never-flashed name configured in another case still matches", () =>
+    {
+        let firstUses = 0;
+        const state = new SessionState({}, () =>
+        {
+            firstUses += 1;
+        });
+        const session = new RequestSession(state, new SessionIdentity(null), {
+            neverFlashedInputNames: ["API_Token"],
+            userIdType: SessionUserIdType.Bigint,
+            userAgent: null,
+            revokeOtherSessions: async () => 0,
+        });
+
+        session.flashInput({ api_token: "secret", name: "Ada" });
+
+        expect(session.oldInput()).toEqual({ name: "Ada" });
+        expect(firstUses).toBe(1);
     });
 });

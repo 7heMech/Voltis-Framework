@@ -4,6 +4,7 @@ import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { SessionDeviceType } from "@voltis/modules/Session/Enums/SessionDeviceType";
 import type { SessionDevice } from "@voltis/modules/Session/Types/SessionDevice";
+import type { UserAgentReading } from "@voltis/modules/Session/Types/UserAgentReading";
 
 /**
  * Reads a `SessionDevice` out of a user agent.
@@ -24,6 +25,14 @@ export class UserAgentDescriber
     private static readonly NAME_PATTERN: RegExp = /^[A-Za-z0-9][A-Za-z0-9 ._+!-]{0,63}$/u;
 
     private static readonly VERSION_PATTERN: RegExp = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/u;
+
+    /**
+     * Windows is the one operating system whose version the library writes
+     * with a space, as Windows names itself in a user agent: `NT 10.0`.
+     */
+    private static readonly WINDOWS_VERSION_PATTERN: RegExp = /^NT [0-9]{1,3}(\.[0-9]{1,3}){0,2}$/u;
+
+    private static readonly WINDOWS_NAME: string = "Windows";
 
     /** The library's platform types, as this module names them. Anything else is not a type. */
     private static readonly DEVICE_TYPES_BY_PLATFORM: Readonly<Record<string, SessionDeviceType>> = {
@@ -64,18 +73,28 @@ export class UserAgentDescriber
 
         const parsed = UserAgentDescriber.parse(userAgent);
 
-        if (parsed.outcome === "unparsable")
-        {
-            return null;
-        }
+        return parsed.outcome === "parsed" ? UserAgentDescriber.deviceFrom(parsed.reading) : null;
+    }
 
-        const browserName = UserAgentDescriber.nameOrNull(parsed.browserName);
+    /**
+     * The device a library reading describes, keeping each field only when
+     * it reads as that field, and `null` when none does. Public so the
+     * reading can be checked whatever the library hands back: its output is
+     * text taken from a request header, and a later version of the library
+     * may name things this one never does.
+     */
+    public static deviceFrom(reading: UserAgentReading): SessionDevice | null
+    {
+        const browserName = UserAgentDescriber.nameOrNull(reading.browserName);
+        const operatingSystemName = UserAgentDescriber.nameOrNull(reading.operatingSystemName);
         const device: SessionDevice = {
-            type: UserAgentDescriber.deviceTypeOf(parsed.platformType, browserName),
+            type: UserAgentDescriber.deviceTypeOf(reading.platformType, browserName),
             browserName: browserName,
-            browserVersion: UserAgentDescriber.versionOrNull(parsed.browserVersion),
-            operatingSystemName: UserAgentDescriber.nameOrNull(parsed.operatingSystemName),
-            operatingSystemVersion: UserAgentDescriber.versionOrNull(parsed.operatingSystemVersion),
+            browserVersion: UserAgentDescriber.versionOrNull(reading.browserVersion),
+            operatingSystemName: operatingSystemName,
+            operatingSystemVersion: operatingSystemName === UserAgentDescriber.WINDOWS_NAME
+                ? UserAgentDescriber.windowsVersionOrNull(reading.operatingSystemVersion)
+                : UserAgentDescriber.versionOrNull(reading.operatingSystemVersion),
         };
 
         return Object.values(device).every((field) => field === null) ? null : Object.freeze(device);
@@ -87,14 +106,7 @@ export class UserAgentDescriber
      * library is a reading of nothing, never a failed request.
      */
     private static parse(userAgent: string):
-        | {
-            readonly outcome: "parsed";
-            readonly platformType: unknown;
-            readonly browserName: unknown;
-            readonly browserVersion: unknown;
-            readonly operatingSystemName: unknown;
-            readonly operatingSystemVersion: unknown;
-        }
+        | { readonly outcome: "parsed"; readonly reading: UserAgentReading }
         | { readonly outcome: "unparsable" }
     {
         try
@@ -106,11 +118,13 @@ export class UserAgentDescriber
 
             return {
                 outcome: "parsed",
-                platformType: platformType,
-                browserName: browser.name,
-                browserVersion: browser.version,
-                operatingSystemName: operatingSystem.name,
-                operatingSystemVersion: operatingSystem.version,
+                reading: {
+                    platformType: platformType,
+                    browserName: browser.name,
+                    browserVersion: browser.version,
+                    operatingSystemName: operatingSystem.name,
+                    operatingSystemVersion: operatingSystem.version,
+                },
             };
         }
         catch (parseFailure)
@@ -155,5 +169,10 @@ export class UserAgentDescriber
     private static versionOrNull(value: unknown): string | null
     {
         return typeof value === "string" && UserAgentDescriber.VERSION_PATTERN.test(value) ? value : null;
+    }
+
+    private static windowsVersionOrNull(value: unknown): string | null
+    {
+        return typeof value === "string" && UserAgentDescriber.WINDOWS_VERSION_PATTERN.test(value) ? value : null;
     }
 }

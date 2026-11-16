@@ -32,12 +32,15 @@ describe("the device library's containment", () =>
         expect(everyFile.filter(importsBowser).map((filePath) => graph.relativeToModules(filePath))).toEqual(["Session/Devices/UserAgentDescriber.ts"]);
     });
 
-    test("the describer's one public method takes text and hands back the module's own type, naming nothing of the library", () =>
+    test("the describer's public methods take text or the module's own reading, and hand back the module's own type, naming nothing of the library", () =>
     {
         const describerSource = readFileSync(DESCRIBER_PATH, "utf-8");
         const publicSignatures = describerSource.split("\n").filter((line) => /^\s+public static (?!readonly)/u.test(line));
 
-        expect(publicSignatures.map((line) => line.trim())).toEqual(["public static describe(userAgent: string | null): SessionDevice | null"]);
+        expect(publicSignatures.map((line) => line.trim())).toEqual([
+            "public static describe(userAgent: string | null): SessionDevice | null",
+            "public static deviceFrom(reading: UserAgentReading): SessionDevice | null",
+        ]);
     });
 
     test("no type the Session module exports is declared in the describer", () =>

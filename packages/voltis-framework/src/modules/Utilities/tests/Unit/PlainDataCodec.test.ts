@@ -279,11 +279,80 @@ describe("PlainDataCodec — adversarial values", () =>
     });
 });
 
+describe("PlainDataCodec — an array is carried as its elements alone", () =>
+{
+    test("an array with a property of its own beside its elements is refused, not carried without it", () =>
+    {
+        const labelled: number[] & { label?: string } = [1, 2];
+
+        labelled.label = "kept?";
+
+        const refusal = refusalOf(() => PlainDataCodec.encode({ list: labelled }));
+
+        expect(refusal.reason).toBe("array-property");
+        expect(refusal.path).toBe("value.list");
+        expect(refusal.message).toBe("value.list is not plain data: it is an array with properties of its own beside its elements, which JSON would drop.");
+    });
+
+    test("a property named like an index but written another way is a property, not an element", () =>
+    {
+        for (const key of ["01", "-1", "1.0", "1e0", " 1"])
+        {
+            const array: unknown[] = [1, 2];
+
+            Object.defineProperty(array, key, { value: "x", enumerable: true });
+
+            expect([key, refusalOf(() => PlainDataCodec.encode(array)).reason]).toEqual([key, "array-property"]);
+        }
+    });
+
+    test("an array with a symbol key is refused, as an object with one is", () =>
+    {
+        const marked: unknown[] = [1];
+
+        Object.defineProperty(marked, Symbol("marker"), { value: true, enumerable: true });
+
+        expect(refusalOf(() => PlainDataCodec.encode(marked)).reason).toBe("symbol-key");
+    });
+
+    test("an element that is a getter is refused at its index, and never run", () =>
+    {
+        const getterRuns: string[] = [];
+        const array: unknown[] = [1, 2];
+
+        Object.defineProperty(array, 1, {
+            get: function(): number
+            {
+                getterRuns.push("ran");
+
+                return 2;
+            },
+            enumerable: true,
+        });
+
+        const refusal = refusalOf(() => PlainDataCodec.encode({ list: array }));
+
+        expect(refusal.reason).toBe("accessor");
+        expect(refusal.path).toBe("value.list[1]");
+        expect(getterRuns).toEqual([]);
+    });
+
+    test("an ordinary array, an empty one, and one with a non-enumerable property of its own, are carried as their elements", () =>
+    {
+        const withHiddenProperty: unknown[] = [1];
+
+        Object.defineProperty(withHiddenProperty, "hidden", { value: true, enumerable: false });
+
+        expect(PlainDataCodec.encode([1, [2, 3], []])).toEqual([1, [2, 3], []]);
+        expect(PlainDataCodec.encode(withHiddenProperty)).toEqual([1]);
+    });
+});
+
 describe("PlainDataError", () =>
 {
     const EVERY_REASON: readonly PlainDataRefusalReason[] = [
         "undefined", "not-finite", "bigint", "date", "collection", "function", "symbol", "class-instance",
-        "cycle", "too-deep", "sparse-array", "symbol-key", "accessor", "lone-surrogate", "nul",
+        "cycle", "too-deep", "sparse-array", "array-property", "symbol-key", "accessor", "lone-surrogate", "nul",
         "dangerous-key", "reserved-key", "extension", "unknown-tag", "malformed-tagged-value",
     ];
 

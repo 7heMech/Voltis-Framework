@@ -37,6 +37,7 @@ describe("SessionValueCodec.encode() — what a request stores", () =>
         expect(refusal.code).toBe("session-value-invalid");
         expect(refusal.message).toBe("A session cannot store cart.items[1].note: it holds a NUL character, which a database cannot store in a document.");
         expect(refusal.message).not.toContain(SECRET);
+        expect(refusal.description).toBe("it holds a NUL character, which a database cannot store in a document.");
     });
 
     test("the temporal values are carried, tagged, and anything else with a class is refused", () =>

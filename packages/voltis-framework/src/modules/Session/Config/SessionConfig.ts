@@ -75,7 +75,7 @@ export type SessionConfigShape = {
     readonly lock?: SessionLockConfig;
 
     readonly input?: {
-        /** Input names never flashed for the next request, at any depth. */
+        /** Input names never flashed for the next request, at any depth, matched whatever their case. */
         readonly neverFlash?: readonly string[];
     };
 

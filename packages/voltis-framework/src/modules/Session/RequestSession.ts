@@ -3,6 +3,7 @@ import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
 import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
 import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
+import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
 import type { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
 import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import { SessionIdentifiers } from "@voltis/modules/Session/Internal/SessionIdentifiers";
@@ -55,6 +56,9 @@ export class RequestSession
 
     readonly #options: RequestSessionOptions;
 
+    /** The input names `flashInput()` never keeps, in lower case, since a name is matched whatever its case. */
+    readonly #neverFlashedNames: ReadonlySet<string>;
+
     /** The device is read from the user agent the first time it is asked for, and kept. */
     #deviceReading:
         | { readonly state: "not-read" }
@@ -65,6 +69,7 @@ export class RequestSession
         this.#state = state;
         this.#identity = identity;
         this.#options = options;
+        this.#neverFlashedNames = new Set(options.neverFlashedInputNames.map((inputName) => inputName.toLowerCase()));
     }
 
     /**
@@ -400,13 +405,23 @@ export class RequestSession
 
     /**
      * Flashes a request's input for the next request, which reads it with
-     * `oldInput()`. Password fields and uploaded files are left out, at any
-     * depth.
+     * `oldInput()`. Password fields, matched by name whatever its case, and
+     * uploaded files are left out, at any depth. Throws `SessionValueError`,
+     * naming where in the input, when what is left is not plain data, such
+     * as a key named `__proto__`.
      */
     public flashInput(input: Readonly<Record<string, unknown>>): void
     {
         this.#use("flashInput()");
-        this.#state.flash(SessionFrameworkKeys.OLD_INPUT, this.#withoutUnflashableInput(input));
+
+        try
+        {
+            this.#state.flash(SessionFrameworkKeys.OLD_INPUT, this.#withoutUnflashableInput(input));
+        }
+        catch (failure)
+        {
+            throw RequestSession.refusalNamingTheInput(failure);
+        }
     }
 
     /** The input the request before flashed. Empty when it flashed none. */
@@ -457,15 +472,40 @@ export class RequestSession
 
         for (const [inputName, inputValue] of Object.entries(value))
         {
-            if (this.#options.neverFlashedInputNames.includes(inputName) || RequestSession.isFile(inputValue))
+            if (this.#neverFlashedNames.has(inputName.toLowerCase()) || RequestSession.isFile(inputValue))
             {
                 continue;
             }
 
-            flashable[inputName] = this.#withoutUnflashableInput(inputValue);
+            // Defined, never assigned: an input named `__proto__` becomes a
+            // key of the copy, which the session's check refuses by name,
+            // rather than setting the copy's prototype.
+            Object.defineProperty(flashable, inputName, {
+                value: this.#withoutUnflashableInput(inputValue),
+                enumerable: true,
+                writable: true,
+                configurable: true,
+            });
         }
 
         return flashable;
+    }
+
+    /**
+     * A refusal of flashed input, with its path starting at `input`, the
+     * argument the caller passed, rather than at the framework's own key
+     * the input is stored under. Anything else is handed back as it is.
+     */
+    private static refusalNamingTheInput(failure: unknown): unknown
+    {
+        if (failure instanceof SessionValueError === false || failure.path.startsWith(SessionFrameworkKeys.OLD_INPUT) === false)
+        {
+            return failure;
+        }
+
+        const pathInTheInput = `input${failure.path.slice(SessionFrameworkKeys.OLD_INPUT.length)}`;
+
+        return new SessionValueError(failure.storedKey, pathInTheInput, failure.reason, failure.description, { cause: failure });
     }
 
     /**
