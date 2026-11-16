@@ -1,5 +1,8 @@
 import { afterEach, beforeEach } from "bun:test";
 
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
@@ -7,7 +10,7 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
 import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
 import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import type { Context } from "@voltis/modules/Http/Context";
+import type { Context, ContextOptions } from "@voltis/modules/Http/Context";
 import { DEFAULT_COOKIE_MAX_BYTES } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
 import type { ResolvedCookieDefaults } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
 import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
@@ -19,9 +22,11 @@ import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdTy
 import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
+import type { StartedSession } from "@voltis/modules/Session/Internal/StartedSession";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
 import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
+import type { SessionLoading } from "@voltis/modules/Session/Types/SessionLoading";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -43,6 +48,15 @@ export type SessionTestWiringOptions = {
 
     /** Where the session's events go. Nowhere when omitted. */
     readonly frameworkEvents?: FrameworkEventDispatcher;
+
+    /**
+     * The Database module's manager, registered as a booted app registers
+     * it: the session asks it whether a transaction runs around a write.
+     * A `FakeDatabase`'s, for the cases that prove a write inside one is
+     * refused. With none, the app has no Database module, and no
+     * transaction is ever running.
+     */
+    readonly databaseManager?: DatabaseManager;
 };
 
 /** A stored session a case seeded, with the cookie that names it. */
@@ -61,16 +75,17 @@ const DEFAULT_USER_AGENT: string = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15
 
 /**
  * A session driver source that hands out a driver the case built, so the
- * lifecycle runs over the in-memory store. With no Database module in
- * its container, it answers that no transaction is running.
+ * lifecycle runs over the in-memory store. It asks the Database module in
+ * `databaseContainer` whether a transaction is running; with none there,
+ * none ever is.
  */
 class FixedSessionDriverSource extends SessionDriverSource
 {
     public static override readonly displayName: string = "FixedSessionDriverSource";
 
-    public constructor(settings: SessionSettings, private readonly fixedDriver: SessionDriver)
+    public constructor(settings: SessionSettings, private readonly fixedDriver: SessionDriver, databaseContainer: ServiceContainer)
     {
-        super(createTestServiceContainer(), settings);
+        super(databaseContainer, settings);
     }
 
     public override async driver(): Promise<SessionDriver>
@@ -117,7 +132,7 @@ export class SessionTestWiring
         this.cookieManager = SessionTestWiring.cookieManagerWith(options.cookieDefaults ?? {});
         this.lifecycle = new SessionLifecycle(
             this.settings,
-            new FixedSessionDriverSource(this.settings, this.driver),
+            new FixedSessionDriverSource(this.settings, this.driver, SessionTestWiring.databaseContainerWith(options.databaseManager ?? null)),
             new SessionCookie(this.settings, isProduction),
             options.frameworkEvents ?? FrameworkEventDispatcher.withoutDispatcher()
         );
@@ -155,16 +170,39 @@ export class SessionTestWiring
     }
 
     /** A context whose `context.session` is this wiring's, for the request `bunRequest`. */
-    public context(bunRequest: Request): Context
+    public context(bunRequest: Request, options: Partial<ContextOptions> = {}): Context
     {
-        return testContext(bunRequest, { cookieResolver: this.cookieManager, sessionBinding: this.lifecycle });
+        return testContext(bunRequest, { ...options, cookieResolver: this.cookieManager, sessionBinding: this.lifecycle });
+    }
+
+    /**
+     * What the request's cookie led to when its session was started, or
+     * `null` when none was started for `context`. Why a request got no
+     * session shows in nothing the request answers, so a case reads it
+     * here, from the lifecycle's own record of the request, to pin which
+     * of the reasons it took.
+     */
+    public loadingOf(context: Context): SessionLoading | null
+    {
+        const startedSessions = (this.lifecycle as unknown as { readonly startedSessions?: unknown }).startedSessions;
+
+        if ((startedSessions instanceof WeakMap) === false)
+        {
+            throw new Error("SessionLifecycle no longer keeps its started sessions in startedSessions: update SessionTestWiring.loadingOf().");
+        }
+
+        return (startedSessions as WeakMap<Context, StartedSession>).get(context)?.loading ?? null;
     }
 
     /** A request to `path`, sending `cookieHeader` when one is given and a browser's user agent. */
-    public request(path: string, options: { readonly method?: string; readonly cookieHeader?: string; readonly headers?: Record<string, string> } = {}): Request
+    public request(
+        path: string,
+        options: { readonly method?: string; readonly cookieHeader?: string; readonly headers?: Record<string, string>; readonly body?: string } = {}
+    ): Request
     {
         return new Request(`http://app.test${path}`, {
             method: options.method ?? "GET",
+            ...(options.body === undefined ? {} : { body: options.body }),
             headers: {
                 "User-Agent": DEFAULT_USER_AGENT,
                 ...(options.cookieHeader === undefined ? {} : { "Cookie": options.cookieHeader }),
@@ -209,29 +247,50 @@ export class SessionTestWiring
      * The `Cookie` header that presents `cookieId` under the session
      * cookie's name, encrypted by the cookie jar as a response would have
      * set it. Any ID can be presented, which is how a case sends one the
-     * server never issued.
+     * server never issued. `encryptedUnderName` encrypts it as the jar
+     * would for a cookie of that other name, which is how a case presents
+     * another cookie's value as the session's.
      */
-    public async cookieHeaderFor(cookieId: string): Promise<string>
+    public async cookieHeaderFor(cookieId: string, options: { readonly encryptedUnderName?: string } = {}): Promise<string>
     {
-        return `${this.settings.cookieName}=${await this.encryptedForTheWire(cookieId)}`;
+        const encryptedName = options.encryptedUnderName ?? this.settings.cookieName;
+
+        return `${this.settings.cookieName}=${await this.encryptedForTheWire(encryptedName, cookieId)}`;
     }
 
-    /** Encrypts `cookieId` through the cookie jar's own flush, and reads the value back off the `Set-Cookie` it wrote. */
-    private async encryptedForTheWire(cookieId: string): Promise<string>
+    /** Encrypts `cookieId` through the cookie jar's own flush, for a cookie named `cookieName`, and reads the value back off the `Set-Cookie` it wrote. */
+    private async encryptedForTheWire(cookieName: string, cookieId: string): Promise<string>
     {
         const carrier = testContext(new Request("http://app.test/"));
 
-        carrier.response.cookie(Cookie.create(this.settings.cookieName, cookieId).encrypted());
+        carrier.response.cookie(Cookie.create(cookieName, cookieId).encrypted());
         await this.cookieManager.flush(carrier);
 
-        const setCookie = carrier.response.headers.getSetCookie().find((header) => header.startsWith(`${this.settings.cookieName}=`));
+        const setCookie = carrier.response.headers.getSetCookie().find((header) => header.startsWith(`${cookieName}=`));
 
         if (setCookie === undefined)
         {
-            throw new Error("The cookie jar wrote no session cookie for the ID it was given.");
+            throw new Error("The cookie jar wrote no cookie for the ID it was given.");
         }
 
-        return setCookie.slice(this.settings.cookieName.length + 1).split(";")[0] as string;
+        return setCookie.slice(cookieName.length + 1).split(";")[0] as string;
+    }
+
+    /** A container holding `databaseManager` as the Database module registers it, or nothing when there is none. */
+    private static databaseContainerWith(databaseManager: DatabaseManager | null): ServiceContainer
+    {
+        const container = createTestServiceContainer();
+
+        if (databaseManager !== null)
+        {
+            container.registerFrameworkSingleton(
+                DatabaseManager as unknown as ServiceConstructor<DatabaseManager>,
+                databaseManager,
+                "DatabaseManager"
+            );
+        }
+
+        return container;
     }
 
     private static sessionConfigOf(options: SessionTestWiringOptions): SessionConfigShape

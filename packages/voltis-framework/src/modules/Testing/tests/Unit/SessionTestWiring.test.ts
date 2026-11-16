@@ -48,6 +48,22 @@ describe("SessionTestWiring", () =>
         expect(seeded.record.tokenHash).toBe((SessionToken.hashOf(seeded.cookieId) as { readonly hash: string }).hash);
     });
 
+    test("loadingOf() reads what the request's cookie led to, and null for a context no session was started for", async () =>
+    {
+        const wiring = SessionTestWiring.create();
+        const seeded = await wiring.withSession();
+        const loaded = wiring.context(wiring.request("/", { cookieHeader: seeded.cookieHeader }));
+        const absent = wiring.context(wiring.request("/"));
+        const neverStarted = wiring.context(wiring.request("/"));
+
+        await wiring.lifecycle.start(loaded);
+        await wiring.lifecycle.start(absent);
+
+        expect(wiring.loadingOf(loaded)).toEqual({ outcome: "loaded", record: seeded.record });
+        expect(wiring.loadingOf(absent)).toEqual({ outcome: "none", reason: "no-cookie" });
+        expect(wiring.loadingOf(neverStarted)).toBeNull();
+    });
+
     test("cookieHeaderFor() presents an ID the server never issued, which names no session", async () =>
     {
         const wiring = SessionTestWiring.create();

@@ -113,6 +113,21 @@ describe("InMemorySessionDriver — what a case observes", () =>
         expect(driver.storedRecord(record.id)?.values["cart.items"]).toEqual([{ sku: "A" }]);
     });
 
+    test("markUnreadable() makes find() answer unreadable for that row alone, naming the field, as the database driver does for a row outside its domain", async () =>
+    {
+        const driver = new InMemorySessionDriver();
+        const marked = recordWith();
+        const other = recordWith();
+
+        driver.seed(marked);
+        driver.seed(other);
+        driver.markUnreadable(marked.id, "expires_at");
+
+        expect(await driver.find(marked.tokenHash)).toEqual({ outcome: "unreadable", field: "expires_at" });
+        expect((await driver.find(other.tokenHash)).outcome).toBe("found");
+        expect(driver.storedRecord(marked.id)?.id).toBe(marked.id);
+    });
+
     test("storedLease() shows the lease a lock holds, and null for an id no session has", async () =>
     {
         const driver = new InMemorySessionDriver();

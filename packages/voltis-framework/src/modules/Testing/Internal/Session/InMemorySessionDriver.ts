@@ -53,6 +53,9 @@ export class InMemorySessionDriver implements SessionDriver
 
     private readonly scheduledFailures: Map<InMemorySessionDriverVerb, unknown> = new Map();
 
+    /** Sessions whose row `find()` reads back as unreadable, by id, with the field it names. */
+    private readonly unreadableFields: Map<string, string> = new Map();
+
     public constructor(
         private readonly userIdType: SessionUserIdType = SessionUserIdType.Bigint,
         private readonly pruneChunkSize: number = 5_000
@@ -109,6 +112,17 @@ export class InMemorySessionDriver implements SessionDriver
         this.sessionsById.set(record.id, { record: InMemorySessionDriver.copyOf(record), lockOwner: null, lockedUntil: null });
     }
 
+    /**
+     * Makes `find()` answer that the stored session with `sessionId` is
+     * unreadable, naming `field`, as the database driver answers for a row
+     * whose field is outside its domain. Every other verb sees the row as
+     * it is.
+     */
+    public markUnreadable(sessionId: string, field: string): void
+    {
+        this.unreadableFields.set(sessionId, field);
+    }
+
     public async requireReady(): Promise<void>
     {
         this.receive("requireReady");
@@ -120,7 +134,16 @@ export class InMemorySessionDriver implements SessionDriver
 
         const stored = this.findByTokenHash(tokenHash);
 
-        return stored === null ? { outcome: "none" } : { outcome: "found", record: InMemorySessionDriver.copyOf(stored.record) };
+        if (stored === null)
+        {
+            return { outcome: "none" };
+        }
+
+        const unreadableField = this.unreadableFields.get(stored.record.id);
+
+        return unreadableField === undefined
+            ? { outcome: "found", record: InMemorySessionDriver.copyOf(stored.record) }
+            : { outcome: "unreadable", field: unreadableField };
     }
 
     public async create(record: SessionRecord): Promise<void>
