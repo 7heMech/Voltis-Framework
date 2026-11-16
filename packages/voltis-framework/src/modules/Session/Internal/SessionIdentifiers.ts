@@ -57,6 +57,13 @@ export class SessionIdentifiers
             return "a string that is not a uuid";
         }
 
-        return userId === null ? "null" : `a ${typeof userId}`;
+        if (userId === null)
+        {
+            return "null";
+        }
+
+        const typeName = typeof userId;
+
+        return /^[aeiou]/u.test(typeName) ? `an ${typeName}` : `a ${typeName}`;
     }
 }

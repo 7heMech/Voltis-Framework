@@ -700,3 +700,39 @@ describe("CookieSameSite enum", () =>
         });
     });
 });
+
+describe("Cookie.hostOnly()", () =>
+{
+    test("it marks the cookie host-only and drops a domain set earlier, without changing the cookie it was called on", () =>
+    {
+        const scoped = Cookie.create("visit", "1").domain("example.test");
+        const hostOnly = scoped.hostOnly();
+
+        expect(hostOnly.attributes.hostOnly).toBe(true);
+        expect(hostOnly.attributes.domain).toBeUndefined();
+        expect(scoped.attributes.domain).toBe("example.test");
+        expect(scoped.attributes.hostOnly).toBe(false);
+    });
+
+    test("domain() after hostOnly() makes the cookie scoped to that domain again", () =>
+    {
+        const rescoped = Cookie.create("visit", "1").hostOnly().domain("example.test");
+
+        expect(rescoped.attributes.domain).toBe("example.test");
+        expect(rescoped.attributes.hostOnly).toBe(false);
+    });
+
+    test("every other attribute, the protection and the value survive it", () =>
+    {
+        const cookie = Cookie.create("visit", "1").encrypted().path("/app").httpOnly(true).secure(true).maxAge(60).domain("example.test").hostOnly();
+
+        expect(cookie.value).toBe("1");
+        expect(cookie.attributes).toMatchObject({ path: "/app", httpOnly: true, secure: true, maxAge: 60, hostOnly: true });
+        expect(cookie.protection).toBe(Cookie.create("x", "y").encrypted().protection);
+    });
+
+    test("a __Host- cookie may be host-only, which is what its prefix requires", () =>
+    {
+        expect(() => Cookie.create("__Host-visit", "1").hostOnly()).not.toThrow();
+    });
+});

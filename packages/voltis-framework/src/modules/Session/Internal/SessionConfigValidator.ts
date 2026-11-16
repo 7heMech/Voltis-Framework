@@ -1,6 +1,8 @@
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
 import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
+import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { SetCookieSerializer } from "@voltis/modules/Http/Cookies/SetCookieSerializer";
 import type { SessionConfigShape, SessionCookieConfig } from "@voltis/modules/Session/Config/SessionConfig";
 import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
 import { SessionSameSite } from "@voltis/modules/Session/Enums/SessionSameSite";
@@ -219,7 +221,74 @@ export class SessionConfigValidator
             throw new SessionConfigInvalidError("session.cookie.expireOnClose", "must be true or false.");
         }
 
+        SessionConfigValidator.validateCookieScope(cookieConfig);
         SessionConfigValidator.validateCookiePrefix(cookieConfig, isProductionEnvironment);
+    }
+
+    /**
+     * The path and the domain are written into the `Set-Cookie` header, so
+     * each is put through the serializer the cookie jar writes it with: a
+     * character it refuses, such as `;` or a line break, fails the boot
+     * here rather than the first response that carries the cookie.
+     */
+    private static validateCookieScope(cookieConfig: SessionCookieConfig): void
+    {
+        const path = cookieConfig.path ?? SessionSettings.DEFAULT_COOKIE_PATH;
+        const domain = cookieConfig.domain ?? null;
+        const pathSerialization = SessionConfigValidator.serializationOf(cookieConfig.name, path, null);
+
+        if (pathSerialization.outcome === "refused")
+        {
+            throw new SessionConfigInvalidError(
+                "session.cookie.path",
+                "holds a character a Set-Cookie header cannot carry, such as ';' or a line break.",
+                { cause: pathSerialization.cause }
+            );
+        }
+
+        if (domain === null)
+        {
+            return;
+        }
+
+        const domainSerialization = SessionConfigValidator.serializationOf(cookieConfig.name, path, domain);
+
+        if (domainSerialization.outcome === "refused")
+        {
+            throw new SessionConfigInvalidError(
+                "session.cookie.domain",
+                "is not a domain a Set-Cookie header can carry: it holds a character such as ';', a space or a line break.",
+                { cause: domainSerialization.cause }
+            );
+        }
+    }
+
+    /** Whether the serializer writes a cookie with this scope, and why not when it refuses. */
+    private static serializationOf(
+        cookieName: string,
+        path: string,
+        domain: string | null
+    ): { readonly outcome: "serialized" } | { readonly outcome: "refused"; readonly cause: unknown }
+    {
+        try
+        {
+            SetCookieSerializer.serialize(cookieName, "", {
+                path: path,
+                domain: domain ?? undefined,
+                expires: undefined,
+                maxAge: undefined,
+                secure: true,
+                httpOnly: true,
+                sameSite: CookieSameSite.Lax,
+                partitioned: false,
+            });
+
+            return { outcome: "serialized" };
+        }
+        catch (serializationRefusal)
+        {
+            return { outcome: "refused", cause: serializationRefusal };
+        }
     }
 
     private static validateCookieName(cookieName: unknown): void

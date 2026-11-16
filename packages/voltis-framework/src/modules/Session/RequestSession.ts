@@ -40,16 +40,32 @@ export class RequestSession
     /** 256 bits, as a session's ID has. */
     private static readonly CSRF_TOKEN_BYTES: number = 32;
 
+    // Every instance field and private method is ECMAScript private (`#`),
+    // where the rest of the framework uses TypeScript's `private`. The
+    // identity holds the loaded record, the hash of the session's ID among
+    // it, and the state holds every stored value, the CSRF token among
+    // them. A TypeScript `private` field is an ordinary property at
+    // runtime, so logging or serialising `context.session` would print
+    // them; a `#` field is never enumerated, inspected or serialised. It
+    // also leaves the prototype holding only the public members, which the
+    // closed-session tests read to check that every member is guarded.
+    readonly #state: SessionState;
+
+    readonly #identity: SessionIdentity;
+
+    readonly #options: RequestSessionOptions;
+
     /** The device is read from the user agent the first time it is asked for, and kept. */
-    private deviceReading:
+    #deviceReading:
         | { readonly state: "not-read" }
         | { readonly state: "read"; readonly device: SessionDevice | null } = { state: "not-read" };
 
-    public constructor(
-        private readonly state: SessionState,
-        private readonly identity: SessionIdentity,
-        private readonly options: RequestSessionOptions
-    ) {}
+    public constructor(state: SessionState, identity: SessionIdentity, options: RequestSessionOptions)
+    {
+        this.#state = state;
+        this.#identity = identity;
+        this.#options = options;
+    }
 
     /**
      * The stored session's own id, a uuid that stays the same when the
@@ -59,25 +75,25 @@ export class RequestSession
      */
     public get id(): string | null
     {
-        this.use("id");
+        this.#use("id");
 
-        return this.identity.id;
+        return this.#identity.id;
     }
 
     /** The user attached to the session, or `null` when it has none. */
     public get userId(): SessionUserId | null
     {
-        this.use("userId");
+        this.#use("userId");
 
-        return this.identity.userId;
+        return this.#identity.userId;
     }
 
     /** When the session was first stored, or `null` when it is not stored. */
     public get createdAt(): Instant | null
     {
-        this.use("createdAt");
+        this.#use("createdAt");
 
-        return this.identity.createdAt;
+        return this.#identity.createdAt;
     }
 
     /**
@@ -88,17 +104,17 @@ export class RequestSession
      */
     public get lastActivityAt(): Instant | null
     {
-        this.use("lastActivityAt");
+        this.#use("lastActivityAt");
 
-        return this.identity.lastActivityAt;
+        return this.#identity.lastActivityAt;
     }
 
     /** The session's absolute deadline, or `null` when it is not stored. */
     public get expiresAt(): Instant | null
     {
-        this.use("expiresAt");
+        this.#use("expiresAt");
 
-        return this.identity.expiresAt;
+        return this.#identity.expiresAt;
     }
 
     /**
@@ -108,14 +124,14 @@ export class RequestSession
      */
     public get device(): SessionDevice | null
     {
-        this.use("device");
+        this.#use("device");
 
-        if (this.deviceReading.state === "not-read")
+        if (this.#deviceReading.state === "not-read")
         {
-            this.deviceReading = { state: "read", device: UserAgentDescriber.describe(this.options.userAgent) };
+            this.#deviceReading = { state: "read", device: UserAgentDescriber.describe(this.#options.userAgent) };
         }
 
-        return this.deviceReading.device;
+        return this.#deviceReading.device;
     }
 
     /**
@@ -126,8 +142,8 @@ export class RequestSession
      */
     public regenerate(): void
     {
-        this.use("regenerate()");
-        this.identity.requestRotation();
+        this.#use("regenerate()");
+        this.#identity.requestRotation();
     }
 
     /**
@@ -138,9 +154,9 @@ export class RequestSession
      */
     public invalidate(): void
     {
-        this.use("invalidate()");
-        this.state.clear();
-        this.identity.invalidate();
+        this.#use("invalidate()");
+        this.#state.clear();
+        this.#identity.invalidate();
     }
 
     /**
@@ -152,10 +168,10 @@ export class RequestSession
      */
     public attachUser(userId: SessionUserId): void
     {
-        this.use("attachUser()");
-        SessionIdentifiers.requireUserId(userId, this.options.userIdType);
-        this.identity.attachUser(userId);
-        this.state.remove(SessionFrameworkKeys.CSRF_TOKEN);
+        this.#use("attachUser()");
+        SessionIdentifiers.requireUserId(userId, this.#options.userIdType);
+        this.#identity.attachUser(userId);
+        this.#state.remove(SessionFrameworkKeys.CSRF_TOKEN);
     }
 
     /**
@@ -166,15 +182,15 @@ export class RequestSession
      */
     public detachUser(): void
     {
-        this.use("detachUser()");
+        this.#use("detachUser()");
 
-        if (this.identity.userId === null)
+        if (this.#identity.userId === null)
         {
             return;
         }
 
-        this.identity.detachUser();
-        this.state.remove(SessionFrameworkKeys.CSRF_TOKEN);
+        this.#identity.detachUser();
+        this.#state.remove(SessionFrameworkKeys.CSRF_TOKEN);
     }
 
     /**
@@ -185,16 +201,16 @@ export class RequestSession
      */
     public async revokeOthers(): Promise<number>
     {
-        this.use("revokeOthers()");
+        this.#use("revokeOthers()");
 
-        const userId = this.identity.userId;
+        const userId = this.#identity.userId;
 
         if (userId === null)
         {
             throw new SessionUserNotAttachedError();
         }
 
-        return await this.options.revokeOtherSessions(userId, this.identity.id);
+        return await this.#options.revokeOtherSessions(userId, this.#identity.id);
     }
 
     /**
@@ -209,9 +225,9 @@ export class RequestSession
      */
     public csrfToken(): string
     {
-        this.use("csrfToken()");
+        this.#use("csrfToken()");
 
-        const storedToken = this.state.read(SessionFrameworkKeys.CSRF_TOKEN);
+        const storedToken = this.#state.read(SessionFrameworkKeys.CSRF_TOKEN);
 
         if (typeof storedToken === "string" && storedToken !== "")
         {
@@ -220,7 +236,7 @@ export class RequestSession
 
         const newToken = Hasher.randomString(RequestSession.CSRF_TOKEN_BYTES);
 
-        this.state.write(SessionFrameworkKeys.CSRF_TOKEN, newToken);
+        this.#state.write(SessionFrameworkKeys.CSRF_TOKEN, newToken);
 
         return newToken;
     }
@@ -232,9 +248,9 @@ export class RequestSession
      */
     public verifyCsrfToken(candidate: unknown): boolean
     {
-        this.use("verifyCsrfToken()");
+        this.#use("verifyCsrfToken()");
 
-        const storedToken = this.state.read(SessionFrameworkKeys.CSRF_TOKEN);
+        const storedToken = this.#state.read(SessionFrameworkKeys.CSRF_TOKEN);
 
         if (typeof candidate !== "string" || candidate === "" || typeof storedToken !== "string" || storedToken === "")
         {
@@ -252,42 +268,42 @@ export class RequestSession
      */
     public get<ValueType>(key: SessionKey<ValueType> | FormerSessionKey<ValueType>): ValueType | undefined
     {
-        this.use("get()");
+        this.#use("get()");
 
         // The key's type is what its schema declares. A stored value is
         // judged to be plain data, never checked against that type, so a
         // value stored under another shape reads as the declared one.
-        return this.state.read(key.storedKey) as ValueType | undefined;
+        return this.#state.read(key.storedKey) as ValueType | undefined;
     }
 
     public has(key: SessionKey<unknown> | FormerSessionKey<unknown>): boolean
     {
-        this.use("has()");
+        this.#use("has()");
 
-        return this.state.has(key.storedKey);
+        return this.#state.has(key.storedKey);
     }
 
     /** Stores `value` under `key`, or throws `SessionValueError` when it is not plain data. */
     public put<ValueType>(key: SessionKey<ValueType>, value: ValueType): void
     {
-        this.use("put()");
-        this.state.write(key.storedKey, value);
+        this.#use("put()");
+        this.#state.write(key.storedKey, value);
     }
 
     public forget(key: SessionKey<unknown> | FormerSessionKey<unknown>): void
     {
-        this.use("forget()");
-        this.state.remove(key.storedKey);
+        this.#use("forget()");
+        this.#state.remove(key.storedKey);
     }
 
     /** Reads the value under `key` and removes it. */
     public pull<ValueType>(key: SessionKey<ValueType> | FormerSessionKey<ValueType>): ValueType | undefined
     {
-        this.use("pull()");
+        this.#use("pull()");
 
-        const value = this.state.read(key.storedKey) as ValueType | undefined;
+        const value = this.#state.read(key.storedKey) as ValueType | undefined;
 
-        this.state.remove(key.storedKey);
+        this.#state.remove(key.storedKey);
 
         return value;
     }
@@ -298,68 +314,71 @@ export class RequestSession
      */
     public all(): Readonly<Record<string, SessionValue>>
     {
-        this.use("all()");
+        this.#use("all()");
 
-        const values: Record<string, SessionValue> = {};
+        const readableEntries: [string, SessionValue][] = [];
 
-        for (const storedKey of this.state.applicationKeys())
+        for (const storedKey of this.#state.applicationKeys())
         {
-            const value = this.state.read(storedKey);
+            const value = this.#state.read(storedKey);
 
             if (value !== undefined)
             {
-                values[storedKey] = value;
+                readableEntries.push([storedKey, value]);
             }
         }
 
-        return Object.freeze(values);
+        // Built as data properties, never by assignment: a stored row comes
+        // from outside the process, and assigning a key named `__proto__`
+        // would set the result's prototype rather than store a value.
+        return Object.freeze(Object.fromEntries(readableEntries));
     }
 
     /** Removes every value application code stored. */
     public flush(): void
     {
-        this.use("flush()");
+        this.#use("flush()");
 
-        for (const storedKey of this.state.applicationKeys())
+        for (const storedKey of this.#state.applicationKeys())
         {
-            this.state.remove(storedKey);
+            this.#state.remove(storedKey);
         }
     }
 
     /** Stores `value` for this request and the next one only. */
     public flash<ValueType>(key: SessionKey<ValueType>, value: ValueType): void
     {
-        this.use("flash()");
-        this.state.flash(key.storedKey, value);
+        this.#use("flash()");
+        this.#state.flash(key.storedKey, value);
     }
 
     /** Keeps every value the request before flashed for one more request. */
     public reflash(): void
     {
-        this.use("reflash()");
-        this.state.reflash();
+        this.#use("reflash()");
+        this.#state.reflash();
     }
 
     /** Keeps the named values the request before flashed for one more request. */
     public keep(...keys: readonly SessionKey<unknown>[]): void
     {
-        this.use("keep()");
-        this.state.keep(keys.map((key) => key.storedKey));
+        this.#use("keep()");
+        this.#state.keep(keys.map((key) => key.storedKey));
     }
 
     /** Flashes validation errors for the next request, which reads them with `errors()`. */
     public flashErrors(errors: ErrorBag | Readonly<Record<string, readonly string[]>>): void
     {
-        this.use("flashErrors()");
-        this.state.flash(SessionFrameworkKeys.ERRORS, RequestSession.messagesOf(errors));
+        this.#use("flashErrors()");
+        this.#state.flash(SessionFrameworkKeys.ERRORS, RequestSession.messagesOf(errors));
     }
 
     /** The errors the request before flashed, by field. Empty when it flashed none. */
     public errors(): Readonly<Record<string, readonly string[]>>
     {
-        this.use("errors()");
+        this.#use("errors()");
 
-        const flashedErrors = this.state.read(SessionFrameworkKeys.ERRORS);
+        const flashedErrors = this.#state.read(SessionFrameworkKeys.ERRORS);
 
         if (RequestSession.isPlainObject(flashedErrors) === false)
         {
@@ -386,16 +405,16 @@ export class RequestSession
      */
     public flashInput(input: Readonly<Record<string, unknown>>): void
     {
-        this.use("flashInput()");
-        this.state.flash(SessionFrameworkKeys.OLD_INPUT, this.withoutUnflashableInput(input));
+        this.#use("flashInput()");
+        this.#state.flash(SessionFrameworkKeys.OLD_INPUT, this.#withoutUnflashableInput(input));
     }
 
     /** The input the request before flashed. Empty when it flashed none. */
     public oldInput(): Readonly<Record<string, SessionValue>>
     {
-        this.use("oldInput()");
+        this.#use("oldInput()");
 
-        const flashedInput = this.state.read(SessionFrameworkKeys.OLD_INPUT);
+        const flashedInput = this.#state.read(SessionFrameworkKeys.OLD_INPUT);
 
         // What was read is a decoded session value, so a plain object
         // among them holds session values.
@@ -405,14 +424,14 @@ export class RequestSession
     }
 
     /** Refuses a closed session, and notes that application code used this one. */
-    private use(member: string): void
+    #use(member: string): void
     {
-        if (this.state.isClosed)
+        if (this.#state.isClosed)
         {
             throw new SessionClosedError(member);
         }
 
-        this.state.noteUse();
+        this.#state.noteUse();
     }
 
     /**
@@ -420,13 +439,13 @@ export class RequestSession
      * without files, at any depth. Anything else is left for the session's
      * own check of what it stores.
      */
-    private withoutUnflashableInput(value: unknown): unknown
+    #withoutUnflashableInput(value: unknown): unknown
     {
         if (Array.isArray(value))
         {
             return value
                 .filter((element) => RequestSession.isFile(element) === false)
-                .map((element) => this.withoutUnflashableInput(element));
+                .map((element) => this.#withoutUnflashableInput(element));
         }
 
         if (RequestSession.isPlainObject(value) === false)
@@ -438,12 +457,12 @@ export class RequestSession
 
         for (const [inputName, inputValue] of Object.entries(value))
         {
-            if (this.options.neverFlashedInputNames.includes(inputName) || RequestSession.isFile(inputValue))
+            if (this.#options.neverFlashedInputNames.includes(inputName) || RequestSession.isFile(inputValue))
             {
                 continue;
             }
 
-            flashable[inputName] = this.withoutUnflashableInput(inputValue);
+            flashable[inputName] = this.#withoutUnflashableInput(inputValue);
         }
 
         return flashable;

@@ -1,0 +1,398 @@
+import { describe, expect, test } from "bun:test";
+
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
+import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
+import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
+import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
+import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
+import { RequestSession } from "@voltis/modules/Session/RequestSession";
+import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
+import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+
+/**
+ * `RequestSession` is the session application code holds, through
+ * `context.session`. These cases pin its data members, its flash helpers
+ * and two guarantees that hold for every member: none can be used once
+ * the response is finalised, and none leaks what the session keeps
+ * private, the hash of its ID above all.
+ */
+
+const CartSession = SessionSchema.define("cart", {
+    items: SessionSchema.value<readonly { readonly sku: string }[]>(),
+    coupon: SessionSchema.value<string>(),
+    formerItems: SessionSchema.former<readonly string[]>("items_v1"),
+});
+
+const NoticeSession = SessionSchema.define("notice", { status: SessionSchema.value<string>() });
+
+const NEVER_FLASHED: readonly string[] = ["password", "password_confirmation", "current_password"];
+
+type Built = {
+    readonly session: RequestSession;
+    readonly state: SessionState;
+    readonly identity: SessionIdentity;
+    readonly record: SessionRecord;
+    readonly firstUses: () => number;
+};
+
+/** A request's session over a stored record holding `values`. */
+function sessionOver(values: Readonly<Record<string, PlainDataValue>> = {}): Built
+{
+    let firstUses = 0;
+    const record: SessionRecord = {
+        id: Bun.randomUUIDv7(),
+        tokenHash: SessionToken.issue().hash,
+        userId: 42,
+        values: values,
+        ipAddress: "203.0.113.9",
+        userAgent: "Mozilla/5.0",
+        createdAt: Instant.fromEpochMilliseconds(1_700_000_000_000),
+        lastActivityAt: Instant.fromEpochMilliseconds(1_700_000_100_000),
+        expiresAt: Instant.fromEpochMilliseconds(1_800_000_000_000),
+    };
+    const state = new SessionState(record.values, () =>
+    {
+        firstUses += 1;
+    });
+    const identity = new SessionIdentity(record);
+    const session = new RequestSession(state, identity, {
+        neverFlashedInputNames: NEVER_FLASHED,
+        userIdType: SessionUserIdType.Bigint,
+        userAgent: record.userAgent,
+        revokeOtherSessions: async () => 0,
+    });
+
+    return { session: session, state: state, identity: identity, record: record, firstUses: () => firstUses };
+}
+
+/**
+ * One call of every public member, keyed by its name. The closed-session
+ * case checks this table names every member of the class, so a member
+ * added later cannot skip the check unseen.
+ */
+const EVERY_MEMBER: Readonly<Record<string, (session: RequestSession) => unknown>> = {
+    id: (session) => session.id,
+    userId: (session) => session.userId,
+    createdAt: (session) => session.createdAt,
+    lastActivityAt: (session) => session.lastActivityAt,
+    expiresAt: (session) => session.expiresAt,
+    device: (session) => session.device,
+    regenerate: (session) => session.regenerate(),
+    invalidate: (session) => session.invalidate(),
+    attachUser: (session) => session.attachUser(7),
+    detachUser: (session) => session.detachUser(),
+    revokeOthers: (session) => session.revokeOthers(),
+    csrfToken: (session) => session.csrfToken(),
+    verifyCsrfToken: (session) => session.verifyCsrfToken("candidate"),
+    get: (session) => session.get(CartSession.coupon),
+    has: (session) => session.has(CartSession.coupon),
+    put: (session) => session.put(CartSession.coupon, "SPRING"),
+    forget: (session) => session.forget(CartSession.coupon),
+    pull: (session) => session.pull(CartSession.coupon),
+    all: (session) => session.all(),
+    flush: (session) => session.flush(),
+    flash: (session) => session.flash(NoticeSession.status, "Saved"),
+    reflash: (session) => session.reflash(),
+    keep: (session) => session.keep(NoticeSession.status),
+    flashErrors: (session) => session.flashErrors({ email: ["Email is taken."] }),
+    errors: (session) => session.errors(),
+    flashInput: (session) => session.flashInput({ name: "Ada" }),
+    oldInput: (session) => session.oldInput(),
+};
+
+/** Runs `use`, awaiting it when it answers a promise, and hands back what it threw. */
+async function thrownBy(use: () => unknown): Promise<unknown>
+{
+    try
+    {
+        await use();
+
+        return null;
+    }
+    catch (failure)
+    {
+        return failure;
+    }
+}
+
+describe("RequestSession — once the response is finalised", () =>
+{
+    test("the table of members names every public member the class has", () =>
+    {
+        const prototypeMembers = Object.getOwnPropertyNames(RequestSession.prototype).filter((name) => name !== "constructor");
+
+        expect(prototypeMembers.toSorted()).toEqual(Object.keys(EVERY_MEMBER).toSorted());
+    });
+
+    for (const [memberName, useMember] of Object.entries(EVERY_MEMBER))
+    {
+        test(`${memberName} throws SessionClosedError, naming it, and changes nothing`, async () =>
+        {
+            const built = sessionOver({ "cart.coupon": "SPRING" });
+
+            built.state.close();
+
+            const failure = await thrownBy(() => useMember(built.session));
+
+            expect(failure).toBeInstanceOf(SessionClosedError);
+            expect((failure as SessionClosedError).member.startsWith(memberName)).toBe(true);
+            expect((failure as SessionClosedError).code).toBe("session-closed");
+            expect(built.state.hasChanges).toBe(false);
+            expect(built.identity.isRotationRequested).toBe(false);
+            expect(built.identity.wasInvalidated).toBe(false);
+        });
+    }
+});
+
+describe("RequestSession — the first use marks the response", () =>
+{
+    test("building the session is not a use, and the first member used is, once", () =>
+    {
+        const built = sessionOver();
+
+        expect(built.firstUses()).toBe(0);
+
+        built.session.has(CartSession.coupon);
+        built.session.get(CartSession.coupon);
+
+        expect(built.firstUses()).toBe(1);
+    });
+
+    for (const [memberName, useMember] of Object.entries(EVERY_MEMBER))
+    {
+        test(`${memberName} counts as a use`, async () =>
+        {
+            const built = sessionOver();
+
+            await thrownBy(() => useMember(built.session));
+
+            expect(built.firstUses()).toBe(1);
+        });
+    }
+});
+
+describe("RequestSession — nothing private leaves through the object itself", () =>
+{
+    test("an inspected, serialised or enumerated session shows neither the hash of its ID, its CSRF token nor its values", () =>
+    {
+        const built = sessionOver({ "cart.coupon": "SECRET-COUPON" });
+        const csrfToken = built.session.csrfToken();
+        const views = [
+            Bun.inspect(built.session, { depth: 20 }),
+            JSON.stringify(built.session),
+            JSON.stringify(Object.getOwnPropertyNames(built.session)),
+            JSON.stringify(Reflect.ownKeys(built.session).map(String)),
+            JSON.stringify(structuredClone(built.session)),
+            String(built.session),
+        ];
+
+        for (const view of views)
+        {
+            expect(view).not.toContain(built.record.tokenHash);
+            expect(view).not.toContain(csrfToken);
+            expect(view).not.toContain("SECRET-COUPON");
+        }
+    });
+
+    test("the session object holds no own property at all", () =>
+    {
+        expect(Reflect.ownKeys(sessionOver().session)).toEqual([]);
+    });
+});
+
+describe("RequestSession — values", () =>
+{
+    test("get() hands back the stored value, frozen, and undefined for a key the session does not hold", () =>
+    {
+        const built = sessionOver({ "cart.items": [{ sku: "A" }] });
+        const items = built.session.get(CartSession.items);
+
+        expect(items).toEqual([{ sku: "A" }]);
+        expect(Object.isFrozen(items)).toBe(true);
+        expect(built.session.get(CartSession.coupon)).toBeUndefined();
+    });
+
+    test("put() stores a value the same request reads back, and refuses one that is not plain data", () =>
+    {
+        const built = sessionOver();
+
+        built.session.put(CartSession.coupon, "SPRING");
+
+        expect(built.session.get(CartSession.coupon)).toBe("SPRING");
+
+        const refusal = FailureCapture.thrown(() => built.session.put(CartSession.items, [{ sku: Symbol("x") as unknown as string }]), SessionValueError);
+
+        expect(refusal.path).toBe("cart.items[0].sku");
+    });
+
+    test("pull() reads a value and removes it, a former name's included", () =>
+    {
+        const built = sessionOver({ "cart.items_v1": ["A", "B"] });
+
+        expect(built.session.pull(CartSession.formerItems)).toEqual(["A", "B"]);
+        expect(built.session.has(CartSession.formerItems)).toBe(false);
+        expect(built.state.removedKeyNames()).toEqual(["cart.items_v1"]);
+    });
+
+    test("forget() removes one value, and has() answers by the stored key", () =>
+    {
+        const built = sessionOver({ "cart.coupon": "SPRING" });
+
+        expect(built.session.has(CartSession.coupon)).toBe(true);
+
+        built.session.forget(CartSession.coupon);
+
+        expect(built.session.has(CartSession.coupon)).toBe(false);
+    });
+
+    test("all() hands back every value application code stored, frozen, and none of the framework's own", () =>
+    {
+        const built = sessionOver({ "cart.coupon": "SPRING", [SessionFrameworkKeys.CSRF_TOKEN]: "token", [SessionFrameworkKeys.FLASHED_NOW]: ["notice.status"] });
+        const all = built.session.all();
+
+        expect(all).toEqual({ "cart.coupon": "SPRING" });
+        expect(Object.isFrozen(all)).toBe(true);
+    });
+
+    test("all() leaves out a stored value it cannot read back, rather than failing", () =>
+    {
+        const capture = installCapturingLogger();
+
+        try
+        {
+            const built = sessionOver({ "cart.coupon": "SPRING", "cart.items": { $voltis: "money", value: "5" } });
+
+            expect(built.session.all()).toEqual({ "cart.coupon": "SPRING" });
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("regression: a stored row edited to hold a top-level `__proto__` key never sets the prototype of what all() hands back", () =>
+    {
+        const built = sessionOver(JSON.parse('{"__proto__": {"isAdmin": true}, "cart.coupon": "SPRING"}'));
+        const all = built.session.all() as Record<string, unknown>;
+
+        expect(Object.getPrototypeOf(all)).toBe(Object.prototype);
+        expect("isAdmin" in all).toBe(false);
+        expect(all["cart.coupon"]).toBe("SPRING");
+    });
+
+    test("flush() removes every value application code stored, and keeps the framework's own", () =>
+    {
+        const built = sessionOver({ "cart.coupon": "SPRING", "notice.status": "Saved", [SessionFrameworkKeys.CSRF_TOKEN]: "token" });
+
+        built.session.flush();
+
+        expect(built.session.all()).toEqual({});
+        expect(built.state.has(SessionFrameworkKeys.CSRF_TOKEN)).toBe(true);
+    });
+});
+
+describe("RequestSession — flashed errors and input", () =>
+{
+    test("flashErrors() takes an error bag or a record of messages, and errors() reads them by field", () =>
+    {
+        const bag = new ErrorBag();
+
+        bag.add("email", "Email is taken.");
+        bag.add("email", "Email is too long.");
+
+        const fromBag = sessionOver();
+        const fromRecord = sessionOver();
+
+        fromBag.session.flashErrors(bag);
+        fromRecord.session.flashErrors({ name: ["Name is required."] });
+
+        expect(fromBag.session.errors()).toEqual({ email: ["Email is taken.", "Email is too long."] });
+        expect(fromRecord.session.errors()).toEqual({ name: ["Name is required."] });
+        expect(Object.isFrozen(fromBag.session.errors())).toBe(true);
+    });
+
+    test("errors() and oldInput() read as empty when nothing was flashed, or when what is stored is not the shape they hold", () =>
+    {
+        expect(sessionOver().session.errors()).toEqual({});
+        expect(sessionOver().session.oldInput()).toEqual({});
+        expect(sessionOver({ [SessionFrameworkKeys.ERRORS]: ["not", "a", "record"] }).session.errors()).toEqual({});
+        expect(sessionOver({ [SessionFrameworkKeys.OLD_INPUT]: "text" }).session.oldInput()).toEqual({});
+    });
+
+    test("errors() keeps only the text messages of a stored record edited by hand", () =>
+    {
+        const built = sessionOver({ [SessionFrameworkKeys.ERRORS]: { email: ["Taken.", 5, null], name: "not a list" } });
+
+        expect(built.session.errors()).toEqual({ email: ["Taken."] });
+    });
+
+    test("flashInput() keeps the input but the never-flashed names, at any depth, and every file", () =>
+    {
+        const built = sessionOver();
+
+        built.session.flashInput({
+            name: "Ada",
+            password: "hunter2",
+            account: { email: "ada@example.test", current_password: "old", password_confirmation: "hunter2" },
+            avatar: new File(["image"], "avatar.png"),
+            documents: [new File(["pdf"], "cv.pdf"), "kept note", { password: "nested", label: "kept" }],
+        });
+
+        expect(built.session.oldInput()).toEqual({
+            name: "Ada",
+            account: { email: "ada@example.test" },
+            documents: ["kept note", { label: "kept" }],
+        });
+    });
+
+    test("regression: flashInput() drops password fields from a request body as the framework parses it, an object with no prototype", async () =>
+    {
+        const request = testRequest(new Request("http://app.test/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "Ada", password: "hunter2", profile: { password_confirmation: "hunter2", city: "London" } }),
+        }));
+        const input = await request.body.all();
+        const built = sessionOver();
+
+        expect(Object.getPrototypeOf(input)).toBeNull();
+
+        built.session.flashInput(input);
+
+        expect(built.session.oldInput()).toEqual({ name: "Ada", profile: { city: "London" } });
+        expect(JSON.stringify(built.state.encodedValues())).not.toContain("hunter2");
+    });
+
+    test("a multipart body's uploaded file is never flashed", async () =>
+    {
+        const form = new FormData();
+
+        form.append("name", "Ada");
+        form.append("resume", new File(["secret contents"], "resume.pdf"));
+
+        const input = await testRequest(new Request("http://app.test/apply", { method: "POST", body: form })).body.all();
+        const built = sessionOver();
+
+        built.session.flashInput(input);
+
+        expect(built.session.oldInput()).toEqual({ name: "Ada" });
+    });
+
+    test("input holding a key that would set a prototype is refused whole, and nothing of it is flashed", () =>
+    {
+        const built = sessionOver();
+        const polluting: Record<string, unknown> = JSON.parse('{"__proto__": {"isAdmin": true}, "name": "Ada"}');
+
+        expect(() => built.session.flashInput(polluting)).toThrow(SessionValueError);
+        expect(built.state.has(SessionFrameworkKeys.OLD_INPUT)).toBe(false);
+        expect(({} as Record<string, unknown>)["isAdmin"]).toBeUndefined();
+    });
+});
