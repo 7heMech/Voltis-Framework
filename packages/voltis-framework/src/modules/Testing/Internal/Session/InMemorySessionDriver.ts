@@ -37,6 +37,9 @@ type StoredSession = {
  * - a user id is compared as the column compares it: a `bigint` by its
  *   digits, a `uuid` in either case;
  * - a session id is matched in either case, as its `uuid` column matches it;
+ * - a lock owner must be a uuid, as the `lock_owner` column holds, and is
+ *   matched in either case: one that is not a uuid is refused with an
+ *   error, as the server refuses it;
  * - the hash and the id are unique, as the table's indexes make them.
  *
  * It records each call it receives, so a case can assert that a request
@@ -47,6 +50,9 @@ type StoredSession = {
 export class InMemorySessionDriver implements SessionDriver
 {
     public static readonly displayName: string = "InMemorySessionDriver";
+
+    /** A uuid in either case, as Postgres reads one. */
+    private static readonly UUID_PATTERN: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
     private readonly sessionsById: Map<string, StoredSession> = new Map();
 
@@ -320,6 +326,7 @@ export class InMemorySessionDriver implements SessionDriver
     ): Promise<SessionLockOutcome>
     {
         this.receive("acquireLock");
+        InMemorySessionDriver.requireLockOwner(lockOwner);
 
         const stored = this.fencedSession(sessionId, loadedTokenHash);
 
@@ -328,7 +335,7 @@ export class InMemorySessionDriver implements SessionDriver
             return { outcome: "unavailable" };
         }
 
-        this.sessionsById.set(InMemorySessionDriver.keyOf(sessionId), { record: stored.record, lockOwner: lockOwner, lockedUntil: until });
+        this.sessionsById.set(InMemorySessionDriver.keyOf(sessionId), { record: stored.record, lockOwner: lockOwner.toLowerCase(), lockedUntil: until });
 
         return { outcome: "acquired", record: InMemorySessionDriver.copyOf(stored.record) };
     }
@@ -336,10 +343,11 @@ export class InMemorySessionDriver implements SessionDriver
     public async releaseLock(sessionId: string, lockOwner: string): Promise<SessionLockRelease>
     {
         this.receive("releaseLock");
+        InMemorySessionDriver.requireLockOwner(lockOwner);
 
         const stored = this.sessionsById.get(InMemorySessionDriver.keyOf(sessionId));
 
-        if (stored === undefined || stored.lockOwner !== lockOwner)
+        if (stored === undefined || stored.lockOwner !== lockOwner.toLowerCase())
         {
             return { outcome: "not-held" };
         }
@@ -375,6 +383,15 @@ export class InMemorySessionDriver implements SessionDriver
         }
 
         return null;
+    }
+
+    /** Refuses a lock owner the `lock_owner` column could not hold, as the server does: only a uuid. */
+    private static requireLockOwner(lockOwner: string): void
+    {
+        if (InMemorySessionDriver.UUID_PATTERN.test(lockOwner) === false)
+        {
+            throw new Error(`invalid input syntax for type uuid: the lock owner ${JSON.stringify(lockOwner)} is not a uuid, which the lock_owner column refuses.`);
+        }
     }
 
     /** The key a session is kept under: its id in lower case, since the `uuid` column matches an id in either case. */

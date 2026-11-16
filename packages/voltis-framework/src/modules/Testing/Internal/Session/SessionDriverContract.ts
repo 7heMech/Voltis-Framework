@@ -472,6 +472,20 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             expect(await driver.acquireLock(record.id, record.tokenHash, STALE_OWNER, NOW, NOW.plus({ seconds: 30 }))).toEqual({ outcome: "unavailable" });
         });
 
+        test("a lock owner must be a uuid, as the lock_owner column holds: one that is not is refused on taking and releasing, and one in upper case is the same owner", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: null });
+            const leaseEnds = NOW.plus({ seconds: 30 });
+
+            await driver.create(record);
+
+            await expect(driver.acquireLock(record.id, record.tokenHash, "not-a-uuid", NOW, leaseEnds)).rejects.toThrow("invalid input syntax for type uuid");
+            await expect(driver.releaseLock(record.id, "not-a-uuid")).rejects.toThrow("invalid input syntax for type uuid");
+            expect((await driver.acquireLock(record.id, record.tokenHash, OWNER, NOW, leaseEnds)).outcome).toBe("acquired");
+            expect(await driver.releaseLock(record.id, OWNER.toUpperCase())).toEqual({ outcome: "released" });
+        });
+
         test("only the owner's release frees a lease, after which another owner can take it", async () =>
         {
             const driver = await context.createDriver();

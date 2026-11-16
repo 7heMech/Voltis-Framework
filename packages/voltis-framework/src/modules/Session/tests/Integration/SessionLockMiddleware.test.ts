@@ -38,6 +38,13 @@ const CartSession = SessionSchema.define("cart", {
 
 const JSON_REQUEST = { Accept: "application/json" } as const;
 
+/** Lock owners of other requests, each a uuid, as a request's lock owner always is. */
+const ANOTHER_REQUEST = "0197a77e-4000-7000-8000-000000000001";
+
+const THE_NEXT_REQUEST = "0197a77e-4000-7000-8000-000000000002";
+
+const A_REQUEST_ON_ANOTHER_SERVER = "0197a77e-4000-7000-8000-000000000003";
+
 /** Lock settings short enough that every wait here is tens of milliseconds. */
 function lockSettings(waitMs: number): SessionKernelHarnessOptions
 {
@@ -45,7 +52,7 @@ function lockSettings(waitMs: number): SessionKernelHarnessOptions
 }
 
 /** Takes `seeded`'s lock for another request, as one in flight on the same session holds it. */
-async function holdLockElsewhere(driver: InMemorySessionDriver, seeded: SeededSession, owner: string = "another-request"): Promise<void>
+async function holdLockElsewhere(driver: InMemorySessionDriver, seeded: SeededSession, owner: string = ANOTHER_REQUEST): Promise<void>
 {
     const outcome = await driver.acquireLock(seeded.record.id, seeded.record.tokenHash, owner, Clock.now(), Clock.now().plus({ seconds: 30 }));
 
@@ -117,7 +124,7 @@ describe("SessionLockMiddleware — waiting for a lock another request holds", (
         expect(pauses[0]).toBeGreaterThanOrEqual(20);
         expect(pauses[1]).toBeGreaterThan((pauses[0] as number) * 1.5);
         expect(pauses[2]).toBeGreaterThan((pauses[1] as number) * 1.5);
-        expect(harness.wiring.driver.storedLease(seeded.record.id)?.lockOwner).toBe("another-request");
+        expect(harness.wiring.driver.storedLease(seeded.record.id)?.lockOwner).toBe(ANOTHER_REQUEST);
         expect(harness.wiring.driver.callsOf("releaseLock")).toBe(0);
         expect(harness.wiring.driver.storedRecord(seeded.record.id)).toEqual(seeded.record);
     });
@@ -344,7 +351,7 @@ describe("SessionLockMiddleware — releasing the lock", () =>
         harness.route("POST", "/cart/slow", async (context) =>
         {
             Clock.bind(new FrozenClock(SessionTestWiring.FROZEN_AT.plus({ milliseconds: harness.wiring.settings.lockLeaseMs + 1 })));
-            await holdLockElsewhere(harness.wiring.driver, seeded, "the-next-request");
+            await holdLockElsewhere(harness.wiring.driver, seeded, THE_NEXT_REQUEST);
             context.session.put(CartSession.note, "late");
 
             return context.response.json({ ok: true });
@@ -354,7 +361,7 @@ describe("SessionLockMiddleware — releasing the lock", () =>
         const records = await recordsCapturedOnChannel(transport, "Session");
 
         expect(sent.response.status).toBe(200);
-        expect(harness.wiring.driver.storedLease(seeded.record.id)?.lockOwner).toBe("the-next-request");
+        expect(harness.wiring.driver.storedLease(seeded.record.id)?.lockOwner).toBe(THE_NEXT_REQUEST);
         expect(records.map((record) => [record.levelName, record.message.includes("longer than its session lock's lease")])).toEqual([["WARN", true]]);
         expect(records[0]?.context).toEqual({ method: "POST", path: "/cart/slow" });
     });
@@ -368,7 +375,7 @@ describe("SessionLockMiddleware — releasing the lock", () =>
         {
             // Another server, its clock ahead, found the lease lapsed and took it.
             Clock.bind(new FrozenClock(SessionTestWiring.FROZEN_AT.plus({ milliseconds: harness.wiring.settings.lockLeaseMs + 1 })));
-            await holdLockElsewhere(harness.wiring.driver, seeded, "a-request-on-another-server");
+            await holdLockElsewhere(harness.wiring.driver, seeded, A_REQUEST_ON_ANOTHER_SERVER);
             Clock.bind(new FrozenClock(SessionTestWiring.FROZEN_AT));
 
             return context.response.json({ ok: true });
@@ -376,7 +383,7 @@ describe("SessionLockMiddleware — releasing the lock", () =>
 
         await harness.send("/cart/slow", { method: "POST", cookieHeader: seeded.cookieHeader, headers: JSON_REQUEST });
 
-        expect(harness.wiring.driver.storedLease(seeded.record.id)?.lockOwner).toBe("a-request-on-another-server");
+        expect(harness.wiring.driver.storedLease(seeded.record.id)?.lockOwner).toBe(A_REQUEST_ON_ANOTHER_SERVER);
         expect((await recordsCapturedOnChannel(transport, "Session")).map((record) => record.levelName)).toEqual(["WARN"]);
     });
 

@@ -133,11 +133,12 @@ describe("InMemorySessionDriver — what a case observes", () =>
         const driver = new InMemorySessionDriver();
         const record = recordWith();
         const until = NOW.plus({ seconds: 30 });
+        const owner = Bun.randomUUIDv7();
 
         await driver.create(record);
-        await driver.acquireLock(record.id, record.tokenHash, "owner", NOW, until);
+        await driver.acquireLock(record.id, record.tokenHash, owner, NOW, until);
 
-        expect(driver.storedLease(record.id)?.lockOwner).toBe("owner");
+        expect(driver.storedLease(record.id)?.lockOwner).toBe(owner);
         expect(driver.storedLease(record.id)?.lockedUntil?.equals(until)).toBe(true);
         expect(driver.storedLease(Bun.randomUUIDv7())).toBeNull();
     });
