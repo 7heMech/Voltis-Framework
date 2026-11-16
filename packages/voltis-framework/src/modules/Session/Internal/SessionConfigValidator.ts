@@ -51,6 +51,10 @@ export class SessionConfigValidator
             throw new SessionConfigInvalidError("session.enabled", "must be true or false.");
         }
 
+        // TODO: a Redis driver. The driver contract has no SQL in it and
+        // carries each session's deadline, so a store that expires keys by
+        // itself can implement it; SessionDriverSource then builds the one
+        // this setting names.
         if (sessionConfig.driver !== "database")
         {
             throw new SessionConfigInvalidError("session.driver", "must be 'database', the only store sessions have.");
@@ -197,6 +201,9 @@ export class SessionConfigValidator
             throw new SessionConfigInvalidError("session.cookie.secure", "must be 'auto', true or false.");
         }
 
+        // TODO: 'none' sends the cookie on cross-site requests, which needs
+        // the CSRF middleware to enforce the session's token first. Offer it
+        // once that middleware arrives with the auth work.
         if (cookieConfig.sameSite !== undefined
             && cookieConfig.sameSite !== SessionSameSite.Lax
             && cookieConfig.sameSite !== SessionSameSite.Strict)

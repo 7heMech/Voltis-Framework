@@ -2,6 +2,7 @@ import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import type { EventRegistrar } from 'voltis/events';
 import { Router } from 'voltis/http';
+import { SessionUserAttachedEvent } from 'voltis/session';
 
 import { ActivityEvent } from '@modules/Activity/Application/Events/ActivityEvent';
 import { ActivityPingedEvent } from '@modules/Activity/Application/Events/ActivityPingedEvent';
@@ -9,6 +10,7 @@ import { AcknowledgePing } from '@modules/Activity/Application/Listeners/Acknowl
 import { ActivityAuditor } from '@modules/Activity/Application/Listeners/ActivityAuditor';
 import { RecordCalendarSync } from '@modules/Activity/Application/Listeners/RecordCalendarSync';
 import { RecordPing } from '@modules/Activity/Application/Listeners/RecordPing';
+import { RecordSessionSignIn } from '@modules/Activity/Application/Listeners/RecordSessionSignIn';
 import { ActivityLog } from '@modules/Activity/Application/Services/ActivityLog';
 import { Activity } from '@modules/Activity/Interface/Facades/Activity';
 import { registerActivityRoutes } from '@modules/Activity/Interface/Routes/activity.routes';
@@ -16,9 +18,10 @@ import { CalendarSyncedEvent } from '@modules/Calendar/Application/Events/Calend
 
 /**
  * Showcase module for the Events module: it records what happens in the
- * app by listening — to its own events, and to the application events
- * the Calendar and DatabaseDemo modules announce — and serves what it
- * recorded at `GET /activity`.
+ * app by listening — to its own events, to the application events the
+ * Calendar and DatabaseDemo modules announce, and to the session's
+ * sign-in, a framework event — and serves what it recorded at
+ * `GET /activity`.
  */
 export class ActivityModule extends Module
 {
@@ -42,6 +45,10 @@ export class ActivityModule extends Module
         // A queued listener, for an event SyncCalendarJob dispatches: it
         // declares queued = true, and is registered as any listener is.
         events.listen(CalendarSyncedEvent, RecordCalendarSync);
+
+        // A framework event, which the session dispatches when a user signs
+        // in (the session demo under /security/session does this).
+        events.listen(SessionUserAttachedEvent, RecordSessionSignIn);
 
         // A closure, listening to a base class: it hears every Activity
         // event, after the listeners of the event's own class.

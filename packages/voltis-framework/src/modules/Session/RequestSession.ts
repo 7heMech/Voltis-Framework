@@ -1,12 +1,11 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
 import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
 import type { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
 import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionIdentifiers } from "@voltis/modules/Session/Internal/SessionIdentifiers";
 import type { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
 import type { SessionState } from "@voltis/modules/Session/Internal/SessionState";
 import type { SessionKey } from "@voltis/modules/Session/SessionKey";
@@ -40,8 +39,6 @@ export class RequestSession
 
     /** 256 bits, as a session's ID has. */
     private static readonly CSRF_TOKEN_BYTES: number = 32;
-
-    private static readonly UUID_PATTERN: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
     /** The device is read from the user agent the first time it is asked for, and kept. */
     private deviceReading:
@@ -156,7 +153,7 @@ export class RequestSession
     public attachUser(userId: SessionUserId): void
     {
         this.use("attachUser()");
-        this.requireStorableUserId(userId);
+        SessionIdentifiers.requireUserId(userId, this.options.userIdType);
         this.identity.attachUser(userId);
         this.state.remove(SessionFrameworkKeys.CSRF_TOKEN);
     }
@@ -205,6 +202,10 @@ export class RequestSession
      * session. Put it in a form or a header, and check what comes back
      * with `verifyCsrfToken()`. It is replaced when the session's user
      * changes and when the session is invalidated.
+     *
+     * TODO: nothing checks the token for application code yet. The CSRF
+     * middleware, which verifies it on every request that changes state,
+     * arrives with the auth work.
      */
     public csrfToken(): string
     {
@@ -412,35 +413,6 @@ export class RequestSession
         }
 
         this.state.noteUse();
-    }
-
-    /** Refuses a user id the `user_id` column could not hold, naming what was given by kind. */
-    private requireStorableUserId(userId: unknown): void
-    {
-        const isStorable = this.options.userIdType === SessionUserIdType.Bigint
-            ? typeof userId === "number" && Number.isSafeInteger(userId)
-            : typeof userId === "string" && RequestSession.UUID_PATTERN.test(userId);
-
-        if (isStorable === false)
-        {
-            throw new SessionUserIdError(this.options.userIdType, this.describeRefusedUserId(userId));
-        }
-    }
-
-    /** What a refused user id was, by kind, never its value. */
-    private describeRefusedUserId(userId: unknown): string
-    {
-        if (typeof userId === "number" && this.options.userIdType === SessionUserIdType.Bigint)
-        {
-            return "a number that is not a safe integer";
-        }
-
-        if (typeof userId === "string" && this.options.userIdType === SessionUserIdType.Uuid)
-        {
-            return "a string that is not a uuid";
-        }
-
-        return userId === null ? "null" : `a ${typeof userId}`;
     }
 
     /**

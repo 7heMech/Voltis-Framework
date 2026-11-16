@@ -3,14 +3,15 @@ export interface ActivityEntryDTO
 {
     /**
      * What happened: 'ping', 'ping-acknowledged', 'ping-audited',
-     * 'activity-seen', 'calendar-event-created', 'calendar-synced' or
-     * 'demo-user-created'.
+     * 'activity-seen', 'calendar-event-created', 'calendar-synced',
+     * 'demo-user-created' or 'session-signed-in'.
      */
     readonly kind: string;
 
     /**
      * What the activity is about: a ping's id, a calendar event's, a demo
-     * user's, or the name of a calendar provider that was synced.
+     * user's, the name of a calendar provider that was synced, or the id
+     * of a user who signed in.
      */
     readonly subject: string;
 

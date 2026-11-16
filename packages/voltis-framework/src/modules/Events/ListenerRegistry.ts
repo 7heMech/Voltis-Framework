@@ -423,6 +423,10 @@ export class ListenerRegistry
             );
         }
 
+        // TODO: queued listeners on framework events need a registry of the
+        // framework's event classes that a worker can find a queued event's
+        // class in, as the framework job registry does for its jobs: a
+        // worker finds an event class only among the app's scanned classes.
         if (EventProtocol.isDispatchedByFramework(eventClass))
         {
             throw new ListenerRegistrationError(

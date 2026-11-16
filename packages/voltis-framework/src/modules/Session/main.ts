@@ -34,6 +34,8 @@ export type { SessionDevice } from "@voltis/modules/Session/Types/SessionDevice"
 // The session store outside a request, injectable anywhere.
 export { SessionManager } from "@voltis/modules/Session/SessionManager";
 export type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+export type { SessionSummary } from "@voltis/modules/Session/Types/SessionSummary";
+export type { SessionRevocation } from "@voltis/modules/Session/Types/SessionRevocation";
 
 // The shape of `config/session.ts`.
 export type {

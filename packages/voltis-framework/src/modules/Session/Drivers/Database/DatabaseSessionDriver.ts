@@ -33,6 +33,10 @@ import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Ty
  * value's stored key. A save rewrites only the keys the request removed or
  * changed, in the statement itself, so two requests that change different
  * keys at once both keep their changes.
+ *
+ * TODO: the values are stored as plain JSON, readable by anyone who can
+ * read the table. Encrypting them, which would also detect a row edited
+ * by hand, is planned.
  */
 export class DatabaseSessionDriver implements SessionDriver
 {

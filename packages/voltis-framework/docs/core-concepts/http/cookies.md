@@ -5,24 +5,24 @@ Voltis ships a first-class, secure-by-default cookie subsystem. Cookies are **en
 ```typescript
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 
-export class SessionControllerDefinition extends Controller
+export class CartControllerDefinition extends Controller
 {
     // Set a cookie — encrypted, HttpOnly, SameSite=Lax, Path=/ by default.
     public async store(context: Context): Promise<HttpResponse>
     {
-        return context.response.cookie("session", "user-42").json({ ok: true });
+        return context.response.cookie("cart", "cart-42").json({ ok: true });
     }
 
     // Read it back — transparently decrypted; undefined when absent or tampered.
     public async show(context: Context): Promise<HttpResponse>
     {
-        const session = await context.request.cookie("session");
+        const cartId = await context.request.cookie("cart");
 
-        return context.response.json({ session: session ?? null });
+        return context.response.json({ cartId: cartId ?? null });
     }
 }
 
-export const SessionController = bindController(SessionControllerDefinition);
+export const CartController = bindController(CartControllerDefinition);
 ```
 
 The value you set is what you read back. On the wire it is an encrypted, tamper-evident token; in your handler it is the plain string you wrote. Nothing else changes about how you work with the request and response.
@@ -49,9 +49,9 @@ Cookie reads live on `context.request`. Because decryption is asynchronous, the 
 The unified read. Returns the decrypted value as a `string`, or `undefined` when the cookie is absent, fails to decrypt, or fails authentication. Names in the [plaintext exception list](#the-exception-list) are returned verbatim.
 
 ```typescript
-const session = await context.request.cookie("session");
+const cartId = await context.request.cookie("cart");
 
-if (session === undefined)
+if (cartId === undefined)
 {
     // Absent, expired, tampered, or encrypted under a rotated-out key —
     // all collapse to "not present". Re-issue rather than trusting it.
@@ -97,7 +97,7 @@ Cookie writes live on `context.response`. They are queued during the request and
 The everyday form. Queues a cookie under the default (`Auto`) protection — encrypted unless its name is excepted — with the secure default attributes. Returns `this`, so it chains with the body helpers:
 
 ```typescript
-return context.response.cookie("session", sessionId).json({ ok: true });
+return context.response.cookie("cart", cartId).json({ ok: true });
 ```
 
 ### `response.cookie(cookie)`
@@ -117,15 +117,15 @@ context.response.cookie(
 Deletes a cookie by re-setting it expired (`Max-Age=0`). Deletion is attribute-sensitive: the browser only removes a cookie when the `Domain` and `Path` match what it was set with, so pass the same scope:
 
 ```typescript
-context.response.expireCookie("session");                          // host-only, Path=/
-context.response.expireCookie("session", { domain: ".example.com", path: "/app" });
+context.response.expireCookie("cart");                          // host-only, Path=/
+context.response.expireCookie("cart", { domain: ".example.com", path: "/app" });
 ```
 
 **Prefixed names are handled for you.** A `__Host-` / `__Secure-` cookie can only be deleted by a `Set-Cookie` that itself satisfies the prefix rules — the browser rejects (and so ignores) a non-compliant one, silently leaving the cookie in place. So `expireCookie` forces `Secure` for both prefixes, and `Path=/` with no `Domain` for `__Host-`:
 
 ```typescript
-context.response.expireCookie("__Host-session");   // → Secure; Path=/; Max-Age=0 (no Domain)
-context.response.expireCookie("__Secure-session"); // → Secure; Max-Age=0
+context.response.expireCookie("__Host-cart");   // → Secure; Path=/; Max-Age=0 (no Domain)
+context.response.expireCookie("__Secure-cart"); // → Secure; Max-Age=0
 ```
 
 A `__Host-` cookie's scope is fixed (`Path=/`, host-only), so the `path` / `domain` options are ignored for those names. This also means expiring a prefixed cookie works in development without tripping the prefix validation, even though `secure: "auto"` is off there.

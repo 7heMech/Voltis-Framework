@@ -110,7 +110,7 @@ Voltis ships three built-in group keys under `HttpGroup`:
 
 | Key | Intended use |
 |-----|-------------|
-| `HttpGroup.Web` | Browser-facing routes — where an app adds `SessionMiddleware` from `voltis/session`, CSRF, and similar web middleware |
+| `HttpGroup.Web` | Browser-facing routes — the shipped shared module starts the session here (`SessionMiddleware` from `voltis/session`), ahead of the app's own web middleware |
 | `HttpGroup.Api` | API routes — throttling, JSON response formatting, and similar API middleware |
 | `HttpGroup.Auth` | Authentication — application-level authentication check |
 
@@ -129,6 +129,7 @@ import { HttpGroup } from 'voltis/http';
 import { Module } from 'voltis/system';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
+import { SessionMiddleware } from 'voltis/session';
 import { WebMiddleware }  from '@shared/Interface/Middleware/WebMiddleware';
 import { ApiMiddleware }  from '@shared/Interface/Middleware/ApiMiddleware';
 import { AuthMiddleware } from '@shared/Interface/Middleware/AuthMiddleware';
@@ -137,7 +138,9 @@ export class SharedModule extends Module
 {
     public override middleware({ group }: MiddlewareRegistrationContext): void
     {
-        group.add(HttpGroup.Web,  [WebMiddleware]);
+        // The session starts first, so the web middleware after it, and
+        // every route in the group, can read context.session.
+        group.add(HttpGroup.Web,  [SessionMiddleware, WebMiddleware]);
         group.add(HttpGroup.Api,  [ApiMiddleware]);
         group.add(HttpGroup.Auth, [AuthMiddleware]);
     }
@@ -153,7 +156,7 @@ Feature modules consume `HttpGroup` keys on their routes but never re-register t
 A group's definition can include other group keys. When the key is applied to a route, Voltis recursively expands the nested group at compile time, producing a flat middleware list.
 
 ```typescript
-// CalendarAdmin expands to: WebMiddleware, CalendarAdminMiddleware
+// CalendarAdmin expands to: SessionMiddleware, WebMiddleware, CalendarAdminMiddleware
 group.add(CalendarMiddlewareGroup.CalendarAdmin, [
     HttpGroup.Web,           // includes everything in the Web group
     CalendarAdminMiddleware, // then adds calendar-specific admin middleware
