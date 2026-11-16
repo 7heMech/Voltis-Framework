@@ -229,7 +229,7 @@ if (context.response.isNotModified(context.request))
     return context.response.notModified();
 }
 
-// Or state a cache policy on the response:
+// A response is private by default. To let shared caches store one, say so:
 return context.response.json(asset).cacheControl(CacheControl.public().maxAge(3600));
 ```
 

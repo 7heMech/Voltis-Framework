@@ -177,11 +177,12 @@ describe("Server-sent events over the wire (feature)", () => {
         expect(response.status).toBe(200);
 
         // All three proxy-safety headers, exactly as eventStream() sets them:
-        // the SSE media type with an explicit charset, no-cache + no-transform
-        // (an intermediary must never buffer/compress the stream), and the
-        // Nginx per-response buffering opt-out.
+        // the SSE media type with an explicit charset, private + no-cache +
+        // no-transform (for this client alone, and an intermediary must never
+        // buffer/compress the stream), and the Nginx per-response buffering
+        // opt-out.
         expect(response.headers.get("Content-Type")).toBe("text/event-stream; charset=utf-8");
-        expect(response.headers.get("Cache-Control")).toBe("no-cache, no-transform");
+        expect(response.headers.get("Cache-Control")).toBe("private, no-cache, no-transform");
         expect(response.headers.get("X-Accel-Buffering")).toBe("no");
 
         // Heartbeats are disabled on this route and the producer closes

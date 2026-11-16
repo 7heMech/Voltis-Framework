@@ -102,7 +102,7 @@ The default of 15 000 ms sits safely below Nginx's 60-second default read timeou
 | Header | Why |
 | --- | --- |
 | `Content-Type: text/event-stream; charset=utf-8` | The SSE media type `EventSource` requires. |
-| `Cache-Control: no-cache, no-transform` | Never cache a live stream; `no-transform` stops intermediaries compressing or rewriting it, which would break the framing. |
+| `Cache-Control: private, no-cache, no-transform` | A live stream is for one client and is never cached; `no-transform` stops intermediaries compressing or rewriting it, which would break the framing. |
 | `X-Accel-Buffering: no` | Disables Nginx's per-response buffering — events flow immediately without touching `nginx.conf`. |
 
 Any stale `Content-Length` is removed, and the framework never sets hop-by-hop headers (`Connection`, `Keep-Alive`, `Transfer-Encoding`) — the transport owns framing. For proxy read timeouts and the rest of the deployment picture, see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections).

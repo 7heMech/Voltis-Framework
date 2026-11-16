@@ -82,6 +82,10 @@ export class HttpResponse
     // stream's lifecycle (end it, classify SSE vs finite). Nulled whenever
     // replaceBody() swaps the streaming body out.
     private streamEngine: StreamedResponseBody | null;
+    // Set by forbidSharedCaching(), and kept by reset(): an error rendered
+    // for a request that read per-visitor data is no more shareable than
+    // the response it replaced.
+    private sharedCachingForbidden: boolean = false;
 
     /**
      * Both parameters are framework wiring, threaded by `Context.create` on
@@ -532,8 +536,9 @@ export class HttpResponse
      * Proxy-safe out of the box — set at call time (so a handler or
      * after-middleware may still override, last write wins):
      * `Content-Type: text/event-stream; charset=utf-8`,
-     * `Cache-Control: no-cache, no-transform` (never cache, never let an
-     * intermediary transform/compress the stream), and
+     * `Cache-Control: private, no-cache, no-transform` (for this client
+     * alone, never cached, and never transformed or compressed by an
+     * intermediary), and
      * `X-Accel-Buffering: no` (disables Nginx per-response buffering
      * without touching nginx.conf). Heartbeat comment frames are written
      * every `http.streaming.heartbeatIntervalMs` (default 15000 ms;
@@ -553,7 +558,7 @@ export class HttpResponse
 
         this.responseStatus = HttpStatus.OK;
         this.responseHeaders.set("Content-Type", MediaType.EventStream + HttpResponse.CHARSET);
-        this.responseHeaders.set("Cache-Control", "no-cache, no-transform");
+        this.responseHeaders.set("Cache-Control", "private, no-cache, no-transform");
         this.responseHeaders.set("X-Accel-Buffering", "no");
         // Defensive: a stale Content-Length from earlier handler work would
         // contradict the chunked stream framing.
@@ -665,6 +670,49 @@ export class HttpResponse
     public noStore(): this
     {
         return this.cacheControl(CacheControl.noStore());
+    }
+
+    /**
+     * Set the `CDN-Cache-Control` response header (RFC 9213) from a
+     * {@link CacheControl} directive set: what a CDN may do with the
+     * response, leaving `Cache-Control` to say what browsers may. It takes
+     * the same directives, so a page can be cached at the CDN alone:
+     *
+     *     context.response
+     *         .html(page)
+     *         .cdnCacheControl(CacheControl.public().maxAge(300));
+     *
+     * A response that sets a cookie, or reads the session, never leaves
+     * with this header: the framework removes it as the response is
+     * finalised, and logs a warning naming the route, once per route.
+     */
+    public cdnCacheControl(directives: CacheControl): this
+    {
+        this.responseHeaders.set("CDN-Cache-Control", directives.toHeaderValue());
+        return this;
+    }
+
+    /**
+     * Mark this response as built for one visitor, so no shared cache (a
+     * CDN, a proxy) may store it, whatever cache headers it carries when
+     * it is finalised. Reading the session marks a response by itself; call
+     * this for a response personalised some other way, such as by an
+     * `Authorization` header. The mark cannot be taken back, and an error
+     * rendered in the response's place keeps it.
+     */
+    public forbidSharedCaching(): this
+    {
+        this.sharedCachingForbidden = true;
+        return this;
+    }
+
+    /**
+     * Whether {@link forbidSharedCaching} marked this response. Framework
+     * wiring: the kernel reads it as it finalises the cache headers.
+     */
+    public get isSharedCachingForbidden(): boolean
+    {
+        return this.sharedCachingForbidden;
     }
 
     /**
@@ -874,7 +922,8 @@ export class HttpResponse
     /**
      * Reset all response state back to defaults.
      * Called before sending an error response to prevent partial handler state
-     * (headers, body, status) from leaking into the error response.
+     * (headers, body, status) from leaking into the error response. The one
+     * thing kept is the {@link forbidSharedCaching} mark.
      */
     public reset(): this
     {

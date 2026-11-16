@@ -307,13 +307,13 @@ describe("HttpResponse body replacement — framework-discard semantics", () => 
 });
 
 describe("HttpResponse.eventStream() — preset headers and status", () => {
-    test("sets the exact SSE preset headers: Content-Type with charset, no-cache no-transform, and X-Accel-Buffering off", () => {
+    test("sets the exact SSE preset headers: Content-Type with charset, private no-cache no-transform, and X-Accel-Buffering off", () => {
         const response = new HttpResponse();
 
         response.eventStream(async () => {}, { heartbeatIntervalMs: 0 });
 
         expect(response.headers.get("Content-Type")).toBe("text/event-stream; charset=utf-8");
-        expect(response.headers.get("Cache-Control")).toBe("no-cache, no-transform");
+        expect(response.headers.get("Cache-Control")).toBe("private, no-cache, no-transform");
         expect(response.headers.get("X-Accel-Buffering")).toBe("no");
         response.discardBody();
     });
@@ -342,11 +342,11 @@ describe("HttpResponse.eventStream() — preset headers and status", () => {
         const response = new HttpResponse();
 
         response.eventStream(async () => {}, { heartbeatIntervalMs: 0 });
-        expect(response.headers.get("Cache-Control")).toBe("no-cache, no-transform");
+        expect(response.headers.get("Cache-Control")).toBe("private, no-cache, no-transform");
 
-        response.setHeader("Cache-Control", "no-cache, no-transform, private");
+        response.setHeader("Cache-Control", "no-store, no-transform");
 
-        expect(response.headers.get("Cache-Control")).toBe("no-cache, no-transform, private");
+        expect(response.headers.get("Cache-Control")).toBe("no-store, no-transform");
         response.discardBody();
     });
 });

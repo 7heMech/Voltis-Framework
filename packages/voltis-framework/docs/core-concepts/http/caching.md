@@ -11,7 +11,7 @@ This page covers `response.etag(...)`, the `response.isNotModified(...)` / `resp
 ## At a glance
 
 - `response.etag(value, { weak? })` — set an `ETag` validator from an opaque value (quotes added for you).
-- `response.cacheControl(directives)` — set `Cache-Control` from a [`CacheControl`](#cache-control--responsecachecontrol) builder; `response.noStore()` is the shortcut for the common "never store this" case.
+- `response.cacheControl(directives)` — set `Cache-Control` from a [`CacheControl`](#cache-control--responsecachecontrol) builder; `response.noStore()` is the shortcut for the common "never store this" case. A response that sets none leaves as `private, no-cache`.
 - `response.isNotModified(request)` — a pure predicate: does the client's cached copy match this response's validators (so a `304` is allowed)? Pass `{ convertToNotModified: true }` to also rewrite the response into a `304` in the same call.
 - `response.notModified()` — rewrite the response into a `304 Not Modified` (clears the body, strips representation headers, keeps validators).
 - These are **manual primitives**. The framework does not yet auto-generate ETags or auto-handle conditional requests in a middleware — that is [not yet implemented](#whats-not-in-the-framework-yet).
@@ -120,7 +120,9 @@ return context.response;
 
 ## Cache-Control — `response.cacheControl()`
 
-`Cache-Control` (RFC 9111) is the modern way to state caching policy. Build a directive set with the immutable `CacheControl` builder and pass it to `response.cacheControl(...)`:
+`Cache-Control` (RFC 9111) is the modern way to state caching policy. **Every response is private by default:** one that sets no `Cache-Control` leaves with `private, no-cache`, so a shared cache (a CDN, a proxy) stores a response only when your code says it may.
+
+To say so, build a directive set with the immutable `CacheControl` builder and pass it to `response.cacheControl(...)`:
 
 ```typescript
 // Illustrative — a controller action; assetManifest is your own
@@ -140,7 +142,7 @@ Construction starts from a cacheability factory and chains additional directives
 
 | Builder | Directive | Meaning |
 | --- | --- | --- |
-| `CacheControl.public()` | `public` | Any cache may store it, including shared (proxy / CDN) caches. |
+| `CacheControl.public()` | `public` | Any cache may store it, including shared (proxy / CDN) caches. Never applies to a response that sets a cookie or reads the session: see below. |
 | `CacheControl.private()` | `private` | Only a private (browser) cache may store it; shared caches must not. |
 | `CacheControl.noStore()` | `no-store` | No cache may store any part of the response. The strongest directive. |
 | `CacheControl.noCache()` | `no-cache` | May be stored, but must be revalidated with the origin before reuse. |
@@ -159,6 +161,24 @@ For the very common "this response carries sensitive data, never store it" case,
 ```typescript
 return context.response.json(account).noStore();   // Cache-Control: no-store
 ```
+
+To cache a response at a CDN alone, and not in browsers, use `response.cdnCacheControl(...)`. It takes the same builder and sets `CDN-Cache-Control` (RFC 9213), leaving `Cache-Control` at its private default:
+
+```typescript
+return context.response.html(page).cdnCacheControl(CacheControl.public().maxAge(300));
+```
+
+### A response for one visitor is never shared
+
+A response that sets any cookie, or that read or wrote the session, can never be stored by a shared cache, whatever cache headers your code gave it: a shared cache that stored it would hand one visitor's cookie or data to the next. As the response is finalised, the framework:
+
+- removes `public`, `s-maxage` and `proxy-revalidate` from its `Cache-Control`, and adds `private`;
+- removes every header a CDN reads in place of `Cache-Control`: `CDN-Cache-Control` and each vendor's form of it, `Surrogate-Control`, `Edge-Control` and `X-Accel-Expires`;
+- logs a warning on the `HTTP` channel, once per route, naming the route.
+
+A response that carries the session's own cookie leaves as `private, no-store`. For a response personalised some other way, such as by an `Authorization` header, call `response.forbidSharedCaching()` to give it the same protection.
+
+No header can stop a CDN that is configured to ignore the origin's cache headers, so a "cache everything" rule at the CDN must leave out every route that sets a cookie or uses the session.
 
 A few behaviours worth knowing:
 

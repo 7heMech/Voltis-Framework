@@ -62,7 +62,7 @@ describe("Server-sent events through the HTTP kernel (integration)", () =>
 
         expect(response.status).toBe(HttpStatus.OK);
         expect(response.headers.get("Content-Type")).toBe("text/event-stream; charset=utf-8");
-        expect(response.headers.get("Cache-Control")).toBe("no-cache, no-transform");
+        expect(response.headers.get("Cache-Control")).toBe("private, no-cache, no-transform");
         expect(response.headers.get("X-Accel-Buffering")).toBe("no");
         // No Content-Length on the finalised SSE Response — a stale length
         // would contradict the chunked stream framing.

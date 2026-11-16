@@ -110,7 +110,7 @@ Voltis ships three built-in group keys under `HttpGroup`:
 
 | Key | Intended use |
 |-----|-------------|
-| `HttpGroup.Web` | Browser-facing routes — session, CSRF, and similar web middleware |
+| `HttpGroup.Web` | Browser-facing routes — where an app adds `SessionMiddleware` from `voltis/session`, CSRF, and similar web middleware |
 | `HttpGroup.Api` | API routes — throttling, JSON response formatting, and similar API middleware |
 | `HttpGroup.Auth` | Authentication — application-level authentication check |
 

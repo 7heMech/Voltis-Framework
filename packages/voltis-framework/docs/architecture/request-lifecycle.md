@@ -71,10 +71,21 @@ carries the per-request [state map](../core-concepts/http/context.md). One
    - For a **non-matched** route, apply the resolver's outcome instead: a
      redirect, a 404, a 405 (with an accurate `Allow` header), or the automatic
      `204` courtesy answer to a bare `OPTIONS`.
-8. **Finalise the response.** The `Date` header is stamped from `Clock.now()`
-   (unless the handler already set one); a `HEAD` request returns the status and
-   headers with the body stripped; otherwise the response is converted to a Bun
-   `Response`.
+8. **Finalise the response.** On every path, an error render included:
+   - the request's session, if its route started one, is saved and its cookie
+     queued;
+   - the queued cookies are encrypted or signed and written as `Set-Cookie`
+     headers;
+   - the `Date` header is stamped from `Clock.now()` (unless the handler
+     already set one);
+   - the cache headers are settled: a response with no `Cache-Control` gets
+     `private, no-cache`, and one that sets a cookie or used the session is
+     made unstorable by shared caches — see
+     [Caching](../core-concepts/http/caching.md#a-response-for-one-visitor-is-never-shared);
+   - the [security headers](../core-concepts/http/security-headers.md) are
+     stamped;
+   - a `HEAD` request returns the status and headers with the body stripped;
+     otherwise the response is converted to a Bun `Response`.
 9. **On a throw — the exception pipeline** (next section).
 10. **Always — settle the per-request scope.** A `finally` ends the scope on
     every path, including errors. Buffered responses dispose the request-scoped

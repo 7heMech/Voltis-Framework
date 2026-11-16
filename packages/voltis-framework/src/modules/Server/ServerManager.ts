@@ -8,6 +8,7 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { Router } from "@voltis/modules/Http/main";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
@@ -42,6 +43,9 @@ export type ServerManagerOptions = {
     readonly inputExpander: BracketKeyExpander;
     // Resolved streaming settings (SSE heartbeat interval)
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
+    // The session system, threaded through to the kernel and each request's
+    // Context. Optional — a boot without the Session module has none.
+    readonly sessionBinding?: RequestSessionBinding | undefined;
     // The single-instance guard + status/heartbeat recorder, built by the
     // Application (it holds the config, logger paths, and shutdown timings
     // the record needs). Optional — direct kernel-less constructions in
@@ -67,6 +71,7 @@ export class ServerManager
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
+    private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
 
     public constructor(options: ServerManagerOptions)
@@ -86,6 +91,7 @@ export class ServerManager
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
+        this.sessionBinding = options.sessionBinding;
         this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
@@ -106,6 +112,7 @@ export class ServerManager
             globalMaxBodySize: this.globalMaxBodySize,
             inputExpander: this.inputExpander,
             streamingConfig: this.streamingConfig,
+            sessionBinding: this.sessionBinding,
         });
     }
 

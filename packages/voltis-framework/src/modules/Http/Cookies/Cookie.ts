@@ -10,10 +10,12 @@ import { InvalidCookieNameError } from "@voltis/modules/Http/Cookies/Errors/Inva
  * `CacheControl` stores only the directives that were applied). `secure`,
  * `httpOnly`, `sameSite`, `path`, `domain`, and `partitioned` all fall back
  * to `http.cookies.defaults.*` when absent; `expires` / `maxAge` simply stay
- * unset (a session cookie).
+ * unset (a session cookie). `hostOnly` is the one attribute that turns a
+ * default off: with it, `http.cookies.defaults.domain` is never applied.
  */
 export type CookieAttributes = {
     readonly domain?: string;
+    readonly hostOnly?: boolean;
     readonly path?: string;
     readonly expires?: Instant;
     readonly maxAge?: number;
@@ -107,7 +109,30 @@ export class Cookie
      */
     public domain(domain: string): Cookie
     {
-        return this.withAttributes({ domain: domain });
+        return this.withAttributes({ domain: domain, hostOnly: false });
+    }
+
+    /**
+     * Keep the cookie to the host that set it, whatever
+     * `http.cookies.defaults.domain` says: no `Domain` attribute is sent, so
+     * a browser never sends the cookie to a subdomain. A cookie that sets no
+     * domain is host-only too, but only while the configured default has
+     * none. Replaces a domain set earlier on the same cookie.
+     */
+    public hostOnly(): Cookie
+    {
+        // `Object.fromEntries` types its result as a record of any strings:
+        // these are this cookie's own attributes, less the domain.
+        const attributesWithoutDomain = Object.fromEntries(
+            Object.entries(this.cookieAttributes).filter(([attributeName]) => attributeName !== "domain")
+        ) as CookieAttributes;
+
+        return new Cookie(
+            this.cookieName,
+            this.cookieValue,
+            this.cookieProtection,
+            { ...attributesWithoutDomain, hostOnly: true }
+        );
     }
 
     /**
@@ -190,13 +215,23 @@ export class Cookie
     // Protection-mode builders.
     // -------------------------------------------------------------
 
-    /** Force AEAD encryption, even for a name in the plaintext exception list. */
+    /**
+     * Encrypt the value (AEAD), whatever the policy would choose for an
+     * `Auto` cookie. Encryption needs the read side to decrypt, so a cookie
+     * whose name is on `http.cookies.except`, or any cookie while
+     * `http.cookies.encrypt` is false or no encryption is configured, is
+     * written plain instead, with a warning.
+     */
     public encrypted(): Cookie
     {
         return this.withProtection(CookieProtection.Encrypted);
     }
 
-    /** Sign the value (readable + tamper-evident) rather than encrypt it. */
+    /**
+     * Sign the value (readable + tamper-evident) rather than encrypt it.
+     * Written plain instead, with a warning, in the same cases as
+     * {@link encrypted}.
+     */
     public signed(): Cookie
     {
         return this.withProtection(CookieProtection.Signed);

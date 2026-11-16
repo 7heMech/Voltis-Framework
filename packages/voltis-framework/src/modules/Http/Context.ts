@@ -5,20 +5,25 @@ import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { Redirector } from "@voltis/modules/Http/Redirector";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
+import { SessionUnavailableError } from "@voltis/modules/Http/Session/Errors/SessionUnavailableError";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import type { RequestSession } from "@voltis/modules/Session/RequestSession";
 
 /**
  * Options for {@link Context.create}: the request-connection facts threaded into
  * request construction, plus the optional {@link UrlGenerator} the server resolves
  * once and threads in so the per-request {@link Redirector} (`context.redirect`)
- * can build URLs synchronously, and the resolved streaming settings the response's
- * `eventStream()` helper reads its heartbeat default from. Omitted in tests and
- * headless boots.
+ * can build URLs synchronously, the resolved streaming settings the response's
+ * `eventStream()` helper reads its heartbeat default from, and the session
+ * binding `context.session` reads the request's session through. Omitted in
+ * tests and headless boots.
  */
 export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
+    readonly sessionBinding?: RequestSessionBinding | undefined;
 };
 
 /**
@@ -53,14 +58,21 @@ export class Context
     private readonly responseInstance: HttpResponse;
     private readonly stateMap: Map<string, unknown>;
     private readonly urlGenerator: UrlGenerator | undefined;
+    private readonly sessionBinding: RequestSessionBinding | undefined;
     private redirectorInstance: Redirector | null = null;
 
-    private constructor(request: HttpRequest, response: HttpResponse, urlGenerator: UrlGenerator | undefined)
+    private constructor(
+        request: HttpRequest,
+        response: HttpResponse,
+        urlGenerator: UrlGenerator | undefined,
+        sessionBinding: RequestSessionBinding | undefined
+    )
     {
         this.requestInstance = request;
         this.responseInstance = response;
         this.stateMap = new Map<string, unknown>();
         this.urlGenerator = urlGenerator;
+        this.sessionBinding = sessionBinding;
     }
 
     /**
@@ -85,7 +97,7 @@ export class Context
         const request = HttpRequest.fromBunRequest(bunRequest, { ...options, abortBroker: abortBroker });
         const response = new HttpResponse(abortBroker, options.streamingConfig);
 
-        return new Context(request, response, options.urlGenerator);
+        return new Context(request, response, options.urlGenerator, options.sessionBinding);
     }
 
     /**
@@ -138,6 +150,27 @@ export class Context
         }
 
         return this.redirectorInstance;
+    }
+
+    /**
+     * This request's session: the values stored for the visitor, read and
+     * written with the typed keys a module declares with
+     * `SessionSchema.define()`. A request with no stored session reads as
+     * empty.
+     *
+     * It is there on a route the session middleware runs on. On any other
+     * route it throws `SessionNotStartedError`, and on a Context built with
+     * no session system, `SessionUnavailableError`. Reading anything from
+     * it marks the response as one no shared cache may store.
+     */
+    public get session(): RequestSession
+    {
+        if (this.sessionBinding === undefined)
+        {
+            throw new SessionUnavailableError();
+        }
+
+        return this.sessionBinding.sessionFor(this);
     }
 
     /**

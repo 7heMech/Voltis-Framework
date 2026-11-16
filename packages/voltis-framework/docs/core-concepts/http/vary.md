@@ -15,7 +15,7 @@ context.response.json(payload).vary("Accept-Language");
 
 - `response.vary(...names)` — accumulate one or more header names into `Vary`. Merges with whatever is already there; never overwrites. Fluent (`returns this`).
 - `response.getVary()` — the accumulated names as `readonly string[]`: `["*"]` when wildcard, the names in order otherwise, or `[]` when absent.
-- **Auto-set by the framework:** content negotiation adds `Accept`; CORS adds `Origin`.
+- **Auto-set by the framework:** content negotiation adds `Accept`; CORS adds `Origin`; reading or writing the session adds `Cookie`.
 - **`*` is the nuclear option** — collapses the header to a bare `Vary: *` (uncacheable by shared caches) and sticks.
 - Header names are **de-duplicated case-insensitively**; an empty set **omits the header** entirely.
 - **Preserved on `304 Not Modified`.**
@@ -70,6 +70,7 @@ You rarely call `vary()` by hand, because the framework sets it wherever *it* do
 | Negotiated error responses | `Accept` | a `404` / `406` / `422` / `500` is rendered as JSON or HTML based on `Accept` |
 | CORS | `Origin` | it writes `Access-Control-*` headers **and** the allowed origin is not `*` |
 | CORS preflight | `Origin`, `Access-Control-Request-Method` (and `Access-Control-Request-Headers` when requested) | on every preflight response |
+| The session | `Cookie` | your code read or wrote the request's session (`context.session`) |
 
 A plain response that does **not** negotiate — a handler that just returns `context.response.json(...)` with no `respondTo` / `.produces()` and no error — carries **no** `Vary` header. The framework does not blanket-stamp it (that would needlessly fragment cache keyspace).
 

@@ -154,7 +154,8 @@ The name must be a valid cookie token — `Cookie.create` throws `InvalidCookieN
 | Method | Effect | Default when unset |
 | --- | --- | --- |
 | `.value(...)` | n/a — value is set at `create(...)` | — |
-| `.domain(d)` | Scope to a domain and its subdomains | host-only |
+| `.domain(d)` | Scope to a domain and its subdomains | host-only, or `defaults.domain` when configured |
+| `.hostOnly()` | Keep the cookie to the host that set it, even when `defaults.domain` is configured | — |
 | `.path(p)` | Scope to a URL path | `/` |
 | `.maxAge(seconds)` | Lifetime in seconds (`Max-Age`); `0` expires immediately | session cookie |
 | `.expires(instant)` | Absolute expiry from a DateTime `Instant` (`Expires`) | session cookie |
@@ -170,7 +171,7 @@ The name must be a valid cookie token — `Cookie.create` throws `InvalidCookieN
 | Method | Mode | Read with |
 | --- | --- | --- |
 | *(none — the default)* | `Auto` — encrypted unless excepted | `request.cookie(name)` |
-| `.encrypted()` | Force encryption, even for an excepted name | `request.cookie(name)` |
+| `.encrypted()` | Encrypt, whatever the policy would choose — but an excepted name, or any cookie while `encrypt` is off, is still written plain (with a warning) | `request.cookie(name)` |
 | `.signed()` | Readable by the client + tamper-evident | `request.signedCookie(name)` |
 | `.plain()` | Verbatim, no protection | `request.cookie(name)` |
 
@@ -256,7 +257,8 @@ export const httpConfig: HttpConfigShape = {
         // Encrypt every Auto cookie. Names in `except` always stay plaintext and
         // win over a per-cookie mode: an explicit .encrypted() / .signed() on an
         // excepted name is ignored (written plain + a warning). Elsewhere the per-
-        // cookie .encrypted() / .signed() / .plain() selects the mode.
+        // cookie .encrypted() / .signed() / .plain() selects the mode. With
+        // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
         // Cookie names left UNencrypted (readable by client JS) — e.g. a CSRF
@@ -288,7 +290,8 @@ export const httpConfig: HttpConfigShape = {
 
 - **Queued, then flushed.** Setting a cookie queues it on the response; the framework encrypts/signs the queue and writes one `Set-Cookie` header per cookie when the response is finalised — never a comma-joined header. This is a kernel concern, not a middleware you register, so it always runs and cannot be accidentally bypassed.
 - **Last-write-wins.** Queue the same cookie name (and path/domain) twice and the later call wins — you never emit two conflicting `Set-Cookie` headers for one cookie identity. Two cookies sharing a name but differing in path or domain are distinct and both survive.
-- **Errored requests emit no cookies.** If a handler queues cookies and then throws, the queue is discarded along with the rest of the half-built response — an errored request does not leak the cookies its handler had started to set. (An exception handler may still set one while rendering the error.)
+- **Errored requests emit none of the cookies your code queued.** If a handler queues cookies and then throws, the queue is discarded along with the rest of the half-built response — an errored request does not leak the cookies its handler had started to set. (An exception handler may still set one while rendering the error.) The session's own cookie is the exception: the framework saves the session and queues its cookie after the error is rendered, so a session that was stored still reaches the browser.
+- **A response that sets a cookie is never shared.** Whatever `Cache-Control` it carried, it leaves as a private response, with every CDN-only cache header removed — see [Caching](./caching.md#a-response-for-one-visitor-is-never-shared).
 - **Failed reads are absent.** A decrypt or signature failure on the way in resolves to `undefined`; bad input never throws out of a cookie read.
 
 ---

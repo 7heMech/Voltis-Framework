@@ -2,11 +2,15 @@ import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
+import { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
 import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/SessionConfigInvalidError";
 import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/SessionConfigMissingError";
 import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
+import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
@@ -24,14 +28,16 @@ const REQUIRED_SESSION_CONFIG_KEYS: readonly string[] = [
 /**
  * Wires the Session module into the framework:
  *
- *   - `register()`  validates the `session.*` tree, builds the settings and
- *                   the `SessionManager`, and registers the manager on the
- *                   container. Nothing here reaches the database: the
+ *   - `register()`  validates the `session.*` tree, builds the settings,
+ *                   and registers the `SessionManager`, the
+ *                   `SessionLifecycle` the HTTP kernel finalises each
+ *                   request's session through, and the `SessionMiddleware`
+ *                   that starts one. Nothing here reaches the database: the
  *                   driver is built the first time it is needed.
  *
- *   - `boot()`      with sessions on, checks what only the other modules'
- *                   settings can answer: that the database connection the
- *                   table is on exists, and that the cookie jar will
+ *   - `boot()`      with sessions on, checks what only the other modules
+ *                   can answer: that the database connection the table is
+ *                   on exists, and that the app has a cookie jar that will
  *                   encrypt the session's cookie.
  *
  *   - `shutdown()`  has nothing to close: the Database module owns the
@@ -59,12 +65,26 @@ export class SessionFrameworkModule extends FrameworkModule
         SessionConfigValidator.validate(sessionConfig, isProductionEnvironment);
 
         const settings = SessionSettings.fromConfig(sessionConfig);
-        const manager = new SessionManager(settings, new SessionDriverSource(container, settings));
+        const driverSource = new SessionDriverSource(container, settings);
+        const manager = new SessionManager(settings, driverSource);
+        const lifecycle = new SessionLifecycle(settings, driverSource, new SessionCookie(settings, isProductionEnvironment));
 
         container.registerFrameworkSingleton(
             SessionManager as unknown as ServiceConstructor<SessionManager>,
             manager,
             "SessionManager"
+        );
+
+        container.registerFrameworkSingleton(
+            SessionLifecycle as unknown as ServiceConstructor<SessionLifecycle>,
+            lifecycle,
+            "SessionLifecycle"
+        );
+
+        container.registerFrameworkSingleton(
+            SessionMiddleware as unknown as ServiceConstructor<SessionMiddleware>,
+            new SessionMiddleware(lifecycle),
+            "SessionMiddleware"
         );
     }
 
@@ -78,7 +98,7 @@ export class SessionFrameworkModule extends FrameworkModule
         }
 
         await SessionFrameworkModule.requireDatabaseConnection(container, settings);
-        SessionFrameworkModule.requireEncryptedCookie(settings);
+        SessionFrameworkModule.requireEncryptedCookie(container, settings);
     }
 
     public override shutdown(_container: ServiceContainer): void
@@ -120,11 +140,21 @@ export class SessionFrameworkModule extends FrameworkModule
 
     /**
      * The session's cookie is always encrypted. The cookie jar writes a
-     * cookie plain, with only a warning, when encryption is off for every
-     * cookie or for this one's name, so both are refused here.
+     * cookie plain, with only a warning, when the app has no cookie jar with
+     * encryption behind it, or when encryption is off for every cookie or
+     * for this one's name, so all three are refused here.
      */
-    private static requireEncryptedCookie(settings: SessionSettings): void
+    private static requireEncryptedCookie(container: ServiceContainer, settings: SessionSettings): void
     {
+        if (container.has(CookieManager as unknown as ServiceConstructor<CookieManager>) === false)
+        {
+            throw new SessionConfigInvalidError(
+                "session.enabled",
+                "sessions are on, but this app has no cookie jar to encrypt the session's cookie: the HTTP module, which " +
+                "registers it, is not among the app's framework modules. Set session.enabled to false, or add the HTTP module."
+            );
+        }
+
         if (config<boolean>("http.cookies.encrypt", true) === false)
         {
             throw new SessionConfigInvalidError(

@@ -20,7 +20,7 @@ export class CalendarControllerDefinition extends Controller
 
 ## The request and response
 
-A `Context` exposes exactly two getters for the request lifecycle:
+A `Context` pairs the request with the response being built for it:
 
 - `context.request` — the [`HttpRequest`](./request.md) for the current request. Read headers, query parameters, body, and route parameters from here.
 - `context.response` — the `HttpResponse` you build up and return. Set the status, headers, and body here.

@@ -521,7 +521,7 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
             // The SSE preset survives the stamp untouched — disjoint header
             // sets, nothing clobbered in either direction.
             expect(response.headers.get("Content-Type")).toBe("text/event-stream; charset=utf-8");
-            expect(response.headers.get("Cache-Control")).toBe("no-cache, no-transform");
+            expect(response.headers.get("Cache-Control")).toBe("private, no-cache, no-transform");
             expectDefaultSecurityHeaders(response);
 
             expect(await response.text()).toContain("data: connected");

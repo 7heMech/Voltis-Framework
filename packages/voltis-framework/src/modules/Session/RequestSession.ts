@@ -7,14 +7,19 @@ import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 
 /**
- * The session as one request sees it.
+ * The session as one request sees it, handed out by `context.session` on
+ * a route the session middleware runs on.
  *
  * Values are read and written through the typed keys a module declares
  * with `SessionSchema.define()`. Every change is held in memory, in the
  * `SessionState` this class is the public face of, and nothing here
- * reaches the store. A request with no stored session reads as empty.
+ * reaches the store: the HTTP kernel saves the changes once, as it
+ * finalises the response. A request with no stored session reads as
+ * empty.
  *
- * Once its state is closed, every member throws `SessionClosedError`.
+ * Using any member marks the response as one no shared cache may store.
+ * Once the response is finalised the session is closed, and every member
+ * throws `SessionClosedError`.
  */
 export class RequestSession
 {

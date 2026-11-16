@@ -9,6 +9,7 @@ import type { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/T
 import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { Router } from "@voltis/modules/Http/Routing/Router";
 import type { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 export type TestHttpKernelOverrides = {
@@ -28,6 +29,11 @@ export type TestHttpKernelOverrides = {
     // The global input transforms, as a kernel definition's `inputTransforms`
     // field collects them. Omitted (the default) leaves the kernel with none.
     readonly inputTransformGlobalRegistry?: InputTransformGlobalRegistry;
+    // The session system the kernel finalises each request's session
+    // through. A test that gives it here gives the same one to its request
+    // contexts (`testContext(request, { sessionBinding })`). Omitted (the
+    // default), the kernel serves requests without sessions.
+    readonly sessionBinding?: RequestSessionBinding;
 };
 
 export function createTestHttpKernel(
@@ -62,6 +68,9 @@ export function createTestHttpKernel(
             : {}),
         ...(overrides.inputTransformGlobalRegistry !== undefined
             ? { inputTransformGlobalRegistry: overrides.inputTransformGlobalRegistry }
+            : {}),
+        ...(overrides.sessionBinding !== undefined
+            ? { sessionBinding: overrides.sessionBinding }
             : {}),
     });
 }

@@ -14,6 +14,7 @@ import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegis
 import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
@@ -54,6 +55,10 @@ export type HttpServerOptions = {
     // merged config by SystemKernel like `globalMaxBodySize`. Omitted on
     // headless boots — the response helpers then use the framework default.
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
+    // The session system, handed to the kernel, which saves each request's
+    // session, and to each request's Context, which reads `context.session`
+    // through it. Optional — a boot without the Session module has none.
+    readonly sessionBinding?: RequestSessionBinding | undefined;
 };
 
 export type HttpServerStopOptions = {
@@ -106,6 +111,7 @@ export class HttpServer
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
+    private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly activeRequestRegistry: ActiveRequestRegistry = new ActiveRequestRegistry();
     private server: ReturnType<typeof Bun.serve> | null = null;
     private draining: boolean = false;
@@ -137,6 +143,7 @@ export class HttpServer
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
+        this.sessionBinding = options.sessionBinding;
 
         this.httpKernel = new HttpKernel({
             router: options.router,
@@ -149,6 +156,7 @@ export class HttpServer
             securityHeaderStamper: options.securityHeaderStamper,
             exceptionHandlers: options.exceptionHandlers ?? [],
             globalMaxBodySize: this.globalMaxBodySize,
+            ...(options.sessionBinding !== undefined ? { sessionBinding: options.sessionBinding } : {}),
         });
     }
 
@@ -211,8 +219,14 @@ export class HttpServer
                 {
                     // This response never reaches the kernel's finalisation,
                     // so the security headers are applied here — gated on the
-                    // bound scheme for HSTS, since no request context exists.
-                    const drainResponseHeaders = new Headers({ "Connection": "close", "Retry-After": "1" });
+                    // bound scheme for HSTS, since no request context exists —
+                    // and it is marked never to be stored: no cache should
+                    // answer a later request with a refusal meant for this one.
+                    const drainResponseHeaders = new Headers({
+                        "Connection": "close",
+                        "Retry-After": "1",
+                        "Cache-Control": "no-store",
+                    });
                     this.securityHeaderStamper.applyToHeaders(
                         drainResponseHeaders,
                         this.boundScheme === HttpScheme.Https
@@ -255,6 +269,7 @@ export class HttpServer
                         inputExpander: this.inputExpander,
                         abortBroker: abortBroker,
                         streamingConfig: this.streamingConfig,
+                        sessionBinding: this.sessionBinding,
                     });
 
                     const bunResponse = await this.httpKernel.handle(context);
@@ -323,8 +338,9 @@ export class HttpServer
 
                     // Like the drain-guard 503, this bypasses the kernel's
                     // finalisation — stamp the security headers here, HSTS
-                    // gated on the bound scheme.
-                    const lastResortResponseHeaders = new Headers();
+                    // gated on the bound scheme, and mark it never to be
+                    // stored.
+                    const lastResortResponseHeaders = new Headers({ "Cache-Control": "no-store" });
                     this.securityHeaderStamper.applyToHeaders(
                         lastResortResponseHeaders,
                         this.boundScheme === HttpScheme.Https

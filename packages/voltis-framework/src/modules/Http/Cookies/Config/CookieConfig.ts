@@ -15,8 +15,11 @@ export type HttpCookieConfigShape = {
     /**
      * Encrypt every cookie by default. When `true` (the default), a cookie
      * with the default `Auto` protection is AEAD-encrypted unless its name is
-     * in {@link except}. When `false`, `Auto` cookies are written plain — but
-     * an explicit `.encrypted()` / `.signed()` on a cookie is always honoured.
+     * in {@link except}. When `false`, every cookie is written plain, and
+     * `request.cookie()` reads every cookie back as it arrived: a cookie that
+     * asks for `.encrypted()` or `.signed()` is written plain too, with a
+     * warning, since its protected value would otherwise be read back
+     * unchecked.
      */
     readonly encrypt?: boolean;
 
@@ -24,7 +27,10 @@ export type HttpCookieConfigShape = {
      * Cookie names that must NOT be encrypted — written plain even under the
      * default `Auto` protection. The canonical case is a CSRF token a frontend
      * framework reads from `document.cookie` and echoes back (e.g.
-     * `XSRF-TOKEN`). An explicit `.encrypted()` / `.signed()` overrides this.
+     * `XSRF-TOKEN`). The list wins over a cookie's own mode: an excepted name
+     * that asks for `.encrypted()` or `.signed()` is written plain, with a
+     * warning, because `request.cookie()` returns an excepted cookie as it
+     * arrived.
      */
     readonly except?: readonly string[];
 

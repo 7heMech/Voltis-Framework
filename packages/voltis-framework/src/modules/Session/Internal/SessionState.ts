@@ -35,8 +35,15 @@ export class SessionState
 
     private used: boolean = false;
 
-    /** `loadedValues` is the stored session's values, or `null` for a request with no session. */
-    public constructor(loadedValues: Readonly<Record<string, PlainDataValue>> | null)
+    /**
+     * `loadedValues` is the stored session's values, or `null` for a request
+     * with no session. `onFirstUse` runs once, the first time application
+     * code reads or writes anything of the session.
+     */
+    public constructor(
+        loadedValues: Readonly<Record<string, PlainDataValue>> | null,
+        private readonly onFirstUse: () => void
+    )
     {
         this.storedValues = new Map(loadedValues === null ? [] : Object.entries(loadedValues));
     }
@@ -58,6 +65,12 @@ export class SessionState
         return this.changedKeys.size > 0 || this.removedKeys.size > 0;
     }
 
+    /** Whether any value is held, the framework's own included: what decides if there is a session to store. */
+    public get holdsValues(): boolean
+    {
+        return this.storedValues.size > 0;
+    }
+
     public close(): void
     {
         this.closed = true;
@@ -65,7 +78,13 @@ export class SessionState
 
     public noteUse(): void
     {
+        if (this.used)
+        {
+            return;
+        }
+
         this.used = true;
+        this.onFirstUse();
     }
 
     public has(storedKey: string): boolean
