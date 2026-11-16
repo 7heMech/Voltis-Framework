@@ -36,6 +36,7 @@ type StoredSession = {
  * - values come back as a fresh copy, as a `jsonb` read gives them;
  * - a user id is compared as the column compares it: a `bigint` by its
  *   digits, a `uuid` in either case;
+ * - a session id is matched in either case, as its `uuid` column matches it;
  * - the hash and the id are unique, as the table's indexes make them.
  *
  * It records each call it receives, so a case can assert that a request
@@ -93,7 +94,7 @@ export class InMemorySessionDriver implements SessionDriver
     /** The stored session with `sessionId`, or `null` when there is none. */
     public storedRecord(sessionId: string): SessionRecord | null
     {
-        const stored = this.sessionsById.get(sessionId);
+        const stored = this.sessionsById.get(InMemorySessionDriver.keyOf(sessionId));
 
         return stored === undefined ? null : InMemorySessionDriver.copyOf(stored.record);
     }
@@ -101,7 +102,7 @@ export class InMemorySessionDriver implements SessionDriver
     /** The lease a stored session's lock holds, for the lock's cases. */
     public storedLease(sessionId: string): { readonly lockOwner: string | null; readonly lockedUntil: Instant | null } | null
     {
-        const stored = this.sessionsById.get(sessionId);
+        const stored = this.sessionsById.get(InMemorySessionDriver.keyOf(sessionId));
 
         return stored === undefined ? null : { lockOwner: stored.lockOwner, lockedUntil: stored.lockedUntil };
     }
@@ -109,7 +110,7 @@ export class InMemorySessionDriver implements SessionDriver
     /** Stores a record as it is, as a row edited by hand is stored: no check is made of it. */
     public seed(record: SessionRecord): void
     {
-        this.sessionsById.set(record.id, { record: InMemorySessionDriver.copyOf(record), lockOwner: null, lockedUntil: null });
+        this.sessionsById.set(InMemorySessionDriver.keyOf(record.id), { record: InMemorySessionDriver.copyOf(record), lockOwner: null, lockedUntil: null });
     }
 
     /**
@@ -150,7 +151,7 @@ export class InMemorySessionDriver implements SessionDriver
     {
         this.receive("create");
 
-        if (this.sessionsById.has(record.id) || this.findByTokenHash(record.tokenHash) !== null)
+        if (this.sessionsById.has(InMemorySessionDriver.keyOf(record.id)) || this.findByTokenHash(record.tokenHash) !== null)
         {
             throw new Error("A session with this id or token hash is already stored: the table's unique index refuses it.");
         }
@@ -227,7 +228,7 @@ export class InMemorySessionDriver implements SessionDriver
             return { outcome: "superseded" };
         }
 
-        this.sessionsById.delete(sessionId);
+        this.sessionsById.delete(InMemorySessionDriver.keyOf(sessionId));
 
         return { outcome: "applied" };
     }
@@ -247,21 +248,21 @@ export class InMemorySessionDriver implements SessionDriver
     {
         this.receive("deleteById");
 
-        return this.sessionsById.delete(sessionId) ? 1 : 0;
+        return this.sessionsById.delete(InMemorySessionDriver.keyOf(sessionId)) ? 1 : 0;
     }
 
     public async deleteByIdForUser(sessionId: string, userId: SessionUserId): Promise<number>
     {
         this.receive("deleteByIdForUser");
 
-        const stored = this.sessionsById.get(sessionId);
+        const stored = this.sessionsById.get(InMemorySessionDriver.keyOf(sessionId));
 
         if (stored === undefined || this.isSameUser(stored.record.userId, userId) === false)
         {
             return 0;
         }
 
-        this.sessionsById.delete(sessionId);
+        this.sessionsById.delete(InMemorySessionDriver.keyOf(sessionId));
 
         return 1;
     }
@@ -270,7 +271,9 @@ export class InMemorySessionDriver implements SessionDriver
     {
         this.receive("deleteForUser");
 
-        return this.deleteWhere((record) => this.isSameUser(record.userId, userId) && record.id !== exceptSessionId);
+        const sparedKey = exceptSessionId === null ? null : InMemorySessionDriver.keyOf(exceptSessionId);
+
+        return this.deleteWhere((record) => this.isSameUser(record.userId, userId) && InMemorySessionDriver.keyOf(record.id) !== sparedKey);
     }
 
     public async deleteEverySession(): Promise<number>
@@ -296,7 +299,7 @@ export class InMemorySessionDriver implements SessionDriver
 
             for (const dueId of dueIds)
             {
-                this.sessionsById.delete(dueId);
+                this.sessionsById.delete(InMemorySessionDriver.keyOf(dueId));
             }
 
             deletedCount += dueIds.length;
@@ -325,7 +328,7 @@ export class InMemorySessionDriver implements SessionDriver
             return { outcome: "unavailable" };
         }
 
-        this.sessionsById.set(sessionId, { record: stored.record, lockOwner: lockOwner, lockedUntil: until });
+        this.sessionsById.set(InMemorySessionDriver.keyOf(sessionId), { record: stored.record, lockOwner: lockOwner, lockedUntil: until });
 
         return { outcome: "acquired", record: InMemorySessionDriver.copyOf(stored.record) };
     }
@@ -334,14 +337,14 @@ export class InMemorySessionDriver implements SessionDriver
     {
         this.receive("releaseLock");
 
-        const stored = this.sessionsById.get(sessionId);
+        const stored = this.sessionsById.get(InMemorySessionDriver.keyOf(sessionId));
 
         if (stored === undefined || stored.lockOwner !== lockOwner)
         {
             return { outcome: "not-held" };
         }
 
-        this.sessionsById.set(sessionId, { record: stored.record, lockOwner: null, lockedUntil: null });
+        this.sessionsById.set(InMemorySessionDriver.keyOf(sessionId), { record: stored.record, lockOwner: null, lockedUntil: null });
 
         return { outcome: "released" };
     }
@@ -374,17 +377,23 @@ export class InMemorySessionDriver implements SessionDriver
         return null;
     }
 
+    /** The key a session is kept under: its id in lower case, since the `uuid` column matches an id in either case. */
+    private static keyOf(sessionId: string): string
+    {
+        return sessionId.toLowerCase();
+    }
+
     /** The stored session a request's write may change: only while it still holds the hash the request loaded it by. */
     private fencedSession(sessionId: string, loadedTokenHash: string): StoredSession | null
     {
-        const stored = this.sessionsById.get(sessionId);
+        const stored = this.sessionsById.get(InMemorySessionDriver.keyOf(sessionId));
 
         return stored !== undefined && stored.record.tokenHash === loadedTokenHash ? stored : null;
     }
 
     private replace(stored: StoredSession, record: SessionRecord): void
     {
-        this.sessionsById.set(record.id, { record: record, lockOwner: stored.lockOwner, lockedUntil: stored.lockedUntil });
+        this.sessionsById.set(InMemorySessionDriver.keyOf(record.id), { record: record, lockOwner: stored.lockOwner, lockedUntil: stored.lockedUntil });
     }
 
     private deleteWhere(isDeleted: (record: SessionRecord) => boolean): number
@@ -395,7 +404,7 @@ export class InMemorySessionDriver implements SessionDriver
         {
             if (isDeleted(stored.record))
             {
-                this.sessionsById.delete(stored.record.id);
+                this.sessionsById.delete(InMemorySessionDriver.keyOf(stored.record.id));
                 deletedCount += 1;
             }
         }

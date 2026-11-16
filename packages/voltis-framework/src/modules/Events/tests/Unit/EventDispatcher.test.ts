@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
 import { Listener } from "@voltis/modules/Application/Listener";
@@ -15,9 +15,14 @@ import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventD
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
 import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
+import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
+import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
+import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { CommittedEventDelivery } from "@voltis/modules/Events/CommittedEventDelivery";
 import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
@@ -66,6 +71,24 @@ class OrderPlacedEvent extends ApplicationEvent
 }
 
 /** Per-request state a listener depends on: what the request's listeners did. */
+/** One of the framework's own events, as a framework module declares it. */
+class ProfileStoredEvent extends FrameworkEvent
+{
+    public constructor(public readonly profileId: string)
+    {
+        super();
+    }
+}
+
+/** An application class extending a framework event, which is of the framework's branch too. */
+class AuditedProfileStoredEvent extends ProfileStoredEvent {}
+
+/** A class extending a framework event that declares itself released by commits, to reach its listeners through a release. */
+class ReleasedProfileStoredEvent extends ProfileStoredEvent
+{
+    protected static override readonly releasedByCommit: boolean = true;
+}
+
 class RequestTrail
 {
     public readonly entries: string[] = [];
@@ -762,6 +785,208 @@ describe("EventDispatcher", () => {
             dispatcher.connectUnitOfWork();
 
             expect(FailureCapture.thrown(() => dispatcher.connectUnitOfWork(), EventDispatcherWiringError).reason).toBe("unit-of-work-already-connected");
+        });
+    });
+
+    describe("framework events", () => {
+        let transport: CapturingTransport;
+        let restoreLogger: () => void;
+
+        beforeEach(() =>
+        {
+            const capture = installCapturingLogger();
+
+            transport = capture.transport;
+            restoreLogger = capture.restore;
+        });
+
+        afterEach(() =>
+        {
+            restoreLogger();
+        });
+
+        /** A dispatcher whose listeners record, under `log`, each framework event they hear. */
+        function frameworkReadyDispatcher(log: DeliveryLog): EventDispatcher
+        {
+            return readyDispatcher(createTestServiceContainer(), (events) =>
+            {
+                events.listen(ProfileStoredEvent, (event) =>
+                {
+                    log.entries.push(`profile: ${event.profileId}`);
+                });
+                events.listen(FrameworkEvent, () =>
+                {
+                    log.entries.push("framework root");
+                });
+                events.listen(UserRegisteredEvent, () =>
+                {
+                    log.entries.push("user registered");
+                });
+            });
+        }
+
+        /** The error records the `Events` channel has captured, by the event they name and the error they carry. */
+        async function failedDeliveriesLogged(): Promise<readonly (readonly unknown[])[]>
+        {
+            return (await recordsCapturedOnChannel(transport, "Events"))
+                .filter((record) => record.levelName === "ERROR")
+                .map((record) => [record.context["event"], record.context["error"]]);
+        }
+
+        test("dispatch() refuses a framework event, and an application class extending one, before any listener runs", async () => {
+            const log = new DeliveryLog();
+            const dispatcher = frameworkReadyDispatcher(log);
+
+            for (const [event, eventName] of [[new ProfileStoredEvent("p-1"), "ProfileStoredEvent"], [new AuditedProfileStoredEvent("p-2"), "AuditedProfileStoredEvent"]] as const)
+            {
+                const refusal = await FailureCapture.rejection(async () => await dispatcher.dispatch(event), FrameworkEventDispatchError);
+
+                expect(refusal.eventName).toBe(eventName);
+                expect(refusal.message).toContain("is a framework event, so application code cannot dispatch it");
+            }
+
+            expect(log.entries).toEqual([]);
+        });
+
+        test("every commit path refuses one: declaring it, declaring it among application events, delivering it after a commit, and checking or releasing a release of one", async () => {
+            const log = new DeliveryLog();
+            const container = createTestServiceContainer();
+            const { delivery } = readyDelivery(container, (events) =>
+            {
+                events.listen(ProfileStoredEvent, () =>
+                {
+                    log.entries.push("profile");
+                });
+                events.listen(UserRegisteredEvent, () =>
+                {
+                    log.entries.push("user registered");
+                });
+            });
+
+            expect(FailureCapture.thrown(() => delivery.requireDeclarable(new ProfileStoredEvent("p-1")), FrameworkEventDispatchError).eventName).toBe("ProfileStoredEvent");
+            expect(FailureCapture.thrown(() => delivery.requireReleasable(new ReleasedProfileStoredEvent("p-2")), FrameworkEventDispatchError).eventName)
+                .toBe("ReleasedProfileStoredEvent");
+
+            await FailureCapture.rejection(
+                async () => await delivery.dispatchDeclaredAtOnce([new UserRegisteredEvent(1), new ProfileStoredEvent("p-3")]),
+                FrameworkEventDispatchError
+            );
+            await FailureCapture.rejection(async () => await delivery.deliverDeclared(new ProfileStoredEvent("p-4")), FrameworkEventDispatchError);
+            await FailureCapture.rejection(async () => await delivery.releaseDomainEvent(new ReleasedProfileStoredEvent("p-5")), FrameworkEventDispatchError);
+
+            expect(log.entries).toEqual([]);
+        });
+
+        test("a framework module's dispatcher delivers to the event's listeners, then its ancestors', and refuses nothing a framework event is", async () => {
+            const log = new DeliveryLog();
+            const frameworkEvents = frameworkReadyDispatcher(log).connectFrameworkEvents();
+
+            await frameworkEvents.dispatch(new ProfileStoredEvent("p-1"));
+
+            expect(log.entries).toEqual(["profile: p-1", "framework root"]);
+            expect(await failedDeliveriesLogged()).toEqual([]);
+        });
+
+        test("connectFrameworkEvents() hands a dispatcher to each module that asks, until closeFrameworkEvents() refuses it as framework-events-closed; one handed out before still delivers", async () => {
+            const log = new DeliveryLog();
+            const dispatcher = frameworkReadyDispatcher(log);
+            const firstModules = dispatcher.connectFrameworkEvents();
+            const secondModules = dispatcher.connectFrameworkEvents();
+
+            dispatcher.closeFrameworkEvents();
+
+            expect(FailureCapture.thrown(() => dispatcher.connectFrameworkEvents(), EventDispatcherWiringError).reason).toBe("framework-events-closed");
+
+            await firstModules.dispatch(new ProfileStoredEvent("first"));
+            await secondModules.dispatch(new ProfileStoredEvent("second"));
+
+            expect(log.entries).toEqual(["profile: first", "framework root", "profile: second", "framework root"]);
+        });
+
+        test("its dispatch never throws: a listener's failure is logged on Events naming the event, and the listeners registered after it do not run", async () => {
+            const log = new DeliveryLog();
+            const frameworkEvents = readyDispatcher(createTestServiceContainer(), (events) =>
+            {
+                events.listen(ProfileStoredEvent, [
+                    () =>
+                    {
+                        log.entries.push("first");
+                    },
+                    () =>
+                    {
+                        throw new Error("The notifier is down.");
+                    },
+                    () =>
+                    {
+                        log.entries.push("after the failure");
+                    },
+                ]);
+            }).connectFrameworkEvents();
+
+            await frameworkEvents.dispatch(new ProfileStoredEvent("p-1"));
+
+            expect(log.entries).toEqual(["first"]);
+            expect(await failedDeliveriesLogged()).toEqual([["ProfileStoredEvent", "The notifier is down."]]);
+        });
+
+        test("dispatched before every module's events() hook has run, it is logged, and no listener runs", async () => {
+            const log = new DeliveryLog();
+            const dispatcher = new EventDispatcher(createTestServiceContainer());
+            const window = dispatcher.openRegistration();
+
+            window.registrarFor("the test suite").listen(ProfileStoredEvent, () =>
+            {
+                log.entries.push("profile");
+            });
+
+            await dispatcher.connectFrameworkEvents().dispatch(new ProfileStoredEvent("p-1"));
+
+            expect(log.entries).toEqual([]);
+            expect(await failedDeliveriesLogged()).toEqual([[
+                "ProfileStoredEvent",
+                "ProfileStoredEvent was dispatched before every module's events() hook had run, so its listeners are not all registered yet. Events can be dispatched from a module's boot() onwards.",
+            ]]);
+        });
+
+        test("dispatched once shutdown has closed the dispatcher, it is logged, and no listener runs", async () => {
+            const log = new DeliveryLog();
+            const dispatcher = frameworkReadyDispatcher(log);
+            const frameworkEvents = dispatcher.connectFrameworkEvents();
+
+            dispatcher.close();
+            await frameworkEvents.dispatch(new ProfileStoredEvent("p-1"));
+
+            expect(log.entries).toEqual([]);
+            expect((await failedDeliveriesLogged()).map(([eventName, error]) => [eventName, String(error).includes("after the application shut its event dispatcher down")]))
+                .toEqual([["ProfileStoredEvent", true]]);
+        });
+
+        test("dispatched from work that outlived its request, it is logged, nothing is thrown, and no listener runs", async () => {
+            const log = new DeliveryLog();
+            const frameworkEvents = frameworkReadyDispatcher(log).connectFrameworkEvents();
+            const failure = await failureOfWorkAfterItsRequestEnded(async () => await frameworkEvents.dispatch(new ProfileStoredEvent("p-1")));
+            const logged = await recordsCapturedOnChannel(transport, "Events");
+
+            expect(failure).toBeNull();
+            expect(log.entries).toEqual([]);
+            expect(logged.map((record) => [record.levelName, record.context["event"]])).toEqual([["ERROR", "ProfileStoredEvent"]]);
+            expect(String(logged[0]?.context["error"])).toContain("The dispatch of ProfileStoredEvent");
+        });
+
+        test("an event that is not a framework event, passed past the types, is logged and reaches none of its listeners", async () => {
+            const log = new DeliveryLog();
+            const frameworkEvents = frameworkReadyDispatcher(log).connectFrameworkEvents();
+
+            await frameworkEvents.dispatch(new UserRegisteredEvent(1) as unknown as FrameworkEvent);
+
+            expect(log.entries).toEqual([]);
+            expect(String((await failedDeliveriesLogged())[0]?.[1])).toContain("an event that is not a framework event");
+        });
+
+        test("withoutDispatcher(), for an app booted without the Events module, delivers to nobody and logs nothing", async () => {
+            await FrameworkEventDispatcher.withoutDispatcher().dispatch(new ProfileStoredEvent("p-1"));
+
+            expect(await recordsCapturedOnChannel(transport, "Events")).toEqual([]);
         });
     });
 

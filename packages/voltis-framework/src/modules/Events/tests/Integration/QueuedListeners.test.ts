@@ -19,6 +19,7 @@ import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadErr
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
 import { QueuedDomainEventError } from "@voltis/modules/Events/Errors/QueuedDomainEventError";
 import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
+import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
 import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
 import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
@@ -31,7 +32,8 @@ import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/S
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { AuditNoteRepository, BasketRenamed, BasketRepository } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
 import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -101,6 +103,9 @@ class Money extends ValueObject<{ readonly amount: number; readonly currency: st
 /** An account event declared outside the scanned tree, so a worker could not find its class again. */
 class LocallyDeclaredAccountEvent extends AccountEvent {}
 
+/** One of the framework's own events, as a framework module declares it. */
+class ProfileStoredEvent extends FrameworkEvent {}
+
 /** An application event nothing in these cases listens to. */
 class AuditTrailEvent extends ApplicationEvent
 {
@@ -122,6 +127,8 @@ let fixtureTree: ScannedFixtureTree;
 const boundDatabases: FakeOrmDatabase[] = [];
 
 let restoreLogger: () => void = () => {};
+
+let logTransport: CapturingTransport;
 
 /**
  * The queue as the Queue module hands it to the dispatcher, through
@@ -247,7 +254,10 @@ beforeAll(async () =>
 
 beforeEach(() =>
 {
-    restoreLogger = installCapturingLogger().restore;
+    const capture = installCapturingLogger();
+
+    restoreLogger = capture.restore;
+    logTransport = capture.transport;
     DeliveryJournal.clear();
 });
 
@@ -331,6 +341,47 @@ describe("registering a queued listener, as a module's events() hook does at boo
         expect(refusal.reason).toBe("unqueueable-listener");
         expect(queueRefusal).toBeInstanceOf(UnknownQueueConnectionError);
         expect([queueRefusal.connectionName, queueRefusal.configuredConnectionNames]).toEqual(["nowhere", ["sync"]]);
+    });
+});
+
+describe("queued listeners and framework events, which are never queued", () =>
+{
+    test("a queued listener registered for a framework event's own class fails the boot as queued-framework-event, naming both", () =>
+    {
+        const refusal = registrationRefusal((events) =>
+        {
+            events.listen(ProfileStoredEvent, RecordQueuedDelivery);
+        });
+
+        expect(refusal.reason).toBe("queued-framework-event");
+        expect(refusal.message).toContain("RecordQueuedDelivery is a queued listener, and ProfileStoredEvent is a framework event");
+    });
+
+    test("a queued listener a framework event reaches through a class it extends is left out of its delivery, logged once per event class, while its other listeners run and application events still reach it", async () =>
+    {
+        const dispatcher = connectedDispatcher((events) =>
+        {
+            events.listen(DispatchableEvent, AuditEveryEvent);
+            events.listen(ProfileStoredEvent, RecordInlineDelivery);
+        });
+        const frameworkEvents = dispatcher.connectFrameworkEvents();
+
+        await runInTestRequestScope(async () =>
+        {
+            await frameworkEvents.dispatch(new ProfileStoredEvent());
+            await frameworkEvents.dispatch(new ProfileStoredEvent());
+        });
+
+        expect(DeliveryJournal.listenerNames()).toEqual(["RecordInlineDelivery", "RecordInlineDelivery"]);
+
+        const warnings = (await recordsCapturedOnChannel(logTransport, "Events")).filter((record) => record.levelName === "WARN");
+
+        expect(warnings.map((record) => [record.context["event"], record.context["queuedListeners"]])).toEqual([["ProfileStoredEvent", ["AuditEveryEvent"]]]);
+        expect(warnings[0]?.message).toContain("a framework event is never queued");
+
+        await dispatchInRequest(dispatcher, new AccountOpenedEvent("acc-1", OPENED_AT, []));
+
+        expect(DeliveryJournal.listenerNames()).toEqual(["RecordInlineDelivery", "RecordInlineDelivery", "AuditEveryEvent"]);
     });
 });
 

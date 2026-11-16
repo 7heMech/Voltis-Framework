@@ -99,4 +99,27 @@ describe("SessionTestWiring", () =>
         expect(wiring.kernelOptions().cookieManager).toBe(wiring.cookieManager);
         expect(wiring.kernelOptions().sessionBinding).toBe(wiring.lifecycle);
     });
+
+    test("the manager reaches the same store as the lifecycle, and pruneChunkSize sets how many sessions one chunk of its prune deletes", async () =>
+    {
+        const wiring = SessionTestWiring.create({ pruneChunkSize: 2 });
+
+        for (let index = 0; index < 5; index += 1)
+        {
+            await wiring.withSession({ expiresAt: Clock.now() });
+        }
+
+        expect(await wiring.manager.pruneExpired(() => true)).toBe(2);
+        expect(wiring.driver.storedRecords()).toHaveLength(3);
+    });
+
+    test("withSession() stores the client fields and creation instant a case gives", async () =>
+    {
+        const wiring = SessionTestWiring.create();
+        const createdAt = Clock.now().minus({ hours: 1 });
+        const seeded = await wiring.withSession({ ipAddress: "203.0.113.7", userAgent: null, createdAt: createdAt });
+
+        expect([seeded.record.ipAddress, seeded.record.userAgent, seeded.record.createdAt.equals(createdAt)]).toEqual(["203.0.113.7", null, true]);
+        expect(wiring.driver.storedRecord(seeded.record.id)).toEqual(seeded.record);
+    });
 });

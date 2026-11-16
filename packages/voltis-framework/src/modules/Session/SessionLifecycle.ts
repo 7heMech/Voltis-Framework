@@ -264,7 +264,8 @@ export class SessionLifecycle implements RequestSessionBinding
 
     /**
      * Deletes a user's sessions now, sparing the one named, for
-     * `session.revokeOthers()`, and dispatches the event that reports it.
+     * `session.revokeOthers()`, and dispatches the event that reports it
+     * when it deleted at least one.
      */
     private async revokeOtherSessions(userId: SessionUserId, sparedSessionId: string | null): Promise<number>
     {
@@ -272,9 +273,12 @@ export class SessionLifecycle implements RequestSessionBinding
 
         const revokedCount = await (await this.driverSource.driver()).deleteForUser(userId, sparedSessionId);
 
-        await this.frameworkEvents.dispatch(
-            new SessionsRevokedEvent({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount)
-        );
+        if (revokedCount > 0)
+        {
+            await this.frameworkEvents.dispatch(
+                new SessionsRevokedEvent({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount)
+            );
+        }
 
         return revokedCount;
     }

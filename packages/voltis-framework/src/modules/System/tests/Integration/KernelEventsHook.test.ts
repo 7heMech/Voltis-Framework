@@ -2,17 +2,19 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
+import { Events } from "@voltis/modules/Events/Events";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Application } from "@voltis/modules/System/Application";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
-import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 
 /**
  * Where a module's `events()` hook runs in a boot: after every module's
@@ -65,6 +67,42 @@ async function composeUnboundListenerApp(): Promise<string>
 {
     return await composer.compose("app", Object.fromEntries(
         [...COMPOSED_FILES, ...AUDITING_MODULE_FILES].map((relativePath) => [relativePath, overrideFile(relativePath)])
+    ));
+}
+
+/**
+ * A framework module that takes a framework event dispatcher in its
+ * register(), as the Session module does, and records that it was given one.
+ */
+class DispatchingFrameworkModule extends FrameworkModule
+{
+    public static readonly displayName: string = "DispatchingFrameworkModule";
+
+    public override register(_container: ServiceContainer): void
+    {
+        Events.current().connectFrameworkEvents();
+        recordTrailEntry("framework module: given a framework event dispatcher");
+    }
+
+    public override boot(_container: ServiceContainer): void
+    {
+        // Nothing to boot: the module exists to take a dispatcher in register().
+    }
+}
+
+/** Records `entry` on the trail the composed modules record on. */
+function recordTrailEntry(entry: string): void
+{
+    const trail = (Reflect.get(globalThis, TRAIL_KEY) as string[] | undefined) ?? [];
+
+    trail.push(entry);
+    Reflect.set(globalThis, TRAIL_KEY, trail);
+}
+
+async function composeSeamApp(): Promise<string>
+{
+    return await composer.compose("app", Object.fromEntries(
+        [...COMPOSED_FILES, "modules/Seam/SeamModule.ts"].map((relativePath) => [relativePath, overrideFile(relativePath)])
     ));
 }
 
@@ -151,5 +189,14 @@ describe("the events() hook in a kernel boot", () => {
         await createKernel(basePath, []).boot();
 
         expect(recordedTrail()).toEqual([]);
+    });
+
+    test("the framework event seam is open while framework modules register and closed before any application module loads: one asking for a dispatcher is refused as framework-events-closed", async () => {
+        await createKernel(await composeSeamApp(), [new EventsFrameworkModule(), new DispatchingFrameworkModule()]).boot();
+
+        expect(recordedTrail().filter((entry) => entry.includes("framework event dispatcher") || entry.startsWith("Seam:"))).toEqual([
+            "framework module: given a framework event dispatcher",
+            "Seam: refused as framework-events-closed",
+        ]);
     });
 });

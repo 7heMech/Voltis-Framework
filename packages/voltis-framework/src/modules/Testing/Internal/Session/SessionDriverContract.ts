@@ -340,6 +340,26 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             expect((await driver.find(record.tokenHash)).outcome).toBe("none");
         });
 
+        test("a session id is matched in either case, as its uuid column matches it: deleting by it, by it for its user, and sparing it", async () =>
+        {
+            const driver = await context.createDriver();
+            const deletedById = sessionRecord({ userId: firstUser });
+            const deletedForUser = sessionRecord({ userId: firstUser });
+            const spared = sessionRecord({ userId: firstUser });
+            const revoked = sessionRecord({ userId: firstUser });
+
+            for (const record of [deletedById, deletedForUser, spared, revoked])
+            {
+                await driver.create(record);
+            }
+
+            expect(await driver.deleteById(deletedById.id.toUpperCase())).toBe(1);
+            expect(await driver.deleteByIdForUser(deletedForUser.id.toUpperCase(), firstUser)).toBe(1);
+            expect(await driver.deleteForUser(firstUser, spared.id.toUpperCase())).toBe(1);
+            expect((await driver.find(spared.tokenHash)).outcome).toBe("found");
+            expect((await driver.find(revoked.tokenHash)).outcome).toBe("none");
+        });
+
         test("deleteForUser() deletes a user's sessions, sparing the one named and never touching another user's or a guest's", async () =>
         {
             const driver = await context.createDriver();

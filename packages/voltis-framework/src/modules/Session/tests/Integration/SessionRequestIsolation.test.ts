@@ -5,24 +5,16 @@ import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
-import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
-import { SessionUserAttachedEvent } from "@voltis/modules/Session/Events/SessionUserAttachedEvent";
-import { SessionUserDetachedEvent } from "@voltis/modules/Session/Events/SessionUserDetachedEvent";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import { RequestSession } from "@voltis/modules/Session/RequestSession";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
 import type { LabelledReference } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionEventRecording } from "@voltis/modules/Testing/Internal/Session/SessionEventRecording";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
@@ -91,6 +83,33 @@ async function failureOfMember(session: RequestSession, memberName: string): Pro
     const member = (session as unknown as Record<string, (...memberArguments: unknown[]) => unknown>)[memberName];
 
     return await FailureCapture.rejection(async () => await member?.call(session, CartSession.coupon, "LATE"));
+}
+
+/**
+ * How long the collection case's probe waits for the earlier runs'
+ * objects to go. After other suites have run requests, one of the runs
+ * asked about can be the one that starts a JIT compilation of the
+ * kernel's or the lifecycle's code, and a compilation holds that run's
+ * objects until the compiler threads reach it, which can take longer
+ * than the probe's own ten-second window though nothing leaked: the
+ * case passed every time with the optimising compilers turned off
+ * (BUN_JSC_useDFGJIT and BUN_JSC_useFTLJIT false) and failed with them
+ * on. Thirty seconds is the window the job kernel's collection cases use
+ * for the same hold; a leak still fails, once the window closes.
+ */
+const COLLECTION_WINDOW_MS = 30_000;
+
+/**
+ * Sends one request and reads its response to the end, handing nothing
+ * back: the request, its context and its session are never held by the
+ * caller's frame, where a compiled loop could keep them in a slot past
+ * the iteration that used them.
+ */
+async function sendLettingGo(harness: SessionKernelHarness, path: string, cookieHeader: string | null): Promise<void>
+{
+    const sent = await harness.send(path, { method: "POST", cookieHeader: cookieHeader, headers: JSON_REQUEST });
+
+    await sent.response.text();
 }
 
 describe("SessionRequestIsolation — requests in flight at once", () =>
@@ -240,27 +259,26 @@ describe("SessionRequestIsolation — nothing keeps a finished request's session
 
         const seeded = await harness.wiring.withSession({ values: { "cart.coupon": "SPRING" } });
 
+        /** One request of each action, letting go of all three. */
+        async function sendEveryAction(): Promise<void>
+        {
+            for (const action of actions)
+            {
+                await sendLettingGo(harness, `/cart/${action}`, action === "create" ? null : seeded.cookieHeader);
+            }
+        }
+
         for (let run = 0; run < 5; run += 1)
         {
             currentRun = [];
 
-            for (const action of actions)
-            {
-                const sent = await harness.send(`/cart/${action}`, {
-                    method: "POST",
-                    cookieHeader: action === "create" ? null : seeded.cookieHeader,
-                    headers: JSON_REQUEST,
-                });
-
-                await sent.response.text();
-            }
-
+            await sendEveryAction();
             runReferences.push(currentRun);
         }
 
         currentRun = [];
 
-        const stillHeld = await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runReferences);
+        const stillHeld = await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runReferences, { withinMs: COLLECTION_WINDOW_MS });
 
         expect(stillHeld).toEqual([]);
 
@@ -268,7 +286,7 @@ describe("SessionRequestIsolation — nothing keeps a finished request's session
         expect(harness.kernel()).toBeDefined();
         expect(harness.wiring.lifecycle).toBeDefined();
         expect(harness.wiring.driver.storedRecords().length).toBeGreaterThan(1);
-    }, 20_000);
+    }, COLLECTION_WINDOW_MS + 15_000);
 });
 
 describe("SessionRequestIsolation — the ID and its hash never leave the store", () =>
@@ -306,15 +324,8 @@ describe("SessionRequestIsolation — the ID and its hash never leave the store"
             return issued;
         };
 
-        const recorder = new EventRecorder();
-        const dispatcher = TestEventDispatcher.build(createTestServiceContainer(), (events) =>
-        {
-            for (const eventClass of [SessionStartedEvent, SessionRegeneratedEvent, SessionInvalidatedEvent, SessionUserAttachedEvent, SessionUserDetachedEvent, SessionsRevokedEvent])
-            {
-                events.listen(eventClass, recorder.listenerFor("recorder"));
-            }
-        });
-        const harness = SessionKernelHarness.create({ frameworkEvents: dispatcher.connectFrameworkEvents() });
+        const recording = SessionEventRecording.create();
+        const harness = SessionKernelHarness.create({ frameworkEvents: recording.frameworkEvents });
         const dumps: string[] = [];
 
         harness.route("POST", "/step/:step", async (context) =>
@@ -383,14 +394,14 @@ describe("SessionRequestIsolation — the ID and its hash never leave the store"
         ];
         const searched = {
             logs: textOfRecords(transport.records()),
-            events: Bun.inspect(recorder.events().map((event: DispatchableEvent) => ({ ...event })), { depth: 20 }),
+            events: Bun.inspect(recording.recorder.events().map((event: DispatchableEvent) => ({ ...event })), { depth: 20 }),
             bodies: bodies.join("\n"),
             dumps: dumps.join("\n"),
             headers: sentRequests.map(headersBesidesTheSessionCookie).join("\n"),
         };
 
         expect(issuedIds.length).toBeGreaterThanOrEqual(3);
-        expect(recorder.events().length).toBeGreaterThanOrEqual(4);
+        expect(recording.recorder.events().length).toBeGreaterThanOrEqual(4);
         expect(transport.records().some((record) => record.channel === "HTTP")).toBe(true);
 
         for (const secret of [...ids, ...hashes])

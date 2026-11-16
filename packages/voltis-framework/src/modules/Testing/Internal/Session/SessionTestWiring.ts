@@ -24,6 +24,7 @@ import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDri
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import type { StartedSession } from "@voltis/modules/Session/Internal/StartedSession";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
+import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
 import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
 import type { SessionLoading } from "@voltis/modules/Session/Types/SessionLoading";
@@ -57,6 +58,9 @@ export type SessionTestWiringOptions = {
      * transaction is ever running.
      */
     readonly databaseManager?: DatabaseManager;
+
+    /** How many sessions the in-memory store's prune deletes per chunk. Its default when omitted. */
+    readonly pruneChunkSize?: number;
 };
 
 /** A stored session a case seeded, with the cookie that names it. */
@@ -97,9 +101,9 @@ class FixedSessionDriverSource extends SessionDriverSource
 /**
  * A session wired as a booted app wires it, over the in-memory driver:
  * the settings, validated as the boot validates them, the lifecycle,
- * the session cookie, and a cookie jar that really encrypts. A case
- * builds contexts and kernels from it, and seeds stored sessions with
- * `withSession()`.
+ * the session cookie, the manager, and a cookie jar that really
+ * encrypts. A case builds contexts and kernels from it, and seeds stored
+ * sessions with `withSession()`.
  *
  * `installIsolation()` binds what the wiring reads globally, a real
  * encryption manager and a frozen clock, around every case of the
@@ -118,6 +122,9 @@ export class SessionTestWiring
 
     public readonly lifecycle: SessionLifecycle;
 
+    /** The manager over the same store and settings, as code outside a request reaches it. */
+    public readonly manager: SessionManager;
+
     public readonly cookieManager: CookieManager;
 
     private constructor(options: SessionTestWiringOptions)
@@ -128,14 +135,16 @@ export class SessionTestWiring
         SessionConfigValidator.validate(sessionConfig, isProduction);
 
         this.settings = SessionSettings.fromConfig(sessionConfig);
-        this.driver = new InMemorySessionDriver(this.settings.userIdType);
+        this.driver = options.pruneChunkSize === undefined
+            ? new InMemorySessionDriver(this.settings.userIdType)
+            : new InMemorySessionDriver(this.settings.userIdType, options.pruneChunkSize);
         this.cookieManager = SessionTestWiring.cookieManagerWith(options.cookieDefaults ?? {});
-        this.lifecycle = new SessionLifecycle(
-            this.settings,
-            new FixedSessionDriverSource(this.settings, this.driver, SessionTestWiring.databaseContainerWith(options.databaseManager ?? null)),
-            new SessionCookie(this.settings, isProduction),
-            options.frameworkEvents ?? FrameworkEventDispatcher.withoutDispatcher()
-        );
+
+        const driverSource = new FixedSessionDriverSource(this.settings, this.driver, SessionTestWiring.databaseContainerWith(options.databaseManager ?? null));
+        const frameworkEvents = options.frameworkEvents ?? FrameworkEventDispatcher.withoutDispatcher();
+
+        this.lifecycle = new SessionLifecycle(this.settings, driverSource, new SessionCookie(this.settings, isProduction), frameworkEvents);
+        this.manager = new SessionManager(this.settings, driverSource, frameworkEvents);
     }
 
     public static create(options: SessionTestWiringOptions = {}): SessionTestWiring
@@ -221,6 +230,9 @@ export class SessionTestWiring
             readonly values?: Readonly<Record<string, PlainDataValue>>;
             readonly lastActivityAt?: Instant;
             readonly expiresAt?: Instant;
+            readonly createdAt?: Instant;
+            readonly ipAddress?: string | null;
+            readonly userAgent?: string | null;
         } = {}
     ): Promise<SeededSession>
     {
@@ -231,9 +243,9 @@ export class SessionTestWiring
             tokenHash: issued.hash,
             userId: seed.userId ?? null,
             values: seed.values ?? {},
-            ipAddress: null,
-            userAgent: DEFAULT_USER_AGENT,
-            createdAt: now,
+            ipAddress: seed.ipAddress ?? null,
+            userAgent: seed.userAgent === undefined ? DEFAULT_USER_AGENT : seed.userAgent,
+            createdAt: seed.createdAt ?? now,
             lastActivityAt: seed.lastActivityAt ?? now,
             expiresAt: seed.expiresAt ?? now.plus({ milliseconds: this.settings.absoluteTimeoutMs }),
         };

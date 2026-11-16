@@ -21,8 +21,9 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *
  * Every revocation deletes rows at once, so each session it covers stops
  * working on its next request, and a request of that session already
- * running cannot store it again. Each dispatches `SessionsRevokedEvent`
- * once its statement has run.
+ * running cannot store it again. One that deleted at least one session
+ * dispatches `SessionsRevokedEvent` once its statement has run; one that
+ * found none dispatches nothing.
  *
  * No write here runs inside a database transaction, on any connection:
  * one that joined a transaction would roll back with it after its event
@@ -167,8 +168,14 @@ export class SessionManager
         return now.minus(Duration.ofMilliseconds(this.settings.idleTimeoutMs));
     }
 
+    /** Reports a revocation that deleted at least one session; one that found none has nothing to report. */
     private async reportRevoked(scope: SessionRevocationScope, revokedCount: number): Promise<void>
     {
+        if (revokedCount === 0)
+        {
+            return;
+        }
+
         await this.frameworkEvents.dispatch(new SessionsRevokedEvent(scope, revokedCount));
     }
 
