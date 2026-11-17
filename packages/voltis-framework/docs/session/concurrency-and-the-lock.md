@@ -47,7 +47,7 @@ On a request with no session started, such as a route where the lock runs before
 
 - **A request takes the session's lock before its handler runs,** then reloads the session's values from the store, so it works on what the last holder saved. Any change an earlier middleware made in the same request is kept on top.
 - **A request that finds the lock held waits,** in pauses that grow from 25 milliseconds to 250, for up to `session.lock.wait` (ten seconds by default). A request aborted while it waits gives up at its next try.
-- **A wait that runs out is answered `503 Service Unavailable` with `Retry-After: 1`,** through a `ServiceUnavailableException`. `session.lock.wait` set to zero makes a request try once and never wait.
+- **A wait that runs out is answered `503 Service Unavailable` with `Retry-After: 1`,** through a `ServiceUnavailableException`. `session.lock.wait` set to zero makes a request try once and never wait. A front end on another origin can read `Retry-After` only when `config/cors.ts` lists it in `exposedHeaders` ([CORS and sessions](../core-concepts/http/cors.md#cors-and-sessions)); one on the API's own origin reads it as it is.
 - **The lock is released as the response is finalised,** on every path, an aborted request's included. Only the request that holds it can release it.
 - **The lock is a lease of `session.lock.lease`** (thirty seconds by default), and is not renewed. A request that runs longer is no longer alone: another may take the lock once the lease has run out. When that happens, a warning is logged on the `Session` channel as the request releases the lock; raise the lease, or shorten what the route does while it holds the lock.
 - **A request whose lock cannot be released,** such as when the database goes away, logs an error on the `Session` channel, and the session's requests wait until the lease runs out.
@@ -73,3 +73,4 @@ A locked route serves one request of a session at a time, and each takes and rel
 - [Configuration](./configuration.md#the-lock) — `session.lock.lease` and `session.lock.wait`.
 - [Middleware](../core-concepts/middleware.md) — adding middleware to a route or a group.
 - [Errors](./errors.md) — `SessionNotStartedError` and `SessionInTransactionError`.
+- [CORS and sessions](../core-concepts/http/cors.md#cors-and-sessions) — exposing `Retry-After` to a front end on another origin.

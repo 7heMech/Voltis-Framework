@@ -188,6 +188,17 @@ describe("RouteMiddlewareConfigurator", () => {
             expect(configurator.corsDefinition.config).not.toBeNull();
         });
 
+        test("cors() refuses a route policy that allows the 'null' origin with credentials, as the global policy does", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            expect(() => {
+                configurator.cors({
+                    origins: ["null"],
+                    credentials: true,
+                });
+            }).toThrow("CORS cannot enable credentials while allowing the 'null' origin");
+        });
+
         test("withoutCors() disables inherited CORS and calls the mutation guard", () => {
             let mutationGuardCallCount = 0;
             const configurator = new TestRouteMiddlewareConfigurator(() => {

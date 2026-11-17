@@ -34,6 +34,17 @@ export class CorsConfigurationNormaliser
             throw new Error("CORS cannot enable credentials while allowing all origins with '*'.");
         }
 
+        // Every opaque origin sends `Origin: null`: a sandboxed iframe, a
+        // data: URL, a local file. Allowing it with credentials would let
+        // any such page read responses sent with the visitor's cookies.
+        if (credentials && normalisedOrigins.values.has("null"))
+        {
+            throw new Error(
+                "CORS cannot enable credentials while allowing the 'null' origin, which every sandboxed iframe, "
+                + "data: URL and local file sends, so any such page could read responses sent with the visitor's cookies."
+            );
+        }
+
         return Object.freeze({
             origins: normalisedOrigins,
             methods: normalisedMethods,

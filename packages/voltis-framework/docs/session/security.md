@@ -90,7 +90,8 @@ What no header can do: stop a CDN rule that ignores the origin's headers, such a
 A front end served from another origin, such as `app.example.com` calling `api.example.com`, uses the session with credentials:
 
 - **On the same site,** the same host or a sibling subdomain, it works: the front end sends `credentials: 'include'`, and `cors.credentials` is on in `config/cors.ts`. The CORS headers are kept on every response, an error's included ([CORS and sessions](../core-concepts/http/cors.md#cors-and-sessions)).
-- **On another site,** the browser leaves a `SameSite=Lax` cookie off its requests, so it cannot use the session. That needs `SameSite=None`, which waits for the CSRF middleware.
+- **On another site,** the browser leaves a `SameSite=Lax` cookie off its requests, so it cannot use the session. That needs `SameSite=None`, which waits for the CSRF middleware, and would still not reach Safari, which blocks cookies on requests to another site. A front end on another site will sign in with API tokens instead, which are *Coming soon*.
+- **In development,** `localhost` and `127.0.0.1` are different sites, so a front end and an API opened under one each are on different sites ([CORS — In development](../core-concepts/http/cors.md#in-development)).
 
 ---
 

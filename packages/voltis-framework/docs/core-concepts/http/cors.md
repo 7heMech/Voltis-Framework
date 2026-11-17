@@ -84,6 +84,9 @@ Important notes:
 - `methods` accepts `"*"` or an explicit list of HTTP methods
 - `headers` accepts `"*"` or an explicit list of request header names
 - `credentials: true` cannot be combined with `origins: "*"`
+- `credentials: true` cannot be combined with the `"null"` origin either: every sandboxed iframe, `data:` URL and local file sends `Origin: null`, so allowing it would let any such page read responses sent with the visitor's cookies
+
+Either combination fails the boot, in `config/cors.ts` and in a route's or group's `.cors(...)` alike.
 
 ---
 
@@ -173,7 +176,7 @@ Prefer explicit origin allow-lists in production.
 
 Keep these rules in mind:
 
-- do not combine `credentials: true` with `origins: "*"`
+- do not combine `credentials: true` with `origins: "*"` or the `"null"` origin
 - only expose the headers the frontend actually needs
 - prefer explicit origins over permissive development settings once the application is deployed
 - use route or group overrides to narrow access instead of widening the global policy
@@ -239,6 +242,8 @@ The admin group receives a tighter, role-specific policy while the global defaul
 
 ## CORS and sessions
 
+A front end on the API's own origin, such as a single-page app served by the API itself or behind the same proxy, needs no CORS: its requests are same-origin, and `fetch()` sends the session cookie on them by default.
+
 A front end on another origin, such as `app.example.com` calling `api.example.com`, uses the [session](../../session/index.md) by sending its requests with credentials:
 
 ```typescript
@@ -254,7 +259,7 @@ export const corsConfig: CorsConfig = {
     origins: ["https://app.example.com"],
     methods: ["GET", "POST", "PATCH", "DELETE"],
     headers: ["Content-Type"],
-    exposedHeaders: [],
+    exposedHeaders: ["Retry-After"],
     credentials: true,
     maxAge: 600,
 };
@@ -266,7 +271,27 @@ What the framework does with it:
 - **`Vary` holds both `Origin` and `Cookie`** on a response that used the session: each is added through the accumulating `vary()`, so neither replaces the other.
 - **A preflight starts no session.** The CORS middleware answers it before any group's middleware runs, so it sets no cookie and runs no query.
 
-**The front end must be on the same site as the API:** the same host, or a sibling subdomain of the same registrable domain. The session's cookie is `SameSite=Lax` (or `Strict`), which a browser leaves off a request another site starts in the background, so a front end on another site cannot use the session. That would need `SameSite=None`, which the session does not offer until the CSRF middleware exists ([Sessions — Security](../../session/security.md#a-front-end-on-another-origin)).
+**A cross-origin script reads only the response headers `exposedHeaders` names,** beyond the few every response shows it (`Cache-Control`, `Content-Language`, `Content-Length`, `Content-Type`, `Expires`, `Last-Modified` and `Pragma`). A route behind the [session lock](../../session/concurrency-and-the-lock.md) answers a wait that runs out with a `503` and `Retry-After`, so a front end that waits before retrying needs `Retry-After` listed, as above. A front end on the API's own origin reads every header as it is.
+
+**The front end must be on the same site as the API:** the same host, or a sibling subdomain of the same registrable domain. The session's cookie is `SameSite=Lax` (or `Strict`), which a browser leaves off a request another site starts in the background, so a front end on another site cannot use the session. That would need `SameSite=None`, which the session does not offer until the CSRF middleware exists, and even then Safari, which blocks cookies on requests to another site, would leave it off. A front end on another site will sign in with API tokens instead, which are *Coming soon* ([Sessions — Security](../../session/security.md#a-front-end-on-another-origin)).
+
+### In development
+
+A browser decides whether two addresses are on the same site by their host names, ignoring the port, and compares each host name as it is written. So `localhost` and `127.0.0.1` are different sites, even on one machine: a front end opened at `http://localhost:5173` that calls an API at `http://127.0.0.1:8000` is calling another site, and the browser leaves the session cookie off the request.
+
+Open the front end and call the API by the same host name, and name that host in `origins`:
+
+```typescript
+// Illustrative — config/cors.ts in development, for an API called at http://localhost:8000
+export const corsConfig: CorsConfig = {
+    origins: ["http://localhost:5173"],
+    methods: "*",
+    headers: "*",
+    credentials: true,
+};
+```
+
+A front-end development server that forwards API requests to the API, through its proxy setting, avoids the question altogether: the browser sees one origin, so no CORS is involved and the cookie is sent as on any same-origin request.
 
 ---
 
@@ -278,3 +303,4 @@ What the framework does with it:
 - [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.
 - [Security response headers](./security-headers.md) — the other per-route header-policy opt-out (`.withoutSecurityHeaders()`, mirroring `.withoutCors()`); the two header sets are disjoint and never interact.
 - [Sessions — Security](../../session/security.md#a-front-end-on-another-origin) — the session cookie's `SameSite` and what it means for a front end on another origin.
+- [Sessions — Concurrency and the lock](../../session/concurrency-and-the-lock.md) — the `503` with `Retry-After` a front end may need exposed.
