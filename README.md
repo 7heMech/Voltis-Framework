@@ -33,9 +33,10 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 
 - `docs/getting-started/` — project structure (the userland tree, and what a new app starts with); installation is coming soon
 - `docs/architecture/` — framework architecture, conventions, module structure (a module's layers and which may import which), request lifecycle, dependency injection and framework-module internals
-- `docs/core-concepts/` — core framework features (routing, advanced routing, named routes, url generation, signed urls, redirects, middleware, controllers, requests, the domain model, the application layer, facades & helpers, http: request/response/resources/response streaming/server-sent events/request body streaming/input transforms/input expansion/cookies/context/headers/security headers/cors)
+- `docs/core-concepts/` — core framework features (routing, advanced routing, named routes, url generation, signed urls, redirects, middleware, controllers, requests, the domain model, the application layer, facades & helpers, http: request/response/resources/response streaming/server-sent events/request body streaming/input transforms/input expansion/cookies/context/headers/security headers/caching and the private default/cors/vary)
 - `docs/database/` — database module (configuration, running direct SQL, `table()` declarations with their own `schema/` pages — column types, keys and relations, constraints and indexes, schema files, `schema:validate` — the typed query builder with its own `query-builder/` pages — reading, writing, upserts and merge, locking, streaming and pagination, the soft-delete read filter, encrypted columns — the ORM with its own `orm/` pages — a guided walkthrough building a module, table and aggregate repositories, relations, the unit of work, soft deletes, timestamps and optimistic locking, upserts, working at scale, where state lives, safety — transactions, batch statements, tagged templates, values and types, connections, read/write splitting, pooling, monitoring, TLS, errors)
-- `docs/events/` — events module (application and domain events, listeners and subscribers, the `events()` hook, dispatching, publishing between modules, events after a commit, where deliveries run, testing, errors)
+- `docs/events/` — events module (application, domain and framework events, listeners and subscribers, the `events()` hook, dispatching, publishing between modules, events after a commit, where deliveries run, testing, errors)
+- `docs/session/` — sessions (using the session, typed schemas, flash data and redirects, users and devices, managing sessions, storage and saving, concurrency and the lock, security, session events, configuration, commands and pruning, testing, errors)
 - `docs/queue/` — jobs and queues (job classes, queueing and its options, the `sync` and `database` drivers, workers, the supervisor, failures and retries, inspecting the queue, scheduling, where jobs run, production, testing, errors)
 - `docs/pagination/` — pagination module (paginating requests, the JSON envelope, page objects, links and URLs, configuration, errors)
 - `docs/config/` — configuration
@@ -45,8 +46,8 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/encryption/` — symmetric encryption (`Lockbox`), signing, key rotation, AAD, per-purpose keys, drivers
 - `docs/datetime/` — datetime module
 - `docs/console/` — the command-line channel (commands, signatures, IO, prompts, generators, key management, serve, detached server management)
-- `docs/utilities/` — utility types (`Result`, etc.)
-- `docs/security/` — security
+- `docs/utilities/` — userland value primitives (`Result`, `ByteSize`, `StringLeafWalker`, `BracketKeyExpander`, `PromiseSettlement`, `PrototypeSafeJson`, `PlainDataCodec`)
+- `docs/security/` — security (coming soon)
 - `docs/servers/` — server module (HTTP runtime)
 - `docs/system/` — system and bootstrapping
 - `docs/deployment/` — production builds, env/config handling, minification safety

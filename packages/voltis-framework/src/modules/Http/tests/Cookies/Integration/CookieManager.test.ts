@@ -1396,3 +1396,48 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
         });
     });
 });
+
+describe("CookieManager — hostOnly() against a configured default domain", () =>
+{
+    // The session's cookie relies on this: a jar-wide `defaults.domain`
+    // would otherwise send it to every subdomain of the site.
+    const managerWithDefaultDomain = (): CookieManager => CookieManager.fromConfig({ defaults: { domain: "example.test" } }, false);
+
+    test("a cookie that sets nothing takes the default domain, and one built with hostOnly() is sent with no Domain at all", async () =>
+    {
+        const manager = managerWithDefaultDomain();
+        const context = requestContext();
+
+        context.response.cookie(Cookie.create("theme", "dark").plain());
+        context.response.cookie(Cookie.create("visit", "1").plain().hostOnly());
+        await manager.flush(context);
+
+        expect(setCookieHeaderFor(context, "theme")).toContain("Domain=example.test");
+        expect(setCookieHeaderFor(context, "visit")).not.toContain("Domain=");
+    });
+
+    test("hostOnly() and domain() replace each other, so the one called last decides", async () =>
+    {
+        const manager = managerWithDefaultDomain();
+        const context = requestContext();
+
+        context.response.cookie(Cookie.create("first", "1").plain().domain("app.example.test").hostOnly());
+        context.response.cookie(Cookie.create("second", "2").plain().hostOnly().domain("app.example.test"));
+        await manager.flush(context);
+
+        expect(setCookieHeaderFor(context, "first")).not.toContain("Domain=");
+        expect(setCookieHeaderFor(context, "second")).toContain("Domain=app.example.test");
+    });
+
+    test("expiring a host-only cookie by name, as expireCookie() does, needs the same scope: hostOnly() expiry carries no Domain", async () =>
+    {
+        const manager = managerWithDefaultDomain();
+        const context = requestContext();
+
+        context.response.cookie(Cookie.create("visit", "").plain().hostOnly().maxAge(0));
+        await manager.flush(context);
+
+        expect(setCookieHeaderFor(context, "visit")).not.toContain("Domain=");
+        expect(setCookieHeaderFor(context, "visit")).toContain("Max-Age=0");
+    });
+});

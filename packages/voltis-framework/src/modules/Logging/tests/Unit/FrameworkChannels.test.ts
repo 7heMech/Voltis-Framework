@@ -22,7 +22,8 @@ describe("FrameworkChannels", () => {
             expect(FRAMEWORK_CHANNELS.has("Database")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Queue")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Events")).toBe(true);
-            expect(FRAMEWORK_CHANNELS.size).toBe(12);
+            expect(FRAMEWORK_CHANNELS.has("Session")).toBe(true);
+            expect(FRAMEWORK_CHANNELS.size).toBe(13);
         });
     });
 

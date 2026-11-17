@@ -51,4 +51,35 @@ export class CookieHeaderParser
 
         return cookies;
     }
+
+    /**
+     * How many pairs in the raw `Cookie` header carry `name`. A browser
+     * sends two when cookies of one name were set for different paths or
+     * domains, which is how another host on the same site plants a value
+     * beside the application's own. `parse()` keeps only the first, so a
+     * caller that must not act on a planted value asks here first.
+     *
+     * Names are compared as written: the parser never decodes a name.
+     */
+    public static countNamed(cookieHeader: string | null, name: string): number
+    {
+        if (cookieHeader === null || cookieHeader.length === 0)
+        {
+            return 0;
+        }
+
+        let pairsWithName = 0;
+
+        for (const pair of cookieHeader.split(";"))
+        {
+            const separatorIndex = pair.indexOf("=");
+
+            if (separatorIndex !== -1 && pair.slice(0, separatorIndex).trim() === name)
+            {
+                pairsWithName += 1;
+            }
+        }
+
+        return pairsWithName;
+    }
 }

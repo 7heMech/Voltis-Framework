@@ -5,6 +5,7 @@ import { Listener } from "@voltis/modules/Application/Listener";
 import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
 import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
 import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import type { ListenerRegistration } from "@voltis/modules/Events/Types/ListenerRegistration";
@@ -379,6 +380,27 @@ describe("ListenerRegistry", () => {
                 expect(refusal.reason).toBe("invalid-publication-target");
             }
 
+            expect(registry.listenersFor(OrderPlaced)).toEqual([]);
+        });
+
+        test("a framework event class as a publication target is refused as invalid-publication-target, even one with a static from(), so no commit can release into a framework event's listeners", () => {
+            const registry = new ListenerRegistry();
+
+            class OrderStoredByTheFramework extends FrameworkEvent
+            {
+                public static from(_event: OrderPlaced): OrderStoredByTheFramework
+                {
+                    return new OrderStoredByTheFramework();
+                }
+            }
+
+            const refusal = FailureCapture.thrown(
+                () => registry.addPublication(OrderPlaced, OrderStoredByTheFramework as never, ORIGIN),
+                ListenerRegistrationError
+            );
+
+            expect(refusal.reason).toBe("invalid-publication-target");
+            expect(refusal.message).toContain("OrderPlaced cannot be published as OrderStoredByTheFramework");
             expect(registry.listenersFor(OrderPlaced)).toEqual([]);
         });
 

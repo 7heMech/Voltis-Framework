@@ -56,3 +56,4 @@ This is the same predicate the framework uses to validate `http.maxBodySize` at 
 - [PromiseSettlement](./promise-settlement.md) — the sibling `voltis/utilities` primitive: bounded waiting on a promise with leak-free timers.
 - [Configuration](../config/index.md) — `config/*.ts` files and the `env()` helper that `ByteSize` values typically sit alongside.
 - [PrototypeSafeJson](./prototype-safe-json.md) — the sibling boundary guard: prototype-safe JSON parsing and sanitising (own `__proto__` / `constructor.prototype` keys rejected or stripped).
+- [PlainDataCodec](./plain-data-codec.md) — the sibling boundary primitive: what counts as plain data on its way into a JSON store and back, the rules job payloads, queued events and session values share.

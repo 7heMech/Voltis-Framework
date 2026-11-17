@@ -207,7 +207,7 @@ Already on queue connection '<name>': <table names>
 - **It is safe to run again.** Every statement is `create … if not exists`, and the statements run as one, so a failure leaves nothing half made.
 - **It refuses a table of the same name that is not the queue's.** A table under one of the connection's names that lacks a column the queue needs is refused with `QueueTableMismatchError`, naming the missing columns and the setting that renames the queue's table, and nothing is changed. `create table if not exists` would otherwise keep the other table silently. A table may hold more columns than the queue needs.
 
-These are the only tables the framework creates itself. Every other table an app uses is created by hand until migrations exist ([Declaring tables](../database/schema/declaring-tables.md)).
+The framework creates one other table itself: the session's, with `bun voltis session:install-table` ([Sessions — Commands and pruning](../session/commands-and-pruning.md#sessioninstall-table)). Every other table an app uses is created by hand until migrations exist ([Declaring tables](../database/schema/declaring-tables.md)).
 
 ### The tables' SQL
 

@@ -13,7 +13,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
-- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`) are reserved and protected from userland config.
+- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`) are reserved and protected from userland config.
 
 ---
 
@@ -156,7 +156,8 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Hashing`     | Argon2id calibration results.                 |
 | `Database`    | Boot health check, slow queries, pool maintenance and shutdown. |
 | `Queue`       | Queue workers starting and stopping, each job's start (debug) and finish, retries and failures, `failed()` hooks and job handlers that fail, scheduled runs, the queue supervisor and its workers, the `sync` driver's warnings, and jobs queued behind a COMMIT that could not be placed. |
-| `Events`      | An event whose check for objects the ORM handed out stopped at its limit (debug only). |
+| `Events`      | An event whose check for objects the ORM handed out stopped at its limit (debug only), a framework event whose delivery failed, and queued listeners a framework event was not delivered to. |
+| `Session`     | A stored session or session value that could not be read back, a session started but never saved, a session lock that could not be released or that a request outlived, and, at debug level, a request sent two session cookies, changes not saved because the session's ID was rotated meanwhile, and a user agent that could not be read. |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 

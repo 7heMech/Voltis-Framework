@@ -55,6 +55,71 @@ describe("CorsConfigurationNormaliser", () => {
             }).toThrow("CORS cannot enable credentials while allowing all origins with '*'.");
         });
 
+        describe("the 'null' origin", () => {
+            // Every opaque origin (a sandboxed iframe, a data: URL, a local
+            // file) sends `Origin: null`, so allowing it with credentials
+            // would let any such page read credentialed responses.
+            const NULL_ORIGIN_REFUSAL = "CORS cannot enable credentials while allowing the 'null' origin";
+
+            test("is refused when credentials are enabled", () => {
+                const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+                expect(() => {
+                    corsConfigurationNormaliser.normalise({
+                        origins: ["null"],
+                        credentials: true,
+                    });
+                }).toThrow(NULL_ORIGIN_REFUSAL);
+            });
+
+            test("is refused with credentials even when listed beside a named origin, and written with surrounding spaces", () => {
+                const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+                expect(() => {
+                    corsConfigurationNormaliser.normalise({
+                        origins: ["https://frontend.voltis.test", " null "],
+                        credentials: true,
+                    });
+                }).toThrow(NULL_ORIGIN_REFUSAL);
+            });
+
+            test("is still allowed without credentials, where no response carries the visitor's cookies", () => {
+                const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+                const normalisedCorsConfig = corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test", "null"],
+                });
+
+                expect([...normalisedCorsConfig.origins.values]).toEqual([
+                    "https://frontend.voltis.test",
+                    "null",
+                ]);
+                expect(normalisedCorsConfig.credentials).toBe(false);
+            });
+
+            test("does not refuse a named origin with credentials, so the refusal is specific to 'null'", () => {
+                const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+                const normalisedCorsConfig = corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test"],
+                    credentials: true,
+                });
+
+                expect(normalisedCorsConfig.credentials).toBe(true);
+            });
+
+            test("is refused as an invalid origin in any other spelling, so no spelling slips past the credentials check", () => {
+                const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+                expect(() => {
+                    corsConfigurationNormaliser.normalise({
+                        origins: ["NULL"],
+                        credentials: true,
+                    });
+                }).toThrow("Invalid CORS origin: NULL");
+            });
+        });
+
         test("rejects origins that include a path", () => {
             const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
 

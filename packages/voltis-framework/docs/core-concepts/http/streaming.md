@@ -154,6 +154,25 @@ The database module's leak net runs at the same moment: a query-builder [`stream
 
 A request whose armed stream never reaches the wire — a `HEAD` request, an error thrown after arming — settles immediately when the handler returns, exactly like a buffered response: the producer never ran, so there is nothing to wait for.
 
+### The session is not part of the stream
+
+The request scope lives as long as the stream; the [session](../../session/index.md) does not. A session is saved, and its cookie sent, as the response is finalised, which is before the producer starts, so every member of `context.session` throws `SessionClosedError` inside the producer. Read what the stream needs from the session in the handler, and close over the values:
+
+```typescript
+// Illustrative — on a route with a session
+router.get('/notifications', (context) => {
+    const userId = context.session.userId;   // read while the session is open
+
+    return context.response.eventStream(async (stream) => {
+        for await (const notification of notificationsFor(userId, stream.signal)) {
+            await stream.send(notification);
+        }
+    });
+});
+```
+
+A streamed response that read the session is still marked private as it is finalised, with `Vary: Cookie` ([Using the session](../../session/using-the-session.md#the-session-closes-as-the-response-is-finalised)).
+
 ## Idle timeouts
 
 Bun closes idle connections after 10 seconds by default. The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
@@ -195,3 +214,4 @@ All streaming errors extend the `HttpStreamingError` base (itself extending `Err
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — idle timeouts, proxy buffering, and running streams behind Nginx.
 - [Graceful shutdown](../../system/shutdown.md#draining-http-requests) — the drain window streams get on shutdown, and what termination at the deadline looks like.
 - [Caching and conditional requests](./caching.md) — `304 Not Modified` conversion, one of the discard paths that skips the producer entirely.
+- [Using the session](../../session/using-the-session.md#the-session-closes-as-the-response-is-finalised) — why a producer reads nothing from the session, and what to read before it starts.

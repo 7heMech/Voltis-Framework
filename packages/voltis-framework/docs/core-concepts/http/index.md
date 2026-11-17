@@ -67,7 +67,7 @@ return await context.respondTo({
 
 ## The request/response pair
 
-The `Context` is the single object the pipeline passes around. It exposes two getters — `context.request` (the read side) and `context.response` (the build side) — both returning the same instance for the entire request. A middleware that decorates `context.response` and a handler that later returns it are operating on one shared object, which is what lets cross-cutting middleware (CORS, response timing, the auto-stamped `Date` header) shape a response the handler produced.
+The `Context` is the single object the pipeline passes around. It pairs `context.request` (the read side) with `context.response` (the build side), both returning the same instance for the entire request. A middleware that decorates `context.response` and a handler that later returns it are operating on one shared object, which is what lets cross-cutting middleware (CORS, response timing, the auto-stamped `Date` header) shape a response the handler produced.
 
 | You want to… | Reach for | Page |
 | --- | --- | --- |

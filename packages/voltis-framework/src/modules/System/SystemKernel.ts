@@ -22,6 +22,7 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { Application } from "@voltis/modules/System/Application";
@@ -147,6 +148,14 @@ export class SystemKernel
         this.registerFrameworkModules(this.serviceContainer);
         kernelLog.info(`Framework module services registered (${this.frameworkModules.length} module(s)).`);
 
+        // Every framework module that dispatches events of its own took
+        // its dispatcher while it registered. Closed here, before any
+        // application code loads, so nothing else can dispatch one.
+        if (this.serviceContainer.has(EventDispatcher))
+        {
+            (await this.serviceContainer.resolve(EventDispatcher)).closeFrameworkEvents();
+        }
+
         kernelLog.debug("Discovering userland modules...");
         const moduleRegistrar = await this.loadUserlandModules(installedCompiledArtefacts);
         this.moduleRegistrar = moduleRegistrar;
@@ -260,6 +269,16 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(BracketKeyExpander)
             : new BracketKeyExpander();
 
+        // The session system, registered by SessionFrameworkModule and
+        // threaded into the server like the cookie manager: the kernel
+        // finalises each request's session through it, and each request's
+        // Context reads `context.session` through it. A kernel without the
+        // Session module has none, and serves requests without sessions.
+        const sessionLifecycleConstructor = SessionLifecycle as unknown as ServiceConstructor<SessionLifecycle>;
+        const sessionBinding = this.serviceContainer.has(sessionLifecycleConstructor)
+            ? await this.serviceContainer.resolve(sessionLifecycleConstructor)
+            : undefined;
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
@@ -276,6 +295,7 @@ export class SystemKernel
             globalMaxBodySize: globalMaxBodySize,
             inputExpander: inputExpander,
             streamingConfig: streamingConfig,
+            sessionBinding: sessionBinding,
             ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });
         this.serverManager.boot();

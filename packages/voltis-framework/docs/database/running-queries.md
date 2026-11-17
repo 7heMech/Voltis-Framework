@@ -104,7 +104,7 @@ const created = await DB.insert('insert into users (email) values (:email)', { e
 const renamed = await DB.update('update users set name = :name where id = :id', { name, id });
 // → however many rows matched
 
-const removed = await DB.delete('delete from sessions where expires_at < now()');
+const removed = await DB.delete('delete from invitations where expires_at < now()');
 // → 0 is a genuine "nothing to delete"
 ```
 

@@ -37,6 +37,13 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["queue:failed", FrameworkCommandTier.Application],
     ["queue:retry", FrameworkCommandTier.Application],
     ["queue:stats", FrameworkCommandTier.Application],
+    // The session's commands read config/session.ts and
+    // config/database.ts, and the revocations dispatch their events
+    // through the booted Events module, so each needs the booted
+    // application.
+    ["session:install-table", FrameworkCommandTier.Application],
+    ["session:prune", FrameworkCommandTier.Application],
+    ["session:revoke", FrameworkCommandTier.Application],
     // The supervisor's commands are Bootless as the server:* ones are:
     // stop/status/restart must work even when the app's current code
     // would not boot, and the supervisor needs no config or env, since
@@ -86,7 +93,7 @@ describe("FrameworkCommandRegistry", () => {
             expect(actualNames).toEqual(expectedNames);
         });
 
-        test("every command sits on its declared tier — only serve and the queue's job commands require the booted application", () => {
+        test("every command sits on its declared tier — only serve, the queue's job commands and the session's commands require the booted application", () => {
             const registry = FrameworkCommandRegistry.standard();
 
             for (const [commandName, expectedTier] of expectedTiersByCommandName)

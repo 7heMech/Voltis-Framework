@@ -21,7 +21,8 @@
  * - `not-a-domain-event`: a publication whose source is not a domain
  *   event — only a domain event is published as an application event.
  * - `invalid-publication-target`: a publication whose target is a
- *   domain event, or has no static `from()` to build it with.
+ *   domain event or a framework event, or has no static `from()` to
+ *   build it with.
  * - `duplicate-publication`: the same domain event published as the
  *   same application event twice, inline or through a publisher.
  * - `async-events-hook`: an `events()` hook that returned a promise.
@@ -33,6 +34,10 @@
  *   event. A domain event stays inside its module, and its aggregate's id
  *   would not survive the queue; the module publishes it as an
  *   application event, and that is what a listener queues on.
+ * - `queued-framework-event`: a queued listener registered for a
+ *   framework event, which is never queued: a worker could not find the
+ *   event's class again. A listener that needs slow work runs
+ *   in-process and queues a job.
  * - `no-queued-delivery`: a queued listener in an application booted
  *   without the Queue module, where nothing would queue its delivery.
  * - `unqueueable-listener`: a queued listener the queue refused: a class
@@ -55,5 +60,6 @@ export type ListenerRegistrationReason =
     | "async-events-hook"
     | "no-event-dispatcher"
     | "queued-domain-event"
+    | "queued-framework-event"
     | "no-queued-delivery"
     | "unqueueable-listener";

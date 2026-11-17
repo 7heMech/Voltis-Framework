@@ -79,6 +79,8 @@ A wiring mistake fails the boot, before the server accepts a request, rather tha
 
 **Each registration, as it is made.** A class that is not what its position claims is refused with [`ListenerRegistrationError`](./errors.md#listenerregistrationerror), naming the module and the reason: a plain class passed as a listener, a publication whose target has no `from()`, a subscriber that subscribes to nothing, and so on. A [queued listener](./events-and-listeners.md#queued-listeners) is checked by the queue too: its class must be one a worker can find again, and its queue options must be in their domains.
 
+**A framework event can be listened to, and nothing else.** A [framework event](./dispatching.md#framework-events), such as one of the session's, is refused as a publication's target (`invalid-publication-target`), so no commit can release into one, and a queued listener registered for one fails the boot (`queued-framework-event`). An in-process listener hears it like any event.
+
 **Each listener and subscriber class, below it.** The container resolves these classes at runtime, though no binding names them, so the boot's [dependency graph validation](../core-concepts/service-container.md#boot-time-dependency-graph-validation) walks them as it walks a class binding:
 
 - **A dependency the container cannot resolve fails the boot,** naming the class and the parameter.

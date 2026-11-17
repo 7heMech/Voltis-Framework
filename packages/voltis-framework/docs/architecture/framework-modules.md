@@ -155,7 +155,7 @@ export class WidgetFrameworkModule extends FrameworkModule
 
 > This is framework-level wiring. An app never registers a framework job, and needs nothing from this section to run one: what an app sees of them, the prune job on the reserved `voltis` queue, marked as the framework's in the queue's tables and commands, with its settings in `config/queue.ts`, is on [Inspecting the queue](../queue/inspecting-the-queue.md#finished-jobs). Read on to see how the framework wires one in.
 
-A framework module can ship background work of its own, which an app runs with no wiring of its own. The Queue module's `PruneFinishedJobsJob`, which removes rows from the finished jobs table once they pass their retention, is the one the framework ships.
+A framework module can ship background work of its own, which an app runs with no wiring of its own. The framework ships two: the Queue module's `PruneFinishedJobsJob`, which removes rows from the finished jobs table once they pass their retention, and the Session module's `PruneExpiredSessionsJob`, which deletes expired sessions.
 
 - **The class** extends the `Job` base (`@voltis/modules/Application/Job`), declares a `displayName`, and takes its dependencies through its constructor. Its `handle()` takes no parameters: the container injects a method's parameters from scanned metadata, and the framework's classes are not scanned.
 - **Registration is two calls**, each naming the class with a string literal: a transient framework factory on the container, then the class on the `FrameworkJobRegistry`, which finds a framework job again by that name. The registry refuses a class with no transient framework factory, a name or a class registered twice, and a class that is not a job. The Queue module's own registration:
@@ -170,10 +170,21 @@ A framework module can ship background work of its own, which an app runs with n
   frameworkJobs.register(container, PruneFinishedJobsJob, "PruneFinishedJobsJob");
   ```
 
-  Another module resolves the registry from the container (typeName `"FrameworkJobRegistry"`), which the Queue module registers in its `register()`: so a module after Queue in `FrameworkModules.ts` may register its jobs in `register()`, and one before it does so in `boot()`.
+  Another module resolves the registry from the container (typeName `"FrameworkJobRegistry"`), which the Queue module registers in its `register()`: so a module after Queue in `FrameworkModules.ts` may register its jobs in `register()`, and one before it does so in `boot()`, as the Session module does.
 - **It is queued and scheduled through `FrameworkJobQueue`** (typeName `"FrameworkJobQueue"`), never through `QueueManager.push()`. Nothing an application reaches the queue through can queue a framework job: not the `Queue` facade, the `queue()` helper, the bases' `queue()` or an injected `QueueManager`. `push(Job, payload?, options?)` queues it, always on the reserved `voltis` queue, which every worker serves, under the key `voltis#<Name>`. `schedule(declaredBy)` hands back the builder a module's `schedule()` hook gets, for entries declared before the kernel closes schedule registration, in `register()` or `boot()`. Name the time zone on such an entry rather than depend on the app's.
 - **Its settings live in `config/queue.ts`**, or in the owning module's config file: the framework declares its jobs in its own code, never in an app's kernel files or hooks.
 - **Otherwise it is a job like any other.** It goes through the job channel's exception chain, the app's `JobKernel` mappings included, with `failed()` and `onLeaseLost`, and it appears in the queue's tables and commands marked as the framework's ([Inspecting the queue](../queue/inspecting-the-queue.md)).
+
+## A framework module's own events
+
+> This is framework-level wiring. An app listens to a framework event like any other, and needs nothing from this section to do so: see [Dispatching — Framework events](../events/dispatching.md#framework-events).
+
+A framework module can announce what it does with events of its own, such as the session's `SessionUserAttachedEvent`. Each extends `FrameworkEvent` from the Events module, and application code can listen to one but never dispatch one.
+
+- **The dispatcher comes from a seam that closes.** A framework module takes a `FrameworkEventDispatcher` from the event dispatcher's `connectFrameworkEvents()` in its `register()`. The system kernel closes the seam once the last framework module has registered, before any userland module loads, so a later call is refused and application code can never obtain one. It is not registered on the container.
+- **A module that needs it registers after Events** in `FrameworkModules.ts`, since the seam belongs to the Events module's dispatcher. A kernel built without the Events module hands the module `FrameworkEventDispatcher.withoutDispatcher()`, which delivers to nobody.
+- **Its `dispatch()` never throws.** A framework event reports work that already stands, so a listener's failure, and a dispatch the dispatcher refuses, are logged on the `Events` channel, never thrown to the code that did the work.
+- **A framework event is never queued.** A queued listener registered for one fails the boot, since a worker finds a queued event's class only among the application's scanned classes.
 
 ## How it differs from a userland `Module`
 

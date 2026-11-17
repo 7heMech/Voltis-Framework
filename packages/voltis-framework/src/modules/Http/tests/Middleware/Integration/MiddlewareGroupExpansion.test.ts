@@ -20,20 +20,20 @@ import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Con
 // the request context trail so tests can assert execution order.
 // ---------------------------------------------------------------------------
 
-class SessionMiddleware extends Middleware
+class ThemeMiddleware extends Middleware
 {
     public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        appendTrail(context, "session");
+        appendTrail(context, "theme");
         return next();
     }
 }
 
-class CsrfMiddleware extends Middleware
+class LocaleMiddleware extends Middleware
 {
     public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        appendTrail(context, "csrf");
+        appendTrail(context, "locale");
         return next();
     }
 }
@@ -98,7 +98,7 @@ function buildStandardRegistries()
     const groupRegistry = new MiddlewareGroupRegistry();
     const aliasRegistry = new MiddlewareAliasRegistry();
 
-    groupRegistry.register(HttpGroup.Web,  [SessionMiddleware, CsrfMiddleware],    "shared/SharedModule.ts");
+    groupRegistry.register(HttpGroup.Web,  [ThemeMiddleware, LocaleMiddleware],    "shared/SharedModule.ts");
     groupRegistry.register(HttpGroup.Api,  [ThrottleMiddleware],                   "shared/SharedModule.ts");
     groupRegistry.register(HttpGroup.Auth, [AuthMiddleware],                       "shared/SharedModule.ts");
 
@@ -112,7 +112,7 @@ describe("Middleware group expansion (Router.compile)", () => {
     describe("basic group key expansion", () => {
         test("expands a group key in route before-middleware into its registered middleware classes", async () => {
             // Route: GET /page  →  middleware: [HttpGroup.Web]
-            // HttpGroup.Web is registered as [SessionMiddleware, CsrfMiddleware].
+            // HttpGroup.Web is registered as [ThemeMiddleware, LocaleMiddleware].
             // After compile the route stack must run both in registration order.
             const router = new Router();
             const { groupRegistry, aliasRegistry } = buildStandardRegistries();
@@ -128,7 +128,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/page");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "csrf", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "locale", "handler"]);
         });
 
         test("expands an alias key in route before-middleware into its single registered class", async () => {
@@ -183,26 +183,26 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).middleware(HttpGroup.Web, Alias.throttle);
 
-            // HttpGroup.Web → [session, csrf]; Alias.throttle → throttle
+            // HttpGroup.Web → [theme, locale]; Alias.throttle → throttle
             router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/mixed");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "csrf", "throttle", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "locale", "throttle", "handler"]);
         });
     });
 
     describe("group composition (a group whose definition contains another group key)", () => {
         test("CalendarAdmin composed with HttpGroup.Web expands to Web stack followed by admin", async () => {
             // CalendarAdmin = [HttpGroup.Web, AdminMiddleware]
-            // HttpGroup.Web  = [SessionMiddleware, CsrfMiddleware]
-            // Expected flat expansion: session → csrf → admin
+            // HttpGroup.Web  = [ThemeMiddleware, LocaleMiddleware]
+            // Expected flat expansion: theme → locale → admin
             const router = new Router();
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(HttpGroup.Web,          [SessionMiddleware, CsrfMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web,          [ThemeMiddleware, LocaleMiddleware], "shared/SharedModule.ts");
             groupRegistry.register(CalendarGroup.CalendarAdmin, [HttpGroup.Web, AdminMiddleware],    "modules/Calendar/CalendarModule.ts");
 
             router.get("/admin/dashboard", (context) =>
@@ -216,15 +216,15 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/admin/dashboard");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "csrf", "admin", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "locale", "admin", "handler"]);
         });
 
         test("CalendarPremium expands a definition mixing a nested group, an alias, and a concrete class", async () => {
             // CalendarPremium = [CalendarGroup.CalendarAdmin, Alias.throttle, PremiumMiddleware]
             // CalendarAdmin   = [HttpGroup.Web, AdminMiddleware]
-            // HttpGroup.Web   = [SessionMiddleware, CsrfMiddleware]
+            // HttpGroup.Web   = [ThemeMiddleware, LocaleMiddleware]
             // Alias.throttle  → ThrottleMiddleware
-            // Expected flat expansion: session → csrf → admin → throttle → premium
+            // Expected flat expansion: theme → locale → admin → throttle → premium
             //
             // The definition deliberately contains every reference kind the
             // registry accepts (`MiddlewareRouteReference`): a nested group key,
@@ -234,7 +234,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(HttpGroup.Web,               [SessionMiddleware, CsrfMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web,               [ThemeMiddleware, LocaleMiddleware], "shared/SharedModule.ts");
             groupRegistry.register(CalendarGroup.CalendarAdmin, [HttpGroup.Web, AdminMiddleware],    "modules/Calendar/CalendarModule.ts");
             groupRegistry.register(
                 CalendarGroup.CalendarPremium,
@@ -254,14 +254,14 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/premium/calendar");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "csrf", "admin", "throttle", "premium", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "locale", "admin", "throttle", "premium", "handler"]);
         });
 
         test("three-level deep composition expands the full chain in order", async () => {
             // GroupC = [GroupB, AuditMiddleware]
             // GroupB = [GroupA, AdminMiddleware]
-            // GroupA = [SessionMiddleware]
-            // Expected: session → admin → audit
+            // GroupA = [ThemeMiddleware]
+            // Expected: theme → admin → audit
             const GroupA = defineMiddlewareGroups("GroupA");
             const GroupB = defineMiddlewareGroups("GroupB");
             const GroupC = defineMiddlewareGroups("GroupC");
@@ -270,7 +270,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(GroupA.GroupA, [SessionMiddleware], "modules/App/AppModule.ts");
+            groupRegistry.register(GroupA.GroupA, [ThemeMiddleware], "modules/App/AppModule.ts");
             groupRegistry.register(GroupB.GroupB, [GroupA.GroupA, AdminMiddleware], "modules/App/AppModule.ts");
             groupRegistry.register(GroupC.GroupC, [GroupB.GroupB, AuditMiddleware], "modules/App/AppModule.ts");
 
@@ -285,20 +285,20 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/deep");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "admin", "audit", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "admin", "audit", "handler"]);
         });
 
         test("the same base group shared by two composed groups only runs once per route stack entry", async () => {
             // RouteA uses [GroupAlpha] where GroupAlpha = [HttpGroup.Web, AdminMiddleware]
             // RouteA also directly adds HttpGroup.Web again
-            // Expected: session → csrf (from Web via GroupAlpha) → admin → session → csrf (from direct Web) → handler
+            // Expected: theme → locale (from Web via GroupAlpha) → admin → theme → locale (from direct Web) → handler
             const GroupAlpha = defineMiddlewareGroups("GroupAlpha");
 
             const router = new Router();
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(HttpGroup.Web, [SessionMiddleware, CsrfMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web, [ThemeMiddleware, LocaleMiddleware], "shared/SharedModule.ts");
             groupRegistry.register(GroupAlpha.GroupAlpha, [HttpGroup.Web, AdminMiddleware], "modules/App/AppModule.ts");
 
             // Two separate expansions: once via GroupAlpha and once directly.
@@ -314,7 +314,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/alpha");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "csrf", "admin", "session", "csrf", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "locale", "admin", "theme", "locale", "handler"]);
         });
     });
 
@@ -401,7 +401,7 @@ describe("Middleware group expansion (Router.compile)", () => {
 
     describe("withoutMiddleware with group and alias keys", () => {
         test("withoutMiddleware(groupKey) excludes all middleware members of that group at compile", async () => {
-            // Route registers HttpGroup.Web (session, csrf) then excludes the whole group.
+            // Route registers HttpGroup.Web (theme, locale) then excludes the whole group.
             // No web middleware should run.
             const router = new Router();
             const { groupRegistry, aliasRegistry } = buildStandardRegistries();
@@ -468,7 +468,7 @@ describe("Middleware group expansion (Router.compile)", () => {
 
             const dashboardContext = createRequestContext("/admin/dashboard");
             await router.dispatch(dashboardContext);
-            expect(readTrail(dashboardContext)).toEqual(["session", "csrf", "handler"]);
+            expect(readTrail(dashboardContext)).toEqual(["theme", "locale", "handler"]);
 
             const publicContext = createRequestContext("/admin/public");
             await router.dispatch(publicContext);
@@ -492,30 +492,30 @@ describe("Middleware group expansion (Router.compile)", () => {
 
     describe("after-middleware with group keys", () => {
         test("group key used in afterMiddleware expands correctly and the after stack is still reversed", async () => {
-            // afterMiddleware(HttpGroup.Web) where Web = [SessionMiddleware, CsrfMiddleware].
+            // afterMiddleware(HttpGroup.Web) where Web = [ThemeMiddleware, LocaleMiddleware].
             // MiddlewareStackBuilder reverses the after array when building the route stack, so the
-            // middleware pipeline runs: CsrfMiddleware (index 1, reversed to 0) → SessionMiddleware
+            // middleware pipeline runs: LocaleMiddleware (index 1, reversed to 0) → ThemeMiddleware
             // (index 0, reversed to 1) → handler. Both middleware append their label before calling
-            // next (same pattern as before-middleware), so execution order is: csrf → session → handler.
+            // next (same pattern as before-middleware), so execution order is: locale → theme → handler.
             //
             // Using a closure array here instead of appendTrail(context, ...) to isolate this test
             // from any potential context-trail interaction with other middleware in this test file.
             const executionOrder: string[] = [];
 
-            class SessionAfterMiddleware extends Middleware
+            class ThemeAfterMiddleware extends Middleware
             {
                 public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
-                    executionOrder.push("session");
+                    executionOrder.push("theme");
                     return next();
                 }
             }
 
-            class CsrfAfterMiddleware extends Middleware
+            class LocaleAfterMiddleware extends Middleware
             {
                 public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
-                    executionOrder.push("csrf");
+                    executionOrder.push("locale");
                     return next();
                 }
             }
@@ -525,7 +525,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(AfterGroup.Web, [SessionAfterMiddleware, CsrfAfterMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(AfterGroup.Web, [ThemeAfterMiddleware, LocaleAfterMiddleware], "shared/SharedModule.ts");
 
             router.get("/after-group", (context) =>
             {
@@ -538,15 +538,15 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/after-group");
             await router.dispatch(context);
 
-            // Stack after reversal: [CsrfAfterMiddleware, SessionAfterMiddleware].
-            // Both append before calling next, so execution is: csrf → session → handler.
-            expect(executionOrder).toEqual(["csrf", "session", "handler"]);
+            // Stack after reversal: [LocaleAfterMiddleware, ThemeAfterMiddleware].
+            // Both append before calling next, so execution is: locale → theme → handler.
+            expect(executionOrder).toEqual(["locale", "theme", "handler"]);
         });
     });
 
     describe("RouteGroupOptions.middleware ordering", () => {
-        test("option middleware is applied before middleware added inside the callback", async () => {            // router.group({ middleware: [SessionMiddleware] }, group => group.middleware(AdminMiddleware))
-            // Expected order: session → admin (options before callback)
+        test("option middleware is applied before middleware added inside the callback", async () => {            // router.group({ middleware: [ThemeMiddleware] }, group => group.middleware(AdminMiddleware))
+            // Expected order: theme → admin (options before callback)
             const router = new Router();
             const { groupRegistry, aliasRegistry } = buildStandardRegistries();
 
@@ -594,7 +594,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/outer/inner/page");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "csrf", "admin", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "locale", "admin", "handler"]);
         });
     });
 
@@ -608,7 +608,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const aliasRegistry = new MiddlewareAliasRegistry();
 
             // Simulate SharedModule.middleware() registering HttpGroup.Web
-            groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web, [ThemeMiddleware], "shared/SharedModule.ts");
 
             // Simulate CalendarModule.middleware() registering an alias
             aliasRegistry.register(Alias.auth, AuthMiddleware, "modules/Calendar/CalendarModule.ts");
@@ -626,16 +626,16 @@ describe("Middleware group expansion (Router.compile)", () => {
             const context = createRequestContext("/calendar");
             await router.dispatch(context);
 
-            expect(readTrail(context)).toEqual(["session", "auth", "handler"]);
+            expect(readTrail(context)).toEqual(["theme", "auth", "handler"]);
         });
 
         test("duplicate group key registration across two modules produces a source-aware error", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
 
-            groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web, [ThemeMiddleware], "shared/SharedModule.ts");
 
             expect(() => {
-                groupRegistry.register(HttpGroup.Web, [CsrfMiddleware], "modules/Calendar/CalendarModule.ts");
+                groupRegistry.register(HttpGroup.Web, [LocaleMiddleware], "modules/Calendar/CalendarModule.ts");
             }).toThrow("shared/SharedModule.ts");
         });
 

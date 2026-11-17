@@ -391,6 +391,38 @@ Beyond surface 81, `apps/example-app/scripts/e2e-build-smoke-test.ts` asserts `c
 
 Through the query builder, a JS string bound to a `jsonb` column is stored as a JSON string, never parsed as JSON text, and a JS `null` binds as SQL NULL, not JSON `null`. Objects and top-level arrays round-trip. The server refuses NUL in a value or a key with 22P05, which aborts an enclosing transaction; the value judge checks only well-formedness, so it does not refuse NUL first. An own `__proto__` key or a `constructor.prototype` shape is silently stripped on read, keys are reordered, and `-0` loses its sign. `Instant.toJSON()` reads `datetime.iso.precision` from config, so it throws before config exists, and its output changes with that setting. Check: a feature storing arbitrary data in `jsonb` binds values rather than text, refuses what the column would refuse or alter, and encodes temporal values with an explicit precision. Why it bites: double-encoded text reads back as a string with no error, and a path that never reaches Postgres, such as a sync queue driver, stays green while production fails.
 
+## 95. Framework-defined event classes cannot be queued
+
+A queued listener's delivery names its event class by the container's class key, which only scanned application classes have: `QueueManager` encodes the event through `requirePlaced()`, and the worker's `JobKernel` loads it by that key. Registration checks the listener class alone, so a queued listener on an event class the framework owns passes boot, and then every dispatch of that event throws before any listener runs, the synchronous ones included. Check: a plan that adds framework-owned events either refuses a queued listener for them at registration, or adds a registry of framework event classes that the encoder and the worker both read, as `FrameworkJobRegistry` does for jobs. Why it bites: nothing fails at boot, and a dispatcher that only logs failures hides that every listener of the event has stopped running.
+
+## 96. A framework schedule entry goes on the default queue connection unless one is named
+
+A `FrameworkJobQueue.schedule()` entry with no `connection` lands on `queue.default`, which is `sync` in the shipped config: there the entry never runs, every boot logs it, and `queue:stats` warns about it. The Queue live tier pins the exact framework entries per connection and the `queue:stats` output (`FrameworkJobs.test.ts`, `HistoryCommands.test.ts`). Check: a new framework job names its connection rule, says what happens on a `sync` connection, always registers the job class even when its schedule is skipped (a run queued earlier must still find its class), and lists those live files in its keep-green set. Why it bites: the job never runs for a default app with no error anywhere, or a new entry moves pins in another module's live tier, which CI does not run.
+
+## 97. A builder's decode guards run before a module's row reader
+
+`bigint().asNumber()` and the temporal column decodes throw inside the builder (`RowDecoder`) when a stored value is outside what they can carry, before the module's own reader sees the row. Check: a module that treats its rows as untrusted declares such columns raw (a plain `bigint()` reads back as a string; a time can be read as text or as epoch milliseconds) and judges them in its reader, as the queue does for `wait_ms`. Why it bites: one bad row makes every statement that reads it throw, where the module meant to refuse the row and carry on.
+
+## 98. Transaction placement has no after-commit hook for a write that joins
+
+`DatabaseManager.transactionPlacementFor()` answers `none`, `joinable`, `after-commit`, `settled` or `manual-handle-open`. For `joinable` the write simply joins the transaction, and there is no public seam to run something once that transaction commits. An ambient transaction on the same connection name also outranks the `.write` pin, so nothing on `DatabaseConnection` escapes it. Check: a module that announces its writes (an event, a cookie, a log line) either refuses to write inside a transaction, or states that its announcement can precede a rollback. Why it bites: the event is delivered, and then the transaction rolls the write back.
+
+## 99. The cookie jar's defaults, and its plaintext downgrade
+
+`CookieManager` fills any attribute a cookie leaves unset from `http.cookies.defaults`, `domain`, `sameSite` and `secure` among them, and resolves `secure: "auto"` from the environment name, never from the request's scheme. An explicit `.encrypted()` is written plain, with only a warning, when the name is in `http.cookies.except`, `encrypt` is false, or no crypto is configured. Attribute and prefix rules are judged at flush, so a bad combination is a 500 on the first response that sets the cookie. Check: a framework cookie that carries a credential sets every attribute itself, validates its name and attributes at boot against the manager's rules, and refuses a configuration that would write it plain. Why it bites: a jar-wide `domain` sends a session cookie to every subdomain, and the mistake shows only in production.
+
+## 100. Shipped config files import heavy entry points as types only
+
+A `config/*.ts` file is loaded before the modules it configures, and the shipped-config parity tests pin that it imports a module's entry point as a type only (`ShippedQueueConfigParity`). Check: a new config file writes its choices as string literals, or takes a value import only from a light entry point whose loading is already pinned (`Duration` from `voltis/datetime`). Why it bites: a value import of `voltis/http` or `voltis/queue` in a config file loads much of the framework while config is still loading.
+
+## 101. `finaliseResponse()` can run more than once, and a flush failure empties the cookie jar
+
+The success path's `finaliseResponse()` call sits inside the kernel's `try`, so a throw after one of its steps reaches the `catch`, which resets the response and finalises again. A cookie-flush failure resets the response inside the flush step, which empties the jar, then renders the server error without running the earlier steps again, without re-applying the CORS headers and without recording a failure on the scope's outcome recorder. Three responses never reach `finaliseResponse()` at all: the draining 503 and the last-resort 500 that `HttpServer` builds, and Bun's own 413. Check: a step added to finalise is safe to run twice, records its outcome before anything after it can throw, and says what a flush failure does to what it queued. Why it bites: a write stands in the database while the cookie that should carry it was dropped with the jar.
+
+## 102. Cache headers: no reader, no default, and the CDN-only headers
+
+`CacheControl` builds a header value and cannot read one back, so nothing can judge a `Cache-Control` a handler set. No response carries `Cache-Control` unless a handler sets it, apart from `eventStream()`. Nothing in the tree reads or removes the headers a CDN follows in place of `Cache-Control`: `CDN-Cache-Control` and its vendor forms (any `<Name>-Cache-Control`), `Surrogate-Control`, `Edge-Control` and `X-Accel-Expires`, and a qualified `private="field"` still lets a shared cache store the rest of the response. Check: a feature that must keep a response out of shared caches handles every one of these, and is the last writer of the cache headers in `finaliseResponse()`. Why it bites: `private` on `Cache-Control` alone does nothing at a CDN that was also sent `Surrogate-Control`. (The session module's cache header guard changes the first two facts; update this entry when it lands.)
+
 ---
 
 ## How to extend this map

@@ -60,6 +60,19 @@ export abstract class EventProtocol
         return EventProtocol.isEventClass(eventClass) && Reflect.get(eventClass, "releasedByCommit") === true;
     }
 
+    /**
+     * Whether `eventClass` is one of the framework's own events, which
+     * application code may listen to and never dispatch.
+     * `DispatchableEvent` declares the protected static
+     * `dispatchedByFramework` as `false`, and the framework's branch
+     * overrides it, so its every class inherits `true`. Read here by name,
+     * as `releasedByCommit` is.
+     */
+    public static isDispatchedByFramework(eventClass: unknown): boolean
+    {
+        return EventProtocol.isEventClass(eventClass) && Reflect.get(eventClass, "dispatchedByFramework") === true;
+    }
+
     /** Whether `value` is a listener class: one carrying the listener brand. */
     public static isListenerClass(value: unknown): boolean
     {

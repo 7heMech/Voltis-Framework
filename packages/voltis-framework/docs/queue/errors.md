@@ -229,6 +229,7 @@ For an event, the message begins `An event queued for a listener cannot carry`, 
 | `cycle` | `it refers back to itself.` |
 | `too-deep` | `it is nested too deeply to store.` More than 512 levels |
 | `sparse-array` | `it is an array with holes, which JSON would turn into nulls.` |
+| `array-property` | `it is an array with properties of its own beside its elements, which JSON would drop.` |
 | `symbol-key` | `it has a symbol key, which JSON would drop.` |
 | `accessor` | `it is a getter or a setter. Send the value itself.` |
 | `lone-surrogate` | `it holds a lone surrogate, half of a UTF-16 pair, which has no UTF-8 form.` |

@@ -58,6 +58,7 @@ modules/Orders/
     Commands/                           ← console commands
     Middleware/
     Facades/
+    Session/                            ← the values the module keeps in the session
     Exceptions/                         ← module-scoped exception handlers
 ```
 
@@ -116,7 +117,7 @@ The technology the use cases rely on, and the wiring that connects it to them:
 
 ### `Interface/` — the ways in
 
-How the outside world reaches the module: controllers, routes, form requests, resources, console commands, middleware, facades and exception handlers. The console is an interface like HTTP, so commands live here too. An interface class validates its input, calls a handler or a repository, and shapes the response; the rules it relies on live further in.
+How the outside world reaches the module: controllers, routes, form requests, resources, console commands, middleware, facades and exception handlers, and the module's [session schemas](../session/schemas.md), in `Session/`: the session is a request's, so only this layer reads it. The console is an interface like HTTP, so commands live here too. An interface class validates its input, calls a handler or a repository, and shapes the response; the rules it relies on live further in.
 
 ---
 
@@ -132,10 +133,10 @@ Interface  ──→  Infrastructure   (tier 1 only: a table repository, or a Sc
 
 | Layer | Builds on | Never imports |
 |---|---|---|
-| `Domain/` | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, the Application and Infrastructure layers |
-| `Application/` | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/events` (`EventDispatcher`, when injected, and the registrars' types) | the Infrastructure layer: it depends on its own contracts, which Infrastructure implements |
+| `Domain/` | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, `voltis/session`, the Application and Infrastructure layers |
+| `Application/` | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/events` (`EventDispatcher`, when injected, and the registrars' types), `voltis/session` (`SessionManager`, when injected, and the session's events, to listen to) | the Infrastructure layer: it depends on its own contracts, which Infrastructure implements |
 | `Infrastructure/` | `voltis/database` | `voltis/http`, the Interface layer |
-| `Interface/` | `voltis/http`, `voltis/console`, `voltis/validation`, `voltis/events` (the `Events` facade, `events()`) | the Infrastructure layer, apart from the tier-1 path |
+| `Interface/` | `voltis/http`, `voltis/console`, `voltis/validation`, `voltis/events` (the `Events` facade, `events()`), `voltis/session` (`SessionSchema`, `SessionMiddleware`, `SessionLockMiddleware`) | the Infrastructure layer, apart from the tier-1 path |
 
 **The tier-1 path.** On tier 1 a controller works on a table directly, so the Interface layer may reach into Infrastructure only for a table repository, which a controller or command injects, and for a table's `Schema/` declaration, which a route, controller or command imports to use the query builder, and a resource imports to type its input by the table's row. Everything else in Infrastructure stays out of reach.
 
@@ -377,7 +378,7 @@ A domain service is named by its role (`CalendarAvailabilityCalculator`, `Calend
 
 The word names two unrelated things, and the structure keeps them apart:
 
-- **The `Interface/` layer** is the edge of the module: its controllers, routes, requests, resources, commands and middleware.
+- **The `Interface/` layer** is the edge of the module: its controllers, routes, requests, resources, commands, middleware and session schemas.
 - **A TypeScript `interface`** used as a contract — `OrderRepositoryInterface` — lives in `Application/Contracts/`, not in `Interface/`. Its `Interface` suffix says what it is, not where it lives.
 
 ---
@@ -435,3 +436,4 @@ Generators for the other files — actions and queries with their handlers, cont
 - [ORM](../database/orm/index.md) — the two tiers, table repositories and aggregate repositories, and the unit of work behind them.
 - [Service providers](../core-concepts/service-providers.md) — the class a module's contracts are bound in.
 - [Generators](../console/generators.md) — every `create:*` command, with its options, output and refusals.
+- [Sessions](../session/index.md) — the session a module's `Interface/` layer reads, and the schemas in its `Interface/Session/`.

@@ -34,6 +34,15 @@ export abstract class DispatchableEvent
      */
     protected static readonly releasedByCommit: boolean = false;
 
+    /**
+     * Whether events of this class are the framework's own, which only
+     * the framework module that owns them dispatches. The framework's
+     * branch overrides it; the Events module reads it, by name, through
+     * `EventProtocol`, and refuses such an event on every path
+     * application code has to an event's listeners.
+     */
+    protected static readonly dispatchedByFramework: boolean = false;
+
     public readonly eventId: string;
 
     /**

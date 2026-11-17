@@ -39,10 +39,10 @@ const token2 = await Lockbox.encrypt(Buffer.from([0x01, 0x02, 0x03]));
 Convenience wrapper — `JSON.stringify` the value, then encrypt. Generic on the value type for IDE help at the encrypt site (the type is purely informational; no schema validation happens):
 
 ```typescript
-type Session = { userId: number; role: 'admin' | 'user'; expiresAt: string };
+type Quote = { orderId: number; totalPence: number; expiresAt: string };
 
-const session: Session = { userId: 42, role: 'admin', expiresAt: '2025-12-31T23:59:59Z' };
-const token = await Lockbox.encryptJson<Session>(session);
+const quote: Quote = { orderId: 42, totalPence: 1999, expiresAt: '2025-12-31T23:59:59Z' };
+const token = await Lockbox.encryptJson<Quote>(quote);
 ```
 
 ### `Lockbox.encryptBuffer(value, options?)`
@@ -75,8 +75,8 @@ Throws on every failure path — see [Errors](./errors.md) for the full taxonomy
 Decrypts and `JSON.parse`s. The generic narrows the return type for the caller — there is **no runtime validation** that the parsed value matches `T`. If you need schema validation, parse separately and run the result through `voltis/validation`.
 
 ```typescript
-const session = await Lockbox.decryptJson<Session>(token);
-// session.userId / session.role / session.expiresAt available — typed but not validated
+const quote = await Lockbox.decryptJson<Quote>(token);
+// quote.orderId / quote.totalPence / quote.expiresAt available — typed but not validated
 ```
 
 A malformed inner JSON throws a plain `SyntaxError` from `JSON.parse` — **not** an `EncryptionError`. Wrap if you want it to fold into the encryption-error family.
@@ -163,8 +163,8 @@ Returns a `BoundLockbox` — chain `.forPurpose(...)` or call `.encrypt(...)` di
 Pin a purpose for derived-key isolation. Every purpose gets its own HKDF-derived key — leaking one purpose's payload tells an attacker nothing about another purpose's payloads.
 
 ```typescript
-const verificationToken = await Lockbox.forPurpose('email-verification').encrypt(userId);
-const recovered        = await Lockbox.forPurpose('email-verification').decrypt(verificationToken);
+const invoiceToken       = await Lockbox.forPurpose('invoice-link').encrypt(invoiceId);
+const recoveredInvoiceId = await Lockbox.forPurpose('invoice-link').decrypt(invoiceToken);
 ```
 
 On decrypt, the bound purpose is enforced symmetrically against the payload's `purpose` field — mismatch throws `TamperedPayloadError` before cipher work even starts. See [Purposes](./purposes.md) for the full mental model. The database module's encrypted columns are built on exactly this call — a column's tokens are sealed under `database.column:<table>.<column>`, and a read that hits the same mismatch surfaces it as [`ColumnDecryptionError`](../database/errors.md#columndecryptionerror), the encryption error as its `cause`. See [Encrypted columns](../database/query-builder/encrypted-columns.md#working-with-the-tokens-yourself).
@@ -214,7 +214,7 @@ if (result.ok) {
     //   usedKid:        '8f131f0a2c5e7d91',
     //   usedAlgorithm:  'aes-256-gcm',
     //   wasRotated:     false,
-    //   purpose:        'email-verification',
+    //   purpose:        'invoice-link',
     //   payloadVersion: 1,
     // }
 }
@@ -266,15 +266,15 @@ const driver = Lockbox.current().driver(EncryptionAlgorithm.Aes256Gcm); // raw E
 ```typescript
 import type { EncryptionManager } from 'voltis/encryption';
 
-export class TokenService {
+export class InvoiceLinkService {
     public constructor(
         private readonly encryption: EncryptionManager
     ) {}
 
-    public async signSession(userId: number): Promise<string> {
+    public async tokenFor(invoiceId: number): Promise<string> {
         return await this.encryption
-            .forPurpose('session')
-            .encrypt(JSON.stringify({ userId, issuedAt: Date.now() }));
+            .forPurpose('invoice-link')
+            .encrypt(JSON.stringify({ invoiceId, issuedAt: Date.now() }));
     }
 }
 ```

@@ -28,12 +28,13 @@ Here is what your production server needs:
     logging.ts
     pagination.ts
     queue.ts
+    session.ts
     validation.ts
   env.schema.ts           ← required
   .env                    ← required (or set the vars via your environment)
 ```
 
-> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/pagination.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
+> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/pagination.ts`, `config/queue.ts`, `config/session.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
 **`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
 
@@ -120,6 +121,7 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 | `config/logging.ts` | `LoggingConfigMissingError` |
 | `config/pagination.ts` | `PaginationConfigMissingError` |
 | `config/queue.ts` | `QueueConfigMissingError` |
+| `config/session.ts` | `SessionConfigMissingError` |
 | `config/validation.ts` | `ValidationConfigMissingError` |
 
 This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
@@ -132,6 +134,8 @@ The same posture applies at the **value** level where a key is load-bearing:
 - A `config/pagination.ts` that is present but whose `cursor` names no cursor protection, whose `defaultSize`, `maxSize` or `maxLinkWindow` is not a positive whole number, or whose `defaultSize` exceeds `maxSize` fails the boot with `PaginationConfigInvalidError` — every paged request is sized, and every page-link window bounded, by values you chose, never by a stand-in.
 - A `config/queue.ts` that is present but wrong — an unknown driver, a `default` naming no connection, a table name that is not a plain identifier, a duration with months or years in it or outside its domain, or a default connection on the `database` driver naming a connection `config/database.ts` does not declare — fails the boot with `QueueConfigInvalidError`, naming the exact key.
 - A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, a `logging` / `transactions` / `annotations` / `streaming` block carrying a value outside its domain, an `orm` block whose `trackedObjectWarningThreshold` is neither a positive whole number nor `null` or whose `warnUnstagedChangesInProduction` is not a boolean, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
+
+- A `config/session.ts` that is present but wrong — a duration with months or years in it or outside its domain, a table or cookie name that is not a plain name, `sameSite: 'none'`, a `__Host-` cookie name that would be sent without `Secure`, or a database or prune queue connection the other config files do not declare — fails the boot with `SessionConfigInvalidError`, naming the exact key. So does turning cookie encryption off, or excepting the session's cookie from it, while sessions are on: the session's cookie is never sent plain. See [Sessions — Configuration](../session/configuration.md#what-the-boot-checks).
 
 ### Clear sign something is wrong
 
@@ -173,6 +177,11 @@ Before going live, confirm the following:
 - [ ] **A queue worker's termination grace period covers its drain and its shutdown** — it must exceed `worker.drainTimeout` (30 seconds in the shipped `config/queue.ts`) plus `APP_SHUTDOWN_TIMEOUT_MS`, and allow for the longest `failed()` hook, or the orchestrator's `SIGKILL` lands while a job is still finishing. See [Running in production](../queue/production.md).
 - [ ] **Worker containers restart on every exit** — under Docker, `restart: always`, never `on-failure`: a worker that recycles exits with code 0. See [Running in production](../queue/production.md).
 - [ ] **Database connections add up across processes** — the server, each queue worker and each command run opens a pool for each side of each database entry it uses, up to that side's `pool.max`, and each worker's lease thread holds one more connection on the queue's database server. Keep the sum under each server's `max_connections`. See [Running in production](../queue/production.md).
+- [ ] **If sessions are on, the session table is installed** on the database `session.connection` names, with `bun voltis session:install-table` (`--print` shows the SQL instead). A missing table fails the first request that needs it. An app with no database sets `session.enabled: false` in `config/session.ts`, or the boot fails. See [Sessions — Commands and pruning](../session/commands-and-pruning.md).
+- [ ] **The session cookie has a `__Host-` name in production,** such as `__Host-user_session`, served over HTTPS: a browser then accepts the cookie only from your exact host, so no other subdomain can plant one. The name needs `Secure`, the path `/` and no domain, so choose it by environment. See [Sessions — Security](../session/security.md#the-cookie).
+- [ ] **Expired sessions are pruned.** The framework schedules the prune hourly when `session.prune.queueConnection` (or the default queue connection) has the `database` driver and workers serve it; on a `sync` connection, run `bun voltis session:prune` from cron. An expired session never loads either way, so this only frees space. See [Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune).
+- [ ] **A change to `session.cookie.path` or `session.cookie.domain` comes with a new `session.cookie.name`.** Otherwise a browser holds the old cookie beside the new one until it expires, and gets no session while it sends both. See [Sessions — Configuration](../session/configuration.md#the-cookie).
+- [ ] **No CDN rule caches routes that set a cookie or use the session.** The framework keeps every such response out of shared caches through its headers, but a rule that ignores the origin's headers overrides them. See [Caching — Caching pages at a CDN](../core-concepts/http/caching.md#caching-pages-at-a-cdn).
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly. On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle detached with a managed lifecycle — see [Detached server management](../console/detached-server.md).
 
 ---
@@ -230,3 +239,6 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [ORM — Working at scale](../database/orm/working-at-scale.md) — the tracking warning behind the checklist's `orm.trackedObjectWarningThreshold` item, and how a long read holds fewer objects.
 - [Running in production](../queue/production.md) — the sums, grace periods and restart policies behind the checklist's queue items.
 - [Connections and drivers](../queue/connections-and-drivers.md) — `config/queue.ts`, `QUEUE_CONNECTION`, and `queue:install-tables` with the SQL it runs.
+- [Sessions — Configuration](../session/configuration.md) — every `config/session.ts` setting and the boot checks behind the checklist's session items.
+- [Sessions — Commands and pruning](../session/commands-and-pruning.md) — `session:install-table` and the prune behind the checklist's session items.
+- [Caching](../core-concepts/http/caching.md) — the private default, and caching pages at a CDN beside per-visitor ones.

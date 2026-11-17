@@ -11,6 +11,7 @@ import { EventDispatcherNotReadyError } from "@voltis/modules/Events/Errors/Even
 import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
 import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
 import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
+import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
 import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
@@ -80,6 +81,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: EventPayloadError,
         expectedCode: "events-payload-request-owned",
         construct: (options) => new EventPayloadError("UserRegisteredEvent", "user", options),
+    },
+    {
+        className: "FrameworkEventDispatchError",
+        errorClass: FrameworkEventDispatchError,
+        expectedCode: "events-framework-event-dispatch",
+        construct: (options) => new FrameworkEventDispatchError("SessionStartedEvent", options),
     },
     {
         className: "InvalidEventError",
@@ -193,10 +200,11 @@ describe("Events module errors", () => {
             );
         });
 
-        test("EventDispatcherWiringError has a message of its own for each seam called twice", () => {
+        test("EventDispatcherWiringError has a message of its own for each seam: three called twice, one used after the boot closed it", () => {
             const registration = new EventDispatcherWiringError("registration-already-opened");
             const unitOfWork = new EventDispatcherWiringError("unit-of-work-already-connected");
             const queuedDelivery = new EventDispatcherWiringError("queued-delivery-already-connected");
+            const frameworkEvents = new EventDispatcherWiringError("framework-events-closed");
 
             expect(registration.reason).toBe("registration-already-opened");
             expect(registration.message).toContain("registration window was opened twice");
@@ -204,7 +212,9 @@ describe("Events module errors", () => {
             expect(unitOfWork.message).toContain("connected to the unit of work twice");
             expect(queuedDelivery.reason).toBe("queued-delivery-already-connected");
             expect(queuedDelivery.message).toContain("connected to the queue twice");
-            expect(new Set([registration.message, unitOfWork.message, queuedDelivery.message]).size).toBe(3);
+            expect(frameworkEvents.reason).toBe("framework-events-closed");
+            expect(frameworkEvents.message).toContain("framework events seam was used after the boot closed it");
+            expect(new Set([registration.message, unitOfWork.message, queuedDelivery.message, frameworkEvents.message]).size).toBe(4);
         });
 
         test("EventPayloadError starts with the event and the path to the field, keeps both as fields, and points at the id or copyOf()", () => {

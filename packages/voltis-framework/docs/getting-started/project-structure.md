@@ -65,7 +65,7 @@ Inside, a module keeps its code in layer folders:
 - **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events and domain exceptions ([The domain model](../core-concepts/domain-model.md)).
 - **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)), and the jobs the queue runs, in `Application/Jobs/`, with a job's own exception handlers in `Application/Jobs/Exceptions/` ([Jobs](../queue/jobs.md)).
 - **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, and the service provider that binds the module's contracts.
-- **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades.
+- **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades, and the module's session schemas, in `Interface/Session/` ([Session schemas](../session/schemas.md)).
 
 A module uses only the folders it needs. A module that reads and writes a few tables can do without domain classes altogether, as the Blog module does; one with real business rules, such as Orders, fills every layer. What goes where, and the rules between the layers, are on [Module structure](../architecture/module-structure.md).
 
@@ -99,6 +99,7 @@ shared/
   Interface/
     Commands/ConsoleCommand.ts
     Middleware/                   ← app-wide middleware: WebMiddleware, ApiMiddleware, AuthMiddleware
+    Session/                      ← session schemas several modules read
 ```
 
 ### The shared bases
@@ -141,6 +142,7 @@ export class PostRepository extends TableRepository<typeof posts>
 
 - **`SharedModule.ts`** is a module like any other, discovered at boot. The template's registers the app-wide middleware groups; its `register()` is also where an app binds its app-wide contracts, and a `schedule()` hook added to it declares the scheduled jobs no one module owns, with their job classes in `shared/Application/Jobs/` ([Scheduling](../queue/scheduling.md)).
 - **`Interface/Middleware/`** holds middleware every module uses ([Middleware groups](../core-concepts/middleware-groups.md)).
+- **`Interface/Session/`** holds the session schemas several modules read, such as a notice any module can flash for the next page. A module's own schemas live in its `Interface/Session/` ([Session schemas](../session/schemas.md#where-schemas-live)).
 - **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
 - **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
 
@@ -237,3 +239,4 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 - [ORM](../database/orm/index.md) — the table and aggregate repositories the shared persistence bases are for.
 - [Production builds](../deployment/production-builds.md) — `bun voltis build --minify`, and the bundled `dist/main.compiled.js` it writes.
 - [Jobs and Queues](../queue/index.md) — the jobs in `Application/Jobs/`, `bootstrap/JobKernel.ts`, `config/queue.ts` and the `schedule()` hook.
+- [Sessions](../session/index.md) — the session schemas in `Interface/Session/`, `config/session.ts`, and the session table.

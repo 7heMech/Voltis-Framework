@@ -5,24 +5,24 @@ Voltis ships a first-class, secure-by-default cookie subsystem. Cookies are **en
 ```typescript
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 
-export class SessionControllerDefinition extends Controller
+export class CartControllerDefinition extends Controller
 {
     // Set a cookie — encrypted, HttpOnly, SameSite=Lax, Path=/ by default.
     public async store(context: Context): Promise<HttpResponse>
     {
-        return context.response.cookie("session", "user-42").json({ ok: true });
+        return context.response.cookie("cart", "cart-42").json({ ok: true });
     }
 
     // Read it back — transparently decrypted; undefined when absent or tampered.
     public async show(context: Context): Promise<HttpResponse>
     {
-        const session = await context.request.cookie("session");
+        const cartId = await context.request.cookie("cart");
 
-        return context.response.json({ session: session ?? null });
+        return context.response.json({ cartId: cartId ?? null });
     }
 }
 
-export const SessionController = bindController(SessionControllerDefinition);
+export const CartController = bindController(CartControllerDefinition);
 ```
 
 The value you set is what you read back. On the wire it is an encrypted, tamper-evident token; in your handler it is the plain string you wrote. Nothing else changes about how you work with the request and response.
@@ -49,9 +49,9 @@ Cookie reads live on `context.request`. Because decryption is asynchronous, the 
 The unified read. Returns the decrypted value as a `string`, or `undefined` when the cookie is absent, fails to decrypt, or fails authentication. Names in the [plaintext exception list](#the-exception-list) are returned verbatim.
 
 ```typescript
-const session = await context.request.cookie("session");
+const cartId = await context.request.cookie("cart");
 
-if (session === undefined)
+if (cartId === undefined)
 {
     // Absent, expired, tampered, or encrypted under a rotated-out key —
     // all collapse to "not present". Re-issue rather than trusting it.
@@ -97,7 +97,7 @@ Cookie writes live on `context.response`. They are queued during the request and
 The everyday form. Queues a cookie under the default (`Auto`) protection — encrypted unless its name is excepted — with the secure default attributes. Returns `this`, so it chains with the body helpers:
 
 ```typescript
-return context.response.cookie("session", sessionId).json({ ok: true });
+return context.response.cookie("cart", cartId).json({ ok: true });
 ```
 
 ### `response.cookie(cookie)`
@@ -117,15 +117,15 @@ context.response.cookie(
 Deletes a cookie by re-setting it expired (`Max-Age=0`). Deletion is attribute-sensitive: the browser only removes a cookie when the `Domain` and `Path` match what it was set with, so pass the same scope:
 
 ```typescript
-context.response.expireCookie("session");                          // host-only, Path=/
-context.response.expireCookie("session", { domain: ".example.com", path: "/app" });
+context.response.expireCookie("cart");                          // host-only, Path=/
+context.response.expireCookie("cart", { domain: ".example.com", path: "/app" });
 ```
 
 **Prefixed names are handled for you.** A `__Host-` / `__Secure-` cookie can only be deleted by a `Set-Cookie` that itself satisfies the prefix rules — the browser rejects (and so ignores) a non-compliant one, silently leaving the cookie in place. So `expireCookie` forces `Secure` for both prefixes, and `Path=/` with no `Domain` for `__Host-`:
 
 ```typescript
-context.response.expireCookie("__Host-session");   // → Secure; Path=/; Max-Age=0 (no Domain)
-context.response.expireCookie("__Secure-session"); // → Secure; Max-Age=0
+context.response.expireCookie("__Host-cart");   // → Secure; Path=/; Max-Age=0 (no Domain)
+context.response.expireCookie("__Secure-cart"); // → Secure; Max-Age=0
 ```
 
 A `__Host-` cookie's scope is fixed (`Path=/`, host-only), so the `path` / `domain` options are ignored for those names. This also means expiring a prefixed cookie works in development without tripping the prefix validation, even though `secure: "auto"` is off there.
@@ -154,7 +154,8 @@ The name must be a valid cookie token — `Cookie.create` throws `InvalidCookieN
 | Method | Effect | Default when unset |
 | --- | --- | --- |
 | `.value(...)` | n/a — value is set at `create(...)` | — |
-| `.domain(d)` | Scope to a domain and its subdomains | host-only |
+| `.domain(d)` | Scope to a domain and its subdomains | host-only, or `defaults.domain` when configured |
+| `.hostOnly()` | Keep the cookie to the host that set it, even when `defaults.domain` is configured | — |
 | `.path(p)` | Scope to a URL path | `/` |
 | `.maxAge(seconds)` | Lifetime in seconds (`Max-Age`); `0` expires immediately | session cookie |
 | `.expires(instant)` | Absolute expiry from a DateTime `Instant` (`Expires`) | session cookie |
@@ -170,7 +171,7 @@ The name must be a valid cookie token — `Cookie.create` throws `InvalidCookieN
 | Method | Mode | Read with |
 | --- | --- | --- |
 | *(none — the default)* | `Auto` — encrypted unless excepted | `request.cookie(name)` |
-| `.encrypted()` | Force encryption, even for an excepted name | `request.cookie(name)` |
+| `.encrypted()` | Encrypt, whatever the policy would choose — but an excepted name, or any cookie while `encrypt` is off, is still written plain (with a warning) | `request.cookie(name)` |
 | `.signed()` | Readable by the client + tamper-evident | `request.signedCookie(name)` |
 | `.plain()` | Verbatim, no protection | `request.cookie(name)` |
 
@@ -256,7 +257,8 @@ export const httpConfig: HttpConfigShape = {
         // Encrypt every Auto cookie. Names in `except` always stay plaintext and
         // win over a per-cookie mode: an explicit .encrypted() / .signed() on an
         // excepted name is ignored (written plain + a warning). Elsewhere the per-
-        // cookie .encrypted() / .signed() / .plain() selects the mode.
+        // cookie .encrypted() / .signed() / .plain() selects the mode. With
+        // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
         // Cookie names left UNencrypted (readable by client JS) — e.g. a CSRF
@@ -288,8 +290,21 @@ export const httpConfig: HttpConfigShape = {
 
 - **Queued, then flushed.** Setting a cookie queues it on the response; the framework encrypts/signs the queue and writes one `Set-Cookie` header per cookie when the response is finalised — never a comma-joined header. This is a kernel concern, not a middleware you register, so it always runs and cannot be accidentally bypassed.
 - **Last-write-wins.** Queue the same cookie name (and path/domain) twice and the later call wins — you never emit two conflicting `Set-Cookie` headers for one cookie identity. Two cookies sharing a name but differing in path or domain are distinct and both survive.
-- **Errored requests emit no cookies.** If a handler queues cookies and then throws, the queue is discarded along with the rest of the half-built response — an errored request does not leak the cookies its handler had started to set. (An exception handler may still set one while rendering the error.)
+- **Errored requests emit none of the cookies your code queued.** If a handler queues cookies and then throws, the queue is discarded along with the rest of the half-built response — an errored request does not leak the cookies its handler had started to set. (An exception handler may still set one while rendering the error.) The session's own cookie is the exception: the framework saves the session and queues its cookie after the error is rendered, so a session that was stored still reaches the browser.
+- **A response that sets a cookie is never shared.** Whatever `Cache-Control` it carried, it leaves as a private response, with every CDN-only cache header removed — see [Caching](./caching.md#a-response-for-one-visitor-is-never-shared).
 - **Failed reads are absent.** A decrypt or signature failure on the way in resolves to `undefined`; bad input never throws out of a cookie read.
+
+---
+
+## The session's cookie
+
+The [session](../../session/index.md) keeps its ID in a cookie of its own, `user_session` in the shipped `config/session.ts`. It goes through the same jar, with stricter rules:
+
+- **It is always encrypted.** It is built with `.encrypted()`, and the boot fails in any configuration that would send it plain: `encrypt: false`, its name in `except`, or an app with no cookie jar.
+- **It sets every attribute itself,** from `config/session.ts`, and never takes the jar's `defaults`: it is always `HttpOnly`, it is host-only through `.hostOnly()` unless the session's own `domain` names one, and its `SameSite` is `lax` or `strict`. A jar-wide `defaults.domain` can never widen it to your subdomains.
+- **It never outlives its session,** and a response that carries it leaves as `private, no-store`.
+
+Do not set, read or expire it with `response.cookie()` or `request.cookie()`: the session owns it. [Sessions — Security](../../session/security.md#the-cookie) covers its attributes, and why a `__Host-` name suits production.
 
 ---
 
@@ -320,3 +335,5 @@ Only parse after the read returns — a value that failed decryption or authenti
 - [Key rotation](../../encryption/key-rotation.md) — why a cookie encrypted under a rotated-out key reads as absent rather than failing.
 - [Request size limits](./request-size-limits.md) — the sibling byte-budget guard for request bodies, and the `ByteSize` helper.
 - [Security response headers](./security-headers.md) — the other secure-by-default block in the same `config/http.ts`: hardening headers stamped on every response.
+- [Sessions — Security](../../session/security.md#the-cookie) — the session's own cookie, which the boot keeps encrypted and whose attributes it sets itself.
+- [Caching](./caching.md#a-response-for-one-visitor-is-never-shared) — why a response that sets a cookie is never stored by a shared cache.

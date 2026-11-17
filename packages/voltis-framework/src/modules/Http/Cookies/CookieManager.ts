@@ -290,8 +290,13 @@ export class CookieManager implements CookieResolver
             this.warnIfHostPrefixDefaultsSuppressed(cookie);
         }
 
+        // A cookie built with `.hostOnly()` asked for no Domain at all, so the
+        // configured default is not applied to it either. It carries no
+        // domain of its own: `hostOnly()` and `domain()` replace each other.
+        const takesDefaultDomain = isHostScoped === false && attributes.hostOnly !== true;
+
         return {
-            domain:      isHostScoped ? attributes.domain        : (attributes.domain ?? defaults.domain),
+            domain:      takesDefaultDomain ? (attributes.domain ?? defaults.domain) : attributes.domain,
             path:        isHostScoped ? (attributes.path ?? "/") : (attributes.path ?? defaults.path),
             expires:     attributes.expires,
             maxAge:      attributes.maxAge,

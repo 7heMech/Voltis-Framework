@@ -62,7 +62,7 @@ The `http-drain` step is stream-aware — it distinguishes new arrivals, finite 
 
 ### New arrivals are refused
 
-The instant the drain begins, the listener stops accepting connections and every **idle keep-alive connection** is closed, so no new request can start on a connection that was sitting between requests. A request can still reach the server after that — most often one whose bytes were already on the wire when the drain began — and the server answers it `503 Service Unavailable` with `Retry-After: 1` and `Connection: close`, before any framework work runs. `Connection: close` makes the client's transport drop the connection after the refusal; `Retry-After: 1` tells well-behaved clients and load balancers the condition is retryable — against the replacement instance in a rolling deploy.
+The instant the drain begins, the listener stops accepting connections and every **idle keep-alive connection** is closed, so no new request can start on a connection that was sitting between requests. A request can still reach the server after that — most often one whose bytes were already on the wire when the drain began — and the server answers it `503 Service Unavailable` with `Retry-After: 1`, `Connection: close` and `Cache-Control: no-store`, before any framework work runs. `Connection: close` makes the client's transport drop the connection after the refusal; `Retry-After: 1` tells well-behaved clients and load balancers the condition is retryable — against the replacement instance in a rolling deploy.
 
 ### Event streams are ended proactively
 

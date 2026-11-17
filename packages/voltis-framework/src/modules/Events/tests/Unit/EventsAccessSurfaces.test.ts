@@ -9,6 +9,8 @@ import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGatewa
 import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
 import { Events } from "@voltis/modules/Events/Events";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
+import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
+import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
 import { events } from "@voltis/modules/Events/Helpers/events";
 import { hasGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -29,6 +31,8 @@ import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/F
 class UserRegisteredEvent extends ApplicationEvent {}
 
 class OrderPlaced extends DomainEvent {}
+
+class ProfileStoredEvent extends FrameworkEvent {}
 
 afterEach(() =>
 {
@@ -98,6 +102,32 @@ describe("EventDispatchGateway", () => {
         await FailureCapture.rejection(() => EventDispatchGateway.dispatch(new OrderPlaced()), DomainEventDispatchError);
 
         expect(delivered).toEqual(["listener"]);
+    });
+});
+
+describe("a framework event on the paths application code has", () => {
+    test("the facade, the helper and the gateway the bases' dispatch() goes through each refuse one, and its listener never runs", async () => {
+        const delivered: string[] = [];
+
+        Events.bind(TestEventDispatcher.build(createTestServiceContainer(), (registrar) => registrar.listen(ProfileStoredEvent, () =>
+        {
+            delivered.push("listener");
+        })));
+
+        const refusals = [
+            await FailureCapture.rejection(() => Events.dispatch(new ProfileStoredEvent()), FrameworkEventDispatchError),
+            await FailureCapture.rejection(() => events().dispatch(new ProfileStoredEvent()), FrameworkEventDispatchError),
+            await FailureCapture.rejection(() => EventDispatchGateway.dispatch(new ProfileStoredEvent()), FrameworkEventDispatchError),
+        ];
+
+        expect(refusals.map((refusal) => refusal.eventName)).toEqual(["ProfileStoredEvent", "ProfileStoredEvent", "ProfileStoredEvent"]);
+        expect(delivered).toEqual([]);
+    });
+
+    test("with no dispatcher bound, the gateway delivers one to nobody, as it does any event: no app is booted, so no framework module could have dispatched it", async () => {
+        await EventDispatchGateway.dispatch(new ProfileStoredEvent());
+
+        expect(hasGlobalEventDispatcher()).toBe(false);
     });
 });
 

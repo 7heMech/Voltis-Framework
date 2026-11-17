@@ -29,7 +29,7 @@ export class ChangePasswordHandler extends Handler
 }
 ```
 
-Only an application event can be dispatched. A domain event reaches its listeners through the commit that writes its aggregate, and is refused here ([Domain events](./domain-events.md)).
+Only an application event can be dispatched. A domain event reaches its listeners through the commit that writes its aggregate, and is refused here ([Domain events](./domain-events.md)). A framework event is dispatched only by the framework module that owns it, and is refused here too ([Framework events](#framework-events)).
 
 ---
 
@@ -70,7 +70,7 @@ router.post('/reports/:id/publish', async (context) =>
 });
 ```
 
-`EventDispatcher`, the `Events` facade and the `events()` helper reach one object, built fresh on each boot. On the dispatcher, `dispatch()` and `hasListeners()` are for your code; `openRegistration()`, `connectUnitOfWork()`, `connectQueuedDelivery()` and `close()` are the boot's and shutdown's own wiring, each refused or final after its one use.
+`EventDispatcher`, the `Events` facade and the `events()` helper reach one object, built fresh on each boot. On the dispatcher, `dispatch()` and `hasListeners()` are for your code; `openRegistration()`, `connectUnitOfWork()`, `connectQueuedDelivery()`, `connectFrameworkEvents()`, `closeFrameworkEvents()` and `close()` are the boot's and shutdown's own wiring, each refused or final once the boot has used it.
 
 ---
 
@@ -141,6 +141,25 @@ It is on `EventDispatcher` and the `Events` facade. The bases carry only `dispat
 
 ---
 
+## Framework events
+
+The framework dispatches events of its own, such as the session's `SessionUserAttachedEvent` from `voltis/session`. Each extends `FrameworkEvent`, exported from `voltis/events`. You listen to one as to any event:
+
+```typescript
+// Illustrative — in a module's events() hook; NotifyOfNewDevice is a listener of your own.
+events.listen(SessionUserAttachedEvent, NotifyOfNewDevice);
+```
+
+What differs:
+
+- **Your code cannot dispatch one.** `dispatch()`, the events declared on a commit or a transaction, and a domain event's release all refuse it with [`FrameworkEventDispatchError`](./errors.md#frameworkeventdispatcherror), and a publication into one fails the boot. A class of your own that extends one is refused the same way. So a listener can rely on what a framework event reports.
+- **It is never queued.** A queued listener registered for one fails the boot (`queued-framework-event`). A listener that needs slow work runs in-process and queues a job.
+- **A listener that fails is logged, and changes nothing.** A framework event reports work that already stands, so a listener's error is logged on the `Events` channel and is not thrown to the code that caused the event. The listeners registered after the one that failed do not run for that event.
+
+The session's events, with their fields and when each goes out, are on [Session events](../session/events.md).
+
+---
+
 ## What `dispatch()` refuses
 
 Each refusal comes before any listener runs:
@@ -149,6 +168,7 @@ Each refusal comes before any listener runs:
 |---|---|
 | [`InvalidEventError`](./errors.md#invalideventerror) | What was passed is not an event |
 | [`DomainEventDispatchError`](./errors.md#domaineventdispatcherror) | It is a domain event, which only its commit releases |
+| [`FrameworkEventDispatchError`](./errors.md#frameworkeventdispatcherror) | It is a framework event, which only the framework dispatches |
 | [`EventDispatcherNotReadyError`](./errors.md#eventdispatchernotreadyerror) | Every module's `events()` hook has not run yet |
 | [`EventDispatcherClosedError`](./errors.md#eventdispatcherclosederror) | Shutdown has closed the dispatcher |
 | [`RequestScopeEndedError`](../core-concepts/facades-and-helpers.md#the-validity-window--fail-loud-never-leak) | The calling work outlived its request |
@@ -188,3 +208,4 @@ A chain of nested event dispatches passed 100 levels, which is almost always a c
 - [Where deliveries run](./where-deliveries-run.md) — the scope a dispatch runs in, and work that outlives its request.
 - [Facades and helpers](../core-concepts/facades-and-helpers.md) — the `Events` facade among the framework's global surfaces.
 - [Errors](./errors.md) — every refusal, with its message.
+- [Session events](../session/events.md) — the framework events the session dispatches.

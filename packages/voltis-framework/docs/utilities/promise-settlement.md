@@ -92,3 +92,4 @@ The same shapes appear in userland whenever you wait on something you do not ful
 - [BracketKeyExpander](./bracket-key-expander.md) — the sibling `voltis/utilities` primitive: expands flat bracket-notation keys into nested objects / arrays.
 - [Graceful shutdown](../system/shutdown.md) — the HTTP drain whose bounded waits this class powers.
 - [PrototypeSafeJson](./prototype-safe-json.md) — the sibling boundary guard: prototype-safe JSON parsing and sanitising (own `__proto__` / `constructor.prototype` keys rejected or stripped).
+- [PlainDataCodec](./plain-data-codec.md) — the sibling boundary primitive: what counts as plain data on its way into a JSON store and back, the rules job payloads, queued events and session values share.

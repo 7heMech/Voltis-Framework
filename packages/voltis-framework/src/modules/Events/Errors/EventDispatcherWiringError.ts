@@ -2,11 +2,12 @@ import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
 import type { EventDispatcherWiringReason } from "@voltis/modules/Events/Types/EventDispatcherWiringReason";
 
 /**
- * Thrown when one of `EventDispatcher`'s one-shot framework seams is
- * called a second time. Each is the framework's own wiring, called once
- * per boot; a second call would let code outside the boot reopen
- * registration, or take a second path for domain events or for queued
- * deliveries.
+ * Thrown when one of `EventDispatcher`'s framework seams is called when
+ * it may no longer be: a one-shot seam called a second time, or the
+ * framework events seam called after the boot closed it. Each is the
+ * framework's own wiring; a call the boot did not make would let other
+ * code reopen registration, take a second path for domain events or for
+ * queued deliveries, or dispatch the framework's own events.
  */
 export class EventDispatcherWiringError extends EventsError
 {
@@ -37,6 +38,10 @@ export class EventDispatcherWiringError extends EventsError
             case "queued-delivery-already-connected":
                 return "The event dispatcher was connected to the queue twice. The Queue module connects it once " +
                     "per boot, and that connection is the only path a queued listener's delivery takes.";
+            case "framework-events-closed":
+                return "The event dispatcher's framework events seam was used after the boot closed it. A framework " +
+                    "module takes its framework event dispatcher in its register(), and the boot closes the seam " +
+                    "before any application code loads, so only the framework dispatches its own events.";
         }
     }
 }

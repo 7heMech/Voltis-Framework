@@ -6,12 +6,12 @@ import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
-class SessionMiddleware extends Middleware
+class ThemeMiddleware extends Middleware
 {
     public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse> { return next(); }
 }
 
-class CsrfMiddleware extends Middleware
+class LocaleMiddleware extends Middleware
 {
     public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse> { return next(); }
 }
@@ -23,18 +23,18 @@ describe("MiddlewareGroupRegistry", () => {
         test("stores a group definition that can be retrieved by key", () => {
             const registry = new MiddlewareGroupRegistry();
 
-            registry.register(TestGroup.Web, [SessionMiddleware, CsrfMiddleware], "modules/App/AppModule.ts");
+            registry.register(TestGroup.Web, [ThemeMiddleware, LocaleMiddleware], "modules/App/AppModule.ts");
 
-            expect(registry.get(TestGroup.Web)).toEqual([SessionMiddleware, CsrfMiddleware]);
+            expect(registry.get(TestGroup.Web)).toEqual([ThemeMiddleware, LocaleMiddleware]);
         });
 
         test("throws when the same group key is registered a second time", () => {
             const registry = new MiddlewareGroupRegistry();
 
-            registry.register(TestGroup.Web, [SessionMiddleware], "modules/App/AppModule.ts");
+            registry.register(TestGroup.Web, [ThemeMiddleware], "modules/App/AppModule.ts");
 
             expect(() => {
-                registry.register(TestGroup.Web, [CsrfMiddleware], "modules/Auth/AuthModule.ts");
+                registry.register(TestGroup.Web, [LocaleMiddleware], "modules/Auth/AuthModule.ts");
             }).toThrow(`Middleware group "Web" has already been registered`);
         });
 
@@ -43,33 +43,33 @@ describe("MiddlewareGroupRegistry", () => {
             const firstSource = "modules/App/AppModule.ts";
             const secondSource = "modules/Auth/AuthModule.ts";
 
-            registry.register(TestGroup.Web, [SessionMiddleware], firstSource);
+            registry.register(TestGroup.Web, [ThemeMiddleware], firstSource);
 
             expect(() => {
-                registry.register(TestGroup.Web, [CsrfMiddleware], secondSource);
+                registry.register(TestGroup.Web, [LocaleMiddleware], secondSource);
             }).toThrow(firstSource);
 
             expect(() => {
-                registry.register(TestGroup.Api, [CsrfMiddleware], firstSource);
-                registry.register(TestGroup.Api, [SessionMiddleware], secondSource);
+                registry.register(TestGroup.Api, [LocaleMiddleware], firstSource);
+                registry.register(TestGroup.Api, [ThemeMiddleware], secondSource);
             }).toThrow(secondSource);
         });
 
         test("allows registering distinct group keys independently", () => {
             const registry = new MiddlewareGroupRegistry();
 
-            registry.register(TestGroup.Web, [SessionMiddleware], "modules/App/AppModule.ts");
-            registry.register(TestGroup.Api, [CsrfMiddleware], "modules/App/AppModule.ts");
+            registry.register(TestGroup.Web, [ThemeMiddleware], "modules/App/AppModule.ts");
+            registry.register(TestGroup.Api, [LocaleMiddleware], "modules/App/AppModule.ts");
 
-            expect(registry.get(TestGroup.Web)).toEqual([SessionMiddleware]);
-            expect(registry.get(TestGroup.Api)).toEqual([CsrfMiddleware]);
+            expect(registry.get(TestGroup.Web)).toEqual([ThemeMiddleware]);
+            expect(registry.get(TestGroup.Api)).toEqual([LocaleMiddleware]);
         });
     });
 
     describe("has", () => {
         test("returns true for a key that has been registered", () => {
             const registry = new MiddlewareGroupRegistry();
-            registry.register(TestGroup.Web, [SessionMiddleware], "modules/App/AppModule.ts");
+            registry.register(TestGroup.Web, [ThemeMiddleware], "modules/App/AppModule.ts");
 
             expect(registry.has(TestGroup.Web)).toBe(true);
         });
@@ -84,11 +84,11 @@ describe("MiddlewareGroupRegistry", () => {
     describe("get", () => {
         test("returns the registered MiddlewareRouteReference array for a known key", () => {
             const registry = new MiddlewareGroupRegistry();
-            registry.register(TestGroup.Web, [SessionMiddleware, CsrfMiddleware], "modules/App/AppModule.ts");
+            registry.register(TestGroup.Web, [ThemeMiddleware, LocaleMiddleware], "modules/App/AppModule.ts");
 
             const result = registry.get(TestGroup.Web);
 
-            expect(result).toEqual([SessionMiddleware, CsrfMiddleware]);
+            expect(result).toEqual([ThemeMiddleware, LocaleMiddleware]);
         });
 
         test("returns undefined for a key that has not been registered", () => {

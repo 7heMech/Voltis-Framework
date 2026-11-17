@@ -54,6 +54,8 @@ describe("voltis/events export surface", () => {
             "EventPayloadError",
             "Events",
             "EventsError",
+            "FrameworkEvent",
+            "FrameworkEventDispatchError",
             "InvalidEventError",
             "ListenerRegistrationError",
             "ListenerRegistryClosedError",

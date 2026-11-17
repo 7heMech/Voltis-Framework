@@ -81,6 +81,8 @@ An application event is built with its plain constructor, which is why `from()` 
 
 A listener of a domain event that reads `getAggregateId()` cannot be tested this way, since only a commit stamps an event. Test it through a booted app, or give it the id from a field of the event.
 
+A listener of a [framework event](./dispatching.md#framework-events), such as one of the session's, is tested the same way: build the event with its constructor, which a test may call though application code can never dispatch it ([Sessions — Testing](../session/testing.md#a-listener-of-a-session-event)).
+
 ---
 
 ## The whole flow, through a booted app

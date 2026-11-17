@@ -225,6 +225,7 @@ A path names each step into the payload, as in `payload.lines[2].sku`. A key tha
 | `cycle` | An object that refers back to itself | A tree of plain data |
 | `too-deep` | Objects and arrays nested more than 512 levels deep | A flatter shape |
 | `sparse-array` | An array with holes | An array with every index set, `null` where nothing belongs |
+| `array-property` | An array with a property of its own beside its elements, such as `list.label` | The elements alone, with the property beside the array in an object |
 | `symbol-key` | An object with a symbol key | String keys |
 | `accessor` | A getter or a setter | The value itself |
 | `lone-surrogate` | A string or a key holding half of a UTF-16 pair, which has no UTF-8 form | Well-formed text |
@@ -241,7 +242,7 @@ What a job reads back is the payload it was queued with, with these harmless cha
 
 A stored payload is checked again as a worker reads it. One it cannot read, because a newer version of the app queued it (`unknown-tag`) or the row was edited by hand (`malformed-temporal`, `dangerous-key`), fails that attempt with `JobPayloadError`, like any failed attempt. For a queued listener, an event whose stored form is broken is `malformed-event`.
 
-The rules are the same under every driver, since the `sync` driver runs the payload through the same check and the same JSON round trip as the `database` driver, so a payload that works in development works on a worker. An event a [queued listener](../events/events-and-listeners.md#queued-listeners) hears follows them too, field by field, its refusals naming the event, as in `UserRegisteredEvent.user`.
+The rules are the same under every driver, since the `sync` driver runs the payload through the same check and the same JSON round trip as the `database` driver, so a payload that works in development works on a worker. An event a [queued listener](../events/events-and-listeners.md#queued-listeners) hears follows them too, field by field, its refusals naming the event, as in `UserRegisteredEvent.user`. So does a value stored in the [session](../session/using-the-session.md#what-a-value-may-hold): they are the framework's plain-data rules, set out on [PlainDataCodec](../utilities/plain-data-codec.md).
 
 ---
 
@@ -306,3 +307,4 @@ A job that waited is pushed by a hook of the transaction, once its COMMIT stands
 - [Transactions](../database/transactions.md) — the transactions a queued job stands or falls with.
 - [Dispatching](../events/dispatching.md) — the event-side sibling: delivering an event now rather than queueing work.
 - [Errors](./errors.md) — every refusal on this page, with its fields and message.
+- [PlainDataCodec](../utilities/plain-data-codec.md) — the plain-data rules a payload follows, shared with queued events and session values.

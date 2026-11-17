@@ -215,7 +215,7 @@ return context.response.redirect("/articles/1", 301);    // 301 Moved Permanentl
 
 ## Caching and conditional requests
 
-The response carries first-class HTTP caching helpers: `etag()` for a validator, `cacheControl()` / `noStore()` for cache policy, and `isNotModified()` / `notModified()` for `304 Not Modified` short-circuiting.
+The response carries first-class HTTP caching helpers: `etag()` for a validator, `cacheControl()` / `noStore()` for cache policy, `cdnCacheControl()` for a policy at a CDN alone, `forbidSharedCaching()` to keep a response out of every shared cache, and `isNotModified()` / `notModified()` for `304 Not Modified` short-circuiting.
 
 ```typescript
 // Illustrative — assumes an Article with a versionHash field.
@@ -229,11 +229,13 @@ if (context.response.isNotModified(context.request))
     return context.response.notModified();
 }
 
-// Or state a cache policy on the response:
+// A response is private by default. To let shared caches store one, say so:
 return context.response.json(asset).cacheControl(CacheControl.public().maxAge(3600));
 ```
 
-See [Caching and conditional requests](./caching.md) for ETags, the conditional-request semantics, and the full `CacheControl` directive set.
+A response stays public only while it sets no cookie and its request used no session: one that does is narrowed to private as it is finalised, whatever your code declared ([A response for one visitor is never shared](./caching.md#a-response-for-one-visitor-is-never-shared)).
+
+See [Caching and conditional requests](./caching.md) for ETags, the conditional-request semantics, the full `CacheControl` directive set, and caching pages at a CDN.
 
 ---
 

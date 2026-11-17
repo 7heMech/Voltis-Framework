@@ -1,0 +1,78 @@
+import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { SessionFindOutcome } from "@voltis/modules/Session/Types/SessionFindOutcome";
+import type { SessionLockOutcome, SessionLockRelease } from "@voltis/modules/Session/Types/SessionLockOutcome";
+import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
+import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
+import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SessionWriteOutcome } from "@voltis/modules/Session/Types/SessionWriteOutcome";
+
+/**
+ * Where sessions are stored. It has no SQL in it, so another store can
+ * implement it, and every record carries its own deadline, so a store that
+ * expires keys by itself can use it.
+ *
+ * Every verb answers a named outcome, never a bare boolean. The three
+ * writes a request makes to its own session are fenced on the hash it
+ * loaded the session by: once the session's ID has been rotated, or the
+ * session revoked, they write nothing.
+ */
+export interface SessionDriver
+{
+    /** Fails with the store's own error when the store is not ready to hold sessions. */
+    requireReady(): Promise<void>;
+
+    /** Finds the session whose ID hashes to `tokenHash`. */
+    find(tokenHash: string): Promise<SessionFindOutcome>;
+
+    create(record: SessionRecord): Promise<void>;
+
+    /** Applies one request's changes, merging by key. */
+    save(change: SessionSave): Promise<SessionWriteOutcome>;
+
+    /** Records that the session was used, and from where. */
+    touch(
+        sessionId: string,
+        loadedTokenHash: string,
+        activity: { readonly at: Instant; readonly ipAddress: string | null; readonly userAgent: string | null }
+    ): Promise<SessionWriteOutcome>;
+
+    /** Deletes the session a request loaded, when it still holds the ID it was loaded by. */
+    delete(sessionId: string, loadedTokenHash: string): Promise<SessionWriteOutcome>;
+
+    /**
+     * A user's sessions that have not expired: `now` is judged against each
+     * deadline, and `idleSince` is the earliest last activity that still
+     * counts as in use.
+     */
+    listForUser(userId: SessionUserId, now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>;
+
+    /** Deletes one session by its id, whoever it belongs to. Answers how many rows went. */
+    deleteById(sessionId: string): Promise<number>;
+
+    /** Deletes one session by its id, only when it belongs to `userId`. */
+    deleteByIdForUser(sessionId: string, userId: SessionUserId): Promise<number>;
+
+    /** Deletes a user's sessions, sparing `exceptSessionId` when one is named. */
+    deleteForUser(userId: SessionUserId, exceptSessionId: string | null): Promise<number>;
+
+    /**
+     * Deletes every session in the store, every user's and every guest's,
+     * signing everyone out.
+     */
+    deleteEverySession(): Promise<number>;
+
+    /**
+     * Deletes sessions past their deadline, or unused since before
+     * `idleSince`, a chunk at a time, asking `shouldStop` between chunks.
+     */
+    deleteExpired(now: Instant, idleSince: Instant, shouldStop: () => boolean): Promise<number>;
+
+    /**
+     * Takes the session's lease for `lockOwner` until `until`, when no other
+     * owner holds an unexpired one.
+     */
+    acquireLock(sessionId: string, loadedTokenHash: string, lockOwner: string, now: Instant, until: Instant): Promise<SessionLockOutcome>;
+
+    /** Gives the lease up, when `lockOwner` still holds it. */
+    releaseLock(sessionId: string, lockOwner: string): Promise<SessionLockRelease>;
+}

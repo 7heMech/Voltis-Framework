@@ -118,3 +118,4 @@ New modules that parse untrusted JSON should reach for this class rather than ba
 - [Result](./result.md) — another `voltis/utilities` primitive: typed success/failure returns for functions where failure is part of the API surface.
 - [ByteSize](./byte-size.md) — the sibling value primitive: IEC binary units to plain byte counts.
 - [PromiseSettlement](./promise-settlement.md) — another `voltis/utilities` primitive: bounded waiting on a promise.
+- [PlainDataCodec](./plain-data-codec.md) — the sibling boundary primitive: what counts as plain data on its way into a JSON store and back, the rules job payloads, queued events and session values share.

@@ -56,7 +56,8 @@ export const httpConfig: HttpConfigShape = {
         // Encrypt every cookie by default. Names in `except` always stay plaintext
         // and win over a per-cookie mode: an explicit .encrypted() / .signed() on an
         // excepted name is ignored (written plain + a warning). Elsewhere the per-
-        // cookie .encrypted() / .signed() / .plain() selects the mode.
+        // cookie .encrypted() / .signed() / .plain() selects the mode. With
+        // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
         // Cookie names left UNencrypted (readable by client JS). The canonical

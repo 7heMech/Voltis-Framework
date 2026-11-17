@@ -91,7 +91,7 @@ A job class is resolved when an attempt runs, so a wiring error below it, such a
 
 ## The payload — `this.payload`
 
-`this.payload` is the data the job was queued with, typed by `PayloadType`. It is plain data, read back from where the queue stored it, so a job reads what a payload can hold: plain objects, arrays, strings, finite numbers, booleans, `null`, and the datetime values `Instant`, `LocalDateTime`, `LocalDate` and `LocalTime`. Anything else is refused at the push, before the job exists. [Queueing — What a payload may hold](./queueing.md#what-a-payload-may-hold) has every rule, and the small changes a payload goes through on its way back.
+`this.payload` is the data the job was queued with, typed by `PayloadType`. It is plain data, read back from where the queue stored it, so a job reads what a payload can hold: plain objects, arrays, strings, finite numbers, booleans, `null`, and the datetime values `Instant`, `LocalDateTime`, `LocalDate` and `LocalTime`. Anything else is refused at the push, before the job exists: these are the framework's [plain-data rules](../utilities/plain-data-codec.md). [Queueing — What a payload may hold](./queueing.md#what-a-payload-may-hold) has every rule, and the small changes a payload goes through on its way back.
 
 Carry ids, and load what the job works on inside `handle()`: a row read when the job was queued may have changed by the time it runs, and an object the ORM handed out belongs to the request that read it ([Where jobs run — What a job carries](./where-jobs-run.md#what-a-job-carries)).
 

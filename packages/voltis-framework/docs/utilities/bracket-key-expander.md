@@ -132,3 +132,4 @@ These are guarantees, not configuration.
 - [ByteSize](./byte-size.md) — the sibling value primitive: IEC binary units to plain byte counts for size settings.
 - [PromiseSettlement](./promise-settlement.md) — another `voltis/utilities` primitive: bounded waiting on a promise with leak-free timers.
 - [PrototypeSafeJson](./prototype-safe-json.md) — the sibling boundary guard: prototype-safe JSON parsing and sanitising (own `__proto__` / `constructor.prototype` keys rejected or stripped).
+- [PlainDataCodec](./plain-data-codec.md) — the sibling boundary primitive: what counts as plain data on its way into a JSON store and back, the rules job payloads, queued events and session values share.

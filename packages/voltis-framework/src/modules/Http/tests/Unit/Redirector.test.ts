@@ -10,6 +10,10 @@ import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/Unkno
 import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import type { RequestSession } from "@voltis/modules/Session/RequestSession";
 
 /**
  * Unit tests for {@link Redirector} — the fluent redirect builder reached via
@@ -61,13 +65,83 @@ function buildUrlGenerator(router: Router): UrlGenerator
     );
 }
 
+/**
+ * A Redirector over `response`, for the methods that need neither the
+ * request nor a session: its request is a plain GET, and reading its session
+ * fails loudly, so a test that reached for one by mistake would see it.
+ */
+function buildRedirector(response: HttpResponse): Redirector
+{
+    return new Redirector(
+        response,
+        buildUrlGenerator(buildCompiledRouter()),
+        testRequest(new Request(`${APPLICATION_BASE_URL}/current`)),
+        (): RequestSession =>
+        {
+            throw new Error("This Redirector test builds no session.");
+        }
+    );
+}
+
+/**
+ * A Redirector for a request to `requestUrl` that names `referer` as the
+ * page it came from, for the `back()` cases. With `trustedHosts`, the
+ * request carries that allowlist, as `config('http').trustedHosts` sets it.
+ */
+function buildRedirectorFrom(
+    response: HttpResponse,
+    referer: string | null,
+    options: { readonly requestUrl?: string; readonly trustedHosts?: readonly string[] } = {}
+): Redirector
+{
+    const bunRequest = new Request(options.requestUrl ?? `${APPLICATION_BASE_URL}/current?step=2`, {
+        headers: referer === null ? {} : { Referer: referer },
+    });
+    const request = options.trustedHosts === undefined
+        ? testRequest(bunRequest)
+        : testRequest(bunRequest, {
+            trustedProxyResolver: new ForwardedHeaderResolver(TrustedProxyConfiguration.fromConfig({ trustedHosts: [...options.trustedHosts] })),
+        });
+
+    return new Redirector(response, buildUrlGenerator(buildCompiledRouter()), request, (): RequestSession =>
+    {
+        throw new Error("back() needs no session.");
+    });
+}
+
+/** Where `back({ fallback: "/cart" })` sends a request that came from `referer`. */
+function backFrom(referer: string | null, options: Parameters<typeof buildRedirectorFrom>[2] = {}): string | null
+{
+    return buildRedirectorFrom(new HttpResponse(), referer, options).back({ fallback: "/cart" }).headers.get("Location");
+}
+
+/** A `Referer` that `back()` must refuse, sending the visitor to the fallback instead. */
+type RefusedReferer = { readonly label: string; readonly referer: string };
+
+const REFUSED_REFERERS: readonly RefusedReferer[] = [
+    { label: "a protocol-relative URL, which a browser reads as another host", referer: "//evil.test/account" },
+    { label: "a backslash variant a browser reads as protocol-relative", referer: "/\\evil.test/account" },
+    { label: "a scheme with no slashes, which parses as another host", referer: "https:evil.test/account" },
+    { label: "userinfo that names the application before another host", referer: "http://app.test@evil.test/account" },
+    { label: "the application's host on another port", referer: "http://app.test:8080/account" },
+    { label: "the application's host over another scheme", referer: "https://app.test/account" },
+    { label: "the application's host with a trailing dot", referer: "http://app.test./account" },
+    { label: "the punycode form of a host spelled with a Cyrillic letter that looks like the application's, as a browser sends it", referer: "http://xn--pp-6kc.test/account" },
+    { label: "a subdomain of the application's host", referer: "http://evil.app.test/account" },
+    { label: "a blob: URL, whose origin is the application's own", referer: "blob:http://app.test/0f3c" },
+    { label: "a javascript: URL", referer: "javascript:alert(document.cookie)" },
+    { label: "a data: URL", referer: "data:text/html,<script>alert(1)</script>" },
+    { label: "a header that is not a URL at all", referer: "not a url" },
+    { label: "an empty header", referer: "" },
+];
+
 describe("Redirector", () => {
     let response: HttpResponse;
     let redirector: Redirector;
 
     beforeEach(() => {
         response = new HttpResponse();
-        redirector = new Redirector(response, buildUrlGenerator(buildCompiledRouter()));
+        redirector = buildRedirector(response);
     });
 
     describe("to(path)", () => {
@@ -357,10 +431,7 @@ describe("Redirector", () => {
             const permanentStatus = permanentResult.status;
 
             const temporaryResponse = new HttpResponse();
-            const temporaryRedirector = new Redirector(
-                temporaryResponse,
-                buildUrlGenerator(buildCompiledRouter())
-            );
+            const temporaryRedirector = buildRedirector(temporaryResponse);
             const temporaryResult = temporaryRedirector.to("/dashboard");
 
             expect(permanentLocation).toBe(temporaryResult.headers.get("Location"));
@@ -464,6 +535,90 @@ describe("Redirector", () => {
             const result = redirector.route("users.show", { id: false });
 
             expect(result.headers.get("Location")).toBe("http://app.test/users/false");
+        });
+    });
+
+    describe("back() follows the Referer only to this application's own pages", () => {
+        test("a page of this application is followed, its query string kept and its fragment dropped", () => {
+            expect(backFrom("http://app.test/products?page=2#reviews")).toBe("http://app.test/products?page=2");
+        });
+
+        test("the host is compared as the URL parser normalises it, so a change of case is the same origin", () => {
+            expect(backFrom("HTTP://APP.TEST/products")).toBe("http://app.test/products");
+        });
+
+        test("userinfo in front of the application's own host is dropped: the Location is rebuilt from the path alone", () => {
+            expect(backFrom("http://evil.test@app.test/products")).toBe("http://app.test/products");
+        });
+
+        for (const refused of REFUSED_REFERERS)
+        {
+            test(`${refused.label} is refused, and the visitor goes to the fallback`, () => {
+                expect(backFrom(refused.referer)).toBe("http://app.test/cart");
+            });
+        }
+
+        test("with no Referer and no fallback given, the visitor goes to /", () => {
+            expect(buildRedirectorFrom(new HttpResponse(), null).back().headers.get("Location")).toBe("http://app.test/");
+        });
+
+        test("a Referer naming the request's own path and query string is refused, so back() never redirects in a loop", () => {
+            expect(backFrom("http://app.test/current?step=2")).toBe("http://app.test/cart");
+        });
+
+        test("the same path with another query string is a different page, and is followed", () => {
+            expect(backFrom("http://app.test/current?step=1")).toBe("http://app.test/current?step=1");
+        });
+
+        test("a hostile fallback is coerced to this origin as to() coerces any path", () => {
+            const location = buildRedirectorFrom(new HttpResponse(), "//evil.test/").back({ fallback: "//evil.test/phish" }).headers.get("Location");
+
+            expect(location?.startsWith("http://app.test/")).toBe(true);
+        });
+
+        test("control characters in the Referer's path never reach the Location raw", () => {
+            const location = backFrom("http://app.test/a" + "\x01b" + "\x7Fc") ?? "";
+
+            expect(location.startsWith("http://app.test/")).toBe(true);
+            expect([...location].some((character) => (character.codePointAt(0) as number) < 0x20 || character.codePointAt(0) === 0x7f)).toBe(false);
+        });
+
+        test("a very long Referer is handled without throwing, and the Location stays on this origin", () => {
+            const location = backFrom(`http://app.test/${"a".repeat(100_000)}`) ?? "";
+
+            expect(location.startsWith("http://app.test/")).toBe(true);
+            expect(location.length).toBe("http://app.test/".length + 100_000);
+        });
+
+        test("honours an explicit status", () => {
+            const redirected = buildRedirectorFrom(new HttpResponse(), "http://app.test/products").back({ status: HttpStatus.SEE_OTHER });
+
+            expect(redirected.status).toBe(HttpStatus.SEE_OTHER);
+        });
+
+        test("where a trusted-hosts list vouches for the request's host, a Referer on that host and scheme is followed, rebuilt against app.url", () => {
+            expect(backFrom("http://shop.example.test/products", {
+                requestUrl: "http://shop.example.test/current",
+                trustedHosts: ["shop.example.test"],
+            })).toBe("http://app.test/products");
+        });
+
+        test("an allowlisted host that is not the request's own is refused", () => {
+            expect(backFrom("http://other.example.test/products", {
+                requestUrl: "http://shop.example.test/current",
+                trustedHosts: ["shop.example.test", "other.example.test"],
+            })).toBe("http://app.test/cart");
+        });
+
+        test("the request's allowlisted host over another scheme is refused", () => {
+            expect(backFrom("https://shop.example.test/products", {
+                requestUrl: "http://shop.example.test/current",
+                trustedHosts: ["shop.example.test"],
+            })).toBe("http://app.test/cart");
+        });
+
+        test("without a trusted-hosts list, a Referer matching a Host header the client chose is refused", () => {
+            expect(backFrom("http://shop.example.test/products", { requestUrl: "http://shop.example.test/current" })).toBe("http://app.test/cart");
         });
     });
 });

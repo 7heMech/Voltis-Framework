@@ -104,6 +104,7 @@ apps/example-app/
 │   ├── pagination.ts         Pagination settings, cursor protection among them
 │   ├── queue.ts              Queue connections, and the defaults a job gets
 │   ├── server.ts             A placeholder: nothing reads it yet
+│   ├── session.ts            Sessions: the store, the timeouts and the cookie
 │   └── validation.ts         Validation pipeline limits
 │
 ├── shared/                   Cross-module primitives. Only things used by multiple modules live here.
@@ -367,6 +368,7 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 | `voltis/console`   | Framework console public API         | `ConsoleKernelDefinition` and console types |
 | `voltis/job`       | Framework job public API             | `JobKernelDefinition`, `JobOutcome`, `Backoff`, `JobExceptionHandler` and job types |
 | `voltis/queue`     | Framework queue public API           | `Queue`, `queue()`, `QueueManager`, and the queue's config types |
+| `voltis/session`   | Framework session public API         | `SessionSchema`, `SessionManager`, and the session's config types |
 | `voltis/logging`   | Framework logging public API         | Logger, request logging middleware    |
 | `voltis/exceptions`| Framework exceptions public API      | `DomainException`, `AppException`, `ExceptionHandler` |
 | `voltis/database`  | Framework database public API        | `db()`, `table()`, the query builder, `InferRow`, the repository bases the shared ones extend |

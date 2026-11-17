@@ -251,6 +251,7 @@ export class ListenerRegistry
 
         if (EventProtocol.isEventClass(targetClass) === false
             || EventProtocol.isReleasedByCommit(targetClass)
+            || EventProtocol.isDispatchedByFramework(targetClass)
             || typeof Reflect.get(targetClass, "from") !== "function")
         {
             throw new ListenerRegistrationError(
@@ -402,8 +403,8 @@ export class ListenerRegistry
     /**
      * The checks a queued listener passes as it is registered, so a
      * mistake fails the boot rather than the first dispatch: its event is
-     * not a domain event, a queue is connected, and the queue accepts the
-     * listener's class and options.
+     * neither a domain event nor a framework event, a queue is connected,
+     * and the queue accepts the listener's class and options.
      */
     private requireQueueable(
         eventClass: EventConstructor,
@@ -419,6 +420,21 @@ export class ListenerRegistry
                 `${readConstructorName(listenerClass)} is a queued listener, and ${readConstructorName(eventClass)} is a ` +
                 "domain event, which stays inside its module and cannot be queued. Publish it as an application event " +
                 "and register the listener for that."
+            );
+        }
+
+        // TODO: queued listeners on framework events need a registry of the
+        // framework's event classes that a worker can find a queued event's
+        // class in, as the framework job registry does for its jobs: a
+        // worker finds an event class only among the app's scanned classes.
+        if (EventProtocol.isDispatchedByFramework(eventClass))
+        {
+            throw new ListenerRegistrationError(
+                "queued-framework-event",
+                origin.moduleLabel,
+                `${readConstructorName(listenerClass)} is a queued listener, and ${readConstructorName(eventClass)} is a ` +
+                "framework event, which is never queued: a worker could not find the event's class again. Register a " +
+                "listener that runs in-process, and queue a job from it for work that should not hold the request up."
             );
         }
 

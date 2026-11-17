@@ -244,7 +244,7 @@ const stored = await Hash.make(userPassword);
 
 ## Secure random
 
-`Hasher` is the canonical entry point for cryptographic randomness across the framework. Every other module that needs entropy (validation IDs, session IDs, CSRF tokens once Security lands) imports from here rather than reaching for `crypto.randomBytes` directly. Intentional centralisation — there's exactly one place to audit.
+`Hasher` is the canonical entry point for cryptographic randomness across the framework. Every other module that needs entropy (validation IDs, and the [session](../session/index.md)'s IDs, from `generateToken()`, and CSRF tokens) imports from here rather than reaching for `crypto.randomBytes` directly. Intentional centralisation — there's exactly one place to audit.
 
 ### `randomBytes(bytes: number): Buffer`
 

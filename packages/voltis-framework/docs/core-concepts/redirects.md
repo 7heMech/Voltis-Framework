@@ -55,9 +55,35 @@ The split is also a security boundary. `to` and `route` are **guaranteed same-or
 
 ---
 
-## Not yet available
+## Going back
 
-`back()` (redirect to the previous URL) and flash data (`with(...)`, `withInput()`, `withErrors()` for carrying messages/old input across a redirect) both depend on the **session module**, which does not exist yet. They are deliberately deferred — when sessions land, the redirector gains them without changing the methods above.
+`back()` returns the visitor to the page the request came from, as its `Referer` header names it:
+
+```typescript
+return context.redirect.back({ fallback: "/cart" });
+```
+
+The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin `to()` and `route()` build against or, where a [trusted-hosts](./http/trusted-hosts.md) allowlist is configured, on the request's own allowlisted host. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL, which would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+
+---
+
+## Flashing data across a redirect
+
+`with()`, `withErrors()` and `withInput()` store data in the session for the request the redirect leads to, and that request only. Each returns the redirector, so they chain ahead of `to()`, `route()` or `back()`:
+
+```typescript
+// Illustrative — NoticeSession is a session schema of your own.
+return context.redirect
+    .with(NoticeSession.status, "Saved")
+    .route("cart.show");
+
+return context.redirect
+    .withErrors(errors)
+    .withInput(await context.request.body.all())
+    .back();
+```
+
+The next request reads them with `context.session.get(NoticeSession.status)`, `context.session.errors()` and `context.session.oldInput()`. `withInput()` leaves out password fields and uploaded files, and takes the input as an argument because reading a request's body is asynchronous. These three need a session, so the route must run `SessionMiddleware`, as every route in `HttpGroup.Web` does. [Flash data and redirects](../session/flash-data-and-redirects.md) covers them in full, with a form round trip.
 
 ---
 
@@ -67,3 +93,5 @@ The split is also a security boundary. `to` and `route` are **guaranteed same-or
 - [Named routes](./routing.md#named-routes) — naming the routes `context.redirect.route(...)` targets.
 - [Response](./http/response.md) — the `response.redirect(...)` primitive and the rest of the response builder.
 - [Signed URLs](./signed-urls.md) — combine with `context.redirect.away(...)` / `to(...)` to redirect to a tamper-proof link.
+- [Flash data and redirects](../session/flash-data-and-redirects.md) — what `with()`, `withErrors()` and `withInput()` store, and reading it on the next request.
+- [Session schemas](../session/schemas.md) — declaring the typed keys `with()` takes.

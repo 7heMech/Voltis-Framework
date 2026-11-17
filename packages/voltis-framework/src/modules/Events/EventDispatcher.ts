@@ -12,9 +12,11 @@ import { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventD
 import { EventDispatcherNotReadyError } from "@voltis/modules/Events/Errors/EventDispatcherNotReadyError";
 import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
 import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
+import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 import { QueuedDomainEventError } from "@voltis/modules/Events/Errors/QueuedDomainEventError";
 import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
+import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import { DispatchChain } from "@voltis/modules/Events/Internal/DispatchChain";
 import { EventPayloadGuard } from "@voltis/modules/Events/Internal/EventPayloadGuard";
 import { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
@@ -60,7 +62,8 @@ type QueuedListenerRegistration = Extract<ListenerRegistration, { kind: "queued-
  * Refused, before any listener runs: something that is not an event
  * (`InvalidEventError`); a domain event, which only the commit that
  * writes its aggregate releases (`DomainEventDispatchError`); a
- * dispatch before every module's `events()` hook has run
+ * framework event, which only the framework module that owns it
+ * dispatches (`FrameworkEventDispatchError`); a dispatch before every module's `events()` hook has run
  * (`EventDispatcherNotReadyError`) or after the dispatcher closed at
  * shutdown (`EventDispatcherClosedError`); one from work whose request
  * scope has ended (`RequestScopeEndedError`); one nested more than
@@ -73,9 +76,11 @@ type QueuedListenerRegistration = Extract<ListenerRegistration, { kind: "queued-
  *
  * One dispatcher serves the application, built fresh on every boot,
  * and is reached through the container, the `Events` facade or the
- * `events()` helper. Its three framework seams, `openRegistration()`,
- * `connectUnitOfWork()` and `connectQueuedDelivery()`, are the boot's
- * own wiring, each called once.
+ * `events()` helper. Its framework seams are the boot's own wiring:
+ * `openRegistration()`, `connectUnitOfWork()` and
+ * `connectQueuedDelivery()`, each called once, and
+ * `connectFrameworkEvents()`, which framework modules call while they
+ * register and `closeFrameworkEvents()` then shuts for good.
  */
 export class EventDispatcher
 {
@@ -100,6 +105,14 @@ export class EventDispatcher
     private unitOfWorkConnected: boolean = false;
 
     private queuedDeliveryConnected: boolean = false;
+
+    private frameworkEventsClosed: boolean = false;
+
+    /**
+     * The framework event classes a queued listener would have reached,
+     * each reported once. Bounded by the framework's own event classes.
+     */
+    private readonly frameworkEventsReportedWithQueuedListeners = new Set<EventConstructor>();
 
     private closedAtShutdown: boolean = false;
 
@@ -169,6 +182,7 @@ export class EventDispatcher
             },
             requireReleasable: (event) =>
             {
+                this.refuseFrameworkEvent(event);
                 this.requireDeliverable(event, this.registry.listenersFor(event.constructor as EventConstructor));
             },
             releaseDomainEvent: async (event) => await this.releaseDomainEvent(event),
@@ -195,6 +209,36 @@ export class EventDispatcher
     }
 
     /**
+     * Hands a framework module the one path that delivers a framework
+     * event: called in the module's `register()`, as many times as there
+     * are modules with events of their own. Refused once
+     * `closeFrameworkEvents()` has run, which the kernel calls before any
+     * application code loads.
+     */
+    public connectFrameworkEvents(): FrameworkEventDispatcher
+    {
+        if (this.frameworkEventsClosed)
+        {
+            throw new EventDispatcherWiringError("framework-events-closed");
+        }
+
+        return new FrameworkEventDispatcher({
+            deliver: async (event) => await this.deliverFrameworkEvent(event),
+            nameOf: (event) => this.nameOf(event.constructor),
+        });
+    }
+
+    /**
+     * Closes `connectFrameworkEvents()` for the rest of the boot: the
+     * kernel's, called once every framework module has registered. It
+     * cannot be reopened.
+     */
+    public closeFrameworkEvents(): void
+    {
+        this.frameworkEventsClosed = true;
+    }
+
+    /**
      * Stops accepting events: the Events module's shutdown hook. Every
      * later dispatch and delivery is refused with
      * `EventDispatcherClosedError`.
@@ -207,7 +251,7 @@ export class EventDispatcher
     private async deliver(event: DispatchableEvent, failureHandling: FailureHandling): Promise<void>
     {
         const eventClass = event.constructor as EventConstructor;
-        const registrations = this.registry.listenersFor(eventClass);
+        const registrations = this.registrationsReachedBy(eventClass);
 
         if (registrations.length === 0)
         {
@@ -302,12 +346,80 @@ export class EventDispatcher
         }
     }
 
+    /**
+     * What an event of `eventClass` is delivered to. A framework event is
+     * never queued, so a queued listener it would reach through a class it
+     * extends, such as one registered for `DispatchableEvent` itself, is
+     * left out, and that is reported once per event class. One registered
+     * for a framework event's own class fails the boot instead.
+     */
+    private registrationsReachedBy(eventClass: EventConstructor): readonly ListenerRegistration[]
+    {
+        const registrations = this.registry.listenersFor(eventClass);
+
+        if (EventProtocol.isDispatchedByFramework(eventClass) === false)
+        {
+            return registrations;
+        }
+
+        const inProcessRegistrations = registrations.filter((registration) => registration.kind !== "queued-listener");
+
+        if (inProcessRegistrations.length !== registrations.length)
+        {
+            this.reportQueuedListenersLeftOut(eventClass, registrations);
+        }
+
+        return inProcessRegistrations;
+    }
+
+    private reportQueuedListenersLeftOut(eventClass: EventConstructor, registrations: readonly ListenerRegistration[]): void
+    {
+        if (this.frameworkEventsReportedWithQueuedListeners.has(eventClass) || hasGlobalLogger() === false)
+        {
+            return;
+        }
+
+        this.frameworkEventsReportedWithQueuedListeners.add(eventClass);
+
+        log().channel("Events").warn(
+            "A framework event was not delivered to the queued listeners registered for a class it extends: a " +
+            "framework event is never queued. Its other listeners ran. Register those queued listeners for " +
+            "application events, or give the framework event a listener that runs in-process and queues a job. " +
+            "This event class is reported once.",
+            {
+                event: this.nameOf(eventClass),
+                queuedListeners: registrations
+                    .filter((registration): registration is QueuedListenerRegistration => registration.kind === "queued-listener")
+                    .map((registration) => this.nameOf(registration.listenerClass)),
+            }
+        );
+    }
+
+    /**
+     * Delivers a framework event: the path behind every
+     * `FrameworkEventDispatcher`, which catches and logs what this throws.
+     */
+    private async deliverFrameworkEvent(event: DispatchableEvent): Promise<void>
+    {
+        if (EventProtocol.isEvent(event) === false || EventProtocol.isDispatchedByFramework(event.constructor) === false)
+        {
+            throw new InvalidEventError(EventDispatcher.describeKind(event, "an event that is not a framework event"));
+        }
+
+        this.requireReadyAndNotShutDown(event);
+        this.requireLiveScope(event, "dispatch");
+
+        await this.deliver(event, "rethrow");
+    }
+
     private async releaseDomainEvent(event: DispatchableEvent): Promise<void>
     {
         if (EventProtocol.isEvent(event) === false || EventProtocol.isReleasedByCommit(event.constructor) === false)
         {
             throw new InvalidEventError(EventDispatcher.describeKind(event, "an event that is not a domain event"));
         }
+
+        this.refuseFrameworkEvent(event);
 
         if (this.releasedDomainEvents.has(event))
         {
@@ -366,7 +478,7 @@ export class EventDispatcher
         return await this.container.resolve(classToken, frame.requestScopedInstanceStore);
     }
 
-    /** Refuses anything but an application event: a non-event, or a domain event. */
+    /** Refuses anything but an application event: a non-event, a framework event, or a domain event. */
     private requireApplicationEvent(event: unknown): asserts event is DispatchableEvent
     {
         if (EventProtocol.isEvent(event) === false)
@@ -374,9 +486,27 @@ export class EventDispatcher
             throw new InvalidEventError(EventDispatcher.describeKind(event, "an object of a class that is not an event"));
         }
 
+        this.refuseFrameworkEvent(event);
+
         if (EventProtocol.isReleasedByCommit(Reflect.get(event, "constructor")))
         {
             throw new DomainEventDispatchError(this.nameOf(Reflect.get(event, "constructor")));
+        }
+    }
+
+    /**
+     * Refuses one of the framework's own events, on a path application
+     * code can reach. Called on the release path too: a class extending a
+     * framework event could declare itself released by commits, and its
+     * release would otherwise reach the framework event's listeners.
+     */
+    private refuseFrameworkEvent(event: object): void
+    {
+        const eventClass: unknown = Reflect.get(event, "constructor");
+
+        if (EventProtocol.isDispatchedByFramework(eventClass))
+        {
+            throw new FrameworkEventDispatchError(this.nameOf(eventClass));
         }
     }
 

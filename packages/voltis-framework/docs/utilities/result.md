@@ -353,3 +353,4 @@ const result = found.mapError((cause) => new PostEditRefusedException(`Post ${id
 - [BracketKeyExpander](./bracket-key-expander.md) — another `voltis/utilities` primitive: expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays.
 - [PromiseSettlement](./promise-settlement.md) — another `voltis/utilities` primitive: bounded waiting on a promise, with an explicit choice of what a rejection means; `Result` types *what* an answer is, `PromiseSettlement` bounds *when* it arrives.
 - [PrototypeSafeJson](./prototype-safe-json.md) — the sibling boundary guard: prototype-safe JSON parsing and sanitising (own `__proto__` / `constructor.prototype` keys rejected or stripped).
+- [PlainDataCodec](./plain-data-codec.md) — the sibling boundary primitive: what counts as plain data on its way into a JSON store and back, the rules job payloads, queued events and session values share.

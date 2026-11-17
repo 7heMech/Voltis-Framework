@@ -42,6 +42,9 @@ import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerIn
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
 import { RequestBodyLimitGuard } from "@voltis/modules/Http/RequestBodyLimitGuard";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { CacheHeaderGuard } from "@voltis/modules/Http/Headers/CacheHeaderGuard";
+import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
+import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 
 export type HttpKernelOptions = {
@@ -68,6 +71,11 @@ export type HttpKernelOptions = {
     // secure defaults stamp everywhere, mirroring a zero-config production
     // boot; the real server supplies the configured one.
     readonly securityHeaderStamper?: SecurityHeaderStamper;
+    // Saves each request's session and queues its cookie at finalisation.
+    // Omitted by headless/test kernels, which then serve requests without
+    // sessions; the real server supplies the Session module's, the same one
+    // each request's Context reads `context.session` through.
+    readonly sessionBinding?: RequestSessionBinding;
 };
 
 /**
@@ -118,6 +126,8 @@ export class HttpKernel
     private readonly globalMaxBodySize: number | null;
     private readonly cookieManager: CookieManager;
     private readonly securityHeaderStamper: SecurityHeaderStamper;
+    private readonly sessionBinding: RequestSessionBinding | null;
+    private readonly cacheHeaderGuard: CacheHeaderGuard;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -142,6 +152,8 @@ export class HttpKernel
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.cookieManager = options.cookieManager ?? CookieManager.plaintext();
         this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
+        this.sessionBinding = options.sessionBinding ?? null;
+        this.cacheHeaderGuard = new CacheHeaderGuard();
     }
 
     /**
@@ -210,7 +222,7 @@ export class HttpKernel
                 );
 
                 context.response.empty(HttpStatus.INTERNAL_SERVER_ERROR);
-                return await this.finaliseResponse(context, null);
+                return await this.finaliseResponse(context, null, "failed", scopeOutcomeRecorder);
             }
 
             this.enforceForwardedRequestPolicy(context);
@@ -235,6 +247,12 @@ export class HttpKernel
                 this.securityHeaderStamper.prepareRequestState(
                     context,
                     routeResolveResult.handle.definition.metadata.securityHeaders
+                );
+
+                this.cacheHeaderGuard.noteMatchedRoute(
+                    context,
+                    routeResolveResult.handle.definition.method,
+                    routeResolveResult.handle.definition.path
                 );
 
                 this.enforceBodySizeLimit(
@@ -289,7 +307,7 @@ export class HttpKernel
                 return context.response;
             }, requestScopedInstanceStore);
 
-            return await this.finaliseResponse(context, finalResponse);
+            return await this.finaliseResponse(context, finalResponse, "completed", scopeOutcomeRecorder);
         }
         catch (error)
         {
@@ -345,7 +363,7 @@ export class HttpKernel
                         this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
                     }
 
-                    return await this.finaliseResponse(context, null);
+                    return await this.finaliseResponse(context, null, "failed", scopeOutcomeRecorder);
                 }
 
                 log().channel("HTTP").debug(
@@ -354,7 +372,7 @@ export class HttpKernel
                 );
 
                 context.response.empty(HttpStatus.INTERNAL_SERVER_ERROR);
-                return await this.finaliseResponse(context, null);
+                return await this.finaliseResponse(context, null, "failed", scopeOutcomeRecorder);
             }
 
             scopeOutcomeRecorder.recordFailure("threw");
@@ -410,7 +428,7 @@ export class HttpKernel
                 this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
             }
 
-            return await this.finaliseResponse(context, null);
+            return await this.finaliseResponse(context, null, "failed", scopeOutcomeRecorder);
         }
         finally
         {
@@ -765,7 +783,23 @@ export class HttpKernel
         };
     }
 
-    private async finaliseResponse(context: Context, handlerResponse: HttpResponse | null): Promise<Response>
+    /**
+     * The one point every response the kernel answers leaves through,
+     * success and error paths alike. Its steps, in order: the session is
+     * saved and its cookie queued; the queued cookies are written; the
+     * `Date` header is stamped; the cache headers are settled; the security
+     * headers are stamped; and a `HEAD` response loses its body.
+     *
+     * `dispatchEnding` says which path of the dispatch came here. A request
+     * whose signal has fired is `aborted` whichever path that was, since
+     * whoever made it may never read the response.
+     */
+    private async finaliseResponse(
+        context: Context,
+        handlerResponse: HttpResponse | null,
+        dispatchEnding: "completed" | "failed",
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
+    ): Promise<Response>
     {
         // On a successful dispatch path, handlerResponse is always context.response —
         // the runtime guards in PlainHandlerInvoker, ControllerActionInvoker, and
@@ -778,15 +812,26 @@ export class HttpKernel
         // and the catch-block reset), so falling back to context.response here is
         // always correct.
         const finalResponse = handlerResponse ?? context.response;
+        const requestEnding: RequestEnding = context.request.signal.aborted === true ? "aborted" : dispatchEnding;
+
+        // First, so the session's cookie is in the jar the flush below writes.
+        // Every error path resets the response before it gets here, so the
+        // cookie is queued after the reset, never wiped by it.
+        await this.finaliseSession(context, finalResponse, requestEnding, scopeOutcomeRecorder);
 
         // Flush queued cookies BEFORE the Date stamp and the HEAD branch, so a
         // Set-Cookie header rides even a HEAD or error response. This is the
         // single terminating point both the success and error paths funnel
         // through — Set-Cookie is emitted exactly once and is invisible to
         // userland, rather than a registrable (skippable) middleware.
-        await this.flushCookies(context, finalResponse);
+        await this.flushCookies(context, finalResponse, requestEnding, scopeOutcomeRecorder);
 
         this.stampDateHeader(finalResponse);
+
+        // After the cookie flush, since a `Set-Cookie` header is one of the
+        // two things that make a response private, and as the last writer of
+        // the cache headers: nothing below touches them or `Set-Cookie`.
+        this.cacheHeaderGuard.apply(context, finalResponse);
 
         // After the cookie flush (whose failure branch replaces the response's
         // Headers instance via `reset()`) and before the HEAD branch, so HEAD
@@ -812,19 +857,79 @@ export class HttpKernel
     }
 
     /**
+     * Has the session system save what the request changed and queue the
+     * session's cookie. A kernel with no session binding does nothing here.
+     *
+     * A save that fails must not send a response that reads as a success
+     * the session never recorded: on a request that completed, the response
+     * is replaced by a negotiated 500, and no session cookie is sent. On a
+     * request that had already failed or been aborted, the response was not
+     * a success, so it stands. Either way the failure is logged here, and
+     * the session system does not try the save again.
+     */
+    private async finaliseSession(
+        context: Context,
+        response: HttpResponse,
+        requestEnding: RequestEnding,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
+    ): Promise<void>
+    {
+        if (this.sessionBinding === null)
+        {
+            return;
+        }
+
+        try
+        {
+            await this.sessionBinding.finalise(context, requestEnding);
+        }
+        catch (sessionSaveError)
+        {
+            log().channel("HTTP").error(
+                requestEnding === "completed"
+                    ? "The session could not be saved during response finalisation — emitting a 500 with no session cookie."
+                    : "The session could not be saved during response finalisation — the response, already not a success, "
+                        + "is sent as it is, with no session cookie.",
+                {
+                    method: context.request.method,
+                    path: context.request.path,
+                    requestEnding: requestEnding,
+                    error: ThrownValueDescriber.messageOf(sessionSaveError),
+                    stack: ThrownValueDescriber.stackOf(sessionSaveError),
+                }
+            );
+
+            if (requestEnding !== "completed")
+            {
+                return;
+            }
+
+            scopeOutcomeRecorder.recordFailure("threw");
+            this.replaceWithServerError(context, response);
+        }
+    }
+
+    /**
      * Encrypt / sign the queued cookies and append their `Set-Cookie` headers.
      * A flush failure (an oversized cookie, a `__Host-`/`__Secure-` prefix
      * violation, `SameSite=None` without `Secure`) must never escape to Bun as
      * an unhandled rejection at finalisation: log it loudly and emit a clean
      * 500 instead. The manager builds and validates every header before
      * appending any, so a mid-flush failure leaves no partial Set-Cookie state;
-     * `reset()` then clears the response (and the jar) — security-family
-     * header values are captured first so the stamp restores them onto the
-     * 500 — and the 500 renders NEGOTIATED through the default handler —
-     * HTML for a browser, JSON for an API client — the same as every other
-     * error rather than forced JSON.
+     * the response is then replaced by a negotiated 500 (see
+     * {@link replaceWithServerError}), which empties the cookie jar, and the
+     * request is recorded as failed.
+     *
+     * The session's cookie is the one cookie sent anyway: its save already
+     * stands, so a browser that never received the cookie could not reach
+     * the session it names. See {@link resendSessionCookie}.
      */
-    private async flushCookies(context: Context, response: HttpResponse): Promise<void>
+    private async flushCookies(
+        context: Context,
+        response: HttpResponse,
+        requestEnding: RequestEnding,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
+    ): Promise<void>
     {
         try
         {
@@ -840,9 +945,66 @@ export class HttpKernel
                 }
             );
 
-            this.securityHeaderStamper.preserveSecurityHeadersBeforeReset(context, response);
-            response.reset();
-            this.exceptionHandler.renderServerError(context);
+            scopeOutcomeRecorder.recordFailure("threw");
+            this.replaceWithServerError(context, response);
+
+            await this.resendSessionCookie(context, requestEnding);
+        }
+    }
+
+    /**
+     * Queues the session's cookie again, and writes it, after a cookie
+     * flush failure emptied the jar. The session was already finalised for
+     * this request, so the session system saves nothing here: it only
+     * queues the cookie its save recorded. If writing fails a second time,
+     * the session's own cookie is what cannot be written, and the 500 goes
+     * without it.
+     */
+    private async resendSessionCookie(context: Context, requestEnding: RequestEnding): Promise<void>
+    {
+        if (this.sessionBinding === null)
+        {
+            return;
+        }
+
+        try
+        {
+            await this.sessionBinding.finalise(context, requestEnding);
+            await this.cookieManager.flush(context);
+        }
+        catch (resendError)
+        {
+            log().channel("HTTP").error(
+                "The session's cookie could not be written after a cookie flush failure — the 500 is sent without it.",
+                {
+                    method: context.request.method,
+                    path: context.request.path,
+                    error: ThrownValueDescriber.messageOf(resendError),
+                    stack: ThrownValueDescriber.stackOf(resendError),
+                }
+            );
+        }
+    }
+
+    /**
+     * Replaces whatever the response held with a negotiated 500, for a
+     * failure met while finalising it. Security-family header values are
+     * captured first, so the stamp restores them onto the 500; the reset
+     * clears the headers, the body and the cookie jar; the 500 renders
+     * through the default handler, HTML for a browser and JSON for an API
+     * client, as every other error does; and the CORS headers are applied
+     * again, since the reset removed them and a cross-origin caller could
+     * not otherwise read the error.
+     */
+    private replaceWithServerError(context: Context, response: HttpResponse): void
+    {
+        this.securityHeaderStamper.preserveSecurityHeadersBeforeReset(context, response);
+        response.reset();
+        this.exceptionHandler.renderServerError(context);
+
+        if (this.corsRequestProcessor !== null)
+        {
+            this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
         }
     }
 

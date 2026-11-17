@@ -102,10 +102,12 @@ The default of 15 000 ms sits safely below Nginx's 60-second default read timeou
 | Header | Why |
 | --- | --- |
 | `Content-Type: text/event-stream; charset=utf-8` | The SSE media type `EventSource` requires. |
-| `Cache-Control: no-cache, no-transform` | Never cache a live stream; `no-transform` stops intermediaries compressing or rewriting it, which would break the framing. |
+| `Cache-Control: private, no-cache, no-transform` | A live stream is for one client and is never cached; `no-transform` stops intermediaries compressing or rewriting it, which would break the framing. |
 | `X-Accel-Buffering: no` | Disables Nginx's per-response buffering — events flow immediately without touching `nginx.conf`. |
 
 Any stale `Content-Length` is removed, and the framework never sets hop-by-hop headers (`Connection`, `Keep-Alive`, `Transfer-Encoding`) — the transport owns framing. For proxy read timeouts and the rest of the deployment picture, see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections).
+
+The [session](../../session/index.md) is saved before the stream starts, so the producer cannot use it: read what the stream needs from `context.session` in the handler ([Response streaming](./streaming.md#the-session-is-not-part-of-the-stream)).
 
 ## Streaming LLM responses
 
@@ -192,3 +194,4 @@ All extend `HttpStreamingError`, so `{ exceptions: [HttpStreamingError], handler
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — Bun's idle timeout, Nginx buffering and read timeouts, and the reverse-proxy deployment picture.
 - [Graceful shutdown](../../system/shutdown.md#draining-http-requests) — the drain that ends open event streams proactively, and the rest of the teardown sequence around it.
 - [Content Negotiation](./content-negotiation.md) — the `MediaType.EventStream` media type in the negotiation vocabulary.
+- [Using the session](../../session/using-the-session.md#the-session-closes-as-the-response-is-finalised) — why an event stream's producer reads nothing from the session.

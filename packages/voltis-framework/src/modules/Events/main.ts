@@ -1,6 +1,10 @@
 // The root every event extends, through the app's own event bases.
 export { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
 
+// The root of the framework's own events, which application code listens
+// to and never dispatches. Exported so a listener can be typed against it.
+export { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
+
 // Static facade — for route closures and glue code with no
 // constructor to inject through.
 export { Events } from "@voltis/modules/Events/Events";
@@ -21,6 +25,7 @@ export { ListenerRegistrationError } from "@voltis/modules/Events/Errors/Listene
 export { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
 export { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 export { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
+export { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
 export { DomainEventAlreadyReleasedError } from "@voltis/modules/Events/Errors/DomainEventAlreadyReleasedError";
 export { EventDispatcherNotReadyError } from "@voltis/modules/Events/Errors/EventDispatcherNotReadyError";
 export { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventDispatcherClosedError";

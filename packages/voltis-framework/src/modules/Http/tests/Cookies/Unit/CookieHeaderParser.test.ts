@@ -399,3 +399,54 @@ describe("CookieHeaderParser", () =>
         });
     });
 });
+
+describe("CookieHeaderParser.countNamed()", () =>
+{
+    // The session refuses a request that carries two cookies of its name,
+    // since another host on the site can plant one beside the app's own.
+    // That only holds while countNamed() counts every pair parse() would
+    // read under the name, so each spelling is put through both.
+    const NAME = "user_session";
+
+    const SPELLINGS: readonly (readonly [string, string, number])[] = [
+        ["one cookie", "user_session=a", 1],
+        ["two of the name, the planted case", "user_session=a; user_session=b", 2],
+        ["two with no space between", "user_session=a;user_session=b", 2],
+        ["two among others", "other=1; user_session=a; theme=dark; user_session=b", 2],
+        ["a leading space", " user_session=a", 1],
+        ["a space before the =", "user_session =a", 1],
+        ["a leading tab", "\tuser_session=a", 1],
+        ["an empty value", "user_session=", 1],
+        ["an = inside the value", "user_session=a=b", 1],
+        ["empty pairs around it", ";;user_session=a;;", 1],
+        ["a pair with no = beside it", "user_session=a; user_session", 1],
+        ["the name in another case", "USER_SESSION=a", 0],
+        ["the name percent-encoded", "user%5Fsession=a", 0],
+        ["the name in quotes", "\"user_session\"=a", 0],
+        ["the name followed by NUL", "user_session\x00=a", 0],
+        ["the name with no =", "user_session", 0],
+        ["an empty name holding the text", "=user_session=a", 0],
+    ];
+
+    for (const [label, header, expectedCount] of SPELLINGS)
+    {
+        test(`${label}: counted ${expectedCount}, and read by parse() exactly when counted`, () =>
+        {
+            const count = CookieHeaderParser.countNamed(header, NAME);
+
+            expect(count).toBe(expectedCount);
+            expect(CookieHeaderParser.parse(header).has(NAME)).toBe(count >= 1);
+        });
+    }
+
+    test("no header, or an empty one, counts none", () =>
+    {
+        expect(CookieHeaderParser.countNamed(null, NAME)).toBe(0);
+        expect(CookieHeaderParser.countNamed("", NAME)).toBe(0);
+    });
+
+    test("a name that is only a prefix or a suffix of another cookie's name is not counted", () =>
+    {
+        expect(CookieHeaderParser.countNamed("user_session_old=a; old_user_session=b", NAME)).toBe(0);
+    });
+});

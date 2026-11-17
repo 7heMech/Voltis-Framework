@@ -17,6 +17,7 @@ import { Router } from "@voltis/modules/Http/main";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
 import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
+import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/SessionConfigMissingError";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
@@ -560,6 +561,20 @@ describe("Application boot (config, feature)", () => {
             expect(error).toBeInstanceOf(QueueConfigMissingError);
             expect((error as QueueConfigMissingError).missingKey).toBe("queue.default");
             expect((error as Error).message).toContain("config/queue.ts");
+        });
+
+        test("missing config/session.ts → SessionConfigMissingError naming the absent session.driver key (no session cookie or store the app never chose)", async () => {
+            // SessionFrameworkModule.register() loops its required keys and
+            // throws on the first absent one, session.driver. Without the
+            // file, a stand-in would pick the session cookie's name and its
+            // store for the app, so a missing FILE is a deployment error.
+            // Booting a real Application proves the module is wired into
+            // FrameworkModules.ts, which the module tier cannot.
+            const error = await captureBootErrorWithoutConfigFile("session.ts");
+
+            expect(error).toBeInstanceOf(SessionConfigMissingError);
+            expect((error as SessionConfigMissingError).missingKey).toBe("session.driver");
+            expect((error as Error).message).toContain("config/session.ts");
         });
 
         test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {

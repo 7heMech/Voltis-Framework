@@ -91,7 +91,7 @@ export function registerCalendarRoutes(router: Router): void
 
     // Cookie showcase — the three secure-by-default protection modes. GET
     // .../cookie-demo SETS the cookies; GET .../cookie-read reads them back.
-    // On the wire "session" is an opaque encrypted token, yet the handler reads
+    // On the wire "cart" is an opaque encrypted token, yet the handler reads
     // back the plain value; "theme" is signed (readable by the client but
     // tamper-evident); "XSRF-TOKEN" is plaintext because it's in
     // http.cookies.except. Every cookie is HttpOnly + SameSite=Lax by default
@@ -101,10 +101,10 @@ export function registerCalendarRoutes(router: Router): void
     router.get('/cookie-demo', (context) =>
     {
         return context.response
-            .cookie('session', 'user-42')                       // encrypted by default
+            .cookie('cart', 'cart-42')                          // encrypted by default
             .cookie(Cookie.create('theme', 'dark').signed())    // readable + tamper-evident
             .cookie('XSRF-TOKEN', 'tok_abc123')                 // plaintext (http.cookies.except)
-            .json({ set: ['session (encrypted)', 'theme (signed)', 'XSRF-TOKEN (plain)'] });
+            .json({ set: ['cart (encrypted)', 'theme (signed)', 'XSRF-TOKEN (plain)'] });
     });
 
     router.get('/cookie-read', async (context) =>
@@ -112,9 +112,9 @@ export function registerCalendarRoutes(router: Router): void
         const { request } = context;
 
         return context.response.json({
-            session: (await request.cookie('session')) ?? null,       // decrypted, null if absent/tampered
-            theme:   (await request.signedCookie('theme')) ?? null,   // verified, null if tampered
-            xsrf:    (await request.cookie('XSRF-TOKEN')) ?? null,     // plaintext (excepted name)
+            cart:  (await request.cookie('cart')) ?? null,            // decrypted, null if absent/tampered
+            theme: (await request.signedCookie('theme')) ?? null,     // verified, null if tampered
+            xsrf:  (await request.cookie('XSRF-TOKEN')) ?? null,      // plaintext (excepted name)
             cookieCount: request.cookieCount(),
         });
     });

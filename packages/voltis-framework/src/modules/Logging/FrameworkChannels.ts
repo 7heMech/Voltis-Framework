@@ -32,6 +32,7 @@ export const FRAMEWORK_CHANNELS: ReadonlySet<string> = new Set<string>([
     "Database",
     "Queue",
     "Events",
+    "Session",
 ]);
 
 export function isFrameworkChannel(channelName: string): boolean

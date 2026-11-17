@@ -77,6 +77,8 @@ export class JobPayloadError extends JobError
                 return "it is nested too deeply to store.";
             case "sparse-array":
                 return "it is an array with holes, which JSON would turn into nulls.";
+            case "array-property":
+                return "it is an array with properties of its own beside its elements, which JSON would drop.";
             case "symbol-key":
                 return "it has a symbol key, which JSON would drop.";
             case "accessor":

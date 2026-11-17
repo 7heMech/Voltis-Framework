@@ -1,0 +1,91 @@
+import { fileURLToPath } from "node:url";
+
+import { SessionManager } from "@voltis/modules/Session/SessionManager";
+import type { Application } from "@voltis/modules/System/Application";
+import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+
+/** A response the session live app gave, read whole. */
+export type SessionLiveAnswer = {
+    readonly status: number;
+    readonly headers: Headers;
+    readonly setCookies: readonly string[];
+    readonly body: string;
+};
+
+/** What a request to the session live app carries beyond its method and path. */
+export type SessionLiveRequest = {
+    /** The `Cookie` header, or none. */
+    readonly cookie?: string | null;
+    readonly headers?: Record<string, string>;
+};
+
+/**
+ * A real app with sessions on, composed over the Database module's
+ * `live-app` fixture and served on a socket: the overrides in
+ * `Session/tests/fixtures/session-live-app/overrides/` turn sessions on,
+ * allow a credentialed front end through CORS, and add a module of
+ * session routes. `serve()` also installs the session table, through the
+ * app's own `SessionManager`, so the app can store a session at once.
+ */
+export class SessionLiveApp
+{
+    public static readonly displayName: string = "SessionLiveApp";
+
+    /** The front end the app's CORS policy lets through with credentials. */
+    public static readonly FRONT_END_ORIGIN: string = "http://front.example.test";
+
+    private static readonly OVERRIDES_ROOT: string = fileURLToPath(new URL("../../../Session/tests/fixtures/session-live-app/overrides", import.meta.url));
+
+    private static readonly OVERRIDE_PATHS: readonly string[] = [
+        "config/session.ts",
+        "config/cors.ts",
+        "modules/SessionProbe/SessionProbeModule.ts",
+        "modules/SessionProbe/Interface/Routes/session-probe.routes.ts",
+    ];
+
+    /** Composes the app over the harness's coordinates, boots and serves it, and installs the session table. */
+    public static async serve(harness: LiveDatabaseHarness, applicationName: string): Promise<Application>
+    {
+        const composedRoot = await LiveApp.compose(
+            {
+                default: "primary",
+                bootCheck: "off",
+                connections: { primary: harness.connectionConfigEntry({ applicationName: applicationName }) },
+            },
+            Object.fromEntries(SessionLiveApp.OVERRIDE_PATHS.map((relativePath) => [
+                relativePath,
+                { copyFrom: `${SessionLiveApp.OVERRIDES_ROOT}/${relativePath}` },
+            ]))
+        );
+        const application = await LiveApp.serve(composedRoot);
+
+        await (await (await application.container.resolve(SessionManager)).tableInstaller()).install();
+
+        return application;
+    }
+
+    /** Sends one request to the app, not following a redirect, and reads the response whole. */
+    public static async send(application: Application, method: string, path: string, request: SessionLiveRequest = {}): Promise<SessionLiveAnswer>
+    {
+        const response = await fetch(new URL(path, application.serverUrl), {
+            method: method,
+            redirect: "manual",
+            headers: {
+                "Accept": "application/json",
+                ...(request.cookie === undefined || request.cookie === null ? {} : { "Cookie": request.cookie }),
+                ...(request.headers ?? {}),
+            },
+        });
+
+        return { status: response.status, headers: response.headers, setCookies: response.headers.getSetCookie(), body: await response.text() };
+    }
+
+    /** The `name=value` pair of the session cookie an answer set, for a later request's `Cookie` header, or `null` when it set none. */
+    public static sessionCookieOf(answer: SessionLiveAnswer): string | null
+    {
+        const sessionSetCookie = answer.setCookies.find((setCookie) => setCookie.startsWith("user_session="));
+
+        return sessionSetCookie === undefined ? null : sessionSetCookie.split(";")[0] as string;
+    }
+}

@@ -189,7 +189,7 @@ The `as unknown as ServiceConstructor<…>` casts bridge strict constructor-sign
 
 ### Framework jobs — a framework module's own background work
 
-A framework module can ship a job of its own, which an app gets with no wiring: `Queue/FrameworkJobs/PruneFinishedJobsJob.ts`, registered in `QueueFrameworkModule`, is the shipped example. The rules:
+A framework module can ship a job of its own, which an app gets with no wiring: `Queue/FrameworkJobs/PruneFinishedJobsJob.ts`, registered in `QueueFrameworkModule`'s `register()`, and `Session/FrameworkJobs/PruneExpiredSessionsJob.ts`, registered in `SessionFrameworkModule`'s `boot()` since Session comes before Queue, are the shipped examples. The rules:
 
 - **The class** extends the `Job` base, declares a `displayName`, and takes its dependencies through its constructor. Its `handle()` takes no parameters: method injection reads scanned metadata, and a framework class has none.
 - **Registration is two explicit calls** in the module's `register()` (or its `boot()`, for a module before Queue in `FrameworkModules`): `container.registerFrameworkTransientFactory(TheJob, factory, "TheJob")`, then `frameworkJobs.register(container, TheJob, "TheJob")` on the `FrameworkJobRegistry`. Both names are string literals. The registry refuses a job with no transient factory, a name or a class used twice, and a class that is not a job.

@@ -9,6 +9,8 @@ import { TransactionSettledError } from "@voltis/modules/Database/Errors/Transac
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
 import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
+import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
+import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
 import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
@@ -43,6 +45,9 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * around the call, as they do inside a request, and outside any
  * transaction are dispatched at once.
  */
+
+/** One of the framework's own events, as a framework module declares it. */
+class BasketArchivedByTheFramework extends FrameworkEvent {}
 
 class ReportSentEvent extends ApplicationEvent
 {
@@ -450,6 +455,45 @@ describe("what a commit or a transaction refuses to declare, before any SQL", ()
             {
                 workRan = true;
             }, { events: [new BasketRenamed("forged")] }), DomainEventDispatchError);
+        });
+
+        expect(workRan).toBe(false);
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("commit() refuses a framework event in its array, among application events, writing nothing and delivering none of them", async () => {
+        const { database, recorder } = bindWorld();
+
+        await runInTestRequestScope(async () =>
+        {
+            const repository = new BasketRepository();
+            const basket = await repository.findOrFail(1);
+
+            basket.rename("monthly");
+            repository.stage(basket);
+
+            const refusal = await FailureCapture.rejection(
+                async () => await database.engine.commit({ events: [new ReportSentEvent("fine"), new BasketArchivedByTheFramework()] }),
+                FrameworkEventDispatchError
+            );
+
+            expect(refusal.eventName).toBe("BasketArchivedByTheFramework");
+            expect(database.writeStatements()).toEqual([]);
+        });
+
+        expect(recorder.timeline()).toEqual([]);
+    });
+
+    test("transactional() refuses a framework event in its array before the transaction opens", async () => {
+        const { database } = bindWorld();
+        let workRan = false;
+
+        await runInTestRequestScope(async () =>
+        {
+            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                workRan = true;
+            }, { events: [new BasketArchivedByTheFramework()] }), FrameworkEventDispatchError);
         });
 
         expect(workRan).toBe(false);

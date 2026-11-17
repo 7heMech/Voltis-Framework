@@ -32,7 +32,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [Named routes](./core-concepts/routing.md#named-routes) — `.name(...)`, group name prefixes, naming rules, and `request.routeIs(...)` introspection
 - [URL generation](./core-concepts/url-generation.md) — building URLs from named routes, controller actions, and arbitrary paths (`route` / `action` / `to`), absolute vs relative, and the fluent `Uri`
 - [Signed URLs](./core-concepts/signed-urls.md) — tamper-proof links (`signedRoute` / `temporarySignedRoute`), the `ValidateSignatureMiddleware` guard, and how it builds on the Encryption signing primitive
-- [Redirects](./core-concepts/redirects.md) — `context.redirect.to` / `route` / `away` / `permanent`, and the `response.redirect(...)` primitive
+- [Redirects](./core-concepts/redirects.md) — `context.redirect.to` / `route` / `away` / `permanent` / `back`, the session-backed `with` / `withErrors` / `withInput`, and the `response.redirect(...)` primitive
 - [Middleware](./core-concepts/middleware.md)
     - [Middleware Groups and Aliases](./core-concepts/middleware-groups.md)
     - [Middleware Parameters](./core-concepts/middleware-params.md)
@@ -51,14 +51,14 @@ This documentation covers how to use the framework, understand its architecture,
     - [Response streaming](./core-concepts/http/streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, relaying upstream streams, the `request.signal` client-disconnect signal, and mid-stream failure semantics
     - [Server-sent events](./core-concepts/http/server-sent-events.md) — `response.eventStream()`: live event push to browser `EventSource` clients, event ids and `Last-Event-ID` reconnection, heartbeats, and the proxy-safe defaults
     - [Request body streaming](./core-concepts/http/request-body-streaming.md) — `request.bodyStream()`: reading the body chunk by chunk as it arrives, the one-shot consumption contract against the buffered accessors, per-chunk size-cap enforcement, and disconnect behaviour
-    - [Cookies](./core-concepts/http/cookies.md) — secure-by-default cookies: encrypted / signed / plain modes, `request.cookie` / `response.cookie`, the `Cookie` builder, the `__Host-` / `__Secure-` prefixes, and the `http.cookies` config
+    - [Cookies](./core-concepts/http/cookies.md) — secure-by-default cookies: encrypted / signed / plain modes, `request.cookie` / `response.cookie`, the `Cookie` builder and `hostOnly()`, the `__Host-` / `__Secure-` prefixes, and the session's own cookie
     - [Content Negotiation](./core-concepts/http/content-negotiation.md) — serving JSON / HTML / XML from one endpoint: `accepts` / `prefers` / `wantsJson`, the declarative `respondTo` responder, `.produces(...)` route gating, and negotiated error responses
     - [XML requests and responses](./core-concepts/http/xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML
-    - [Context](./core-concepts/http/context.md) — the per-request object that threads the request/response pair and shared state through middleware and handlers
+    - [Context](./core-concepts/http/context.md) — the per-request object that threads the request/response pair, the session (`context.session`) and shared state through middleware and handlers
     - [Headers](./core-concepts/http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
     - [Security response headers](./core-concepts/http/security-headers.md) — the secure-by-default hardening set (`nosniff`, `X-Frame-Options`, `Referrer-Policy`, `X-XSS-Protection`) stamped on every response, with opt-in HSTS / CSP / Permissions-Policy: the `http.securityHeaders` config block, per-route `.withoutSecurityHeaders()`, set-if-absent handler overrides, and the HSTS-behind-a-proxy walkthrough
-    - [Caching and conditional requests](./core-concepts/http/caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, and the `CacheControl` directive builder
-    - [CORS](./core-concepts/http/cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, and per-route policy overrides
+    - [Caching and conditional requests](./core-concepts/http/caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, the `CacheControl` directive builder, the private default, the shared-cache guard for responses that set a cookie or use the session, and caching pages at a CDN with `cdnCacheControl()`
+    - [CORS](./core-concepts/http/cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, per-route policy overrides, and a credentialed front end using the session
     - [The Vary header](./core-concepts/http/vary.md) — response-cache correctness: the accumulating `response.vary()` / `getVary()`, the `Accept` / `Origin` values content negotiation and CORS set automatically, the `*` wildcard, and the manual-`wantsJson()` gotcha
 - [Exceptions](./core-concepts/exceptions.md)
     - [Domain and Application Exceptions](./core-concepts/domain-exceptions.md)
@@ -122,7 +122,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Configuration](./encryption/configuration.md) — `APP_KEY`, `APP_PREVIOUS_KEYS`, `APP_CIPHER`, generating keys, `config/encryption.ts`, what gets validated at boot
 - [The Lockbox facade](./encryption/lockbox.md) — every encrypt / decrypt / inspect / `tryDecrypt` method, the chainable selectors, the diagnostic API, test utilities
 - [Signing](./encryption/signing.md) — value-preserving authentication: `sign` / `verify` / `tryVerify` for readable, tamper-evident tokens (the synchronous primitive behind signed cookies)
-- [Additional Authenticated Data (AAD)](./encryption/aad.md) — context-binding, the symmetry rule, the stability rule, canonical patterns for sessions / rows / files / users
+- [Additional Authenticated Data (AAD)](./encryption/aad.md) — context-binding, the symmetry rule, the stability rule, canonical patterns for rows / orders / files / users
 - [Per-purpose keys](./encryption/purposes.md) — `forPurpose(...)`, HKDF-derived isolation, combining with AAD, picking purpose names
 - [Key rotation](./encryption/key-rotation.md) — the rotation workflow, `usesCurrentKey`, re-encryption sweeps, recovering from `KeyNotFoundError`
 - [Drivers and algorithms](./encryption/drivers.md) — AES-256-GCM (default), AES-128-GCM, ChaCha20-Poly1305, AES-256-CBC + HMAC (legacy), and custom drivers
@@ -199,10 +199,10 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## Events
 
-- [Overview](./events/index.md) — what the module is, the kinds of event, the ways one reaches its listeners, and a quick tour across two modules.
+- [Overview](./events/index.md) — what the module is, the kinds of event (application, domain and framework), the ways one reaches its listeners, and a quick tour across two modules.
 - [Events and listeners](./events/events-and-listeners.md) — defining an application event, listener classes and closures, `listen()`, the order listeners run in, and listening to a base class.
 - [Registering](./events/registering.md) — a module's `events()` hook, when it runs, why the listeners are then fixed, and what the boot checks.
-- [Dispatching](./events/dispatching.md) — `this.dispatch()`, `EventDispatcher` and the `Events` facade: what they guarantee, failures, `hasListeners()`, refusals and the depth limit.
+- [Dispatching](./events/dispatching.md) — `this.dispatch()`, `EventDispatcher` and the `Events` facade: what they guarantee, failures, `hasListeners()`, framework events, refusals and the depth limit.
 - [Subscribers](./events/subscribers.md) — one class handling several events with shared dependencies.
 - [Domain events](./events/domain-events.md) — recording one, its release at commit, `getAggregateId()`, and what withholds a release.
 - [Publishing](./events/publishing.md) — how modules react to each other: `publish()`, `from()`, publishers and the naming rule.
@@ -210,6 +210,25 @@ This documentation covers how to use the framework, understand its architecture,
 - [Where deliveries run](./events/where-deliveries-run.md) — the scope a listener gets, what an event should carry, work that outlives its request, listeners that commit, boot and shutdown.
 - [Testing](./events/testing.md) — what an aggregate recorded, handlers with nothing booted, listeners, and a whole flow through a booted app.
 - [Errors](./events/errors.md) — the `EventsError` family, every refusal, and names in production builds.
+
+---
+
+## Sessions
+
+- [Overview](./session/index.md) — what a session is in Voltis, the main calls at a glance, a quick tour, the session inside and outside a request, the guarantees, and what is not built yet.
+- [Using the session](./session/using-the-session.md) — `context.session`: reading and writing values, the first write that stores a session, what a value may hold, and when the session closes.
+- [Session schemas](./session/schemas.md) — `SessionSchema.define()`, typed keys and stored keys, `storedAs`, where schemas live, and changing a value's shape across a deploy with `former()`.
+- [Flash data and redirects](./session/flash-data-and-redirects.md) — `flash()`, `reflash()` and `keep()`, flashed errors and input, the redirect helpers, and a form round trip.
+- [Users and devices](./session/users-and-devices.md) — a session's id, user, instants and device, `regenerate()`, a "your devices" page, and the user-binding primitives authentication builds on.
+- [Managing sessions](./session/managing-sessions.md) — `SessionManager` outside a request: listing a user's sessions, revoking, the transaction rule, and pruning.
+- [Storage and saving](./session/storage-and-saving.md) — the table, the one save per request, the merge by key, fenced writes, the activity write, and when a save does not happen.
+- [Concurrency and the lock](./session/concurrency-and-the-lock.md) — `SessionLockMiddleware`: when a route needs it, the wait, the `503`, and the lease.
+- [Security](./session/security.md) — the ID and its hash, session fixation, expiry, the cookie and a `__Host-` name, caching, CSRF, and what the session does not do.
+- [Session events](./session/events.md) — the session's framework events, their fields, when they are dispatched, and listening to them.
+- [Configuration](./session/configuration.md) — `config/session.ts` annotated, turning sessions off, and everything the boot checks.
+- [Commands and pruning](./session/commands-and-pruning.md) — `session:install-table`, `session:prune`, `session:revoke` and the scheduled prune.
+- [Testing](./session/testing.md) — keeping the session at the edge, testing a listener of a session event, and a whole flow through a booted app.
+- [Errors](./session/errors.md) — the `SessionError` family, every code, and the errors other modules raise for sessions.
 
 ---
 
@@ -251,6 +270,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [BracketKeyExpander](./utilities/bracket-key-expander.md) — expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays (`BracketKeyExpander.expand(entries)`); prototype-pollution safe, dense index-ordered arrays, two DoS limits, the engine behind HTTP input expansion
 - [PromiseSettlement](./utilities/promise-settlement.md) — bounded waiting on a promise (`settledWithin` / `fulfilledWithin`) with leak-free timers, an explicit choice of what a rejection means, and fail-loud window validation
 - [PrototypeSafeJson](./utilities/prototype-safe-json.md) — the one answer to JSON prototype pollution: `parse()` for untrusted text, `sanitise()` for already-parsed structures; own `__proto__` / `constructor.prototype` keys rejected loudly or stripped, the guard behind the database's json / jsonb reads
+- [PlainDataCodec](./utilities/plain-data-codec.md) — the boundary data crosses into a JSON store and back: `encode()` refuses, naming where and why, anything a store could not hold or would change, `decode()` rebuilds it prototype-safely, and a module's own classes travel or are refused through a `PlainDataExtension`; the rules job payloads, queued events and session values share
 
 ---
 

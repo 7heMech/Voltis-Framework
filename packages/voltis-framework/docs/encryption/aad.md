@@ -2,7 +2,7 @@
 
 AAD is the encryption module's mechanism for **binding a ciphertext to its surrounding context**. The bytes you pass as `options.aad` are mixed into the auth tag without being included in the ciphertext — so anyone who tampers with the bytes, or replays the ciphertext in a different context, fails authentication.
 
-It's the single capability gap that prevents the most common production attack against application-layer encryption: copying a valid encrypted value out of one user's row, session, or cookie and pasting it into another's.
+It's the single capability gap that prevents the most common production attack against application-layer encryption: copying a valid encrypted value out of one user's row, file, or cookie and pasting it into another's.
 
 ---
 
@@ -26,7 +26,7 @@ On decrypt, the cipher reconstructs the same tag input over `version || purpose 
 import { Lockbox } from 'voltis/encryption';
 
 // Encrypt with AAD
-const token = await Lockbox.encrypt(sessionId, { aad: `user:${userId}` });
+const token = await Lockbox.encrypt(bankDetails, { aad: `user:${userId}` });
 
 // Decrypt — same AAD must come back
 const recovered = await Lockbox.decrypt(token, { aad: `user:${userId}` });
@@ -70,15 +70,15 @@ Prevents row-swapping attacks — an attacker who can write to the column on row
 
 This is the hand-rolled pattern, and it is the right one whenever the row binding matters. The query builder's built-in [encrypted columns](../database/query-builder/encrypted-columns.md#column-bound-not-row-bound) (`text().encrypted()`) bind by **purpose to the column** — `database.column:<table>.<column>` — and add no per-row AAD: a token moved to another column will not decrypt, but a token copied between rows of the same column will. Where that distinction matters, encrypt the value yourself with this pattern and store the token in an ordinary `text()` column.
 
-### Session tokens
+### Order-bound tokens
 
 ```typescript
-const aad = `session:${sessionId}`;
+const aad = `order:${orderId}`;
 
-const cookie = await Lockbox.encrypt(JSON.stringify(sessionData), { aad });
+const quoteToken = await Lockbox.encrypt(JSON.stringify(quote), { aad });
 ```
 
-A leaked cookie can't be replayed as a different session — the session ID is in the AAD, so the cookie bytes only decrypt when paired with the matching session.
+A quote token copied onto another order doesn't decrypt — the order's id is in the AAD, so the bytes only decrypt alongside the order they were issued for.
 
 ### Encrypted files
 
@@ -95,16 +95,16 @@ Prevents file-swapping in encrypted-at-rest stores. Moving the bytes from `/secr
 ```typescript
 const aad = `user:${userId}`;
 
-const verification = await Lockbox.encrypt(emailVerificationCode, { aad });
+const invoiceLink = await Lockbox.encrypt(invoiceId, { aad });
 ```
 
-Even if the verification link leaks, it only validates for the user it was issued for.
+Even if an invoice link leaks, it only opens for the user it was issued for.
 
 ---
 
 ## When **not** to use it
 
-- **Opaque transport encryption with no binding context.** Encrypting an arbitrary string to ship between two trusted services — there's no row, session, or user the bytes are tied to.
+- **Opaque transport encryption with no binding context.** Encrypting an arbitrary string to ship between two trusted services — there's no row, file, or user the bytes are tied to.
 - **Values that legitimately move between contexts.** A blob you encrypt once and decrypt under multiple identities can't be AAD-bound to any of them.
 - **As a substitute for authentication.** AAD binds a payload to a context, but it doesn't *authenticate* the caller — anyone who learns the AAD format can produce matching decrypts. AAD is defence in depth on top of auth, not a replacement for it.
 

@@ -739,6 +739,11 @@ describe("HttpServer shutdown drain", () => {
             expect(refusedResponse.headerBlock).toContain("Connection: close");
             expect(refusedResponse.headerBlock).toContain("Retry-After: 1");
 
+            // It bypasses the kernel's cache guard too, so it is marked never
+            // to be stored here: no cache may answer a later request with a
+            // refusal meant for this one.
+            expect(refusedResponse.headerBlock).toContain("Cache-Control: no-store");
+
             // The four unconditional defaults, name and value exactly as the
             // default policy spells them.
             expect(refusedResponse.headerBlock).toContain("X-Content-Type-Options: nosniff");
@@ -1739,6 +1744,10 @@ describe("HttpServer last-resort 500 security headers", () => {
         const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`, { method: "PROPFIND" });
 
         expect(response.status).toBe(500);
+
+        // It bypasses the kernel's cache guard as well, so it is marked
+        // never to be stored here.
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
 
         expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
         expect(response.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
