@@ -110,8 +110,8 @@ Voltis ships three built-in group keys under `HttpGroup`:
 
 | Key | Intended use |
 |-----|-------------|
-| `HttpGroup.Web` | Browser-facing routes — the shipped shared module starts the session here (`SessionMiddleware` from `voltis/session`), ahead of the app's own web middleware |
-| `HttpGroup.Api` | API routes — throttling, JSON response formatting, and similar API middleware |
+| `HttpGroup.Web` | Browser-facing routes — the shipped shared module starts the [session](../session/index.md) here (`SessionMiddleware` from `voltis/session`), ahead of the app's own web middleware |
+| `HttpGroup.Api` | API routes — *Not yet implemented*. Voltis has no API layer yet, and API support is not part of the MVP: it is post-MVP work. The key exists so an app can group its own middleware under it, such as the shipped shared module's `ApiMiddleware` |
 | `HttpGroup.Auth` | Authentication — application-level authentication check |
 
 Import `HttpGroup` from `voltis/http`:

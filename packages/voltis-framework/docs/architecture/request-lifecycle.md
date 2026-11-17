@@ -72,8 +72,9 @@ carries the per-request [state map](../core-concepts/http/context.md). One
      redirect, a 404, a 405 (with an accurate `Allow` header), or the automatic
      `204` courtesy answer to a bare `OPTIONS`.
 8. **Finalise the response.** On every path, an error render included:
-   - the request's session, if its route started one, is saved and its cookie
-     queued;
+   - the request's session, if its route started one, is saved, its cookie
+     queued and its events dispatched — see
+     [Sessions — Storage and saving](../session/storage-and-saving.md#one-save-per-request);
    - the queued cookies are encrypted or signed and written as `Set-Cookie`
      headers;
    - the `Date` header is stamped from `Clock.now()` (unless the handler
@@ -96,7 +97,7 @@ carries the per-request [state map](../core-concepts/http/context.md). One
 
 ### Where events run
 
-The request pipeline has no step of its own for events. An event a handler dispatches, and what a commit releases or declares, is delivered while the handler runs, at the centre of the onion, in the request's own scope, so a response waits for its listeners ([Events — Where deliveries run](../events/where-deliveries-run.md)).
+An event a handler dispatches, and what a commit releases or declares, is delivered while the handler runs, at the centre of the onion, in the request's own scope, so a response waits for its listeners ([Events — Where deliveries run](../events/where-deliveries-run.md)). The one exception is the session's own events, which are framework events: they are dispatched as the response is finalised, once the session's save has stood, and before the response is sent ([Session events](../session/events.md)).
 
 ## The middleware onion
 
@@ -273,4 +274,5 @@ leaves the request `completed`. Recording it is *Not yet implemented*.
 - [ORM — The unit of work](../database/orm/unit-of-work.md) — the request-end report, which reads the scope's outcome.
 - [ORM — Where state lives](../database/orm/where-state-lives.md) — what the ORM keeps per scope, and `container.runInScope()` for work outside a request.
 - [Events](../events/index.md) — what a request's listeners do, and when they run.
+- [Sessions — Storage and saving](../session/storage-and-saving.md) — the session's one save per request, made as the response is finalised.
 - [Where jobs run](../queue/where-jobs-run.md) — the request scope each attempt at a job opens, on a worker or inside its caller under `sync`.

@@ -47,7 +47,7 @@ bun voltis email:send 42 -Q priority --dry-run
 
 `input.argument('user')` is typed `string`, `input.option('queue')` is typed `string` (it has a default), and `input.option('dry-run')` is typed `boolean` — all derived from the signature declaration, with no casts.
 
-## The pieces
+## Console topics
 
 - [Writing commands](./commands.md) — the `Command` base class, auto-discovery, dependency injection, exit codes, committing what a command staged, signal trapping, and calling commands from application code.
 - [Signatures](./signatures.md) — the typed `defineSignature` builder: arguments, options, flags, shortcuts, defaults, and the naming rules the builder enforces.
@@ -62,6 +62,7 @@ bun voltis email:send 42 -Q priority --dry-run
 - [Serve and production](./serve-and-production.md) — `voltis serve`, the two dispatch tiers, running commands from a compiled production bundle, and boot-log suppression.
 - [Detached server management](./detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: running the HTTP server as a managed background process, the instance files, and the single-instance guard.
 - [Jobs and Queues](../queue/index.md) — the queue's commands: `queue:install-tables`, `queue:work`, `queue:start` / `queue:stop` / `queue:restart` / `queue:status` for workers in the background, and `queue:stats`, `queue:failed` and `queue:retry` for what the queue holds.
+- [Sessions — Commands and pruning](../session/commands-and-pruning.md) — the session's commands: `session:install-table`, `session:prune`, and `session:revoke` to sign users out.
 
 ## Command lifecycle at a glance
 

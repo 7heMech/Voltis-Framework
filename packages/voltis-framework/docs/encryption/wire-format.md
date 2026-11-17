@@ -24,7 +24,7 @@ envelope = {
     "tag":     "<base64url, no padding>",      // AEAD only — 16 bytes produced; AES-GCM accepts [12, 16] on decrypt, ChaCha20-Poly1305 accepts exactly 16
     "mac":     "<base64url, no padding>",      // CBC only — HMAC over mac_alg||iv||data||aad
     "mac_alg": "sha256",                       // CBC only — HMAC algorithm used
-    "purpose": "email-verification"            // present only for forPurpose(...) payloads
+    "purpose": "invoice-link"                  // present only for forPurpose(...) payloads
 }
 ```
 

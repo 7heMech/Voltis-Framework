@@ -1,6 +1,6 @@
 # Encryption
 
-Voltis ships a first-class symmetric-encryption module — **Lockbox** — for round-tripping sensitive values: session payloads, signed-and-encrypted cookies, opaque tokens, encrypted DB columns, email-verification links, anything where the data has to come back out the way it went in.
+Voltis ships a first-class symmetric-encryption module — **Lockbox** — for round-tripping sensitive values: signed-and-encrypted cookies, opaque tokens, encrypted DB columns, links that carry a record's id, anything where the data has to come back out the way it went in.
 
 Two surfaces sit on the same engine:
 
@@ -50,28 +50,28 @@ const value = await Lockbox.decrypt(token);
 ### Encrypt structured data
 
 ```typescript
-const token = await Lockbox.encryptJson({ userId: 42, role: 'admin' });
-const payload = await Lockbox.decryptJson<{ userId: number; role: string }>(token);
+const token = await Lockbox.encryptJson({ orderId: 42, totalPence: 1999 });
+const payload = await Lockbox.decryptJson<{ orderId: number; totalPence: number }>(token);
 ```
 
 ### Bind a payload to its context (AAD)
 
 ```typescript
 // At write time
-const cookie = await Lockbox.encrypt(sessionId, { aad: `user:${userId}` });
+const storedDetails = await Lockbox.encrypt(bankDetails, { aad: `user:${userId}` });
 
 // At read time — the same AAD must be passed back, or decrypt fails
-const recovered = await Lockbox.decrypt(cookie, { aad: `user:${userId}` });
+const recovered = await Lockbox.decrypt(storedDetails, { aad: `user:${userId}` });
 ```
 
-Copying the cookie value onto a different user's request fails authentication with `TamperedPayloadError` — the AAD is bound into the auth tag, so the bytes don't decrypt under any other context. See [AAD](./aad.md) for the full pattern and the stability rule.
+Copying the stored value onto a different user's row fails authentication with `TamperedPayloadError` — the AAD is bound into the auth tag, so the bytes don't decrypt under any other context. See [AAD](./aad.md) for the full pattern and the stability rule.
 
 ### Isolate a key per purpose
 
 ```typescript
-const verificationToken = await Lockbox.forPurpose('email-verification').encrypt(userId);
+const invoiceToken = await Lockbox.forPurpose('invoice-link').encrypt(invoiceId);
 // later …
-const userId2 = await Lockbox.forPurpose('email-verification').decrypt(verificationToken);
+const recoveredInvoiceId = await Lockbox.forPurpose('invoice-link').decrypt(invoiceToken);
 ```
 
 Each `forPurpose(...)` value gets its own HKDF-derived key — leaking one purpose's encrypted payload tells an attacker nothing about another purpose's payloads. See [Purposes](./purposes.md).
@@ -148,7 +148,7 @@ At boot, `EncryptionFrameworkModule` reads `APP_KEY` (mandatory), parses any `AP
 - [Configuration](./configuration.md) — env vars, `APP_KEY`, `APP_PREVIOUS_KEYS`, `APP_CIPHER`, generating keys, `config/encryption.ts`.
 - [The Lockbox facade](./lockbox.md) — every encrypt / decrypt / inspect / tryDecrypt method on the static surface, plus chainable selectors.
 - [Signing](./signing.md) — value-preserving authentication: `sign` / `verify` / `tryVerify`, the readable-but-tamper-evident counterpart to encrypt.
-- [Additional Authenticated Data (AAD)](./aad.md) — when to use it, the symmetry rule, the stability rule, examples for sessions / rows / files / users.
+- [Additional Authenticated Data (AAD)](./aad.md) — when to use it, the symmetry rule, the stability rule, examples for rows / orders / files / users.
 - [Per-purpose keys](./purposes.md) — `forPurpose(...)`, derived-key isolation, what changes vs. user-AAD binding.
 - [Key rotation](./key-rotation.md) — `APP_PREVIOUS_KEYS`, the rotation workflow, `usesCurrentKey`, re-encryption sweeps.
 - [Drivers and algorithms](./drivers.md) — the four cipher drivers, when to use each, custom drivers via `EncryptionDriver`.

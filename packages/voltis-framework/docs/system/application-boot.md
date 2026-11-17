@@ -91,7 +91,11 @@ This is the heart of boot. It runs in a fixed order:
    injectable services. The Hashing, Encryption, and Database managers are
    constructed and bound here, so `Hash.*`, `Lockbox.*`, and `DB.*` / `db()`
    work from this point. See
-   [Framework modules](../architecture/framework-modules.md).
+   [Framework modules](../architecture/framework-modules.md). Once the last
+   has registered, the seam framework modules take their event dispatcher from
+   is closed, before any userland module loads, so application code can never
+   dispatch a framework event, such as the session's. See
+   [Dispatching — Framework events](../events/dispatching.md#framework-events).
 5. **Discover userland modules** — `modules/<Name>/<Name>Module.ts` and
    `shared/<Name>Module.ts` are found and loaded. A malformed module fails the
    boot loudly.

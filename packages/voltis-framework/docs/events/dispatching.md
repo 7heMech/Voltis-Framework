@@ -156,6 +156,10 @@ What differs:
 - **It is never queued.** A queued listener registered for one fails the boot (`queued-framework-event`). A listener that needs slow work runs in-process and queues a job.
 - **A listener that fails is logged, and changes nothing.** A framework event reports work that already stands, so a listener's error is logged on the `Events` channel and is not thrown to the code that caused the event. The listeners registered after the one that failed do not run for that event.
 
+The session's events, with their fields and when each goes out, are on [Session events](../session/events.md).
+
+---
+
 ## What `dispatch()` refuses
 
 Each refusal comes before any listener runs:
@@ -204,3 +208,4 @@ A chain of nested event dispatches passed 100 levels, which is almost always a c
 - [Where deliveries run](./where-deliveries-run.md) — the scope a dispatch runs in, and work that outlives its request.
 - [Facades and helpers](../core-concepts/facades-and-helpers.md) — the `Events` facade among the framework's global surfaces.
 - [Errors](./errors.md) — every refusal, with its message.
+- [Session events](../session/events.md) — the framework events the session dispatches.

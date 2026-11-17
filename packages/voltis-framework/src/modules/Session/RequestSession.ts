@@ -288,8 +288,13 @@ export class RequestSession
         return this.#state.has(key.storedKey);
     }
 
-    /** Stores `value` under `key`, or throws `SessionValueError` when it is not plain data. */
-    public put<ValueType>(key: SessionKey<ValueType>, value: ValueType): void
+    /**
+     * Stores `value` under `key`, or throws `SessionValueError` when it is
+     * not plain data. `NoInfer` takes the value's type from the key alone,
+     * so a value of a wider type, such as any string for a key typed as a
+     * few string literals, does not compile.
+     */
+    public put<ValueType>(key: SessionKey<ValueType>, value: NoInfer<ValueType>): void
     {
         this.#use("put()");
         this.#state.write(key.storedKey, value);
@@ -350,8 +355,11 @@ export class RequestSession
         }
     }
 
-    /** Stores `value` for this request and the next one only. */
-    public flash<ValueType>(key: SessionKey<ValueType>, value: ValueType): void
+    /**
+     * Stores `value` for this request and the next one only. Its type is
+     * taken from the key alone, as `put()`'s is.
+     */
+    public flash<ValueType>(key: SessionKey<ValueType>, value: NoInfer<ValueType>): void
     {
         this.#use("flash()");
         this.#state.flash(key.storedKey, value);

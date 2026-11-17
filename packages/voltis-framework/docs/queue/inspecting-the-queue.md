@@ -245,7 +245,7 @@ These commands run in a booted app, from inside its project directory, and read 
 
 **A delivery to a queued listener** is a row like any job's, with `kind` set to `listener`. The commands name it by its listener's class, it waits on its listener's queue, and it fails, is listed and is retried as a job is.
 
-**A framework job,** such as the prune of finished jobs, runs on the `voltis` queue, with `kind` set to `framework`. The commands mark it as the framework's, as `voltis:PruneFinishedJobsJob (framework)`, beside the app's own jobs in every table and list.
+**A framework job,** such as the prune of finished jobs or of expired sessions ([Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune)), runs on the `voltis` queue, with `kind` set to `framework`. The commands mark it as the framework's, as `voltis:PruneFinishedJobsJob (framework)`, beside the app's own jobs in every table and list.
 
 ---
 

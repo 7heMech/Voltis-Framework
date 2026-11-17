@@ -53,6 +53,21 @@ It lives on `context` precisely because it needs both halves of the pair. See [C
 
 ---
 
+## The session
+
+`context.session` is the request's own [session](../../session/index.md): values the request stores for the visitor's later requests, read and written through the typed keys a module declares.
+
+```typescript
+// Illustrative — CartSession is a session schema of your own
+context.session.put(CartSession.coupon, 'SPRING');
+
+const coupon = context.session.get(CartSession.coupon);   // string | undefined
+```
+
+It works on every route the session middleware runs on, which in a new app is every route in `HttpGroup.Web`. Anywhere else it throws `SessionNotStartedError`, as it does when sessions are turned off. The session closes as the response is finalised, so a stream's producer reads what it needs from it before the stream starts. See [Using the session](../../session/using-the-session.md).
+
+---
+
 ## The state map
 
 Beyond the request and response, every `Context` carries a string-keyed state map. This is the sanctioned channel for passing data **forward** through the pipeline — a middleware computes something once, stashes it, and a later middleware or the route handler reads it back.
@@ -146,7 +161,7 @@ Because the middleware runs earlier in the pipeline and short-circuits when no t
 public static create(bunRequest: Request, options: ContextOptions): Context
 ```
 
-`Context.create(...)` wires up an `HttpRequest` (via `HttpRequest.fromBunRequest(bunRequest, options)`) and a fresh `HttpResponse`, then wraps both in a single `Context`. The framework's server calls this for you on every incoming request, supplying the `options` — the server-observed connection facts (remote IP, scheme), the trusted-proxy and cookie resolvers, the input expander, and the URL generator.
+`Context.create(...)` wires up an `HttpRequest` (via `HttpRequest.fromBunRequest(bunRequest, options)`) and a fresh `HttpResponse`, then wraps both in a single `Context`. The framework's server calls this for you on every incoming request, supplying the `options` — the server-observed connection facts (remote IP, scheme), the trusted-proxy and cookie resolvers, the input expander, the URL generator, and the session's binding.
 
 You never call `Context.create(...)` directly in application code — the framework hands you a fully-built `Context` in every middleware and handler. (The framework's own test suite builds one through dedicated request factories that supply the required `options`; a `Context` is never constructed by hand in userland.)
 
@@ -162,3 +177,4 @@ You never call `Context.create(...)` directly in application code — the framew
 - [Middleware](../middleware.md) — the pipeline that threads the `Context` through your app, including the response-return contract that relies on the shared `context.response`.
 - [Middleware Parameters](../middleware-params.md) — typed per-registration parameters and constructor injection, the other way middleware receives data alongside the `Context`.
 - [Headers](./headers.md) — reading request headers and the date-header parser, all accessed via `context.request`.
+- [Sessions](../../session/index.md) — `context.session`: the values a request keeps for the visitor's later requests.

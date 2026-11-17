@@ -181,6 +181,8 @@ if (!result.success)
 }
 ```
 
+To send a form back to its page with its errors, hand the bag to a redirect: `context.redirect.withErrors(result.errors)` flashes it for the next request, which reads it with `context.session.errors()` ([Flash data and redirects](../session/flash-data-and-redirects.md#a-form-round-trip)).
+
 `hasErrorAtOrUnder(path)` is the right primitive when you need to know whether *anywhere* under a subtree carries errors — e.g. "did anything in `events` fail?" matches the exact path `events` AND descendants like `events.0`, `events.0.attendees.0.email`, etc. It iterates the underlying error map directly and short-circuits on the first match, so it's allocation-free and the typical "no errors yet" case settles in O(1).
 
 ### `all()` and `first()` — flat views
@@ -444,6 +446,7 @@ This approach gives you full control today without forcing a layer on apps that 
 ## Related
 
 - [Rules reference](./rules.md) — each rule's default message and its placeholders.
+- [Flash data and redirects](../session/flash-data-and-redirects.md) — sending an `ErrorBag` back to a form with `withErrors()`, and reading it with `errors()`.
 - [Cross-field constraints](./cross-field.md) — the `:reference` placeholder, and refinements that report at a field.
 - [Form requests](./form-requests.md) — `messages()` and `attributes()` on a request class.
 - [Schemas and fields](./schemas-and-fields.md) — the fields whose failures the messages describe.

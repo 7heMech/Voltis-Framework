@@ -89,3 +89,4 @@ If you need the source left intact, clone before walking (e.g. `structuredClone(
 - [BracketKeyExpander](./bracket-key-expander.md) — the closest sibling: where this walker *transforms* the leaves of a structure, the expander *builds* one from flat bracket-notation keys (they compose in the form-body path).
 - [PromiseSettlement](./promise-settlement.md) — another `voltis/utilities` primitive: bounded waiting on a promise with leak-free timers.
 - [PrototypeSafeJson](./prototype-safe-json.md) — the sibling boundary guard: prototype-safe JSON parsing and sanitising (own `__proto__` / `constructor.prototype` keys rejected or stripped).
+- [PlainDataCodec](./plain-data-codec.md) — the sibling boundary primitive: what counts as plain data on its way into a JSON store and back, the rules job payloads, queued events and session values share.

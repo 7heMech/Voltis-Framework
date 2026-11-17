@@ -296,6 +296,18 @@ export const httpConfig: HttpConfigShape = {
 
 ---
 
+## The session's cookie
+
+The [session](../../session/index.md) keeps its ID in a cookie of its own, `user_session` in the shipped `config/session.ts`. It goes through the same jar, with stricter rules:
+
+- **It is always encrypted.** It is built with `.encrypted()`, and the boot fails in any configuration that would send it plain: `encrypt: false`, its name in `except`, or an app with no cookie jar.
+- **It sets every attribute itself,** from `config/session.ts`, and never takes the jar's `defaults`: it is always `HttpOnly`, it is host-only through `.hostOnly()` unless the session's own `domain` names one, and its `SameSite` is `lax` or `strict`. A jar-wide `defaults.domain` can never widen it to your subdomains.
+- **It never outlives its session,** and a response that carries it leaves as `private, no-store`.
+
+Do not set, read or expire it with `response.cookie()` or `request.cookie()`: the session owns it. [Sessions — Security](../../session/security.md#the-cookie) covers its attributes, and why a `__Host-` name suits production.
+
+---
+
 ## Storing structured data
 
 Cookie values are strings. To store an object, serialise it yourself — the encryption and the round-trip are handled, you only add `JSON.stringify` / `JSON.parse`:
@@ -323,3 +335,5 @@ Only parse after the read returns — a value that failed decryption or authenti
 - [Key rotation](../../encryption/key-rotation.md) — why a cookie encrypted under a rotated-out key reads as absent rather than failing.
 - [Request size limits](./request-size-limits.md) — the sibling byte-budget guard for request bodies, and the `ByteSize` helper.
 - [Security response headers](./security-headers.md) — the other secure-by-default block in the same `config/http.ts`: hardening headers stamped on every response.
+- [Sessions — Security](../../session/security.md#the-cookie) — the session's own cookie, which the boot keeps encrypted and whose attributes it sets itself.
+- [Caching](./caching.md#a-response-for-one-visitor-is-never-shared) — why a response that sets a cookie is never stored by a shared cache.

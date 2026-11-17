@@ -63,7 +63,9 @@ The split is also a security boundary. `to` and `route` are **guaranteed same-or
 return context.redirect.back({ fallback: "/cart" });
 ```
 
-The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin `to()` and `route()` build against. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL, which would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin `to()` and `route()` build against or, where a [trusted-hosts](./http/trusted-hosts.md) allowlist is configured, on the request's own allowlisted host. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL, which would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+
+---
 
 ## Flashing data across a redirect
 
@@ -81,7 +83,7 @@ return context.redirect
     .back();
 ```
 
-The next request reads them with `context.session.get(NoticeSession.status)`, `context.session.errors()` and `context.session.oldInput()`. `withInput()` leaves out password fields and uploaded files, and takes the input as an argument because reading a request's body is asynchronous. These three need a session, so the route must run `SessionMiddleware`.
+The next request reads them with `context.session.get(NoticeSession.status)`, `context.session.errors()` and `context.session.oldInput()`. `withInput()` leaves out password fields and uploaded files, and takes the input as an argument because reading a request's body is asynchronous. These three need a session, so the route must run `SessionMiddleware`, as every route in `HttpGroup.Web` does. [Flash data and redirects](../session/flash-data-and-redirects.md) covers them in full, with a form round trip.
 
 ---
 
@@ -91,3 +93,5 @@ The next request reads them with `context.session.get(NoticeSession.status)`, `c
 - [Named routes](./routing.md#named-routes) — naming the routes `context.redirect.route(...)` targets.
 - [Response](./http/response.md) — the `response.redirect(...)` primitive and the rest of the response builder.
 - [Signed URLs](./signed-urls.md) — combine with `context.redirect.away(...)` / `to(...)` to redirect to a tamper-proof link.
+- [Flash data and redirects](../session/flash-data-and-redirects.md) — what `with()`, `withErrors()` and `withInput()` store, and reading it on the next request.
+- [Session schemas](../session/schemas.md) — declaring the typed keys `with()` takes.

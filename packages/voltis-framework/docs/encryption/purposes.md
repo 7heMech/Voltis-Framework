@@ -2,7 +2,7 @@
 
 `forPurpose(...)` is the encryption module's mechanism for **derived-key isolation**. Every purpose value gets its own HKDF-derived key from the root `APP_KEY` — payloads encrypted under one purpose cannot be decrypted under another, even though the same `APP_KEY` produced both.
 
-It's the right tool when you want different *kinds* of encrypted data (session cookies, email-verification links, encrypted DB columns) to be **cryptographically independent** so that compromise or analysis of one kind tells an attacker nothing about another.
+It's the right tool when you want different *kinds* of encrypted data (invoice links, file-download links, encrypted DB columns) to be **cryptographically independent** so that compromise or analysis of one kind tells an attacker nothing about another.
 
 ---
 
@@ -28,18 +28,18 @@ HKDF is deterministic — same `APP_KEY` + same `info` always produces the same 
 ## Basic usage
 
 ```typescript
-// Illustrative — assumes userId and sessionData, strings of your own
+// Illustrative — assumes invoiceId and bankDetails, strings of your own
 import { Lockbox } from 'voltis/encryption';
 
 // Each purpose gets its own derived key
-const verificationToken = await Lockbox.forPurpose('email-verification').encrypt(userId);
-const recovered          = await Lockbox.forPurpose('email-verification').decrypt(verificationToken);
+const invoiceToken       = await Lockbox.forPurpose('invoice-link').encrypt(invoiceId);
+const recoveredInvoiceId = await Lockbox.forPurpose('invoice-link').decrypt(invoiceToken);
 
-const sessionCookie      = await Lockbox.forPurpose('session').encrypt(sessionData);
-const sessionRecovered   = await Lockbox.forPurpose('session').decrypt(sessionCookie);
+const storedBankDetails  = await Lockbox.forPurpose('bank-details').encrypt(bankDetails);
+const recoveredDetails   = await Lockbox.forPurpose('bank-details').decrypt(storedBankDetails);
 ```
 
-The two derived keys (`email-verification` and `session`) are cryptographically independent. A leaked email-verification token tells an attacker nothing about the bytes of any session cookie under the same `APP_KEY`.
+The two derived keys (`invoice-link` and `bank-details`) are cryptographically independent. A leaked invoice link tells an attacker nothing about the bytes of any stored bank details under the same `APP_KEY`.
 
 ---
 
@@ -116,7 +116,7 @@ Both bind a payload to "something" so wrong-context decrypts fail. They solve di
 
 | | `forPurpose(...)` | AAD (`options.aad`) |
 |---|---|---|
-| What it isolates | A *kind* of data (session, verification, encrypted column) | A *specific instance* of a kind (user 5's session, row 42's column) |
+| What it isolates | A *kind* of data (invoice link, file-download link, encrypted column) | A *specific instance* of a kind (user 5's bank details, row 42's column) |
 | Mechanism | Different HKDF-derived key per purpose | Bytes mixed into the cipher's auth tag |
 | Granularity | One key per purpose string | One auth-tag binding per encrypted payload |
 | What changes if the value differs | Different derived key — entirely separate ciphertext space | Same key, different tag computation |
@@ -126,22 +126,22 @@ Both bind a payload to "something" so wrong-context decrypts fail. They solve di
 **Use both together** when you have both a kind and an instance:
 
 ```typescript
-// Kind: "session". Instance: this user.
-const cookie = await Lockbox
-    .forPurpose('session')
-    .encrypt(sessionData, { aad: `user:${userId}` });
+// Kind: "bank-details". Instance: this user.
+const storedBankDetails = await Lockbox
+    .forPurpose('bank-details')
+    .encrypt(bankDetails, { aad: `user:${userId}` });
 
 // Decrypt — both must match.
 const recovered = await Lockbox
-    .forPurpose('session')
-    .decrypt(cookie, { aad: `user:${userId}` });
+    .forPurpose('bank-details')
+    .decrypt(storedBankDetails, { aad: `user:${userId}` });
 ```
 
-The cookie now requires both:
-- The right derived key (only `forPurpose('session')` matches), and
+The stored value now requires both:
+- The right derived key (only `forPurpose('bank-details')` matches), and
 - The right user-AAD (only the matching `user:N` matches).
 
-A leaked cookie can't be replayed under a different purpose (wrong key) nor by a different user (wrong AAD).
+A value copied out of one row can't be read under a different purpose (wrong key) nor as another user's (wrong AAD).
 
 ---
 
@@ -149,11 +149,11 @@ A leaked cookie can't be replayed under a different purpose (wrong key) nor by a
 
 A purpose name is a stable string identifier you pick once and live with. There are no hard rules, but a few conventions that age well:
 
-- **Hyphenate to namespace.** `email-verification`, `password-reset-link`, `webhook-signature`. Reads cleanly and stays grep-able.
-- **Match the lifecycle**, not the cipher choice. `session` (lifecycle), not `aes-256-gcm` (cipher). The cipher is `driver(...)` territory; the purpose names *what the encryption is for*.
+- **Hyphenate to namespace.** `invoice-link`, `file-download-link`, `webhook-signature`. Reads cleanly and stays grep-able.
+- **Match the lifecycle**, not the cipher choice. `invoice-link` (lifecycle), not `aes-256-gcm` (cipher). The cipher is `driver(...)` territory; the purpose names *what the encryption is for*.
 - **Keep them short and lowercase.** They end up in every payload envelope; bloating the string costs bytes per payload at scale.
 - **Don't put PII or secrets in the purpose.** The purpose ends up in the (unencrypted) envelope `purpose` field. `user-${id}` is a smell — use AAD for that.
-- **No null bytes (`\x00`).** Purpose strings containing `\x00` are rejected with `InvalidPurposeError` at the `forPurpose(...)` call site. The null byte is the AAD separator the framework uses to split purpose from user-AAD bytes; allowing it inside a purpose would let a caller (intentionally or accidentally) shift bytes across the boundary and produce byte-equal AAD for distinct (purpose, userAad) pairs. In practice this rule never bites real code — purpose names are developer-chosen constants like `"email-verification"`, never assembled from runtime input. See [AAD — the structural invariant](./aad.md#where-aad-lives-in-the-wire-format).
+- **No null bytes (`\x00`).** Purpose strings containing `\x00` are rejected with `InvalidPurposeError` at the `forPurpose(...)` call site. The null byte is the AAD separator the framework uses to split purpose from user-AAD bytes; allowing it inside a purpose would let a caller (intentionally or accidentally) shift bytes across the boundary and produce byte-equal AAD for distinct (purpose, userAad) pairs. In practice this rule never bites real code — purpose names are developer-chosen constants like `"invoice-link"`, never assembled from runtime input. See [AAD — the structural invariant](./aad.md#where-aad-lives-in-the-wire-format).
 
 Treat purpose strings as carefully as you treat config keys — once a purpose ships to production, renaming it is a real migration. See [Renaming or rotating a purpose](#renaming-or-rotating-a-purpose) for the pattern.
 
@@ -172,7 +172,7 @@ Neither name is reserved from you — a userland `forPurpose('database.column:�
 
 Once you ship a purpose to production, **the name is as locked-in as the cipher algorithm itself**.
 
-Changing `Lockbox.forPurpose('email-verify')` to `Lockbox.forPurpose('verify-email')` produces a different HKDF-derived key for every new encryption. Old payloads — which carry `purpose: "email-verify"` in their envelope — become undecryptable under the new name (`TamperedPayloadError` because the purpose-symmetry check fails, before any cipher work).
+Changing `Lockbox.forPurpose('invoice-url')` to `Lockbox.forPurpose('invoice-link')` produces a different HKDF-derived key for every new encryption. Old payloads — which carry `purpose: "invoice-url"` in their envelope — become undecryptable under the new name (`TamperedPayloadError` because the purpose-symmetry check fails, before any cipher work).
 
 There is **no in-framework alias mechanism** for purpose-name changes. There can't be one without weakening the symmetry guarantee that makes `forPurpose` a real isolation primitive: any "try the new name, fall back to the old name" path would let an attacker who controls the envelope's purpose field shift bytes between purpose spaces.
 
@@ -186,12 +186,12 @@ Ship the new name as a **separate, additive purpose**. Old code paths continue r
 
 ```typescript
 // Old code (still works, still ships)
-const oldToken = await Lockbox.forPurpose('email-verify').encrypt(userId);
-const userIdBack = await Lockbox.forPurpose('email-verify').decrypt(oldToken);
+const oldToken = await Lockbox.forPurpose('invoice-url').encrypt(invoiceId);
+const invoiceIdBack = await Lockbox.forPurpose('invoice-url').decrypt(oldToken);
 
 // New code, post-rename
-const newToken = await Lockbox.forPurpose('verify-email').encrypt(userId);
-const userIdBack2 = await Lockbox.forPurpose('verify-email').decrypt(newToken);
+const newToken = await Lockbox.forPurpose('invoice-link').encrypt(invoiceId);
+const invoiceIdBack2 = await Lockbox.forPurpose('invoice-link').decrypt(newToken);
 ```
 
 The decrypt path branches on which purpose produced the token. For unknown tokens, `Lockbox.inspect(token)` reads the purpose without decrypting:
@@ -204,13 +204,13 @@ if (!inspectResult.ok) {
 
 const purpose = inspectResult.value.purpose;
 
-const value = purpose === 'verify-email'
-    ? await Lockbox.forPurpose('verify-email').decrypt(token)
-    : await Lockbox.forPurpose('email-verify').decrypt(token);
+const value = purpose === 'invoice-link'
+    ? await Lockbox.forPurpose('invoice-link').decrypt(token)
+    : await Lockbox.forPurpose('invoice-url').decrypt(token);
 ```
 
 When this pattern works well:
-- The data has a natural expiry (email-verification links expire in a day, magic-login tokens in an hour, sessions in a week). Just keep reading under both purposes until the last old payload has rolled off; then delete the old read path.
+- The data has a natural expiry (invoice links expire in a week, file-download links in an hour). Just keep reading under both purposes until the last old payload has rolled off; then delete the old read path.
 - The data lives in a place you can write to incrementally (request handlers re-issuing tokens, normal write paths producing new payloads), and you don't need every payload to be on the new name *immediately*.
 
 When to escalate to Pattern 2:

@@ -237,6 +237,39 @@ The admin group receives a tighter, role-specific policy while the global defaul
 
 ---
 
+## CORS and sessions
+
+A front end on another origin, such as `app.example.com` calling `api.example.com`, uses the [session](../../session/index.md) by sending its requests with credentials:
+
+```typescript
+// Illustrative — in the front end's own code
+await fetch('https://api.example.com/cart', { credentials: 'include' });
+```
+
+On the server, turn `credentials` on and name the front end's origin, since credentials cannot be combined with `origins: "*"`:
+
+```typescript
+// Illustrative — config/cors.ts
+export const corsConfig: CorsConfig = {
+    origins: ["https://app.example.com"],
+    methods: ["GET", "POST", "PATCH", "DELETE"],
+    headers: ["Content-Type"],
+    exposedHeaders: [],
+    credentials: true,
+    maxAge: 600,
+};
+```
+
+What the framework does with it:
+
+- **Every response carries the CORS headers,** an error rendered in a handler's place included, and one rendered after the session failed to save. A front end can read why a request failed.
+- **`Vary` holds both `Origin` and `Cookie`** on a response that used the session: each is added through the accumulating `vary()`, so neither replaces the other.
+- **A preflight starts no session.** The CORS middleware answers it before any group's middleware runs, so it sets no cookie and runs no query.
+
+**The front end must be on the same site as the API:** the same host, or a sibling subdomain of the same registrable domain. The session's cookie is `SameSite=Lax` (or `Strict`), which a browser leaves off a request another site starts in the background, so a front end on another site cannot use the session. That would need `SameSite=None`, which the session does not offer until the CSRF middleware exists ([Sessions — Security](../../session/security.md#a-front-end-on-another-origin)).
+
+---
+
 ## Related
 
 - [Middleware](../middleware.md) — CORS is registered internally as global before-middleware; this is where the stack placement is explained.
@@ -244,3 +277,4 @@ The admin group receives a tighter, role-specific policy while the global defaul
 - [Routing — Automatic OPTIONS Responses](../routing.md#automatic-options-responses) — the framework's `204` + `Allow` answer for plain `OPTIONS` requests that are not preflights.
 - [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.
 - [Security response headers](./security-headers.md) — the other per-route header-policy opt-out (`.withoutSecurityHeaders()`, mirroring `.withoutCors()`); the two header sets are disjoint and never interact.
+- [Sessions — Security](../../session/security.md#a-front-end-on-another-origin) — the session cookie's `SameSite` and what it means for a front end on another origin.

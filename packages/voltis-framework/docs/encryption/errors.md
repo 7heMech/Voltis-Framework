@@ -318,7 +318,7 @@ Currently the only invariant enforced is **"purpose must not contain the AAD sep
 
 The set is single-valued today, kept as a `reason` field so future purpose-validation rules can ship without renaming the error class.
 
-**This is a programmer error.** Purpose strings should be developer-chosen constants (`"email-verification"`, `"session"`), never values pieced together from runtime input. The error fires at the user's `forPurpose(...)` call site (or on the chained `boundLockbox.forPurpose(...)` rebind path) before any encrypt work, so the fix is always at the call site:
+**This is a programmer error.** Purpose strings should be developer-chosen constants (`"invoice-link"`, `"bank-details"`), never values pieced together from runtime input. The error fires at the user's `forPurpose(...)` call site (or on the chained `boundLockbox.forPurpose(...)` rebind path) before any encrypt work, so the fix is always at the call site:
 
 ```typescript
 // ❌ Will throw InvalidPurposeError on the encrypt path

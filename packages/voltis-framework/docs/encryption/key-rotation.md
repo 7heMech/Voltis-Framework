@@ -157,7 +157,7 @@ Recovery paths, in priority order:
 
 1. **Find the producing key.** If you have it (in a backup, a secrets store, a git history of `.env.production` you really shouldn't have but might) — add it to `APP_PREVIOUS_KEYS` and restart. The kid in the error message tells you which key to look for: `KeyFingerprint.compute` is `Hasher.sha256(decodedKey).slice(0, 16)`, so you can verify a candidate key matches the kid by running that locally.
 
-2. **Discard the data.** If the payload represents something the user can re-create (a session, a verification link, a magic-link login), force a re-issue rather than crashing the request. `Lockbox.tryDecrypt` gives you a clean `Result.error` branch for this:
+2. **Discard the data.** If the payload represents something the user can re-create (an invoice link, a file-download link), force a re-issue rather than crashing the request. `Lockbox.tryDecrypt` gives you a clean `Result.error` branch for this:
 
     ```typescript
     const result = await Lockbox.tryDecrypt(token);

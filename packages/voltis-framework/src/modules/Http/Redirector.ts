@@ -134,9 +134,10 @@ export class Redirector
 
     /**
      * Flash `value` under `key` for the request the redirect leads to,
-     * which reads it with `context.session.get(key)`.
+     * which reads it with `context.session.get(key)`. The value's type is
+     * taken from the key alone, as the session's `put()` takes it.
      */
-    public with<ValueType>(key: SessionKey<ValueType>, value: ValueType): this
+    public with<ValueType>(key: SessionKey<ValueType>, value: NoInfer<ValueType>): this
     {
         this.readSession().flash(key, value);
 

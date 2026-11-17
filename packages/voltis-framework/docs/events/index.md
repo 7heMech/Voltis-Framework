@@ -15,22 +15,23 @@ A listener runs in-process, inside the request or command that caused the event,
 - **A domain event reaches its listeners only through the commit that writes its aggregate,** once that commit has stood. See [Domain events](./domain-events.md).
 - **Modules react to each other through application events,** and a module publishes a domain event as one. See [Publishing](./publishing.md).
 - **`commit({ events })` and `transactional(work, { events })` announce something once its writes stand.** See [Events after a commit](./events-after-a-commit.md).
+- **The framework announces what it does with framework events,** such as the session's, which any module can listen to and none can dispatch. See [Dispatching — Framework events](./dispatching.md#framework-events) and [Session events](../session/events.md).
 
 ---
 
 ## The kinds of event
 
-| | Application event | Domain event |
-|---|---|---|
-| **What it says** | Something happened in the application | Something happened in the domain |
-| **Extends** | `@shared/Application/Events/ApplicationEvent` | `@shared/Domain/DomainEvent` |
-| **Lives in** | `Application/Events/` | `Domain/Events/` |
-| **Named** | With an `Event` suffix: `OrderPlacedEvent` | As a plain past-tense fact: `OrderPlaced` |
-| **Raised by** | The code that made it happen | An aggregate, with `addDomainEvent()` |
-| **Reaches listeners** | When dispatched, or once the commit that declares it stands | Only once the commit that writes its aggregate stands |
-| **Heard by** | Any module | Its own module |
+| | Application event | Domain event | Framework event |
+|---|---|---|---|
+| **What it says** | Something happened in the application | Something happened in the domain | Something happened in the framework, such as a session stored |
+| **Extends** | `@shared/Application/Events/ApplicationEvent` | `@shared/Domain/DomainEvent` | `FrameworkEvent` from `voltis/events` |
+| **Lives in** | `Application/Events/` | `Domain/Events/` | The framework: `SessionUserAttachedEvent` comes from `voltis/session` |
+| **Named** | With an `Event` suffix: `OrderPlacedEvent` | As a plain past-tense fact: `OrderPlaced` | With an `Event` suffix: `SessionStartedEvent` |
+| **Raised by** | The code that made it happen | An aggregate, with `addDomainEvent()` | The framework only: your code can never dispatch one |
+| **Reaches listeners** | When dispatched, or once the commit that declares it stands | Only once the commit that writes its aggregate stands | Once the work it reports stands |
+| **Heard by** | Any module | Its own module | Any module, by an in-process listener |
 
-The names never collide, so a module that publishes one as the other needs no import alias.
+The names of the first two never collide, so a module that publishes one as the other needs no import alias. Your application declares the first two; the framework declares the third, and [Dispatching — Framework events](./dispatching.md#framework-events) covers what sets it apart.
 
 ---
 
@@ -229,3 +230,4 @@ Also *Not yet implemented*: generators for event, listener and subscriber files,
 - [The unit of work](../database/orm/unit-of-work.md) — what a commit does, which is when domain events are released.
 - [Module structure](../architecture/module-structure.md) — where events and listeners sit in a module's layers.
 - [Jobs and Queues](../queue/index.md) — the queue a queued listener's deliveries run on, and its workers.
+- [Session events](../session/events.md) — the framework events the session dispatches, and listening to them.
