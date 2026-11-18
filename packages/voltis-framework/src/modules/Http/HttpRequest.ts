@@ -100,9 +100,9 @@ export type RequestConnectionOptions = {
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
 {
-    // The method the client sent. Everything reads `method` instead,
-    // which is this one unless a form named another.
-    private readonly wireMethod: HttpMethod;
+    // The method the client sent, which `method` is too unless a form
+    // named another.
+    private readonly requestSentMethod: HttpMethod;
     private readonly allowsMethodOverride: boolean;
     // Null until `method` is first read, which works it out once.
     private resolvedMethod: HttpMethod | null;
@@ -145,7 +145,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         allowsMethodOverride: boolean
     )
     {
-        this.wireMethod = method;
+        this.requestSentMethod = method;
         this.allowsMethodOverride = allowsMethodOverride;
         this.resolvedMethod = null;
         this.requestUrlString = requestUrlString;
@@ -232,18 +232,46 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * When `http.allowMethodSpoofing` is on, a `POST` whose query string
      * names `PUT`, `PATCH` or `DELETE` in `_method`, as an HTML form does
      * to reach a route a form cannot send, reads as that method here, in
-     * every `is…()` check below and in routing.
+     * every `is…()` check below and in routing. {@link sentMethod} is the
+     * method that was sent.
      */
     public get method(): HttpMethod
     {
         if (this.resolvedMethod === null)
         {
-            this.resolvedMethod = this.allowsMethodOverride
-                ? FormMethodOverride.resolve(this.wireMethod, this.requestQueryString)
-                : this.wireMethod;
+            this.resolvedMethod = this.methodIfSentAs(this.requestSentMethod);
         }
 
         return this.resolvedMethod;
+    }
+
+    /**
+     * The method the client sent. It is `method` on every request but a
+     * form's `POST` that named another method, where `method` is the one
+     * the request is handled as and this is still `POST`.
+     *
+     * Read it for what the client will do next, which depends on what it
+     * sent: whether a browser repeats the request after a redirect, and
+     * what a log of what arrived should say. Decide what the request may
+     * do from `method`.
+     */
+    public get sentMethod(): HttpMethod
+    {
+        return this.requestSentMethod;
+    }
+
+    /**
+     * The method a request to this URL is handled as when it is sent as
+     * `sentMethod`: that method, or the one a form's override names, on
+     * the same rules as {@link method}. Framework wiring for a CORS
+     * preflight, which announces the method of a request still to come,
+     * to this request's own URL.
+     */
+    public methodIfSentAs(sentMethod: HttpMethod): HttpMethod
+    {
+        return this.allowsMethodOverride
+            ? FormMethodOverride.resolve(sentMethod, this.requestQueryString)
+            : sentMethod;
     }
 
     /**

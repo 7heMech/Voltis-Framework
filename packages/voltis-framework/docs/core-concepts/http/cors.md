@@ -166,6 +166,8 @@ Allowed preflights return:
 - optional `Access-Control-Allow-Credentials`
 - optional `Access-Control-Max-Age`
 
+With [`http.allowMethodSpoofing`](./request.md#a-form-naming-another-method) on, a `POST` whose query string names `PUT`, `PATCH` or `DELETE` in `_method` is handled as that method, and CORS judges it as that method too: against the route it runs and the methods allowed. The same holds for a preflight that announces a `POST` to such a URL. So `methods: ['GET', 'POST']` never shares a `DELETE` route's response with another origin, however the request was sent.
+
 Plain `OPTIONS` routes still work normally when the request is not a browser preflight. And when no explicit `OPTIONS` route exists, a plain `OPTIONS` request to a registered path receives the framework's [automatic `204 No Content` + `Allow` response](../routing.md#automatic-options-responses) — with the simple CORS response headers still applied when the request carries an allowed `Origin`.
 
 ---
@@ -301,6 +303,7 @@ A front-end development server that forwards API requests to the API, through it
 - [The Vary header](./vary.md) — CORS sets `Vary: Origin` (and the preflight variants); this explains why, and how it accumulates with other `Vary` contributions instead of overwriting them.
 - [Routing — Automatic OPTIONS Responses](../routing.md#automatic-options-responses) — the framework's `204` + `Allow` answer for plain `OPTIONS` requests that are not preflights.
 - [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.
+- [Request — A form naming another method](./request.md#a-form-naming-another-method) — the method CORS judges when a form's `POST` is handled as a `PUT`, `PATCH` or `DELETE`.
 - [Security response headers](./security-headers.md) — the other per-route header-policy opt-out (`.withoutSecurityHeaders()`, mirroring `.withoutCors()`); the two header sets are disjoint and never interact.
 - [Sessions — Security](../../session/security.md#a-front-end-on-another-origin) — the session cookie's `SameSite` and what it means for a front end on another origin.
 - [Sessions — Concurrency and the lock](../../session/concurrency-and-the-lock.md) — the `503` with `Retry-After` a front end may need exposed.

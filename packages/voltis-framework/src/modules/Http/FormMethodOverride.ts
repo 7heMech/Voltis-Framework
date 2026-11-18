@@ -26,7 +26,7 @@ export class FormMethodOverride
     private static readonly OVERRIDABLE_METHOD: RegExp = /^(?:put|patch|delete)$/i;
 
     /**
-     * The method to handle a request as: `wireMethod`, the one the client
+     * The method to handle a request as: `sentMethod`, the one the client
      * sent, unless it is `POST` and `rawQueryString` names exactly one
      * `_method`, which is `PUT`, `PATCH` or `DELETE`.
      *
@@ -35,11 +35,11 @@ export class FormMethodOverride
      * method, so it is ignored. The query string is read as written, never
      * through the request's expanded query input, so this cannot throw.
      */
-    public static resolve(wireMethod: HttpMethod, rawQueryString: string): HttpMethod
+    public static resolve(sentMethod: HttpMethod, rawQueryString: string): HttpMethod
     {
-        if (wireMethod !== HttpMethod.POST)
+        if (sentMethod !== HttpMethod.POST)
         {
-            return wireMethod;
+            return sentMethod;
         }
 
         const namedMethods = new URLSearchParams(rawQueryString).getAll(FormMethodOverride.QUERY_PARAMETER);
@@ -47,7 +47,7 @@ export class FormMethodOverride
 
         if (namedMethods.length !== 1 || namedMethod === undefined || FormMethodOverride.OVERRIDABLE_METHOD.test(namedMethod) === false)
         {
-            return wireMethod;
+            return sentMethod;
         }
 
         return namedMethod.toUpperCase() as HttpMethod;

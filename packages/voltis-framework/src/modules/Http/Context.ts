@@ -4,6 +4,7 @@ import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { Redirector } from "@voltis/modules/Http/Redirector";
+import type { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import { SessionUnavailableError } from "@voltis/modules/Http/Session/Errors/SessionUnavailableError";
@@ -23,8 +24,9 @@ import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
  * binding `context.session` reads the request's session through, the view
  * renderer the response's `view()` renders through, and whether the
  * configured content security policy uses a nonce, which decides whether a
- * rendered view's tags carry the request's. Omitted in tests and headless
- * boots.
+ * rendered view's tags carry the request's, and what the application's own
+ * referrer policy lets `context.redirect.back()` learn of the page a request
+ * came from. Omitted in tests and headless boots.
  */
 export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
@@ -32,6 +34,7 @@ export type ContextOptions = RequestConnectionOptions & {
     readonly sessionBinding?: RequestSessionBinding | undefined;
     readonly viewRenderer?: ViewRenderer | undefined;
     readonly contentSecurityPolicyUsesNonce?: boolean | undefined;
+    readonly referringPagePolicy?: ReferringPagePolicy | undefined;
 };
 
 /**
@@ -68,6 +71,7 @@ export class Context
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly contentSecurityPolicyNonce: ContentSecurityPolicyNonce;
+    private readonly referringPagePolicy: ReferringPagePolicy | undefined;
     private redirectorInstance: Redirector | null = null;
 
     private constructor(
@@ -75,7 +79,8 @@ export class Context
         response: HttpResponse,
         urlGenerator: UrlGenerator | undefined,
         sessionBinding: RequestSessionBinding | undefined,
-        contentSecurityPolicyNonce: ContentSecurityPolicyNonce
+        contentSecurityPolicyNonce: ContentSecurityPolicyNonce,
+        referringPagePolicy: ReferringPagePolicy | undefined
     )
     {
         this.requestInstance = request;
@@ -84,6 +89,7 @@ export class Context
         this.urlGenerator = urlGenerator;
         this.sessionBinding = sessionBinding;
         this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
+        this.referringPagePolicy = referringPagePolicy;
     }
 
     /**
@@ -111,7 +117,14 @@ export class Context
         // writes it on tags only when the configured policy uses one.
         const contentSecurityPolicyNonce = new ContentSecurityPolicyNonce();
         const response = new HttpResponse(abortBroker, options.streamingConfig);
-        const context = new Context(request, response, options.urlGenerator, options.sessionBinding, contentSecurityPolicyNonce);
+        const context = new Context(
+            request,
+            response,
+            options.urlGenerator,
+            options.sessionBinding,
+            contentSecurityPolicyNonce,
+            options.referringPagePolicy
+        );
 
         // Attached once the context exists, because a rendered view reads
         // the request's session through it.
@@ -180,7 +193,8 @@ export class Context
                 this.responseInstance,
                 this.urlGenerator,
                 this.requestInstance,
-                () => this.session
+                () => this.session,
+                this.referringPagePolicy
             );
         }
 

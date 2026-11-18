@@ -89,7 +89,7 @@ A `ValidationException` is not always a `422`. When a browser submits a form and
 
 Every other request gets the `422`: a script that asks for JSON, a `fetch()` that states no preference, a `GET` whose query string fails validation, and any route with no session.
 
-The redirect is a `303 See Other`, so the browser fetches the form's page with a `GET` whatever method the form was submitted with. It goes where [`context.redirect.back()`](./redirects.md#going-back) goes: to the page the `Referer` header names when that page is the application's own, and to `/` otherwise. The response carries `Vary: Accept`, since the same URL answers a JSON client with the `422`.
+The redirect is a `303 See Other`, so the browser fetches the form's page with a `GET` whatever method the form was submitted with. It goes where [`context.redirect.back()`](./redirects.md#going-back) goes: to the page the `Referer` header names when that page is the application's own, and to `/` otherwise. A [`referrerPolicy`](./redirects.md#when-the-browser-does-not-say-which-page) that hides the path between your own pages therefore sends every one of these redirects to `/`. The response carries `Vary: Accept`, since the same URL answers a JSON client with the `422`.
 
 The input is flashed under the session's usual rule, so [password fields and uploaded files are left out](../session/flash-data-and-redirects.md). At most 64 KiB of input is flashed, measured as UTF-8 JSON; a larger submission, and input the session cannot hold, is sent back with its errors alone. A request whose body cannot be read is answered with the `422`.
 

@@ -82,6 +82,18 @@ export class SecurityHeaderStamper
     }
 
     /**
+     * The `Referrer-Policy` value stamped on responses, or `null` when
+     * the header is turned off and the browser's own default applies.
+     */
+    public get referrerPolicy(): string | null
+    {
+        const referrerPolicyHeader = this.policy.headers
+            .find((header) => header.name === SecurityHeaderName.ReferrerPolicy);
+
+        return referrerPolicyHeader === undefined ? null : referrerPolicyHeader.value;
+    }
+
+    /**
      * Records the matched route's security-headers metadata on the request
      * context so `stampResponse` can honour a `.withoutSecurityHeaders()`
      * opt-out at finalisation. Called by the kernel once a route matches;

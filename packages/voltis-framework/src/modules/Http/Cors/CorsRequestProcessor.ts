@@ -99,10 +99,17 @@ export class CorsRequestProcessor
 
         if (isPreflightRequest)
         {
-            const requestedMethod = accessControlRequestMethod!.trim().toUpperCase();
+            const announcedMethod = accessControlRequestMethod!.trim().toUpperCase();
 
-            if (isHttpMethod(requestedMethod))
+            if (isHttpMethod(announcedMethod))
             {
+                // The request a preflight announces goes to this same URL,
+                // so it is handled as the method a form's override in the
+                // query string names, when overrides are on. The preflight
+                // is judged as that method, as the request itself will be:
+                // against the route it will run and the methods allowed.
+                const requestedMethod = context.request.methodIfSentAs(announcedMethod);
+
                 preflightRequestedMethod = { status: "valid", method: requestedMethod };
                 preflightRouteResolution = router.resolvePreflightRoute(context, requestedMethod);
                 effectiveRouteCorsDefinition = preflightRouteResolution.status === "matched"
@@ -284,6 +291,10 @@ export class CorsRequestProcessor
             return;
         }
 
+        // The method the request was handled as, not the one that was
+        // sent: the allowed methods say which routes another origin may
+        // use, and a form's `POST` handled as a `DELETE` ran a `DELETE`
+        // route.
         if (!this.isMethodAllowedByConfiguration(
             corsRequestState.effectiveConfiguration,
             context.request.method

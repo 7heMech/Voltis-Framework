@@ -91,7 +91,12 @@ function buildRedirector(response: HttpResponse): Redirector
 function buildRedirectorFrom(
     response: HttpResponse,
     referer: string | null,
-    options: { readonly requestUrl?: string; readonly trustedHosts?: readonly string[]; readonly method?: string } = {}
+    options: {
+        readonly requestUrl?: string;
+        readonly trustedHosts?: readonly string[];
+        readonly method?: string;
+        readonly allowMethodSpoofing?: boolean;
+    } = {}
 ): Redirector
 {
     const bunRequest = new Request(options.requestUrl ?? `${APPLICATION_BASE_URL}/current?step=2`, {
@@ -99,7 +104,7 @@ function buildRedirectorFrom(
         headers: referer === null ? {} : { Referer: referer },
     });
     const request = options.trustedHosts === undefined
-        ? testRequest(bunRequest)
+        ? testRequest(bunRequest, { allowMethodSpoofing: options.allowMethodSpoofing ?? false })
         : testRequest(bunRequest, {
             trustedProxyResolver: new ForwardedHeaderResolver(TrustedProxyConfiguration.fromConfig({ trustedHosts: [...options.trustedHosts] })),
         });
@@ -115,6 +120,32 @@ function backFrom(referer: string | null, options: Parameters<typeof buildRedire
 {
     return buildRedirectorFrom(new HttpResponse(), referer, options).back({ fallback: "/cart" }).headers.get("Location");
 }
+
+/** The request's own URL, as `buildRedirectorFrom()` builds it, named as its own `Referer`. */
+const OWN_URL: string = `${APPLICATION_BASE_URL}/current?step=2`;
+
+/** One method and redirect status, and whether a browser answers that redirect by sending the method again. */
+type OwnUrlCase = { readonly method: string; readonly status: HttpStatus; readonly browserSendsItAgain: boolean };
+
+const OWN_URL_CASES: readonly OwnUrlCase[] = [
+    ...[HttpStatus.MOVED_PERMANENTLY, HttpStatus.FOUND, HttpStatus.SEE_OTHER, HttpStatus.TEMPORARY_REDIRECT, HttpStatus.PERMANENT_REDIRECT]
+        .flatMap((status): OwnUrlCase[] => [
+            { method: "GET", status: status, browserSendsItAgain: true },
+            { method: "HEAD", status: status, browserSendsItAgain: true },
+        ]),
+    { method: "POST", status: HttpStatus.MOVED_PERMANENTLY, browserSendsItAgain: false },
+    { method: "POST", status: HttpStatus.FOUND, browserSendsItAgain: false },
+    { method: "POST", status: HttpStatus.SEE_OTHER, browserSendsItAgain: false },
+    { method: "POST", status: HttpStatus.TEMPORARY_REDIRECT, browserSendsItAgain: true },
+    { method: "POST", status: HttpStatus.PERMANENT_REDIRECT, browserSendsItAgain: true },
+    ...["PUT", "PATCH", "DELETE"].flatMap((method): OwnUrlCase[] => [
+        { method: method, status: HttpStatus.MOVED_PERMANENTLY, browserSendsItAgain: true },
+        { method: method, status: HttpStatus.FOUND, browserSendsItAgain: true },
+        { method: method, status: HttpStatus.SEE_OTHER, browserSendsItAgain: false },
+        { method: method, status: HttpStatus.TEMPORARY_REDIRECT, browserSendsItAgain: true },
+        { method: method, status: HttpStatus.PERMANENT_REDIRECT, browserSendsItAgain: true },
+    ]),
+];
 
 /** A `Referer` that `back()` must refuse, sending the visitor to the fallback instead. */
 type RefusedReferer = { readonly label: string; readonly referer: string };
@@ -563,25 +594,45 @@ describe("Redirector", () => {
             expect(buildRedirectorFrom(new HttpResponse(), null).back().headers.get("Location")).toBe("http://app.test/");
         });
 
-        // A GET or HEAD sent back to its own URL is the same request
-        // again, so following the Referer would redirect in a loop.
-        for (const method of ["GET", "HEAD"])
+        // A Referer naming the request's own URL is refused when the browser
+        // would answer the redirect by sending the same request again, which
+        // would loop, and followed when it would fetch the page with a GET
+        // instead, which is how a form posted to the URL it was served from
+        // is shown again. Which of the two happens is the Fetch standard's
+        // rule: a 303 turns every method but GET and HEAD into a GET, a 301
+        // or 302 turns a POST into a GET, and nothing else changes the method.
+        for (const ownUrlCase of OWN_URL_CASES)
         {
-            test(`on a ${method}, a Referer naming the request's own path and query string is refused, so back() never redirects in a loop`, () => {
-                expect(backFrom("http://app.test/current?step=2", { method: method })).toBe("http://app.test/cart");
+            const outcome = ownUrlCase.browserSendsItAgain
+                ? "is refused, since the browser would send the same request again"
+                : "is followed, since the browser fetches the page with a GET";
+
+            test(`on a ${ownUrlCase.method} answered with a ${ownUrlCase.status}, a Referer naming the request's own path and query string ${outcome}`, () => {
+                const location = buildRedirectorFrom(new HttpResponse(), OWN_URL, { method: ownUrlCase.method })
+                    .back({ fallback: "/cart", status: ownUrlCase.status })
+                    .headers.get("Location");
+
+                expect(location).toBe(ownUrlCase.browserSendsItAgain ? "http://app.test/cart" : OWN_URL);
             });
         }
 
-        // A form served at a URL and posted to the same URL names that URL
-        // as its Referer. Sending it back there is how the form is shown
-        // again: the browser fetches the page with a GET, which is another
-        // request, so nothing loops.
-        for (const method of ["POST", "PUT", "PATCH", "DELETE"])
-        {
-            test(`on a ${method}, a Referer naming the request's own path and query string is followed, back to the form that was submitted`, () => {
-                expect(backFrom("http://app.test/current?step=2", { method: method })).toBe("http://app.test/current?step=2");
-            });
-        }
+        test("with no status given the redirect is a 302, so a form's POST to its own URL goes back to the form", () => {
+            expect(backFrom(OWN_URL, { method: "POST" })).toBe(OWN_URL);
+        });
+
+        // The browser holds the method it sent. A form's POST that the
+        // application handles as a PUT is a POST to the browser, which a 302
+        // turns into a GET, so the loop rule reads the method that was sent.
+        test("a form's POST handled as a PUT is judged by the POST the browser sent: a 302 to its own URL is followed", () => {
+            const ownUrlNamingPut = "http://app.test/current?_method=PUT";
+            const location = buildRedirectorFrom(new HttpResponse(), ownUrlNamingPut, {
+                method: "POST",
+                requestUrl: ownUrlNamingPut,
+                allowMethodSpoofing: true,
+            }).back({ fallback: "/cart" }).headers.get("Location");
+
+            expect(location).toBe(ownUrlNamingPut);
+        });
 
         test("the same path with another query string is a different page, and is followed", () => {
             expect(backFrom("http://app.test/current?step=1")).toBe("http://app.test/current?step=1");

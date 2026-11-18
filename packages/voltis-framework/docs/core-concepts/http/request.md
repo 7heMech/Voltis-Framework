@@ -532,7 +532,8 @@ Predicates for branching on the HTTP verb, plus `isMethod()` for an explicit com
 
 | Method | Returns | Answers |
 | --- | --- | --- |
-| `request.method` | `HttpMethod` | The raw verb (`"GET"`, `"POST"`, …) |
+| `request.method` | `HttpMethod` | The verb the request is handled as (`"GET"`, `"POST"`, …): the one that was sent, unless [a form named another](#a-form-naming-another-method) |
+| `request.sentMethod` | `HttpMethod` | The verb the client sent |
 | `request.isGet()` / `isHead()` / `isPost()` | `boolean` | Is this a GET / HEAD / POST request? |
 | `request.isPut()` / `isPatch()` / `isDelete()` | `boolean` | Is this a PUT / PATCH / DELETE request? |
 | `request.isOptions()` | `boolean` | Is this an OPTIONS request? |
@@ -549,6 +550,23 @@ context.request.isMethod(HttpMethod.PATCH);
 ```
 
 `TRACE` and `CONNECT` have no dedicated predicate — they are transport-level verbs an application handler never branches on. Use `request.isMethod(HttpMethod.TRACE)` in the rare case you need one.
+
+### A form naming another method
+
+An HTML form can send only `GET` and `POST`. With `allowMethodSpoofing: true` in `config/http.ts`, a form reaches a `PUT`, `PATCH` or `DELETE` route by posting to a URL that names the method in its query string:
+
+```html
+<form method="post" action="/articles/1?_method=PUT">
+```
+
+The request is then handled as a `PUT`: routing matches the `PUT` route, and `request.method` and every predicate above read `PUT`. `request.sentMethod` is still `POST`.
+
+- **Only a real `POST` is changed, only to `PUT`, `PATCH` or `DELETE`, and only from the query string**, never the body. A `GET` is never changed, so following a link cannot run a route that changes something. A `_method` given twice is ignored.
+- **The setting is off by default** and is the same in every environment. Leave it off in an app with no server-rendered forms, and turn it on only once every route that changes something checks a CSRF token: a form on another site can post to your app without the browser asking first, and with this on it reaches the `PUT`, `PATCH` and `DELETE` routes too.
+- **Decide what a request may do from `method`.** [CORS](./cors.md#preflight-requests) does: the allowed methods are judged against the method the request is handled as.
+- **Read `sentMethod` for what the client does next, or for a record of what arrived.** [`back()`](../redirects.md#a-request-sent-back-to-its-own-url) reads it to know whether a browser repeats the request after a redirect, and the [request log](../../logging/request-logging.md#what-gets-logged) records it beside `method` when the two differ.
+
+TODO: A full example of a form that updates and deletes a record is planned for the views documentation.
 
 ---
 
@@ -630,6 +648,7 @@ It never fires on normal completion. Two SSE companions live alongside it: `requ
 - [Input transforms](./input-transforms.md) — why `request.body.*` and `request.json()` return normalised values (trimmed strings, empty-string → null) while `request.formData()` and `request.bytes()` return the raw body.
 - [Paginating requests](../../pagination/paginating-requests.md) — `paginate(context.request)`: the page parameters read from `request.query` with `filled()` and the typed coercion above, the `422` a bad size or page earns, and the links written from `request.url`.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
+- [Redirects — A request sent back to its own URL](../redirects.md#a-request-sent-back-to-its-own-url) — the rule that reads `request.sentMethod` to know whether a browser repeats a request after a redirect.
 - [Response streaming](./streaming.md) — `request.signal`'s disconnect sources and fidelity tiers, and the streamed responses it protects.
 - [Server-sent events](./server-sent-events.md) — `request.lastEventId()` and the `EventSource` reconnect flow it powers.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.

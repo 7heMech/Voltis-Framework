@@ -18,6 +18,10 @@ const REQUEST_ID_HEADER = "X-Request-Id";
  *   automatically carries the same request id without manual threading.
  * - Records timing via `performance.now()` for sub-millisecond accuracy.
  * - Picks log level by status: <400 → INFO, 4xx → WARN, 5xx → ERROR.
+ * - Names the method the request was handled as. When that is not the
+ *   method that was sent, because a form's `POST` named another, the
+ *   record carries the sent one too, as `sentMethod`, so it can be matched
+ *   to a proxy's own log of the request.
  * - Skips paths listed in `config('logging.requests.exclude')` when
      *   `request.path` equals an entry exactly (no wildcards or patterns in v1).
  *
@@ -79,6 +83,11 @@ export class RequestLoggingMiddleware extends Middleware
                 error: error,
             };
 
+            if (context.request.sentMethod !== context.request.method)
+            {
+                errorContext.sentMethod = context.request.sentMethod;
+            }
+
             if (this.shouldIncludeIp() && context.request.clientIp() !== null)
             {
                 errorContext.ip = context.request.clientIp();
@@ -105,6 +114,11 @@ export class RequestLoggingMiddleware extends Middleware
             durationMs: this.normaliseDuration(elapsed),
             requestId: requestId,
         };
+
+        if (context.request.sentMethod !== context.request.method)
+        {
+            logContext.sentMethod = context.request.sentMethod;
+        }
 
         if (this.shouldIncludeIp() && context.request.clientIp() !== null)
         {

@@ -112,6 +112,8 @@ Controls who may embed your pages in a frame. `SAMEORIGIN` (the default) allows 
 
 Controls how much of the current URL the browser reveals in the `Referer` request header. The default `strict-origin-when-cross-origin` (also the modern browser default) sends full URLs same-origin, origin-only cross-origin, and nothing on HTTPS→HTTP downgrades — useful referrers without leaking paths or query strings to third parties. All eight spec tokens are accepted, as literals or `ReferrerPolicy` references. Config: `referrerPolicy: '<token>' | false | null`.
 
+`no-referrer`, `origin` and `strict-origin` leave the path out even between your own pages, which [`context.redirect.back()`](../redirects.md#when-the-browser-does-not-say-which-page) needs: under those three it always goes to its fallback, and logs a warning the first time it does.
+
 ### `X-XSS-Protection: 0`
 
 Old browsers shipped a built-in "XSS auditor" this header controlled. The auditor itself became an attack vector (its selective blocking enabled cross-site leaks), modern browsers removed it, and current guidance — which Voltis follows — is to send `0` so it stays disabled in older browsers too. The framework only ever emits `0`: config that would *enable* the auditor is rejected at boot. Config: `xssProtection: '0' | false | null`.

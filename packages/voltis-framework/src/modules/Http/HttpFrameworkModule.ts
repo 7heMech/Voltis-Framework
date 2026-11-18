@@ -25,8 +25,6 @@ import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import type { NormalisedSecurityHeadersPolicy } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
-import { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
-import { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 
@@ -63,9 +61,7 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  *                   network-isolated load balancer; plus the two HSTS
  *                   diagnostics (an https app with no honoured
  *                   forwarded-proto path, and unmet preload-list
- *                   preconditions), and a warning for a referrer policy
- *                   under which `context.redirect.back()` can never
- *                   find the page a request came from.
+ *                   preconditions).
  *
  * This module depends on no other framework module, so its position in
  * `FrameworkModules.ts` is incidental, not load-bearing. Every framework
@@ -79,14 +75,6 @@ export class HttpFrameworkModule extends FrameworkModule
     // Names this module in shutdown diagnostics (a hung hook is reported
     // by displayName), which must survive minification.
     public static readonly displayName: string = "HttpFrameworkModule";
-
-    // The referrer policies under which a browser leaves the path out of
-    // the `Referer` header it sends to this application's own pages.
-    private static readonly REFERRER_POLICIES_HIDING_OWN_PATHS: ReadonlySet<string> = new Set<string>([
-        ReferrerPolicy.NoReferrer,
-        ReferrerPolicy.Origin,
-        ReferrerPolicy.StrictOrigin,
-    ]);
 
     private configuration: TrustedProxyConfiguration | null = null;
     private securityHeadersPolicy: NormalisedSecurityHeadersPolicy | null = null;
@@ -270,7 +258,6 @@ export class HttpFrameworkModule extends FrameworkModule
     {
         this.validateApplicationUrl();
         this.warnWhenHstsPreloadPreconditionsUnmet();
-        this.warnWhenReferrerPolicyHidesOwnPaths();
 
         if (this.configuration === null)
         {
@@ -334,30 +321,6 @@ export class HttpFrameworkModule extends FrameworkModule
             "proxy (e.g. nginx) request.secure() stays false, so Strict-Transport-Security will never be emitted. " +
             "Configure 'http.trustedProxies' and have the proxy send X-Forwarded-Proto. If the app terminates TLS " +
             "itself, this warning does not apply."
-        );
-    }
-
-    // `context.redirect.back()`, and the redirect back after a form fails
-    // validation, read the page to return to from the `Referer` header. A
-    // policy that has browsers leave the path out of that header, even
-    // for the application's own pages, sends every one of those redirects
-    // to its fallback path, where a form's errors are not shown.
-    private warnWhenReferrerPolicyHidesOwnPaths(): void
-    {
-        const referrerPolicy = this.securityHeadersPolicy?.headers
-            .find((header) => header.name === SecurityHeaderName.ReferrerPolicy) ?? null;
-
-        if (referrerPolicy === null || HttpFrameworkModule.REFERRER_POLICIES_HIDING_OWN_PATHS.has(referrerPolicy.value) === false)
-        {
-            return;
-        }
-
-        log().channel("Server").warn(
-            `'http.securityHeaders.referrerPolicy' is '${referrerPolicy.value}', under which a browser does not send ` +
-            "the path of the page a request came from, even between this application's own pages. " +
-            "context.redirect.back(), and the redirect back to a form that failed validation, then always go to " +
-            "their fallback path and never to the form. If the app serves forms, use 'same-origin' or " +
-            "'strict-origin-when-cross-origin', which keep the path for the application's own pages."
         );
     }
 

@@ -169,9 +169,11 @@ export type HttpConfigShape = {
      *     <form method="post" action="/articles/1?_method=PUT">
      *
      * The request is then handled as that method everywhere: routing,
-     * `request.method` and the `request.is…()` checks. Only a real `POST`
-     * is ever changed, only to one of those three methods, and only from
-     * the query string, never the body.
+     * `request.method`, the `request.is…()` checks and CORS, which judges
+     * the allowed methods against it. `request.sentMethod` is still
+     * `POST`, and the request log records it beside the method. Only a
+     * real `POST` is ever changed, only to one of those three methods,
+     * and only from the query string, never the body.
      *
      * Default `false`, and an app with no server-rendered forms should
      * leave it off. Turn it on only once every route that changes

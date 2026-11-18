@@ -24,6 +24,7 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 
 export type HttpServerOptions = {
     readonly router: Router;
@@ -124,6 +125,9 @@ export class HttpServer
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
+    // One for the running application, shared by every request, so its
+    // warning is logged once.
+    private readonly referringPagePolicy: ReferringPagePolicy;
     private readonly activeRequestRegistry: ActiveRequestRegistry = new ActiveRequestRegistry();
     private server: ReturnType<typeof Bun.serve> | null = null;
     private draining: boolean = false;
@@ -158,6 +162,7 @@ export class HttpServer
         this.sessionBinding = options.sessionBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
+        this.referringPagePolicy = new ReferringPagePolicy(options.securityHeaderStamper.referrerPolicy);
 
         this.httpKernel = new HttpKernel({
             router: options.router,
@@ -287,6 +292,7 @@ export class HttpServer
                         viewRenderer: this.viewRenderer,
                         contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
                         allowMethodSpoofing: this.allowMethodSpoofing,
+                        referringPagePolicy: this.referringPagePolicy,
                     });
 
                     const bunResponse = await this.httpKernel.handle(context);

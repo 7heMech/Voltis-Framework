@@ -43,6 +43,13 @@ A successful request:
   context={ method="GET", path="/users", status=200, durationMs=12, requestId="01H4PJK7..." }
 ```
 
+The `method` is the one the request was handled as. When [`http.allowMethodSpoofing`](../core-concepts/http/request.md#a-form-naming-another-method) is on and a form's `POST` named another method, the record also carries the method that was sent, as `sentMethod`, so it can be matched to a proxy's own log of the request:
+
+```
+2026-05-01T08:36:04.240Z [Voltis] [HTTP]         INFO   PUT /articles/7 -> 200 (9ms)
+  context={ method="PUT", path="/articles/7", status=200, durationMs=9, requestId="01H4PJK8...", sentMethod="POST" }
+```
+
 A 4xx (validation, auth, not-found) is logged as `WARN`:
 
 ```
@@ -211,4 +218,5 @@ If the change you need cannot be achieved through extension, remove the middlewa
 - [Kernels](../system/kernels.md#httpkernel) — the userland `HttpKernel` and its `globalBeforeMiddleware`, where the middleware is registered.
 - [Middleware](../core-concepts/middleware.md) — writing the `Middleware` subclass a replacement logger extends.
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — what `request.clientIp()` returns behind a proxy, and so what `includeIp` logs.
+- [Request — A form naming another method](../core-concepts/http/request.md#a-form-naming-another-method) — when `method` and `sentMethod` differ in a record.
 - [Workers](../queue/workers.md) — the job's id that every line a queue job logs carries as its request id.
