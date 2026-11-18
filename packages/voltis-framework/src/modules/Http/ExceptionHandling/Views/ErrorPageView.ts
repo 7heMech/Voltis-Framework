@@ -8,6 +8,13 @@ import { View } from "@voltis/modules/View/View";
  * for a failed validation, the messages of each field. It stands alone,
  * with a small inline style and nothing loaded from elsewhere.
  *
+ * The style names no colour of its own. The page is drawn in the
+ * browser's own background and text colours (the CSS system colours
+ * `Canvas` and `CanvasText`), light or dark as the visitor's device is
+ * set, with the secondary text a mix of the two, so it sits beside any
+ * application's design. A browser too old to mix colours draws the
+ * secondary text in the text colour.
+ *
  * It never shows a stack trace or any detail of the failure. The
  * message and the field names come from the request, so every value is
  * written through a template, which escapes it.
@@ -32,65 +39,64 @@ export class ErrorPageView extends View<ErrorViewProps>
                         body {
                             margin: 0;
                             min-height: 100vh;
+                            min-height: 100dvh;
                             display: grid;
                             place-items: center;
-                            font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-                            background: #f6f7f9;
-                            color: #1a1a1a;
+                            font: 1rem/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+                            background: Canvas;
+                            color: CanvasText;
                         }
 
-                        .card {
-                            max-width: 36rem;
-                            padding: 2.5rem;
+                        main {
+                            box-sizing: border-box;
+                            width: 100%;
+                            max-width: 34rem;
+                            padding: 2rem 1.5rem;
+                            text-align: center;
                         }
 
                         h1 {
-                            margin: 0 0 .25rem;
-                            font-size: 3rem;
-                            font-weight: 700;
+                            margin: 0;
+                            font-size: 4rem;
+                            font-weight: 600;
+                            line-height: 1;
+                            letter-spacing: -0.03em;
+                            font-variant-numeric: tabular-nums;
                         }
 
                         p {
-                            margin: 0;
-                            color: #555;
+                            margin: 0.75rem 0 0;
+                            color: color-mix(in srgb, CanvasText 62%, Canvas);
+                            overflow-wrap: anywhere;
                         }
 
                         ul {
-                            margin: 1rem 0 0;
-                            padding-left: 1.25rem;
-                            color: #555;
+                            display: inline-block;
+                            margin: 1.5rem 0 0;
+                            padding: 1.25rem 0 0;
+                            border-top: 1px solid color-mix(in srgb, CanvasText 16%, Canvas);
+                            list-style: none;
+                            text-align: left;
+                            color: color-mix(in srgb, CanvasText 62%, Canvas);
+                            overflow-wrap: anywhere;
                         }
 
-                        li {
-                            margin: .25rem 0;
+                        li + li {
+                            margin-top: 0.375rem;
                         }
 
                         strong {
-                            color: #1a1a1a;
-                        }
-
-                        @media (prefers-color-scheme: dark) {
-                            body {
-                                background: #111;
-                                color: #f0f0f0;
-                            }
-
-                            p, ul {
-                                color: #aaa;
-                            }
-
-                            strong {
-                                color: #f0f0f0;
-                            }
+                            font-weight: 600;
+                            color: CanvasText;
                         }
                     </style>
                 </head>
                 <body>
-                    <div class="card">
+                    <main>
                         <h1>${ this.props.status }</h1>
                         <p>${ this.props.message }</p>
                         ${ this.fieldList() }
-                    </div>
+                    </main>
                 </body>
             </html>`;
     }
