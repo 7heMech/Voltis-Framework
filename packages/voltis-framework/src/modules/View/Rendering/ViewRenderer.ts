@@ -53,7 +53,7 @@ export class ViewRenderer
      */
     public renderWithContext(renderable: View<object> | Template, renderContext: ViewRenderContext): string
     {
-        return new ViewRenderPass(this, { context: renderContext, sanitiser: this.sanitiser }).render(renderable);
+        return new ViewRenderPass(this, renderContext, this.sanitiser).render(renderable);
     }
 
     /**

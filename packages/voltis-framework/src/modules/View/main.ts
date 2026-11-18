@@ -34,6 +34,10 @@ export type { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 export type { AttributeSet } from "@voltis/modules/View/AttributeSet";
 export type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
 
+// What a view's `stack()` returns: the place where content views push
+// with `pushTo()` is written
+export type { StackOutlet } from "@voltis/modules/View/StackOutlet";
+
 // ViewError is the family of everything the view layer could not do — a
 // template with a value where none can be written, a value that cannot be
 // rendered, a helper called where it has nothing to read
@@ -47,3 +51,4 @@ export { InvalidAttributeNameError } from "@voltis/modules/View/Errors/InvalidAt
 export { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
 export { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
 export { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
+export { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";

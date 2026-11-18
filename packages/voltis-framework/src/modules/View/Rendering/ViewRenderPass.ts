@@ -1,12 +1,19 @@
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { AttributeSet } from "@voltis/modules/View/AttributeSet";
+import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
+import type { ViewStackWriter } from "@voltis/modules/View/Contracts/ViewStackWriter";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
+import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
+import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
 import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { ViewStacks } from "@voltis/modules/View/Rendering/ViewStacks";
+import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { StackOutlet } from "@voltis/modules/View/StackOutlet";
 import { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
@@ -37,8 +44,15 @@ import { View } from "@voltis/modules/View/View";
  * - **Between a tag's attributes:** a set of attributes made by a view's
  *   `attributes()`, each value escaped, and a URL among them checked as
  *   one in a template is; `null`, `undefined` and `false` write nothing.
+ *
+ * A stack is the one thing written out of order. A view's `stack()`,
+ * placed between tags, reserves a part of the output, and what views
+ * push to that stack with `pushTo()` is rendered as it is pushed and
+ * written into the reserved part when the whole page has rendered. So a
+ * view deep in a page's body can add a stylesheet to the `<head>` its
+ * layout wrote before the view ran.
  */
-export class ViewRenderPass
+export class ViewRenderPass implements ViewStackWriter
 {
     // Far deeper than a page's layouts and components go, and far short
     // of the call stack's limit, so a view that returns itself is reported
@@ -61,21 +75,69 @@ export class ViewRenderPass
 
     private readonly renderer: ViewRenderer;
     private readonly binding: ViewRenderBinding;
-    private readonly writtenParts: string[] = [];
+    private readonly stacks: ViewStacks = new ViewStacks();
+    // The parts of the output being written: the page's own, or, while
+    // content pushed to a stack is rendered, that content's.
+    private writtenParts: string[] = [];
     private readonly viewNames: string[] = [];
     private nestingDepth: number = 0;
+    // How many pushes are being rendered, one inside another. Above zero,
+    // `writtenParts` is pushed content and not the page.
+    private pushedContentDepth: number = 0;
 
-    public constructor(renderer: ViewRenderer, binding: ViewRenderBinding)
+    public constructor(renderer: ViewRenderer, renderContext: ViewRenderContext, sanitiser: HtmlSanitiser)
     {
         this.renderer = renderer;
-        this.binding = binding;
+        this.binding = { context: renderContext, sanitiser: sanitiser, stacks: this };
     }
 
     public render(renderable: View<object> | Template): string
     {
         this.renderNested(renderable);
+        this.stacks.fill(this.writtenParts);
 
         return this.writtenParts.join("");
+    }
+
+    /**
+     * Render `content` now, with this pass's context, and keep the
+     * result for the stack named `stackName`. It is rendered apart from
+     * the page, into parts of its own, so nothing of it lands where the
+     * pushing view sits.
+     */
+    public pushTo(stackName: unknown, content: unknown): void
+    {
+        const origin = this.describeOrigin();
+        const name = ViewStacks.requireName(stackName, origin);
+
+        if (Template.isTemplate(content) === false && TrustedHtml.isTrustedHtml(content) === false)
+        {
+            throw new ViewStackError(ViewStackReason.InvalidContent, name, origin);
+        }
+
+        const pageParts = this.writtenParts;
+
+        this.writtenParts = [];
+        this.pushedContentDepth += 1;
+
+        try
+        {
+            if (TrustedHtml.isTrustedHtml(content))
+            {
+                this.writtenParts.push(content.html);
+            }
+            else
+            {
+                this.renderNested(content);
+            }
+
+            this.stacks.add(name, this.writtenParts.join(""), origin);
+        }
+        finally
+        {
+            this.writtenParts = pageParts;
+            this.pushedContentDepth -= 1;
+        }
     }
 
     private renderNested(renderable: View<object> | Template): void
@@ -210,6 +272,10 @@ export class ViewRenderPass
         {
             this.renderNested(value);
         }
+        else if (StackOutlet.isStackOutlet(value))
+        {
+            this.placeStack(value);
+        }
         else
         {
             throw this.unrenderable(
@@ -217,6 +283,42 @@ export class ViewRenderPass
                 nearbyText,
                 "Expected text, a number, an html template, a View, an array of these, raw() or null."
             );
+        }
+    }
+
+    /**
+     * Reserve the next part of the page's output for a stack, to be
+     * filled when the page has rendered. A stack placed inside content
+     * that is itself being pushed has no place in the page, so it is
+     * refused.
+     */
+    private placeStack(stackOutlet: StackOutlet): void
+    {
+        const origin = this.describeOrigin();
+        const name = ViewStacks.requireName(stackOutlet.name, origin);
+
+        if (this.pushedContentDepth > 0)
+        {
+            throw new ViewStackError(ViewStackReason.PlacedInPushedContent, name, origin);
+        }
+
+        this.stacks.place(name, this.writtenParts.length, origin);
+        this.writtenParts.push("");
+    }
+
+    /**
+     * Refuse a stack placed anywhere but between tags. A stack is written
+     * only there, by {@link placeStack}, where the page has room for
+     * whatever is pushed to it. The writers of every other place a value
+     * can sit call this first: the text of an attribute, a `<title>` or a
+     * `<textarea>`, the space between a tag's attributes, and a value of
+     * `attributes()`.
+     */
+    private refuseStackPlacedOutsideTags(value: unknown): void
+    {
+        if (StackOutlet.isStackOutlet(value))
+        {
+            throw new ViewStackError(ViewStackReason.NotBetweenTags, value.name, this.describeOrigin());
         }
     }
 
@@ -229,6 +331,8 @@ export class ViewRenderPass
      */
     private textOf(value: unknown, nearbyText: string, expectation: string): string
     {
+        this.refuseStackPlacedOutsideTags(value);
+
         if (value === null || value === undefined || value === false)
         {
             return "";
@@ -328,6 +432,8 @@ export class ViewRenderPass
 
     private writeTagAttributes(value: unknown, nearbyText: string): void
     {
+        this.refuseStackPlacedOutsideTags(value);
+
         if (value === null || value === undefined || value === false)
         {
             return;
@@ -354,6 +460,8 @@ export class ViewRenderPass
      */
     private writeAttribute(name: string, value: unknown, nearbyText: string): void
     {
+        this.refuseStackPlacedOutsideTags(value);
+
         if (value === null || value === undefined || value === false)
         {
             return;
@@ -395,7 +503,7 @@ export class ViewRenderPass
      * `expectation` says what that place takes; a function and a Promise
      * get advice of their own, since each is one particular mistake.
      */
-    private unrenderable(value: unknown, nearbyText: string, expectation: string): UnrenderableValueError
+    private unrenderable(value: unknown, nearbyText: string, expectation: string): UnrenderableValueError | ViewStackError
     {
         const origin = this.describeOrigin();
 

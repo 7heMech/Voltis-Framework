@@ -8,7 +8,9 @@ import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
 import { JsonDataBlockEncoder } from "@voltis/modules/View/Escaping/JsonDataBlockEncoder";
 import { CsrfTokenTags } from "@voltis/modules/View/Forms/CsrfTokenTags";
 import { OldInputReader } from "@voltis/modules/View/Forms/OldInputReader";
+import { ViewStacks } from "@voltis/modules/View/Rendering/ViewStacks";
 import type { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
+import { StackOutlet } from "@voltis/modules/View/StackOutlet";
 import type { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
@@ -268,6 +270,57 @@ export abstract class View<PropsType extends object = NoViewProps>
     protected url(path: string, query?: LinkParameters): string
     {
         return this.urlBuilderOfRender("url").to(path, query);
+    }
+
+    /**
+     * A place in the page that any view rendered in the same page can add
+     * to with {@link pushTo}. A layout places it, usually once in the
+     * `<head>` and once at the end of the `<body>`:
+     *
+     *   ```ts
+     *   html`
+     *       <head>
+     *           <title>${ this.props.title }</title>
+     *           ${ this.stack("head") }
+     *       </head>`
+     *   ```
+     *
+     * Everything pushed is written there, in the order it was pushed,
+     * whether the push happens before or after this place in the page.
+     * Place it between tags, and place each stack once in a page.
+     */
+    protected stack(name: string): StackOutlet
+    {
+        return new StackOutlet(ViewStacks.requireName(name, "A view"));
+    }
+
+    /**
+     * Add content to a stack the page's layout placed with {@link stack},
+     * from wherever this view sits in the page. It is how a component
+     * brings its own stylesheet or script:
+     *
+     *   ```ts
+     *   public render(): Template
+     *   {
+     *       this.pushTo("head", html`<link rel="stylesheet" href="/css/event-card.css">`);
+     *
+     *       return html`<article class="event-card">${ this.props.event.title }</article>`;
+     *   }
+     *   ```
+     *
+     * `content` is an `html` template, or the HTML a helper returns. It
+     * is rendered as the rest of the page is: its values are escaped,
+     * and a `<script>`, `<style>` or stylesheet `<link>` in it carries
+     * the nonce. Content identical to something the stack already holds
+     * is added once, so a component used twenty times in a page adds its
+     * stylesheet once. A push to a stack that no view in the page places
+     * throws `ViewStackError`, since the content would be lost.
+     *
+     * Usable while the view renders.
+     */
+    protected pushTo(name: string, content: Template | TrustedHtml): void
+    {
+        this.requireActiveRender("pushTo").stacks.pushTo(name, content);
     }
 
     /**
