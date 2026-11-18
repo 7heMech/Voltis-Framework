@@ -278,6 +278,7 @@ export class HttpServer
                         streamingConfig: this.streamingConfig,
                         sessionBinding: this.sessionBinding,
                         viewRenderer: this.viewRenderer,
+                        contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
                     });
 
                     const bunResponse = await this.httpKernel.handle(context);

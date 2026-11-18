@@ -1,6 +1,6 @@
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
+import { AttributeSet } from "@voltis/modules/View/AttributeSet";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
@@ -10,6 +10,8 @@ import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
+import type { UrlSchemeVerdict } from "@voltis/modules/View/Types/UrlSchemeVerdict";
+import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
 import { View } from "@voltis/modules/View/View";
 
 /**
@@ -32,6 +34,9 @@ import { View } from "@voltis/modules/View/View";
  * - **In a quoted URL attribute:** the whole value is put together first
  *   and checked as one URL; a URL whose scheme is not allowed is replaced
  *   and logged.
+ * - **Between a tag's attributes:** a set of attributes made by a view's
+ *   `attributes()`, each value escaped, and a URL among them checked as
+ *   one in a template is; `null`, `undefined` and `false` write nothing.
  */
 export class ViewRenderPass
 {
@@ -51,16 +56,19 @@ export class ViewRenderPass
     private static readonly PLAIN_TEXT_EXPECTATION: string =
         "A <title> and a <textarea> hold text, so a value in one takes text, a number or null.";
 
+    private static readonly ATTRIBUTE_SET_EXPECTATION: string =
+        "An attribute in attributes() takes text, a number, true for an attribute with no value, or null.";
+
     private readonly renderer: ViewRenderer;
-    private readonly renderContext: ViewRenderContext;
+    private readonly binding: ViewRenderBinding;
     private readonly writtenParts: string[] = [];
     private readonly viewNames: string[] = [];
     private nestingDepth: number = 0;
 
-    public constructor(renderer: ViewRenderer, renderContext: ViewRenderContext)
+    public constructor(renderer: ViewRenderer, binding: ViewRenderBinding)
     {
         this.renderer = renderer;
-        this.renderContext = renderContext;
+        this.binding = binding;
     }
 
     public render(renderable: View<object> | Template): string
@@ -97,7 +105,7 @@ export class ViewRenderPass
 
         try
         {
-            this.renderNested(View.renderWithContext(view, this.renderContext));
+            this.renderNested(View.renderWithBinding(view, this.binding));
         }
         finally
         {
@@ -157,9 +165,11 @@ export class ViewRenderPass
 
     private writeNonceAttribute(): void
     {
-        if (this.renderContext.nonce !== null)
+        const nonce = this.binding.context.nonce;
+
+        if (nonce !== null)
         {
-            this.writtenParts.push(` nonce="${HtmlEscaper.escape(this.renderContext.nonce)}"`);
+            this.writtenParts.push(` nonce="${HtmlEscaper.escape(nonce)}"`);
         }
     }
 
@@ -240,8 +250,8 @@ export class ViewRenderPass
     /**
      * Write the whole value of a quoted URL attribute. The URL the browser
      * will read is the template's own text and the values together, so it
-     * is put together first and its scheme judged once: two values side by
-     * side cannot spell a scheme between them.
+     * is put together first, as it will be written, and its scheme judged
+     * once: two values side by side cannot spell a scheme between them.
      */
     private writeUrlValue(
         attributeName: string,
@@ -250,14 +260,12 @@ export class ViewRenderPass
         template: Template
     ): void
     {
-        let composedUrl = "";
         let escapedUrl = "";
 
         for (const part of parts)
         {
             if (part.kind === "static")
             {
-                composedUrl += part.text;
                 escapedUrl += part.text;
             }
             else
@@ -268,12 +276,14 @@ export class ViewRenderPass
                     ViewRenderPass.ATTRIBUTE_EXPECTATION
                 );
 
-                composedUrl += valueText;
                 escapedUrl += HtmlEscaper.escape(valueText);
             }
         }
 
-        const verdict = UrlSchemeGuard.judge(composedUrl);
+        // The check reads the value as it will be written, and decodes it
+        // as the browser will: a character reference in the template's
+        // own text, or one a value completes, counts as its character.
+        const verdict = UrlSchemeGuard.judgeWrittenValue(escapedUrl);
 
         if (verdict.outcome === "allowed")
         {
@@ -282,6 +292,25 @@ export class ViewRenderPass
         }
 
         this.writtenParts.push(ViewRenderPass.BLOCKED_URL_REPLACEMENT);
+        this.reportBlockedUrl(attributeName, verdict);
+    }
+
+    private reportBlockedUrl(attributeName: string, verdict: Exclude<UrlSchemeVerdict, { outcome: "allowed" }>): void
+    {
+        if (verdict.outcome === "unreadable")
+        {
+            log().channel("View").warn(
+                `A URL written by a view was blocked and replaced with '${ViewRenderPass.BLOCKED_URL_REPLACEMENT}': ` +
+                "what stands before its first ':' holds a character reference this check does not know, so the scheme " +
+                "the browser would read cannot be told. Write the character itself in the template.",
+                {
+                    view: this.describeOrigin(),
+                    attribute: attributeName,
+                }
+            );
+
+            return;
+        }
 
         // The URL itself is left out of the record: it is whatever a
         // visitor supplied. The scheme is safe to record, since only
@@ -304,11 +333,61 @@ export class ViewRenderPass
             return;
         }
 
-        throw this.unrenderable(
-            value,
-            nearbyText,
-            "A ${…} between a tag's attributes takes a set of attributes or null, and nothing else."
-        );
+        if (AttributeSet.isAttributeSet(value) === false)
+        {
+            throw this.unrenderable(
+                value,
+                nearbyText,
+                "A ${…} between a tag's attributes takes what attributes() returns, or null, and nothing else."
+            );
+        }
+
+        for (const attribute of value.entries)
+        {
+            this.writeAttribute(attribute.name, attribute.value, nearbyText);
+        }
+    }
+
+    /**
+     * Write one attribute of a set, with a space before it so it never
+     * runs into what the template wrote ahead of it.
+     */
+    private writeAttribute(name: string, value: unknown, nearbyText: string): void
+    {
+        if (value === null || value === undefined || value === false)
+        {
+            return;
+        }
+
+        if (value === true)
+        {
+            this.writtenParts.push(` ${name}`);
+            return;
+        }
+
+        if (typeof value !== "string" && typeof value !== "number" && typeof value !== "bigint")
+        {
+            throw this.unrenderable(value, nearbyText, ViewRenderPass.ATTRIBUTE_SET_EXPECTATION);
+        }
+
+        const valueText = String(value);
+        const lowerCaseName = name.toLowerCase();
+
+        if (UrlSchemeGuard.isUrlAttribute(lowerCaseName))
+        {
+            // The value is written escaped, so what the browser decodes is
+            // the value itself.
+            const verdict = UrlSchemeGuard.judge(valueText);
+
+            if (verdict.outcome !== "allowed")
+            {
+                this.writtenParts.push(` ${name}="${ViewRenderPass.BLOCKED_URL_REPLACEMENT}"`);
+                this.reportBlockedUrl(lowerCaseName, verdict);
+                return;
+            }
+        }
+
+        this.writtenParts.push(` ${name}="${HtmlEscaper.escape(valueText)}"`);
     }
 
     /**
@@ -370,6 +449,10 @@ export class ViewRenderPass
         else if (Array.isArray(value))
         {
             return "Can't write an array";
+        }
+        else if (AttributeSet.isAttributeSet(value))
+        {
+            return "Can't write a set of attributes";
         }
         else if (typeof value === "object")
         {

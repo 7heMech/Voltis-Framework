@@ -39,6 +39,15 @@ export class SecurityHeadersConfigurationNormaliser
     /** One year — the HSTS preload list's minimum acceptable `max-age`. */
     public static readonly DEFAULT_HSTS_MAX_AGE_SECONDS: number = 31_536_000;
 
+    /**
+     * What a content security policy writes where each response's nonce
+     * goes. It is valid only inside a nonce source, {@link NONCE_SOURCE}.
+     */
+    public static readonly NONCE_PLACEHOLDER: string = "{csp-nonce}";
+
+    /** The one place the placeholder may stand: a nonce source, with its quotes. */
+    public static readonly NONCE_SOURCE: string = "'nonce-{csp-nonce}'";
+
     public normalise(configuration: HttpSecurityHeadersConfigShape | undefined): NormalisedSecurityHeadersPolicy
     {
         // The block's own shape is checked before any of its keys. Every
@@ -99,6 +108,8 @@ export class SecurityHeadersConfigurationNormaliser
         return Object.freeze({
             headers: Object.freeze(headerPairs),
             hsts: this.normaliseHsts(securityHeadersConfig.hsts),
+            contentSecurityPolicyUsesNonce: contentSecurityPolicyPair !== null
+                && contentSecurityPolicyPair.value.includes(SecurityHeadersConfigurationNormaliser.NONCE_PLACEHOLDER),
         });
     }
 
@@ -308,6 +319,21 @@ export class SecurityHeadersConfigurationNormaliser
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
                 "must be a non-empty header-safe string (visible ASCII, with spaces and tabs only between visible characters)",
+                configuredValue.policy
+            );
+        }
+
+        // Outside a nonce source the placeholder would be replaced with a
+        // bare random string the browser reads as an unknown source, so
+        // the policy would quietly allow less than its author meant.
+        const policyOutsideNonceSources = configuredValue.policy
+            .replaceAll(SecurityHeadersConfigurationNormaliser.NONCE_SOURCE, "");
+
+        if (policyOutsideNonceSources.includes(SecurityHeadersConfigurationNormaliser.NONCE_PLACEHOLDER))
+        {
+            throw new InvalidSecurityHeadersConfigError(
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "may hold the {csp-nonce} placeholder only as a nonce source, written 'nonce-{csp-nonce}' with its quotes",
                 configuredValue.policy
             );
         }

@@ -1,6 +1,10 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { NormalisedSecurityHeadersPolicy } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import type {
+    NormalisedSecurityHeadersPolicy,
+    SecurityHeaderPair,
+} from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
 import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
 import { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
 import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
@@ -36,6 +40,11 @@ const preservedSecurityHeadersStateKey = "__voltis_security_headers_preserved_va
  * keeps that value on its own error response instead of downgrading to the
  * configured policy.
  *
+ * A content security policy that holds the `{csp-nonce}` placeholder is the
+ * one value not stamped as configured: the placeholder is replaced with
+ * the request's nonce, the same one its views write on their tags. A
+ * policy without the placeholder is stamped exactly as written.
+ *
  * HSTS is kept apart from the unconditional pairs because its emission is
  * gated on the request being secure (`request.secure()`); browsers ignore
  * `Strict-Transport-Security` on plain-HTTP responses. Requests with no
@@ -60,6 +69,16 @@ export class SecurityHeaderStamper
     public static withDefaultPolicy(): SecurityHeaderStamper
     {
         return new SecurityHeaderStamper(new SecurityHeadersConfigurationNormaliser().normalise(undefined));
+    }
+
+    /**
+     * Whether the configured content security policy holds the nonce
+     * placeholder, and so whether a page's tags need the request's nonce
+     * written on them to be allowed by it.
+     */
+    public get policyUsesNonce(): boolean
+    {
+        return this.policy.contentSecurityPolicyUsesNonce;
     }
 
     /**
@@ -135,7 +154,10 @@ export class SecurityHeaderStamper
             return;
         }
 
-        this.applyToHeaders(response.headers, context.request.secure());
+        this.applyPolicy(response.headers, context.request.secure(), () =>
+        {
+            return context.cspNonce;
+        });
     }
 
     /**
@@ -143,15 +165,27 @@ export class SecurityHeaderStamper
      * then HSTS when the connection is secure. Exposed separately so
      * responses built outside the kernel (the server's drain-guard 503 and
      * last-resort 500) carry the same hardening, gated on the server's
-     * bound scheme since no request context exists there.
+     * bound scheme since no request context exists there. With no request
+     * there is no request's nonce either, so a policy that uses one is
+     * stamped with a nonce made for that response, which no tag carries.
      */
     public applyToHeaders(headers: Headers, isSecure: boolean): void
+    {
+        this.applyPolicy(headers, isSecure, ContentSecurityPolicyNonce.generate);
+    }
+
+    /**
+     * `readNonce` is called only when the policy uses the nonce and its
+     * header is about to be set, so a request whose policy has no
+     * placeholder never makes one.
+     */
+    private applyPolicy(headers: Headers, isSecure: boolean, readNonce: () => string): void
     {
         for (const headerPair of this.policy.headers)
         {
             if (headers.has(headerPair.name) === false)
             {
-                headers.set(headerPair.name, headerPair.value);
+                headers.set(headerPair.name, this.valueToStamp(headerPair, readNonce));
             }
         }
 
@@ -161,6 +195,19 @@ export class SecurityHeaderStamper
         {
             headers.set(SecurityHeaderName.StrictTransportSecurity, hstsPolicy.value);
         }
+    }
+
+    private valueToStamp(headerPair: SecurityHeaderPair, readNonce: () => string): string
+    {
+        const isContentSecurityPolicy = headerPair.name === SecurityHeaderName.ContentSecurityPolicy
+            || headerPair.name === SecurityHeaderName.ContentSecurityPolicyReportOnly;
+
+        if (this.policy.contentSecurityPolicyUsesNonce === false || isContentSecurityPolicy === false)
+        {
+            return headerPair.value;
+        }
+
+        return headerPair.value.replaceAll(SecurityHeadersConfigurationNormaliser.NONCE_PLACEHOLDER, readNonce());
     }
 
     /**

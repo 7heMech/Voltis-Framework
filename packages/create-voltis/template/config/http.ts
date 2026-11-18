@@ -152,6 +152,11 @@ export const httpConfig: HttpConfigShape = {
 
         // Off until you write a policy — a CSP is app-specific. Start with
         // { policy: "default-src 'self'", reportOnly: true } to trial one.
+        // To allow the scripts and styles your own views write, and no
+        // others, give the policy a nonce source, quotes included:
+        // "script-src 'self' 'nonce-{csp-nonce}'". Each response then carries a
+        // fresh nonce in place of {csp-nonce}, and the <script>, <style> and
+        // stylesheet <link> tags a view writes carry the same one.
         contentSecurityPolicy: false,
 
         // Off until you write a policy, e.g. 'camera=(), microphone=()'.

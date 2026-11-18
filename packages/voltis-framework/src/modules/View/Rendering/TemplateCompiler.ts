@@ -3,8 +3,10 @@ import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePosit
 import { TemplateScannerState } from "@voltis/modules/View/Enums/TemplateScannerState";
 import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { UnhandledTemplateStateError } from "@voltis/modules/View/Errors/UnhandledTemplateStateError";
+import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttributeNames";
 import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
 import type { CompiledTemplate, TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
+import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttributeRecord";
 
 /**
  * Turns the text of one template into the steps that render it.
@@ -25,7 +27,10 @@ import type { CompiledTemplate, TemplateOperation, UrlValuePart } from "@voltis/
  * - anywhere else it is refused with a `TemplatePositionError`: no
  *   escaping makes a value safe in an unquoted attribute, a script or
  *   style block, a comment, a name, or an attribute the browser runs
- *   or reads as HTML.
+ *   or reads as HTML. The same goes for the address a `<script>`, a
+ *   stylesheet or module `<link>` or a `<base>` loads from, and for a
+ *   `<meta>` that instructs the browser: an allowed scheme does not
+ *   make a visitor's address safe to load code from.
  *
  * It also marks where a `nonce` attribute belongs: just after the name
  * of every `<script>` and `<style>` tag, and of a `<link>` that loads a
@@ -35,7 +40,12 @@ import type { CompiledTemplate, TemplateOperation, UrlValuePart } from "@voltis/
  * match. It follows enough of the tokeniser's rules to know what each
  * `${…}` would be written into. Where it cannot follow the browser
  * exactly it errs towards refusing: a `${…}` it places must be one the
- * browser reads in the same place.
+ * browser reads in the same place. A tag's attributes are read as a
+ * browser reads them: of an attribute written twice, the first counts.
+ *
+ * The walk reads every character to know where it is, but copies none:
+ * it notes where a run of the template's own text begins and takes the
+ * whole run in one slice when the run ends.
  */
 export class TemplateCompiler
 {
@@ -77,17 +87,42 @@ export class TemplateCompiler
         "modulepreload",
     ]);
 
+    // Tags whose attributes decide what the browser loads, runs or does
+    // with the page. A set of attributes is never written into one, since
+    // the set could name any attribute; the SVG animation elements above
+    // are refused the same way.
+    private static readonly TAGS_WITHOUT_ATTRIBUTE_SETS: ReadonlySet<string> = new Set<string>([
+        "script",
+        "style",
+        "link",
+        "base",
+        "meta",
+    ]);
+
+    // The attributes a `<script>` loads its code from, in HTML and in SVG.
+    private static readonly SCRIPT_ADDRESS_ATTRIBUTES: ReadonlySet<string> = new Set<string>([
+        "src",
+        "href",
+        "xlink:href",
+    ]);
+
     private readonly origin: string;
+    private readonly strings: readonly string[];
     private readonly operations: TemplateOperation[] = [];
     private state: TemplateScannerState = TemplateScannerState.Text;
-    private staticText: string = "";
-    private recentText: string = "";
+
+    // Where the walk is in the template's text: which of its strings, the
+    // character being read in it, the end of what has been read and kept,
+    // and where the run of text not yet made into a step begins.
+    private stringIndex: number = 0;
+    private cursor: number = 0;
+    private keptEnd: number = 0;
+    private runStart: number = 0;
 
     private tagName: string = "";
     private nonceOperationIndex: number | null = null;
-    private tagHasNonceAttribute: boolean = false;
-    private linkRelation: string | null = null;
-    private linkRelationHasSlot: boolean = false;
+    // The first attribute of each name in the tag being read.
+    private tagAttributes: Map<string, TagAttributeRecord> = new Map();
     private closingTagName: string = "";
     // Whether a "<" has been written in the <title> or <textarea> the
     // walk is inside.
@@ -101,16 +136,20 @@ export class TemplateCompiler
     private attributeName: string = "";
     private attributeValueText: string = "";
     private attributeValueHasSlot: boolean = false;
+    // The template text just before the attribute's first `${…}`.
+    private attributeSlotNearbyText: string = "";
 
     // Non-null while the walk is inside a quoted URL attribute's value:
-    // the value's parts so far, and the text since its last part.
+    // the value's parts so far, and where the text since its last part
+    // begins.
     private urlValueParts: UrlValuePart[] | null = null;
-    private urlValueText: string = "";
+    private urlRunStart: number = 0;
     private urlValueNearbyText: string = "";
 
-    private constructor(origin: string)
+    private constructor(origin: string, strings: readonly string[])
     {
         this.origin = origin;
+        this.strings = strings;
     }
 
     /**
@@ -120,16 +159,24 @@ export class TemplateCompiler
      */
     public static compile(strings: TemplateStringsArray, origin: string): CompiledTemplate
     {
-        return new TemplateCompiler(origin).compileStrings(strings);
+        return new TemplateCompiler(origin, strings).compileStrings();
     }
 
-    private compileStrings(strings: TemplateStringsArray): CompiledTemplate
+    private compileStrings(): CompiledTemplate
     {
-        const lastIndex = strings.length - 1;
+        const lastIndex = this.strings.length - 1;
 
         for (let stringIndex = 0; stringIndex <= lastIndex; stringIndex += 1)
         {
-            const text = strings[stringIndex];
+            const text = this.strings[stringIndex];
+
+            // Each string is a run of its own: the `${…}` before it ended
+            // the last one.
+            this.stringIndex = stringIndex;
+            this.cursor = 0;
+            this.keptEnd = 0;
+            this.runStart = 0;
+            this.urlRunStart = 0;
 
             // JavaScript leaves a tagged template's text undefined when it
             // holds an escape sequence it cannot read.
@@ -151,8 +198,9 @@ export class TemplateCompiler
 
     private readText(text: string): void
     {
-        for (let index = 0; index < text.length; index += 1)
+        for (this.cursor = 0; this.cursor < text.length; this.cursor += 1)
         {
+            const index = this.cursor;
             const character = text[index] as string;
 
             if (this.state === TemplateScannerState.RawText || this.state === TemplateScannerState.EscapableText)
@@ -164,7 +212,7 @@ export class TemplateCompiler
                         this.textElementHoldsLessThan = true;
                     }
 
-                    this.keep(character);
+                    this.keep();
                     continue;
                 }
 
@@ -245,7 +293,7 @@ export class TemplateCompiler
             case TemplateScannerState.EscapableText:
                 // readText() keeps these characters itself and never sends
                 // one here.
-                this.keep(character);
+                this.keep();
                 break;
 
             default:
@@ -260,7 +308,7 @@ export class TemplateCompiler
             this.state = TemplateScannerState.TagOpen;
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readAfterTagOpen(character: string): void
@@ -292,7 +340,7 @@ export class TemplateCompiler
             this.state = TemplateScannerState.Text;
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readInTagName(character: string): void
@@ -317,7 +365,7 @@ export class TemplateCompiler
             this.tagName += character.toLowerCase();
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readAfterEndTagOpen(character: string): void
@@ -335,7 +383,7 @@ export class TemplateCompiler
             this.state = TemplateScannerState.BogusComment;
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readInEndTag(character: string): void
@@ -345,7 +393,7 @@ export class TemplateCompiler
             this.state = TemplateScannerState.Text;
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readBeforeAttributeName(character: string): void
@@ -366,7 +414,7 @@ export class TemplateCompiler
             this.beginAttribute(character);
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readInAttributeName(character: string): void
@@ -394,7 +442,7 @@ export class TemplateCompiler
             this.attributeName += character.toLowerCase();
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readAfterAttributeName(character: string): void
@@ -422,31 +470,31 @@ export class TemplateCompiler
             this.beginAttribute(character);
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readBeforeAttributeValue(character: string): void
     {
         if (TemplateCompiler.WHITESPACE.has(character))
         {
-            this.keep(character);
+            this.keep();
         }
         else if (character === "\"" || character === "'")
         {
-            this.keep(character);
+            this.keep();
             this.beginQuotedAttributeValue(character);
         }
         else if (character === ">")
         {
             this.endAttribute();
             this.endStartTag();
-            this.keep(character);
+            this.keep();
         }
         else
         {
             this.state = TemplateScannerState.AttributeValueUnquoted;
             this.attributeValueText += character;
-            this.keep(character);
+            this.keep();
         }
     }
 
@@ -457,21 +505,12 @@ export class TemplateCompiler
             this.endQuotedAttributeValue();
             this.endAttribute();
             this.state = TemplateScannerState.BeforeAttributeName;
-            this.keep(character);
+            this.keep();
             return;
         }
 
         this.attributeValueText += character;
-
-        if (this.urlValueParts === null)
-        {
-            this.keep(character);
-        }
-        else
-        {
-            this.urlValueText += character;
-            this.remember(character);
-        }
+        this.keep();
     }
 
     private readInUnquotedAttributeValue(character: string): void
@@ -491,7 +530,7 @@ export class TemplateCompiler
             this.attributeValueText += character;
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readInSelfClosingStartTag(character: string): void
@@ -510,7 +549,7 @@ export class TemplateCompiler
             this.beginAttribute(character);
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private readInCommentOrDeclaration(character: string): void
@@ -556,7 +595,7 @@ export class TemplateCompiler
             this.state = TemplateScannerState.Text;
         }
 
-        this.keep(character);
+        this.keep();
     }
 
     private declarationStateAfter(character: string): TemplateScannerState
@@ -569,9 +608,7 @@ export class TemplateCompiler
         this.state = TemplateScannerState.TagName;
         this.tagName = firstCharacter.toLowerCase();
         this.nonceOperationIndex = null;
-        this.tagHasNonceAttribute = false;
-        this.linkRelation = null;
-        this.linkRelationHasSlot = false;
+        this.tagAttributes = new Map();
     }
 
     /**
@@ -592,6 +629,8 @@ export class TemplateCompiler
 
     private endStartTag(): void
     {
+        this.refuseValuesTheWholeTagForbids();
+
         if (this.nonceOperationIndex !== null && this.tagNeedsNonce())
         {
             this.operations[this.nonceOperationIndex] = { kind: "nonce" };
@@ -618,9 +657,38 @@ export class TemplateCompiler
         }
     }
 
+    /**
+     * The refusals that need the whole tag: whether a value in one
+     * attribute is safe depends on another attribute, which may be
+     * written after it.
+     */
+    private refuseValuesTheWholeTagForbids(): void
+    {
+        if (this.tagName === "link")
+        {
+            const address = this.tagAttributes.get("href");
+
+            // A relation that is itself a value could turn out to be a
+            // stylesheet, so it is treated as one.
+            if (address?.holdsValue === true && (this.linkRelationIsValue() || this.linkLoadsStylesheetOrModule()))
+            {
+                throw this.refusalNear(TemplatePositionReason.LinkAddress, address.nearbyText);
+            }
+        }
+        else if (this.tagName === "meta" && this.tagAttributes.has("http-equiv"))
+        {
+            const content = this.tagAttributes.get("content");
+
+            if (content?.holdsValue === true)
+            {
+                throw this.refusalNear(TemplatePositionReason.MetaDirective, content.nearbyText);
+            }
+        }
+    }
+
     private tagNeedsNonce(): boolean
     {
-        if (this.tagHasNonceAttribute)
+        if (this.tagAttributes.has("nonce"))
         {
             return false;
         }
@@ -632,15 +700,27 @@ export class TemplateCompiler
 
         // A link whose relation is a value cannot be judged here, and one
         // that loads neither a stylesheet nor a module needs no nonce.
-        if (this.linkRelation === null || this.linkRelationHasSlot)
+        return this.linkRelationIsValue() === false && this.linkLoadsStylesheetOrModule();
+    }
+
+    private linkRelationIsValue(): boolean
+    {
+        return this.tagAttributes.get("rel")?.holdsValue === true;
+    }
+
+    private linkLoadsStylesheetOrModule(): boolean
+    {
+        const relation = this.tagAttributes.get("rel");
+
+        if (relation === undefined)
         {
             return false;
         }
 
-        return this.linkRelation
+        return relation.valueText
             .toLowerCase()
             .split(/\s+/)
-            .some((relation) => TemplateCompiler.NONCE_BEARING_LINK_RELATIONS.has(relation));
+            .some((relationName) => TemplateCompiler.NONCE_BEARING_LINK_RELATIONS.has(relationName));
     }
 
     private beginAttribute(firstCharacter: string): void
@@ -649,25 +729,26 @@ export class TemplateCompiler
         this.attributeName = firstCharacter.toLowerCase();
         this.attributeValueText = "";
         this.attributeValueHasSlot = false;
+        this.attributeSlotNearbyText = "";
     }
 
     private endAttribute(): void
     {
-        if (this.attributeName === "nonce")
+        // Only a tag's first attribute of a name is noted: a browser keeps
+        // the first of an attribute written twice and ignores the rest.
+        if (this.tagAttributes.has(this.attributeName) === false)
         {
-            this.tagHasNonceAttribute = true;
-        }
-        else if (this.attributeName === "rel" && this.linkRelation === null)
-        {
-            // Only a tag's first `rel` is recorded: a browser keeps the
-            // first of an attribute written twice and ignores the rest.
-            this.linkRelation = this.attributeValueText;
-            this.linkRelationHasSlot = this.attributeValueHasSlot;
+            this.tagAttributes.set(this.attributeName, {
+                valueText: this.attributeValueText,
+                holdsValue: this.attributeValueHasSlot,
+                nearbyText: this.attributeSlotNearbyText,
+            });
         }
 
         this.attributeName = "";
         this.attributeValueText = "";
         this.attributeValueHasSlot = false;
+        this.attributeSlotNearbyText = "";
     }
 
     private beginQuotedAttributeValue(quote: string): void
@@ -678,9 +759,11 @@ export class TemplateCompiler
 
         if (UrlSchemeGuard.isUrlAttribute(this.attributeName))
         {
+            // The opening quote has been kept, so the static run ends with
+            // it and the URL's own text begins after it.
             this.flushStaticText();
             this.urlValueParts = [];
-            this.urlValueText = "";
+            this.urlRunStart = this.keptEnd;
         }
     }
 
@@ -693,26 +776,38 @@ export class TemplateCompiler
 
         if (this.urlValueParts.length === 0)
         {
-            // The URL holds no value, so it is the template's own text.
-            this.staticText += this.urlValueText;
+            // The URL holds no value, so it is the template's own text and
+            // stays in the static run.
+            this.runStart = this.urlRunStart;
         }
         else
         {
-            if (this.urlValueText !== "")
-            {
-                this.urlValueParts.push({ kind: "static", text: this.urlValueText });
-            }
-
+            this.pushUrlTextSinceLastPart(this.urlValueParts);
             this.operations.push({
                 kind: "url-value",
                 attributeName: this.attributeName,
                 parts: this.urlValueParts,
                 nearbyText: this.urlValueNearbyText,
             });
+
+            // The URL's text went into that step, so the static run
+            // begins again after it.
+            this.runStart = this.keptEnd;
         }
 
         this.urlValueParts = null;
-        this.urlValueText = "";
+    }
+
+    private pushUrlTextSinceLastPart(urlValueParts: UrlValuePart[]): void
+    {
+        const text = this.currentString().slice(this.urlRunStart, this.keptEnd);
+
+        if (text !== "")
+        {
+            urlValueParts.push({ kind: "static", text: text });
+        }
+
+        this.urlRunStart = this.keptEnd;
     }
 
     private placeSlot(slotIndex: number): void
@@ -774,34 +869,22 @@ export class TemplateCompiler
             default:
                 throw this.unhandledState(this.state);
         }
-
-        this.remember(TemplateCompiler.SLOT_MARKER);
     }
 
     private placeSlotInQuotedAttributeValue(slotIndex: number): void
     {
-        if (this.attributeName.startsWith("on"))
+        const refusalReason = this.reasonAttributeTakesNoValue();
+
+        if (refusalReason !== null)
         {
-            throw this.refusal(TemplatePositionReason.EventHandlerAttribute);
-        }
-        else if (this.attributeName === "style")
-        {
-            throw this.refusal(TemplatePositionReason.StyleAttribute);
-        }
-        else if (this.attributeName === "srcset" || this.attributeName === "imagesrcset")
-        {
-            throw this.refusal(TemplatePositionReason.SrcsetAttribute);
-        }
-        else if (this.attributeName === "srcdoc")
-        {
-            throw this.refusal(TemplatePositionReason.SrcdocAttribute);
-        }
-        else if (TemplateCompiler.ANIMATION_TAGS.has(this.tagName))
-        {
-            throw this.refusal(TemplatePositionReason.AnimationAttribute);
+            throw this.refusal(refusalReason);
         }
 
-        this.attributeValueHasSlot = true;
+        if (this.attributeValueHasSlot === false)
+        {
+            this.attributeValueHasSlot = true;
+            this.attributeSlotNearbyText = this.nearbyText();
+        }
 
         if (this.urlValueParts === null)
         {
@@ -811,16 +894,45 @@ export class TemplateCompiler
 
         if (this.urlValueParts.length === 0)
         {
-            this.urlValueNearbyText = this.recentText;
+            this.urlValueNearbyText = this.nearbyText();
         }
 
-        if (this.urlValueText !== "")
-        {
-            this.urlValueParts.push({ kind: "static", text: this.urlValueText });
-            this.urlValueText = "";
-        }
-
+        this.pushUrlTextSinceLastPart(this.urlValueParts);
         this.urlValueParts.push({ kind: "slot", slotIndex: slotIndex });
+    }
+
+    /**
+     * Why the attribute being read takes no value at all, or `null` when
+     * it may take one. These are the refusals that the attribute's name
+     * and its tag's name settle between them; the ones that depend on a
+     * second attribute are made when the tag ends.
+     */
+    private reasonAttributeTakesNoValue(): TemplatePositionReason | null
+    {
+        const unsafeNameReason = UnsafeAttributeNames.reasonFor(this.attributeName);
+
+        if (unsafeNameReason !== null)
+        {
+            return unsafeNameReason;
+        }
+        else if (TemplateCompiler.ANIMATION_TAGS.has(this.tagName))
+        {
+            return TemplatePositionReason.AnimationAttribute;
+        }
+        else if (this.tagName === "script" && TemplateCompiler.SCRIPT_ADDRESS_ATTRIBUTES.has(this.attributeName))
+        {
+            return TemplatePositionReason.ScriptAddress;
+        }
+        else if (this.tagName === "base" && this.attributeName === "href")
+        {
+            return TemplatePositionReason.BaseAddress;
+        }
+        else if (this.tagName === "meta" && this.attributeName === "http-equiv")
+        {
+            return TemplatePositionReason.MetaDirective;
+        }
+
+        return null;
     }
 
     /**
@@ -843,6 +955,11 @@ export class TemplateCompiler
 
     private placeTagSlot(slotIndex: number): void
     {
+        if (TemplateCompiler.TAGS_WITHOUT_ATTRIBUTE_SETS.has(this.tagName) || TemplateCompiler.ANIMATION_TAGS.has(this.tagName))
+        {
+            throw this.refusal(TemplatePositionReason.AttributeSetOnRestrictedTag);
+        }
+
         this.placeSlotOperation(slotIndex, SlotPosition.TagAttributes);
         this.tagSlotAwaitsSeparator = true;
     }
@@ -854,7 +971,7 @@ export class TemplateCompiler
             kind: "slot",
             slotIndex: slotIndex,
             position: position,
-            nearbyText: this.recentText,
+            nearbyText: this.nearbyText(),
         });
     }
 
@@ -971,24 +1088,52 @@ export class TemplateCompiler
             || characterAfterName === ">";
     }
 
-    private keep(character: string): void
+    /** Take the character being read into the text read so far. */
+    private keep(): void
     {
-        this.staticText += character;
-        this.remember(character);
+        this.keptEnd = this.cursor + 1;
     }
 
-    private remember(text: string): void
-    {
-        this.recentText = (this.recentText + text).slice(-TemplateCompiler.NEARBY_TEXT_LENGTH);
-    }
-
+    /**
+     * Make a step of the template's own text read since the last step:
+     * one slice of the current string, from where the run began to the
+     * last character kept.
+     */
     private flushStaticText(): void
     {
-        if (this.staticText !== "")
+        if (this.keptEnd > this.runStart)
         {
-            this.operations.push({ kind: "static", text: this.staticText });
-            this.staticText = "";
+            this.operations.push({ kind: "static", text: this.currentString().slice(this.runStart, this.keptEnd) });
         }
+
+        this.runStart = this.keptEnd;
+    }
+
+    private currentString(): string
+    {
+        return this.strings[this.stringIndex] ?? "";
+    }
+
+    /**
+     * The template text just before the place the walk has reached, for a
+     * message: the end of what has been read, with each earlier `${…}`
+     * shown as a marker. Worked out only when a step or an error needs
+     * it.
+     */
+    private nearbyText(): string
+    {
+        let text = this.currentString().slice(0, this.keptEnd);
+
+        for (
+            let earlierIndex = this.stringIndex - 1;
+            earlierIndex >= 0 && text.length < TemplateCompiler.NEARBY_TEXT_LENGTH;
+            earlierIndex -= 1
+        )
+        {
+            text = (this.strings[earlierIndex] ?? "") + TemplateCompiler.SLOT_MARKER + text;
+        }
+
+        return text.slice(-TemplateCompiler.NEARBY_TEXT_LENGTH);
     }
 
     /**
@@ -1004,6 +1149,11 @@ export class TemplateCompiler
 
     private refusal(reason: TemplatePositionReason): TemplatePositionError
     {
-        return new TemplatePositionError(reason, this.origin, this.recentText);
+        return this.refusalNear(reason, this.nearbyText());
+    }
+
+    private refusalNear(reason: TemplatePositionReason, nearbyText: string): TemplatePositionError
+    {
+        return new TemplatePositionError(reason, this.origin, nearbyText);
     }
 }

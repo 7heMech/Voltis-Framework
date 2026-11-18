@@ -1,3 +1,4 @@
+import type { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
 import { HttpViewRenderContext } from "@voltis/modules/Http/View/HttpViewRenderContext";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import type { View } from "@voltis/modules/View/View";
@@ -11,14 +12,20 @@ import type { View } from "@voltis/modules/View/View";
 export class RequestViewRendering
 {
     private readonly renderer: ViewRenderer;
+    private readonly renderContext: HttpViewRenderContext;
 
-    public constructor(renderer: ViewRenderer)
+    /**
+     * `nonceForTags` is the request's nonce when the configured content
+     * security policy uses one, and `null` when it does not.
+     */
+    public constructor(renderer: ViewRenderer, nonceForTags: ContentSecurityPolicyNonce | null)
     {
         this.renderer = renderer;
+        this.renderContext = new HttpViewRenderContext(nonceForTags);
     }
 
     public render(view: View<object>): string
     {
-        return this.renderer.renderWithContext(view, new HttpViewRenderContext());
+        return this.renderer.renderWithContext(view, this.renderContext);
     }
 }

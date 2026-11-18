@@ -16,10 +16,19 @@ export { raw } from "@voltis/modules/View/Helpers/raw";
 // it into a command, a job or a service
 export { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 
+// Cleans HTML a visitor wrote. A view reaches it through `sanitise()`;
+// inject it into a service to clean HTML once, when it is stored
+export { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
+
 // What `html` and `raw()` return. Types only: a template is made by the
-// tag, and trusted HTML by `raw()`, never by `new`
+// tag, and trusted HTML by `raw()`, the sanitiser and a view's helpers,
+// never by `new`
 export type { Template } from "@voltis/modules/View/Template";
 export type { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+
+// What a view's `attributes()` takes and returns
+export type { AttributeSet } from "@voltis/modules/View/AttributeSet";
+export type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
 
 // ViewError is the family of everything the view layer could not do — a
 // template with a value where none can be written, a value that cannot be
@@ -30,3 +39,6 @@ export { UnrenderableValueError } from "@voltis/modules/View/Errors/Unrenderable
 export { InvalidRawHtmlError } from "@voltis/modules/View/Errors/InvalidRawHtmlError";
 export { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
 export { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
+export { InvalidAttributeNameError } from "@voltis/modules/View/Errors/InvalidAttributeNameError";
+export { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
+export { JsonScriptError } from "@voltis/modules/View/Errors/JsonScriptError";

@@ -1,12 +1,16 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 
 /**
  * Wires the View module into the framework:
  *
- *   - `register()`  builds the one `ViewRenderer` and registers it as a
- *                   framework singleton. The kernel resolves it once
+ *   - `register()`  builds the `HtmlSanitiser` and the one `ViewRenderer`
+ *                   that cleans through it, and registers each as a
+ *                   framework singleton, so a service can inject the
+ *                   sanitiser to clean HTML when it is stored. The
+ *                   kernel resolves the renderer once
  *                   and hands it to the HTTP server, which gives every
  *                   response the means to render a view, and application
  *                   code can constructor-inject it to render a view
@@ -24,7 +28,10 @@ export class ViewFrameworkModule extends FrameworkModule
 
     public override register(container: ServiceContainer): void
     {
-        container.registerFrameworkSingleton(ViewRenderer, new ViewRenderer(), "ViewRenderer");
+        const sanitiser = new HtmlSanitiser();
+
+        container.registerFrameworkSingleton(HtmlSanitiser, sanitiser, "HtmlSanitiser");
+        container.registerFrameworkSingleton(ViewRenderer, new ViewRenderer(sanitiser), "ViewRenderer");
     }
 
     public override boot(_container: ServiceContainer): void

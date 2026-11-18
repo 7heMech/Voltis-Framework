@@ -106,6 +106,7 @@
     "ora": "^9.4.1",
     "pg": "^8.23.0",
     "pg-cursor": "^2.22.0",
+    "sanitize-html": "^2.18.2",
     "typescript": "^6.0.0"
   },
   "devDependencies": {
@@ -114,7 +115,8 @@
     "@types/figlet": "^1.7.0",
     "@types/luxon": "^3.7.1",
     "@types/pg": "^8.23.1",
-    "@types/pg-cursor": "^2.7.2"
+    "@types/pg-cursor": "^2.7.2",
+    "@types/sanitize-html": "^2.16.2"
   },
   "peerDependencies": {}
 }

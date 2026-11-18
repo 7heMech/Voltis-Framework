@@ -1,3 +1,4 @@
+import { CharacterReferenceDecoder } from "@voltis/modules/View/Escaping/CharacterReferenceDecoder";
 import type { UrlSchemeVerdict } from "@voltis/modules/View/Types/UrlSchemeVerdict";
 
 /**
@@ -10,6 +11,9 @@ import type { UrlSchemeVerdict } from "@voltis/modules/View/Types/UrlSchemeVerdi
  *
  * Escaping cannot do this job: `javascript:alert(1)` holds no character
  * HTML escaping changes.
+ *
+ * It decides which scheme a URL has, and nothing about where an allowed
+ * one leads: an `https` address on another site passes.
  */
 export class UrlSchemeGuard
 {
@@ -36,28 +40,59 @@ export class UrlSchemeGuard
     ]);
 
     // A browser ignores ASCII whitespace and control characters around a
-    // URL, and tabs and line breaks anywhere inside it, so `java\tscript:`
-    // is `javascript:` to it. They are removed before the scheme is read:
-    // every control character, DEL, and the space written last in the class.
+    // URL, and tabs and line breaks anywhere inside it, so a scheme with a
+    // tab in it is still that scheme. They are removed before the scheme
+    // is read: every control character, DEL, and the space written last
+    // in the class.
     private static readonly IGNORED_CHARACTERS: RegExp = /[\u0000-\u001F\u007F ]/g;
 
-    private static readonly SCHEME: RegExp = /^([a-zA-Z][a-zA-Z0-9+.-]*):/;
+    // The first character that settles whether a URL has a scheme: a ":"
+    // ends one, and "/", "?" or "#" before any ":" means there is none.
+    private static readonly SCHEME_SETTLING_CHARACTER: RegExp = /[:/?#]/;
+
+    private static readonly SCHEME_NAME: RegExp = /^[a-zA-Z][a-zA-Z0-9+.-]*$/;
 
     public static isUrlAttribute(lowerCaseAttributeName: string): boolean
     {
         return UrlSchemeGuard.URL_ATTRIBUTE_NAMES.has(lowerCaseAttributeName);
     }
 
+    /**
+     * Judge a URL attribute's value as it is written into the page, with
+     * its character references still in it. The browser decodes those
+     * before it reads the URL, so they are decoded here first.
+     */
+    public static judgeWrittenValue(writtenAttributeValue: string): UrlSchemeVerdict
+    {
+        return UrlSchemeGuard.judge(CharacterReferenceDecoder.decode(writtenAttributeValue));
+    }
+
+    /** Judge a URL as the browser will read it, after any decoding. */
     public static judge(url: string): UrlSchemeVerdict
     {
-        const schemeMatch = UrlSchemeGuard.SCHEME.exec(url.replace(UrlSchemeGuard.IGNORED_CHARACTERS, ""));
+        const readUrl = url.replace(UrlSchemeGuard.IGNORED_CHARACTERS, "");
+        const settlingIndex = readUrl.search(UrlSchemeGuard.SCHEME_SETTLING_CHARACTER);
 
-        if (schemeMatch === null)
+        if (settlingIndex === -1 || readUrl[settlingIndex] !== ":")
         {
             return { outcome: "allowed" };
         }
 
-        const scheme = (schemeMatch[1] as string).toLowerCase();
+        const possibleScheme = readUrl.slice(0, settlingIndex);
+
+        if (possibleScheme.includes(CharacterReferenceDecoder.UNKNOWN_REFERENCE))
+        {
+            return { outcome: "unreadable" };
+        }
+
+        // Text before a ":" that is not shaped like a scheme is not one:
+        // the browser reads such a URL as relative to the page.
+        if (UrlSchemeGuard.SCHEME_NAME.test(possibleScheme) === false)
+        {
+            return { outcome: "allowed" };
+        }
+
+        const scheme = possibleScheme.toLowerCase();
 
         if (UrlSchemeGuard.ALLOWED_SCHEMES.has(scheme))
         {

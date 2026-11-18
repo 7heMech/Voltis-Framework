@@ -7,6 +7,7 @@ import { Redirector } from "@voltis/modules/Http/Redirector";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import { SessionUnavailableError } from "@voltis/modules/Http/Session/Errors/SessionUnavailableError";
+import { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { RequestViewRendering } from "@voltis/modules/Http/View/RequestViewRendering";
@@ -19,15 +20,18 @@ import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
  * once and threads in so the per-request {@link Redirector} (`context.redirect`)
  * can build URLs synchronously, the resolved streaming settings the response's
  * `eventStream()` helper reads its heartbeat default from, the session
- * binding `context.session` reads the request's session through, and the view
- * renderer the response's `view()` renders through. Omitted in tests and
- * headless boots.
+ * binding `context.session` reads the request's session through, the view
+ * renderer the response's `view()` renders through, and whether the
+ * configured content security policy uses a nonce, which decides whether a
+ * rendered view's tags carry the request's. Omitted in tests and headless
+ * boots.
  */
 export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
     readonly sessionBinding?: RequestSessionBinding | undefined;
     readonly viewRenderer?: ViewRenderer | undefined;
+    readonly contentSecurityPolicyUsesNonce?: boolean | undefined;
 };
 
 /**
@@ -63,13 +67,15 @@ export class Context
     private readonly stateMap: Map<string, unknown>;
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly contentSecurityPolicyNonce: ContentSecurityPolicyNonce;
     private redirectorInstance: Redirector | null = null;
 
     private constructor(
         request: HttpRequest,
         response: HttpResponse,
         urlGenerator: UrlGenerator | undefined,
-        sessionBinding: RequestSessionBinding | undefined
+        sessionBinding: RequestSessionBinding | undefined,
+        contentSecurityPolicyNonce: ContentSecurityPolicyNonce
     )
     {
         this.requestInstance = request;
@@ -77,6 +83,7 @@ export class Context
         this.stateMap = new Map<string, unknown>();
         this.urlGenerator = urlGenerator;
         this.sessionBinding = sessionBinding;
+        this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
     }
 
     /**
@@ -99,12 +106,19 @@ export class Context
         const abortBroker = options.abortBroker ?? RequestAbortBroker.standalone();
 
         const request = HttpRequest.fromBunRequest(bunRequest, { ...options, abortBroker: abortBroker });
+        // One nonce per request, shared by the context, which the security
+        // header stamp reads it from, and by the view rendering, which
+        // writes it on tags only when the configured policy uses one.
+        const contentSecurityPolicyNonce = new ContentSecurityPolicyNonce();
         const viewRendering = options.viewRenderer === undefined
             ? undefined
-            : new RequestViewRendering(options.viewRenderer);
+            : new RequestViewRendering(
+                options.viewRenderer,
+                options.contentSecurityPolicyUsesNonce === true ? contentSecurityPolicyNonce : null
+            );
         const response = new HttpResponse(abortBroker, options.streamingConfig, viewRendering);
 
-        return new Context(request, response, options.urlGenerator, options.sessionBinding);
+        return new Context(request, response, options.urlGenerator, options.sessionBinding, contentSecurityPolicyNonce);
     }
 
     /**
@@ -185,6 +199,22 @@ export class Context
         }
 
         return this.sessionBinding.sessionFor(this);
+    }
+
+    /**
+     * This request's content security policy nonce: a random value, made
+     * the first time it is read and the same for the rest of the request.
+     *
+     * When the configured policy holds the `{csp-nonce}` placeholder, the
+     * response's policy header carries this value, and so does every
+     * `<script>`, `<style>` and stylesheet or module `<link>` tag a view's
+     * templates write. Read it here only for HTML built by hand, to write
+     * `nonce="…"` on a tag of that kind yourself. Never put it anywhere a
+     * visitor's input could be reflected, and never log it.
+     */
+    public get cspNonce(): string
+    {
+        return this.contentSecurityPolicyNonce.value;
     }
 
     /**

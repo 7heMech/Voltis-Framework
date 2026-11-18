@@ -5,7 +5,7 @@ import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
  * Marks a string as HTML to write exactly as it is, with no escaping:
  *
  *   ```ts
- *   html`<article>${raw(this.props.post.renderedMarkdown)}</article>`
+ *   html`<article>${ raw(this.props.post.renderedMarkdown) }</article>`
  *   ```
  *
  * It is the one way to send HTML a view did not write itself, so every

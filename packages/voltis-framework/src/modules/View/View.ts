@@ -1,8 +1,15 @@
+import { AttributeSet } from "@voltis/modules/View/AttributeSet";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
+import { JsonScriptError } from "@voltis/modules/View/Errors/JsonScriptError";
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
+import { JsonScriptEncoder } from "@voltis/modules/View/Escaping/JsonScriptEncoder";
 import type { Template } from "@voltis/modules/View/Template";
+import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
 import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
 import type { ViewConstructorArguments } from "@voltis/modules/View/Types/ViewConstructorArguments";
+import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
 
 /**
  * The base of every server-rendered view: a page, a layout, or a piece of
@@ -17,7 +24,7 @@ import type { ViewConstructorArguments } from "@voltis/modules/View/Types/ViewCo
  *   {
  *       public render(): Template
  *       {
- *           return html`<h1>${this.props.cart.items.length} items</h1>`;
+ *           return html`<h1>${ this.props.cart.items.length } items</h1>`;
  *       }
  *   }
  *   ```
@@ -40,7 +47,7 @@ export abstract class View<PropsType extends object = NoViewProps>
 
     // Set by the renderer for the length of this view's render(), and
     // null at every other time.
-    private activeRenderContext: ViewRenderContext | null = null;
+    private activeRender: ViewRenderBinding | null = null;
 
     public constructor(...propsArgument: ViewConstructorArguments<PropsType>)
     {
@@ -63,15 +70,15 @@ export abstract class View<PropsType extends object = NoViewProps>
     }
 
     /**
-     * Run a view's `render()` with a render context in reach of its
-     * helpers. Called by the renderer for every view it renders;
+     * Run a view's `render()` with what its helpers read in reach of
+     * them. Called by the renderer for every view it renders;
      * application code calls `response.view()` or `ViewRenderer.render()`.
      */
-    public static renderWithContext(view: View<object>, renderContext: ViewRenderContext): Template | View<object>
+    public static renderWithBinding(view: View<object>, binding: ViewRenderBinding): Template | View<object>
     {
-        const outerRenderContext = view.activeRenderContext;
+        const outerRender = view.activeRender;
 
-        view.activeRenderContext = renderContext;
+        view.activeRender = binding;
 
         try
         {
@@ -79,8 +86,67 @@ export abstract class View<PropsType extends object = NoViewProps>
         }
         finally
         {
-            view.activeRenderContext = outerRenderContext;
+            view.activeRender = outerRender;
         }
+    }
+
+    /**
+     * Clean HTML that someone outside the application wrote, so it can
+     * be shown as HTML:
+     *
+     *   ```ts
+     *   html`<article>${ this.sanitise(this.props.comment.body) }</article>`
+     *   ```
+     *
+     * Only text formatting, lists, headings, tables, quotes, code and
+     * links are kept. Usable while the view renders.
+     */
+    protected sanitise(untrustedHtml: string): TrustedHtml
+    {
+        return this.requireActiveRender("sanitise").sanitiser.sanitise(untrustedHtml);
+    }
+
+    /**
+     * Hand data to the page's scripts: a `<script type="application/json">`
+     * block holding the data as JSON, which a script finds by its id and
+     * reads with `JSON.parse()`.
+     *
+     *   ```ts
+     *   html`${ this.jsonScript("cart-data", this.props.cart) }`
+     *   ```
+     *
+     * No value can be written into an ordinary script block, so this is
+     * how a view passes data to one. Nothing in the data can end the
+     * block or be read as HTML, and the browser does not run it.
+     */
+    protected jsonScript(elementId: string, data: unknown): TrustedHtml
+    {
+        if (typeof elementId !== "string" || elementId === "")
+        {
+            throw new JsonScriptError("it needs the id a script will find the block by, as a string that is not empty.");
+        }
+
+        return new TrustedHtml(
+            `<script type="application/json" id="${HtmlEscaper.escape(elementId)}">${JsonScriptEncoder.encode(data)}</script>`
+        );
+    }
+
+    /**
+     * A set of attributes to write into a tag, for attributes that are
+     * there only some of the time:
+     *
+     *   ```ts
+     *   html`<button ${ this.attributes({ type: "submit", disabled: this.props.isLocked }) }>Save</button>`
+     *   ```
+     *
+     * `true` writes the attribute with no value, `false`, `null` and
+     * `undefined` leave it out, and text or a number is written escaped
+     * and quoted. An event handler, `style`, `srcset` and `srcdoc` are
+     * refused by name, and a URL is checked as it is in a template.
+     */
+    protected attributes(attributeMap: AttributeMap): AttributeSet
+    {
+        return AttributeSet.fromMap(attributeMap);
     }
 
     /**
@@ -90,15 +156,20 @@ export abstract class View<PropsType extends object = NoViewProps>
      */
     protected renderContext(helperName: string): ViewRenderContext
     {
-        if (this.activeRenderContext === null)
+        return this.requireActiveRender(helperName).context;
+    }
+
+    private requireActiveRender(helperName: string): ViewRenderBinding
+    {
+        if (this.activeRender === null)
         {
             throw new ViewHelperUnavailableError(
                 helperName,
-                "a view's helpers can be called only while the view renders, from render() or from a getter or " +
-                "method render() calls. It was called before the render began or after it ended."
+                "it reads from the render in progress, so it can be called only while the view renders, from render() " +
+                "or from a getter or method render() calls. It was called before the render began or after it ended."
             );
         }
 
-        return this.activeRenderContext;
+        return this.activeRender;
     }
 }

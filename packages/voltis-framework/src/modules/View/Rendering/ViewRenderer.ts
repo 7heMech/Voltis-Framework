@@ -2,6 +2,7 @@ import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRende
 import { StandaloneViewRenderContext } from "@voltis/modules/View/Rendering/StandaloneViewRenderContext";
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
 import { ViewRenderPass } from "@voltis/modules/View/Rendering/ViewRenderPass";
+import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 import type { Template } from "@voltis/modules/View/Template";
 import type { CompiledTemplate } from "@voltis/modules/View/Types/CompiledTemplate";
 import type { View } from "@voltis/modules/View/View";
@@ -27,6 +28,15 @@ export class ViewRenderer
 
     private readonly compiledTemplates: WeakMap<TemplateStringsArray, CompiledTemplate> = new WeakMap();
 
+    // What a view's sanitise() cleans through, whichever channel the
+    // render is for.
+    private readonly sanitiser: HtmlSanitiser;
+
+    public constructor(sanitiser: HtmlSanitiser)
+    {
+        this.sanitiser = sanitiser;
+    }
+
     /**
      * Render with no request behind the render: nothing a view reads
      * from a request is available to it.
@@ -43,7 +53,7 @@ export class ViewRenderer
      */
     public renderWithContext(renderable: View<object> | Template, renderContext: ViewRenderContext): string
     {
-        return new ViewRenderPass(this, renderContext).render(renderable);
+        return new ViewRenderPass(this, { context: renderContext, sanitiser: this.sanitiser }).render(renderable);
     }
 
     /**

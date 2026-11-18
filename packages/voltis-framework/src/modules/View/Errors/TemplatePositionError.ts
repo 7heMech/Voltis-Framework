@@ -6,8 +6,8 @@ import { ViewError } from "@voltis/modules/View/Errors/ViewError";
  * renders, and a `${…}` sits where a value cannot be written safely: in
  * an unquoted attribute, inside a `<script>` or `<style>` block, inside a
  * comment, in a tag or attribute name, in an attribute a value could
- * turn into code, or after a `<` written inside a `<title>` or a
- * `<textarea>`. Also thrown for a template whose own text stops in the
+ * turn into code, in the address a tag loads code from, or after a `<`
+ * written inside a `<title>` or a `<textarea>`. Also thrown for a template whose own text stops in the
  * middle of a tag, an attribute, a comment or one of those elements.
  *
  * The message names the view and the template text just before the place,
@@ -89,6 +89,34 @@ export class TemplatePositionError extends ViewError
         {
             return `A value cannot be written into an attribute of an SVG animation element ${place}: ` +
                 "the element can set another element's link, which cannot be checked here. Write the animation's values out.";
+        }
+        else if (reason === TemplatePositionReason.ScriptAddress)
+        {
+            return `A value cannot be the address a <script> loads ${place}: the browser runs whatever that address ` +
+                "returns, and an allowed scheme does not make a visitor's address safe. Write the address out.";
+        }
+        else if (reason === TemplatePositionReason.LinkAddress)
+        {
+            return `A value cannot be the address of a <link> that loads a stylesheet or a module, or whose rel is ` +
+                `itself a value, ${place}: the browser loads and applies whatever that address returns. Write the ` +
+                "address out, or write the rel out when the link loads neither.";
+        }
+        else if (reason === TemplatePositionReason.BaseAddress)
+        {
+            return `A value cannot be written into the href of a <base> ${place}: it moves every relative address ` +
+                "on the page, the scripts' included. Write the address out.";
+        }
+        else if (reason === TemplatePositionReason.MetaDirective)
+        {
+            return `A value cannot be written into a <meta> that carries http-equiv ${place}: its content is an ` +
+                "instruction to the browser, such as a redirect, not text. Write the instruction out, or send it as a " +
+                "response header.";
+        }
+        else if (reason === TemplatePositionReason.AttributeSetOnRestrictedTag)
+        {
+            return `A set of attributes cannot be written into a <script>, <style>, <link>, <base> or <meta> tag, or ` +
+                `an SVG animation element, ${place}: its attributes decide what the browser loads and runs. Write ` +
+                "the attributes out.";
         }
         else if (reason === TemplatePositionReason.AfterLessThanInTextElement)
         {

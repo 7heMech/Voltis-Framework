@@ -4,7 +4,7 @@ import { Template } from "@voltis/modules/View/Template";
  * The tag a view's templates are written with:
  *
  *   ```ts
- *   return html`<h1>${this.props.title}</h1>`;
+ *   return html`<h1>${ this.props.title }</h1>`;
  *   ```
  *
  * It builds no string. It returns a `Template` holding the text as

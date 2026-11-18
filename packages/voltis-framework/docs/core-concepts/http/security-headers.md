@@ -141,7 +141,7 @@ Three behaviours are load-bearing once enabled:
 
 ### `Content-Security-Policy`
 
-Off by default — a CSP allowlists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted verbatim:
+Off by default — a CSP allowlists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted as written, with one exception: the `{csp-nonce}` placeholder, described below.
 
 ```typescript
 // A starter policy for a JSON API or server-rendered app with no inline scripts:
@@ -170,6 +170,16 @@ contentSecurityPolicy: {
 ```
 
 The same pattern fits any key in the block — the boot validation runs on whatever value the environment resolved, so a malformed deployed policy still fails loud instead of reaching the wire.
+
+**A nonce for your own scripts and styles.** Write a nonce source as `'nonce-{csp-nonce}'`, quotes included, and each response carries a fresh random nonce in its place:
+
+```typescript
+contentSecurityPolicy: {
+    policy: "default-src 'self'; script-src 'self' 'nonce-{csp-nonce}'; style-src 'self' 'nonce-{csp-nonce}'",
+},
+```
+
+The same nonce is written on every `<script>`, `<style>` and stylesheet or module-preload `<link>` tag a view's own templates emit, so those run and a tag an attacker managed to inject does not. Read `context.cspNonce` to write the nonce on a tag in HTML you build by hand. The placeholder anywhere but inside a nonce source fails the boot, and a policy without it is emitted exactly as written.
 
 ### `Permissions-Policy`
 
