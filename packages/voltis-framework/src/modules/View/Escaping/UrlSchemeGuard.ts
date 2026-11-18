@@ -64,6 +64,15 @@ export class UrlSchemeGuard
     }
 
     /**
+     * A URL without the characters a browser ignores in one: the control
+     * characters and spaces it drops before it reads the scheme.
+     */
+    public static withoutIgnoredCharacters(url: string): string
+    {
+        return url.replace(UrlSchemeGuard.IGNORED_CHARACTERS, "");
+    }
+
+    /**
      * Judge a URL attribute's value as it is written into the page, with
      * its character references still in it. The browser decodes those
      * before it reads the URL, so they are decoded here first.
@@ -76,7 +85,7 @@ export class UrlSchemeGuard
     /** Judge a URL as the browser will read it, after any decoding. */
     public static judge(url: string): UrlSchemeVerdict
     {
-        const readUrl = url.replace(UrlSchemeGuard.IGNORED_CHARACTERS, "");
+        const readUrl = UrlSchemeGuard.withoutIgnoredCharacters(url);
         const settlingIndex = readUrl.search(UrlSchemeGuard.SCHEME_SETTLING_CHARACTER);
 
         if (settlingIndex === -1 || readUrl[settlingIndex] !== ":")

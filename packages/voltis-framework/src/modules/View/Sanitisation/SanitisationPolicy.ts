@@ -1,6 +1,7 @@
 import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
 import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
 import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttributeNames";
+import type { SanitisationPolicyParts } from "@voltis/modules/View/Types/SanitisationPolicyParts";
 
 /**
  * What the sanitiser keeps when it cleans HTML a visitor wrote: which
@@ -25,13 +26,26 @@ import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttrib
  * A policy never changes: every method returns a new one, so a policy
  * built once at the top of a file is safe to share.
  *
+ * Some of what an editor produces has methods of its own, because each
+ * is safe, or wanted, only within a limit the method sets:
+ *
+ * - {@link allowImagesFrom} keeps an image only when it loads over
+ *   `https` from a host the policy names, such as the bucket the
+ *   application uploads its images to.
+ * - {@link allowInlineImages} keeps a pasted image that carries its own
+ *   picture as its address, when the picture is a PNG, JPEG, GIF, WebP or
+ *   AVIF.
+ * - {@link allowFramesFrom} keeps an embedded player, such as a video,
+ *   when it loads over `https` from a host the policy names.
+ *
  * Some things no policy can keep, because they run code or change what
- * the page is: scripts and styles, frames and embedded objects, forms,
- * SVG and MathML, event-handler attributes, and the `style`, `srcset`
- * and `srcdoc` attributes. Asking for one throws
- * `InvalidSanitisationPolicyError` where the policy is built. Whatever a
- * policy keeps, an address in an attribute is kept only when it is
- * `http`, `https`, `mailto`, `tel` or a path within the site.
+ * the page is: scripts and styles, embedded objects, forms, SVG and
+ * MathML, a frame from any host the policy has not named,
+ * event-handler attributes, and the `style`, `srcset` and `srcdoc`
+ * attributes. Asking for one throws `InvalidSanitisationPolicyError`
+ * where the policy is built. Whatever a policy keeps, an address in an
+ * attribute is kept only when it is `http`, `https`, `mailto`, `tel` or
+ * a path within the site.
  */
 export class SanitisationPolicy
 {
@@ -49,14 +63,30 @@ export class SanitisationPolicy
     // "language-*" keeps every class an editor's code blocks use.
     private static readonly CLASS_NAME_PATTERN: RegExp = /^[a-zA-Z0-9_*-]+$/;
 
+    // A whole host name, such as "www.youtube.com": labels of letters,
+    // digits and "-" joined by dots. No scheme, port, path or wildcard, so
+    // a frame is kept only from exactly the hosts written.
+    private static readonly HOST_NAME_PATTERN: RegExp = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
+
+    private static readonly FRAME_TAG: string = "iframe";
+
+    /**
+     * The attributes kept on a frame. `sandbox` is among them because the
+     * sanitiser writes its own value there, whatever the HTML carried.
+     */
+    public static readonly FRAME_ATTRIBUTES: readonly string[] = [
+        "src", "width", "height", "title", "allowfullscreen", "loading", "sandbox",
+    ];
+
     // Tags no policy may keep: they run code, load a document or an
     // object, take a visitor's input, change how the rest of the page is
     // read, or are parsed by rules the sanitiser does not follow exactly.
     private static readonly FORBIDDEN_TAGS: ReadonlySet<string> = new Set<string>([
         // Code and style.
         "script", "style", "link", "meta", "base",
-        // Frames and embedded objects.
-        "iframe", "frame", "frameset", "object", "embed", "applet", "portal",
+        // Old-style frames and embedded objects. An <iframe> is refused by
+        // name too, and kept only through allowFramesFrom().
+        "frame", "frameset", "object", "embed", "applet", "portal",
         // Forms and their controls.
         "form", "input", "button", "select", "option", "optgroup", "textarea", "datalist", "output",
         // SVG and MathML, which hold script and are read by other rules.
@@ -99,15 +129,23 @@ export class SanitisationPolicy
     /** The classes kept on each tag, each a name or a pattern with "*". */
     public readonly allowedClasses: ReadonlyMap<string, ReadonlySet<string>>;
 
-    private constructor(
-        allowedTags: ReadonlySet<string>,
-        allowedAttributes: ReadonlyMap<string, ReadonlySet<string>>,
-        allowedClasses: ReadonlyMap<string, ReadonlySet<string>>
-    )
+    /** Whether an image may carry its own picture as its address. */
+    public readonly keepsInlineImages: boolean;
+
+    /** The hosts an image may load from. Empty when any host may serve one. */
+    public readonly imageHosts: ReadonlySet<string>;
+
+    /** The hosts a frame may load from. Empty when no frame is kept. */
+    public readonly frameHosts: ReadonlySet<string>;
+
+    private constructor(parts: SanitisationPolicyParts)
     {
-        this.allowedTags = allowedTags;
-        this.allowedAttributes = allowedAttributes;
-        this.allowedClasses = allowedClasses;
+        this.allowedTags = parts.allowedTags;
+        this.allowedAttributes = parts.allowedAttributes;
+        this.allowedClasses = parts.allowedClasses;
+        this.keepsInlineImages = parts.keepsInlineImages;
+        this.imageHosts = parts.imageHosts;
+        this.frameHosts = parts.frameHosts;
 
         Object.defineProperty(this, SanitisationPolicy.BRAND, { value: true });
         Object.freeze(this);
@@ -130,11 +168,14 @@ export class SanitisationPolicy
                 attributes.set(tagName, new Set(attributeNames));
             }
 
-            SanitisationPolicy.standardPolicy = new SanitisationPolicy(
-                new Set(SanitisationPolicy.STANDARD_TAGS),
-                attributes,
-                new Map()
-            );
+            SanitisationPolicy.standardPolicy = new SanitisationPolicy({
+                allowedTags: new Set(SanitisationPolicy.STANDARD_TAGS),
+                allowedAttributes: attributes,
+                allowedClasses: new Map(),
+                keepsInlineImages: false,
+                imageHosts: new Set(),
+                frameHosts: new Set(),
+            });
         }
 
         return SanitisationPolicy.standardPolicy;
@@ -157,7 +198,7 @@ export class SanitisationPolicy
             allowedTags.add(SanitisationPolicy.requireAllowableTag(tagName));
         }
 
-        return new SanitisationPolicy(allowedTags, this.allowedAttributes, this.allowedClasses);
+        return this.with({ allowedTags: allowedTags });
     }
 
     /**
@@ -179,7 +220,16 @@ export class SanitisationPolicy
             allowedClasses.delete(lowerCaseTagName);
         }
 
-        return new SanitisationPolicy(allowedTags, allowedAttributes, allowedClasses);
+        // A policy that keeps no image keeps no inline image, and one that
+        // keeps no frame names no host.
+        return this.with({
+            allowedTags: allowedTags,
+            allowedAttributes: allowedAttributes,
+            allowedClasses: allowedClasses,
+            keepsInlineImages: this.keepsInlineImages && allowedTags.has("img"),
+            imageHosts: allowedTags.has("img") ? this.imageHosts : new Set(),
+            frameHosts: allowedTags.has(SanitisationPolicy.FRAME_TAG) ? this.frameHosts : new Set(),
+        });
     }
 
     /**
@@ -190,6 +240,15 @@ export class SanitisationPolicy
     public allowAttributes(tagName: string, attributeNames: readonly string[]): SanitisationPolicy
     {
         const lowerCaseTagName = this.requireKeptTag(tagName, "allowAttributes()");
+
+        if (lowerCaseTagName === SanitisationPolicy.FRAME_TAG)
+        {
+            throw new InvalidSanitisationPolicyError(
+                "a frame keeps a fixed set of attributes: its address, size, title, allowfullscreen and loading. " +
+                "An attribute such as allow would hand the framed page abilities of this one."
+            );
+        }
+
         const attributesOfTag = new Set(this.allowedAttributes.get(lowerCaseTagName));
 
         for (const attributeName of attributeNames)
@@ -201,7 +260,7 @@ export class SanitisationPolicy
 
         allowedAttributes.set(lowerCaseTagName, attributesOfTag);
 
-        return new SanitisationPolicy(this.allowedTags, allowedAttributes, this.allowedClasses);
+        return this.with({ allowedAttributes: allowedAttributes });
     }
 
     /**
@@ -232,7 +291,159 @@ export class SanitisationPolicy
 
         allowedClasses.set(lowerCaseTagName, classesOfTag);
 
-        return new SanitisationPolicy(this.allowedTags, this.allowedAttributes, allowedClasses);
+        return this.with({ allowedClasses: allowedClasses });
+    }
+
+    /**
+     * A policy that keeps an image only when it loads over `https` from
+     * one of these hosts, such as the bucket the application uploads its
+     * images to:
+     *
+     *   ```ts
+     *   SanitisationPolicy.standard()
+     *       .allowTags("img")
+     *       .allowAttributes("img", ["src", "alt"])
+     *       .allowImagesFrom("my-bucket.s3.eu-west-2.amazonaws.com")
+     *   ```
+     *
+     * Without it, an image may load from any host, which lets whoever
+     * wrote the HTML show a picture from any site, or count who reads
+     * the page through one. With it, an image from any other host, or
+     * over `http`, loses its address. An address within the site itself
+     * (`/images/a.png`) is still kept, and so is an inline picture when
+     * {@link allowInlineImages} is also called. Each host is written
+     * whole, with no scheme, port, path or wildcard. The policy must
+     * already keep `<img>` with its `src`.
+     *
+     * It governs `<img>` alone: the address of a video or an audio
+     * element a policy keeps is checked only for its scheme.
+     *
+     * A page that sends a content security policy needs `img-src` to
+     * allow the same hosts.
+     */
+    public allowImagesFrom(...hostNames: readonly string[]): SanitisationPolicy
+    {
+        this.requireKeptImageAddress("allowImagesFrom()");
+
+        if (hostNames.length === 0)
+        {
+            throw new InvalidSanitisationPolicyError(
+                "allowImagesFrom() needs at least one host to keep images from, as in " +
+                "allowImagesFrom(\"my-bucket.s3.eu-west-2.amazonaws.com\")."
+            );
+        }
+
+        const imageHosts = new Set(this.imageHosts);
+
+        for (const hostName of hostNames)
+        {
+            imageHosts.add(SanitisationPolicy.requireHostName(hostName));
+        }
+
+        return this.with({ imageHosts: imageHosts });
+    }
+
+    /**
+     * A policy that also keeps an image whose address is the picture
+     * itself, which is what most editors write when an image is pasted
+     * in: `<img src="data:image/png;base64,…">`.
+     *
+     * Only a PNG, JPEG, GIF, WebP or AVIF picture is kept this way. Any
+     * other inline address on an image is removed, an SVG's among them,
+     * since an SVG can hold script. The policy must already keep `<img>`
+     * with its `src`.
+     *
+     * An inline picture is stored in full inside the HTML, so it makes
+     * the HTML large. A page that sends a content security policy needs
+     * `img-src` to allow `data:` for these images to show.
+     */
+    public allowInlineImages(): SanitisationPolicy
+    {
+        this.requireKeptImageAddress("allowInlineImages()");
+
+        return this.with({ keepsInlineImages: true });
+    }
+
+    /**
+     * A policy that also keeps a frame, such as an embedded video player,
+     * when it loads over `https` from one of these hosts and from nowhere
+     * else:
+     *
+     *   ```ts
+     *   SanitisationPolicy.standard().allowFramesFrom("www.youtube.com", "player.vimeo.com")
+     *   ```
+     *
+     * Each host is written whole, with no scheme, port, path or wildcard.
+     * A frame from any other host is removed entirely. A kept frame keeps
+     * only its address, size, title, `allowfullscreen` and `loading`, and
+     * the sanitiser writes its own `sandbox` on it, so the framed page can
+     * run its player but cannot move this page to another address.
+     *
+     * A page that sends a content security policy needs `frame-src` to
+     * allow the same hosts.
+     */
+    public allowFramesFrom(...hostNames: readonly string[]): SanitisationPolicy
+    {
+        if (hostNames.length === 0)
+        {
+            throw new InvalidSanitisationPolicyError(
+                "allowFramesFrom() needs at least one host to keep frames from, as in allowFramesFrom(\"www.youtube.com\")."
+            );
+        }
+
+        const frameHosts = new Set(this.frameHosts);
+
+        for (const hostName of hostNames)
+        {
+            frameHosts.add(SanitisationPolicy.requireHostName(hostName));
+        }
+
+        const allowedTags = new Set(this.allowedTags);
+        const allowedAttributes = new Map(this.allowedAttributes);
+
+        allowedTags.add(SanitisationPolicy.FRAME_TAG);
+        allowedAttributes.set(SanitisationPolicy.FRAME_TAG, new Set(SanitisationPolicy.FRAME_ATTRIBUTES));
+
+        return this.with({ allowedTags: allowedTags, allowedAttributes: allowedAttributes, frameHosts: frameHosts });
+    }
+
+    /** A new policy: this one, with the parts given in place of its own. */
+    private with(changedParts: Partial<SanitisationPolicyParts>): SanitisationPolicy
+    {
+        return new SanitisationPolicy({
+            allowedTags: changedParts.allowedTags ?? this.allowedTags,
+            allowedAttributes: changedParts.allowedAttributes ?? this.allowedAttributes,
+            allowedClasses: changedParts.allowedClasses ?? this.allowedClasses,
+            keepsInlineImages: changedParts.keepsInlineImages ?? this.keepsInlineImages,
+            imageHosts: changedParts.imageHosts ?? this.imageHosts,
+            frameHosts: changedParts.frameHosts ?? this.frameHosts,
+        });
+    }
+
+    private requireKeptImageAddress(methodName: string): void
+    {
+        if (this.allowedTags.has("img") === false || this.allowedAttributes.get("img")?.has("src") !== true)
+        {
+            throw new InvalidSanitisationPolicyError(
+                `${methodName} needs the policy to keep images and their address first: ` +
+                "allowTags(\"img\") and allowAttributes(\"img\", [\"src\", \"alt\"])."
+            );
+        }
+    }
+
+    private static requireHostName(hostName: string): string
+    {
+        const lowerCaseHostName = typeof hostName === "string" ? hostName.toLowerCase() : "";
+
+        if (SanitisationPolicy.HOST_NAME_PATTERN.test(lowerCaseHostName) === false)
+        {
+            throw new InvalidSanitisationPolicyError(
+                `${JSON.stringify(hostName)} is not a host name. Write the whole host and nothing else, as in ` +
+                "\"www.youtube.com\": no scheme, port, path or wildcard."
+            );
+        }
+
+        return lowerCaseHostName;
     }
 
     private requireKeptTag(tagName: string, methodName: string): string
@@ -253,6 +464,14 @@ export class SanitisationPolicy
     private static requireAllowableTag(tagName: string): string
     {
         const lowerCaseTagName = SanitisationPolicy.requireTagName(tagName);
+
+        if (lowerCaseTagName === SanitisationPolicy.FRAME_TAG)
+        {
+            throw new InvalidSanitisationPolicyError(
+                "a frame is kept only from hosts the policy names. Use allowFramesFrom(\"www.youtube.com\") in place of " +
+                "allowTags(\"iframe\")."
+            );
+        }
 
         if (SanitisationPolicy.FORBIDDEN_TAGS.has(lowerCaseTagName))
         {
