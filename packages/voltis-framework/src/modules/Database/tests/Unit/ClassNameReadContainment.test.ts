@@ -20,8 +20,9 @@ import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScrip
  * application layers, resources, the controller, middleware and
  * command bases whose commit methods reach the unit of work, the
  * Events module, which keys listeners by event class and names a
- * listener or an event in its messages, and the Job and Queue modules,
- * which name a job in their messages and logs. The
+ * listener or an event in its messages, the Job and Queue modules,
+ * which name a job in their messages and logs, and the View module,
+ * which names a view in its messages and logs. The
  * compiler's types tell such a read apart from the `name` a column or a
  * relation carries as data, and from the `name` an error sets on
  * itself. A scan builds one compiler program over much of the
@@ -34,7 +35,7 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRAMEWORK_TSCONFIG = fileURLToPath(new URL("../../../../../tsconfig.json", import.meta.url));
 
-const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue", "Session"];
+const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue", "Session", "View", "Http/View"];
 const SCANNED_FILES: readonly string[] = ["Http/Controllers/Controller.ts", "Http/Middleware/Middleware.ts", "Console/Command.ts"];
 
 function collectSourceFiles(directory: string): readonly string[]
@@ -92,6 +93,9 @@ describe("the ORM reads no class's or function's name", () => {
             "Queue/Internal/JobPlacement.ts",
             "Session/RequestSession.ts",
             "Session/Drivers/Database/DatabaseSessionDriver.ts",
+            "View/View.ts",
+            "View/Rendering/ViewRenderPass.ts",
+            "Http/View/RequestViewRendering.ts",
         ]));
         expect(scanned.some((filePath) => filePath.includes("/tests/"))).toBe(false);
     });

@@ -35,6 +35,7 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 
 export type SystemKernelOptions = {
     readonly basePath: string;
@@ -279,6 +280,14 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(sessionLifecycleConstructor)
             : undefined;
 
+        // The view renderer, registered by ViewFrameworkModule and threaded
+        // into the server so each request's response can render a view
+        // without touching the container. A kernel without the View module
+        // has none, and `response.view()` then throws if used.
+        const viewRenderer = this.serviceContainer.has(ViewRenderer)
+            ? await this.serviceContainer.resolve(ViewRenderer)
+            : undefined;
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
@@ -296,6 +305,7 @@ export class SystemKernel
             inputExpander: inputExpander,
             streamingConfig: streamingConfig,
             sessionBinding: sessionBinding,
+            viewRenderer: viewRenderer,
             ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });
         this.serverManager.boot();

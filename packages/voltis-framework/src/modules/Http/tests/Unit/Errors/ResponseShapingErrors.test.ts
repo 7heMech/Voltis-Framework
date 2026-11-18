@@ -11,18 +11,19 @@ import { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/
 import { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
 import { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
 import { Resource } from "@voltis/modules/Http/Resources/Resource";
+import { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
 import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
- * The errors raised while a response is shaped — by a resource, or by
- * `response.json()` — as one catalogue: each carries the
+ * The errors raised while a response is shaped — by a resource, by
+ * `response.json()`, or by `response.view()` — as one catalogue: each carries the
  * minification-safe name pair, a stable code, its message and fields,
  * and a cause; each is a programmer error that extends `Error`, never
  * `HttpException`, so the default handler answers it with the generic
  * 500 and shows the client none of its detail; and each is exported,
  * as the same class, from `voltis/http`. A row per class; the
- * completeness check fails when a class lands in either errors
- * directory without one.
+ * completeness check fails when a class lands in one of the errors
+ * directories without one.
  */
 
 type ErrorCatalogueEntry = {
@@ -61,6 +62,13 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         expectedCode: "http-response-empty-json",
         isResourceError: false,
         construct: (cause) => new EmptyJsonResponseError("undefined", cause === undefined ? undefined : { cause }),
+    },
+    {
+        className: "ViewRenderingUnavailableError",
+        errorClass: ViewRenderingUnavailableError,
+        expectedCode: "http-view-rendering-unavailable",
+        isResourceError: false,
+        construct: (cause) => new ViewRenderingUnavailableError(cause === undefined ? undefined : { cause }),
     },
 ];
 
@@ -198,6 +206,13 @@ describe("the errors raised while a response is shaped", () => {
                 + "null for an empty JSON value, or use response.noContent() for a response with no body."
             );
         });
+
+        test("ViewRenderingUnavailableError says why response.view() cannot render, and what a test does about it", () => {
+            expect(new ViewRenderingUnavailableError().message).toBe(
+                "response.view() is unavailable because this response was built with no view renderer: the app runs "
+                + "without the View module, or the response was built by hand. In a test, build the Context with a view renderer."
+            );
+        });
     });
 
     describe("the voltis/http barrel", () => {
@@ -216,10 +231,11 @@ describe("the errors raised while a response is shaped", () => {
     });
 
     describe("catalogue completeness", () => {
-        test("the table covers every concrete error class in the two errors directories, read from the source tree, both ways", () => {
+        test("the table covers every concrete error class in the Http errors directories, read from the source tree, both ways", () => {
             const classesInDirectories = [
                 ...errorClassesIn(new URL("../../../Errors", import.meta.url)),
                 ...errorClassesIn(new URL("../../../Resources/Errors", import.meta.url)).filter((className) => className !== "ResourceError"),
+                ...errorClassesIn(new URL("../../../View/Errors", import.meta.url)),
             ].toSorted();
 
             expect(ERROR_CATALOGUE.map((entry) => entry.className).toSorted()).toEqual(classesInDirectories);

@@ -15,6 +15,7 @@ import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transf
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 
 export type ServerManagerOptions = {
     readonly router: Router;
@@ -46,6 +47,10 @@ export type ServerManagerOptions = {
     // The session system, threaded through to the kernel and each request's
     // Context. Optional — a boot without the Session module has none.
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    // The view renderer, threaded through to each request's Context so its
+    // response can render a view. Optional — a boot without the View
+    // module has none, and `response.view()` then throws if used.
+    readonly viewRenderer?: ViewRenderer | undefined;
     // The single-instance guard + status/heartbeat recorder, built by the
     // Application (it holds the config, logger paths, and shutdown timings
     // the record needs). Optional — direct kernel-less constructions in
@@ -72,6 +77,7 @@ export class ServerManager
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly viewRenderer: ViewRenderer | undefined;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
 
     public constructor(options: ServerManagerOptions)
@@ -92,6 +98,7 @@ export class ServerManager
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
+        this.viewRenderer = options.viewRenderer;
         this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
@@ -113,6 +120,7 @@ export class ServerManager
             inputExpander: this.inputExpander,
             streamingConfig: this.streamingConfig,
             sessionBinding: this.sessionBinding,
+            viewRenderer: this.viewRenderer,
         });
     }
 

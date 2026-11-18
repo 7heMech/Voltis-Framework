@@ -59,6 +59,8 @@ export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefini
 // form: ResponseCycleError for one that refers back to itself, and
 // EmptyJsonResponseError for undefined, a function or a symbol, which
 // would send an empty body (`EmptyJsonValueKind` names which).
+// `response.view()` throws ViewRenderingUnavailableError on a response
+// built with no view renderer behind it.
 export { Resource } from "@voltis/modules/Http/Resources/Resource";
 export { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
 export { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
@@ -66,6 +68,7 @@ export { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/
 export { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 export { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
 export type { EmptyJsonValueKind } from "@voltis/modules/Http/Json/Types/EmptyJsonValueKind";
+export { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
 
 // Request input accessors — typed query / body / route-param
 // coercion against the `v.*` validator vocabulary

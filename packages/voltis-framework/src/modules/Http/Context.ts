@@ -9,21 +9,25 @@ import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contrac
 import { SessionUnavailableError } from "@voltis/modules/Http/Session/Errors/SessionUnavailableError";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { RequestViewRendering } from "@voltis/modules/Http/View/RequestViewRendering";
 import type { RequestSession } from "@voltis/modules/Session/RequestSession";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 
 /**
  * Options for {@link Context.create}: the request-connection facts threaded into
  * request construction, plus the optional {@link UrlGenerator} the server resolves
  * once and threads in so the per-request {@link Redirector} (`context.redirect`)
  * can build URLs synchronously, the resolved streaming settings the response's
- * `eventStream()` helper reads its heartbeat default from, and the session
- * binding `context.session` reads the request's session through. Omitted in
- * tests and headless boots.
+ * `eventStream()` helper reads its heartbeat default from, the session
+ * binding `context.session` reads the request's session through, and the view
+ * renderer the response's `view()` renders through. Omitted in tests and
+ * headless boots.
  */
 export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    readonly viewRenderer?: ViewRenderer | undefined;
 };
 
 /**
@@ -95,7 +99,10 @@ export class Context
         const abortBroker = options.abortBroker ?? RequestAbortBroker.standalone();
 
         const request = HttpRequest.fromBunRequest(bunRequest, { ...options, abortBroker: abortBroker });
-        const response = new HttpResponse(abortBroker, options.streamingConfig);
+        const viewRendering = options.viewRenderer === undefined
+            ? undefined
+            : new RequestViewRendering(options.viewRenderer);
+        const response = new HttpResponse(abortBroker, options.streamingConfig, viewRendering);
 
         return new Context(request, response, options.urlGenerator, options.sessionBinding);
     }

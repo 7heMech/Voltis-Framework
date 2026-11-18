@@ -23,6 +23,10 @@ import type { JsonCycle } from "@voltis/modules/Http/Json/Types/JsonCycle";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
 import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
+import { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
+import type { RequestViewRendering } from "@voltis/modules/Http/View/RequestViewRendering";
+import type { ViewClassWithProps, ViewClassWithoutProps } from "@voltis/modules/View/Types/ViewClass";
+import type { View } from "@voltis/modules/View/View";
 
 /**
  * Options for {@link HttpResponse.stream}.
@@ -86,16 +90,25 @@ export class HttpResponse
     // for a request that read per-visitor data is no more shareable than
     // the response it replaced.
     private sharedCachingForbidden: boolean = false;
+    // What view() renders through. Kept by reset(): an error page is
+    // rendered for the same request as the response it replaces.
+    private readonly viewRendering: RequestViewRendering | null;
 
     /**
-     * Both parameters are framework wiring, threaded by `Context.create` on
+     * Every parameter is framework wiring, threaded by `Context.create` on
      * real traffic: the per-request abort broker (shared with the request's
-     * `signal`) and the resolved streaming settings. A bare
-     * `new HttpResponse()` — tests, hand-built responses — stays fully
-     * functional: the streaming helpers lazily fall back to a standalone
-     * broker and the framework heartbeat default.
+     * `signal`), the resolved streaming settings, and what `view()` renders
+     * through. A bare `new HttpResponse()` — tests, hand-built responses —
+     * works for everything but `view()`: the streaming helpers lazily fall
+     * back to a standalone broker and the framework heartbeat default, and
+     * `view()` throws `ViewRenderingUnavailableError`, since a view cannot
+     * be rendered with nothing to render it.
      */
-    public constructor(abortBroker?: RequestAbortBroker, streamingConfig?: ResolvedStreamingConfig)
+    public constructor(
+        abortBroker?: RequestAbortBroker,
+        streamingConfig?: ResolvedStreamingConfig,
+        viewRendering?: RequestViewRendering
+    )
     {
         this.responseStatus = HttpStatus.OK;
         this.responseHeaders = new Headers();
@@ -104,6 +117,7 @@ export class HttpResponse
         this.abortBroker = abortBroker ?? null;
         this.streamingConfig = streamingConfig ?? null;
         this.streamEngine = null;
+        this.viewRendering = viewRendering ?? null;
     }
 
     /**
@@ -343,6 +357,47 @@ export class HttpResponse
         this.replaceBody(content);
         this.responseHeaders.set("Content-Type", MediaType.Html + HttpResponse.CHARSET);
         return this;
+    }
+
+    /**
+     * Send a server-rendered view as an HTML response. The view class
+     * and its props are given together, so a missing or misspelt prop is
+     * a compile error here:
+     *
+     *     return context.response.view(CartView, { cart });
+     *
+     * A view that takes no props is given alone, and either form takes a
+     * status last:
+     *
+     *     return context.response.view(NotFoundView, HttpStatus.NOT_FOUND);
+     *
+     * The view is rendered at this call, not when the response is sent,
+     * so an error in a template is thrown here, inside the handler.
+     */
+    public view<PropsType extends object>(
+        viewClass: ViewClassWithProps<PropsType>,
+        props: PropsType,
+        status?: HttpStatus
+    ): this;
+    public view(viewClass: ViewClassWithoutProps, status?: HttpStatus): this;
+    public view(
+        viewClass: new (...propsArgument: never[]) => View<object>,
+        propsOrStatus?: object | HttpStatus,
+        status?: HttpStatus
+    ): this
+    {
+        if (this.viewRendering === null)
+        {
+            throw new ViewRenderingUnavailableError();
+        }
+
+        // The overloads above hold the class and its props to each other;
+        // this signature only has to accept both of them.
+        const construct = viewClass as new (props?: object) => View<object>;
+        const renderedView = typeof propsOrStatus === "object" ? new construct(propsOrStatus) : new construct();
+        const resolvedStatus = typeof propsOrStatus === "number" ? propsOrStatus : status ?? HttpStatus.OK;
+
+        return this.html(this.viewRendering.render(renderedView), resolvedStatus);
     }
 
     /**

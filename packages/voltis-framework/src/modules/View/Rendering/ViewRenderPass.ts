@@ -1,0 +1,388 @@
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
+import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
+import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
+import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
+import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
+import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { Template } from "@voltis/modules/View/Template";
+import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import type { TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
+import { View } from "@voltis/modules/View/View";
+
+/**
+ * One render of a view or a template to a string.
+ *
+ * It walks what it is given: a view is asked for its template, a
+ * template's compiled steps are followed in order, and each value is
+ * written by the position the compiler found it in. It holds the state of
+ * that one walk, the HTML written so far and the views it is inside, so a
+ * renderer starts a new pass for every render.
+ *
+ * Values are written by these rules, and nothing else is written at all:
+ *
+ * - **Between tags:** text is escaped; a number is written as it is; a
+ *   template or a view is rendered in place; trusted HTML is written
+ *   unescaped; an array has each item written in turn; `null`,
+ *   `undefined` and `false` write nothing.
+ * - **In a `<title>`, a `<textarea>` or a quoted attribute:** text and
+ *   numbers only, escaped.
+ * - **In a quoted URL attribute:** the whole value is put together first
+ *   and checked as one URL; a URL whose scheme is not allowed is replaced
+ *   and logged.
+ */
+export class ViewRenderPass
+{
+    // Far deeper than a page's layouts and components go, and far short
+    // of the call stack's limit, so a view that returns itself is reported
+    // by name and not as a stack overflow.
+    private static readonly MAXIMUM_NESTING_DEPTH: number = 200;
+
+    // What a blocked URL is written as: a URL every browser treats as an
+    // error page, so the link or form goes nowhere.
+    private static readonly BLOCKED_URL_REPLACEMENT: string = "about:invalid";
+
+    private static readonly TEMPLATE_ORIGIN: string = "a template";
+
+    private static readonly ATTRIBUTE_EXPECTATION: string = "An attribute's value takes text, a number or null.";
+
+    private static readonly PLAIN_TEXT_EXPECTATION: string =
+        "A <title> and a <textarea> hold text, so a value in one takes text, a number or null.";
+
+    private readonly renderer: ViewRenderer;
+    private readonly renderContext: ViewRenderContext;
+    private readonly writtenParts: string[] = [];
+    private readonly viewNames: string[] = [];
+    private nestingDepth: number = 0;
+
+    public constructor(renderer: ViewRenderer, renderContext: ViewRenderContext)
+    {
+        this.renderer = renderer;
+        this.renderContext = renderContext;
+    }
+
+    public render(renderable: View<object> | Template): string
+    {
+        this.renderNested(renderable);
+
+        return this.writtenParts.join("");
+    }
+
+    private renderNested(renderable: View<object> | Template): void
+    {
+        this.nestingDepth += 1;
+
+        if (this.nestingDepth > ViewRenderPass.MAXIMUM_NESTING_DEPTH)
+        {
+            throw new ViewNestingError(this.describeOrigin(), ViewRenderPass.MAXIMUM_NESTING_DEPTH);
+        }
+
+        if (View.isView(renderable))
+        {
+            this.renderView(renderable);
+        }
+        else
+        {
+            this.renderTemplate(renderable);
+        }
+
+        this.nestingDepth -= 1;
+    }
+
+    private renderView(view: View<object>): void
+    {
+        this.viewNames.push(readConstructorName(view.constructor));
+
+        try
+        {
+            this.renderNested(View.renderWithContext(view, this.renderContext));
+        }
+        finally
+        {
+            this.viewNames.pop();
+        }
+    }
+
+    private renderTemplate(template: Template): void
+    {
+        const compiledTemplate = this.renderer.compiledTemplateOf(template, this.describeOrigin());
+
+        for (const operation of compiledTemplate.operations)
+        {
+            this.runOperation(operation, template);
+        }
+    }
+
+    private runOperation(operation: TemplateOperation, template: Template): void
+    {
+        if (operation.kind === "static")
+        {
+            this.writtenParts.push(operation.text);
+        }
+        else if (operation.kind === "nonce")
+        {
+            this.writeNonceAttribute();
+        }
+        else if (operation.kind === "url-value")
+        {
+            this.writeUrlValue(operation.attributeName, operation.parts, operation.nearbyText, template);
+        }
+        else if (operation.position === SlotPosition.Text)
+        {
+            this.writeTextValue(template.values[operation.slotIndex], operation.nearbyText);
+        }
+        else if (operation.position === SlotPosition.PlainText)
+        {
+            this.writtenParts.push(HtmlEscaper.escape(this.textOf(
+                template.values[operation.slotIndex],
+                operation.nearbyText,
+                ViewRenderPass.PLAIN_TEXT_EXPECTATION
+            )));
+        }
+        else if (operation.position === SlotPosition.AttributeValue)
+        {
+            this.writtenParts.push(HtmlEscaper.escape(this.textOf(
+                template.values[operation.slotIndex],
+                operation.nearbyText,
+                ViewRenderPass.ATTRIBUTE_EXPECTATION
+            )));
+        }
+        else
+        {
+            this.writeTagAttributes(template.values[operation.slotIndex], operation.nearbyText);
+        }
+    }
+
+    private writeNonceAttribute(): void
+    {
+        if (this.renderContext.nonce !== null)
+        {
+            this.writtenParts.push(` nonce="${HtmlEscaper.escape(this.renderContext.nonce)}"`);
+        }
+    }
+
+    private writeTextValue(value: unknown, nearbyText: string, arrayDepth: number = 0): void
+    {
+        if (value === null || value === undefined || value === false)
+        {
+            return;
+        }
+
+        if (typeof value === "string")
+        {
+            this.writtenParts.push(HtmlEscaper.escape(value));
+        }
+        else if (typeof value === "number" || typeof value === "bigint")
+        {
+            this.writtenParts.push(String(value));
+        }
+        else if (Array.isArray(value))
+        {
+            // An array that holds itself would otherwise be followed
+            // until the call stack ran out.
+            if (arrayDepth >= ViewRenderPass.MAXIMUM_NESTING_DEPTH)
+            {
+                throw new ViewNestingError(this.describeOrigin(), ViewRenderPass.MAXIMUM_NESTING_DEPTH);
+            }
+
+            for (const item of value)
+            {
+                this.writeTextValue(item, nearbyText, arrayDepth + 1);
+            }
+        }
+        else if (TrustedHtml.isTrustedHtml(value))
+        {
+            this.writtenParts.push(value.html);
+        }
+        else if (Template.isTemplate(value) || View.isView(value))
+        {
+            this.renderNested(value);
+        }
+        else
+        {
+            throw this.unrenderable(
+                value,
+                nearbyText,
+                "Expected text, a number, an html template, a View, an array of these, raw() or null."
+            );
+        }
+    }
+
+    /**
+     * The text of one value written where the browser reads text and no
+     * tags: a quoted attribute, a `<title>`, a `<textarea>`. Not yet
+     * escaped. A template, a view and trusted HTML are refused here, since
+     * their markup would be written into that text. `expectation` says
+     * what the place takes, for the refusal.
+     */
+    private textOf(value: unknown, nearbyText: string, expectation: string): string
+    {
+        if (value === null || value === undefined || value === false)
+        {
+            return "";
+        }
+
+        if (typeof value === "string")
+        {
+            return value;
+        }
+
+        if (typeof value === "number" || typeof value === "bigint")
+        {
+            return String(value);
+        }
+
+        throw this.unrenderable(value, nearbyText, expectation);
+    }
+
+    /**
+     * Write the whole value of a quoted URL attribute. The URL the browser
+     * will read is the template's own text and the values together, so it
+     * is put together first and its scheme judged once: two values side by
+     * side cannot spell a scheme between them.
+     */
+    private writeUrlValue(
+        attributeName: string,
+        parts: readonly UrlValuePart[],
+        nearbyText: string,
+        template: Template
+    ): void
+    {
+        let composedUrl = "";
+        let escapedUrl = "";
+
+        for (const part of parts)
+        {
+            if (part.kind === "static")
+            {
+                composedUrl += part.text;
+                escapedUrl += part.text;
+            }
+            else
+            {
+                const valueText = this.textOf(
+                    template.values[part.slotIndex],
+                    nearbyText,
+                    ViewRenderPass.ATTRIBUTE_EXPECTATION
+                );
+
+                composedUrl += valueText;
+                escapedUrl += HtmlEscaper.escape(valueText);
+            }
+        }
+
+        const verdict = UrlSchemeGuard.judge(composedUrl);
+
+        if (verdict.outcome === "allowed")
+        {
+            this.writtenParts.push(escapedUrl);
+            return;
+        }
+
+        this.writtenParts.push(ViewRenderPass.BLOCKED_URL_REPLACEMENT);
+
+        // The URL itself is left out of the record: it is whatever a
+        // visitor supplied. The scheme is safe to record, since only
+        // letters, digits, "+", "." and "-" can be read as one.
+        log().channel("View").warn(
+            `A URL written by a view was blocked and replaced with '${ViewRenderPass.BLOCKED_URL_REPLACEMENT}': ` +
+            "its scheme is not one a page may link to (http, https, mailto, tel, or a relative URL).",
+            {
+                view: this.describeOrigin(),
+                attribute: attributeName,
+                scheme: verdict.scheme.slice(0, 32),
+            }
+        );
+    }
+
+    private writeTagAttributes(value: unknown, nearbyText: string): void
+    {
+        if (value === null || value === undefined || value === false)
+        {
+            return;
+        }
+
+        throw this.unrenderable(
+            value,
+            nearbyText,
+            "A ${…} between a tag's attributes takes a set of attributes or null, and nothing else."
+        );
+    }
+
+    /**
+     * The error for a value that cannot be written where it sits.
+     * `expectation` says what that place takes; a function and a Promise
+     * get advice of their own, since each is one particular mistake.
+     */
+    private unrenderable(value: unknown, nearbyText: string, expectation: string): UnrenderableValueError
+    {
+        const origin = this.describeOrigin();
+
+        if (typeof value === "function")
+        {
+            return new UnrenderableValueError("Got a function", "Did you forget to call it?", origin, nearbyText);
+        }
+
+        if (typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function")
+        {
+            return new UnrenderableValueError(
+                "Got a Promise",
+                "Load the data before rendering, and pass it to the view as a prop.",
+                origin,
+                nearbyText
+            );
+        }
+
+        if (value === true)
+        {
+            return new UnrenderableValueError(
+                "Got true",
+                `${expectation} A condition must choose between its content and null, as in \`condition ? content : null\`.`,
+                origin,
+                nearbyText
+            );
+        }
+
+        return new UnrenderableValueError(this.describeRefusedValue(value), expectation, origin, nearbyText);
+    }
+
+    /**
+     * What a refused value was, for the start of its message. Something
+     * the renderer writes between tags is named, since there it was
+     * refused for where it sits, not for what it is.
+     */
+    private describeRefusedValue(value: unknown): string
+    {
+        if (Template.isTemplate(value))
+        {
+            return "Can't write an html template";
+        }
+        else if (View.isView(value))
+        {
+            return "Can't write a view";
+        }
+        else if (TrustedHtml.isTrustedHtml(value))
+        {
+            return "Can't write raw() HTML";
+        }
+        else if (Array.isArray(value))
+        {
+            return "Can't write an array";
+        }
+        else if (typeof value === "object")
+        {
+            return "Can't render an object";
+        }
+
+        return `Can't render a ${typeof value}`;
+    }
+
+    private describeOrigin(): string
+    {
+        const viewName = this.viewNames.at(-1);
+
+        return viewName === undefined ? ViewRenderPass.TEMPLATE_ORIGIN : `${viewName}.render`;
+    }
+}

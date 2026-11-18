@@ -22,6 +22,7 @@ import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transf
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 
 export type HttpServerOptions = {
     readonly router: Router;
@@ -59,6 +60,10 @@ export type HttpServerOptions = {
     // session, and to each request's Context, which reads `context.session`
     // through it. Optional — a boot without the Session module has none.
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    // The view renderer, handed to each request's Context so its response
+    // can render a view. Optional — a boot without the View module has
+    // none, and `response.view()` then throws if used.
+    readonly viewRenderer?: ViewRenderer | undefined;
 };
 
 export type HttpServerStopOptions = {
@@ -112,6 +117,7 @@ export class HttpServer
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly viewRenderer: ViewRenderer | undefined;
     private readonly activeRequestRegistry: ActiveRequestRegistry = new ActiveRequestRegistry();
     private server: ReturnType<typeof Bun.serve> | null = null;
     private draining: boolean = false;
@@ -144,6 +150,7 @@ export class HttpServer
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
+        this.viewRenderer = options.viewRenderer;
 
         this.httpKernel = new HttpKernel({
             router: options.router,
@@ -270,6 +277,7 @@ export class HttpServer
                         abortBroker: abortBroker,
                         streamingConfig: this.streamingConfig,
                         sessionBinding: this.sessionBinding,
+                        viewRenderer: this.viewRenderer,
                     });
 
                     const bunResponse = await this.httpKernel.handle(context);
