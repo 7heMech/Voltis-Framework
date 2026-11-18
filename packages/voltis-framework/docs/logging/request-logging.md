@@ -88,18 +88,22 @@ If you want to receive an inbound `X-Request-Id` header from a trusted upstream 
 
 ## Path exclusions
 
-Some paths produce far more noise than signal — health checks, metrics endpoints, ping probes. Exclude them via `config/logging.ts:requests.exclude`:
+Some paths produce far more noise than signal: health checks, metrics endpoints, ping probes, and the files of `public/`. Leave them out with `requests.exclude` in `config/logging.ts`:
 
 ```typescript
-requests: { enabled: true, exclude: ['/health', '/ping', '/metrics'] }
+requests: { enabled: true, exclude: ['/health', '/ping', '/build/*', '/img/*'] }
 ```
 
-**MVP matching rules:** each entry in `exclude` is compared to `request.path` with **strict string equality** (`===`) only.
+An entry takes one of two forms:
 
-- **Supported:** an excluded path must be the full path string Voltis uses for the request, e.g. `'/health'` matches only requests whose path is exactly `'/health'`.
-- **Not supported in v1:** wildcards (`*`, `**`), prefixes, suffixes, substrings, regular expressions, or any other pattern language. For example, listing `'/health'` does **not** suppress logging for `'/health/42'` or `'/health/live'` — you would need a separate exact entry for each path you want to skip (or replace the middleware in your app when you need richer rules).
+- **A whole path**, such as `'/health'`. It leaves out a request whose path is exactly `/health`, and not `/health/live` or `/health/42`.
+- **A folder followed by `/*`**, such as `'/build/*'`. It leaves out every request whose path starts with `/build/`, however deep: `/build/app-4f2a.js` and `/build/fonts/inter.woff2`. It does not match `/build` itself, or `/builder`. This is the form for files whose names change, such as a front-end build's hashed files.
 
-This is intentional for a small, predictable first version; glob or prefix rules may arrive later without breaking exact-match entries.
+The entry is compared with `request.path`, which has no query string.
+
+Nothing else is a pattern. An entry that does not start with `/`, or that holds a `*` anywhere but as that final `/*` (`'*.css'`, `'/build*'`, `'/a/*/b'`), fails the boot with a `LoggerError` naming the entry, so a pattern the list cannot express is never an entry that quietly matches nothing. For a rule the list cannot express, [override `shouldSkipPath()`](#removing-or-replacing-the-middleware).
+
+A request that is left out gets no log record at all, whatever its status: a `404` or a `500` under an excluded folder is not in the request log. It also gets no request id, so its response has no `X-Request-Id` header and the records logged while it runs carry no `requestId`. An exception it throws is still logged by the exception handler.
 
 ---
 
@@ -186,7 +190,7 @@ export class CustomRequestLoggingMiddleware extends RequestLoggingMiddleware
     protected override shouldSkipPath(requestPath: string): boolean
     {
         // Add your own skip logic on top of the configured exclude list.
-        return super.shouldSkipPath(requestPath) || requestPath.startsWith('/internal/');
+        return super.shouldSkipPath(requestPath) || requestPath.endsWith('.map');
     }
 }
 ```

@@ -181,7 +181,7 @@ describe("RequestLoggingMiddleware (integration)", () => {
             expect(response.status).toBe(HttpStatus.OK);
         });
 
-        test("uses strict equality — '/health' does not match '/health/42' (no prefix matching in v1)", async () => {
+        test("matches a whole-path entry exactly — '/health' does not match '/health/42'", async () => {
             installLogger();
             const repository = new ConfigRepository();
             repository.set("logging.requests.exclude", ["/health"]);

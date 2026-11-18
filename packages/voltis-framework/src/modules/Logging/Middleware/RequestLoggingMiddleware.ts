@@ -4,6 +4,7 @@ import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
 
 const REQUEST_ID_HEADER = "X-Request-Id";
 
@@ -22,8 +23,11 @@ const REQUEST_ID_HEADER = "X-Request-Id";
  *   method that was sent, because a form's `POST` named another, the
  *   record carries the sent one too, as `sentMethod`, so it can be matched
  *   to a proxy's own log of the request.
- * - Skips paths listed in `config('logging.requests.exclude')` when
-     *   `request.path` equals an entry exactly (no wildcards or patterns in v1).
+ * - Skips the paths `config('logging.requests.exclude')` lists: an entry
+ *   is a whole path, matched exactly, or a folder followed by `/*`, which
+ *   matches every path under that folder ({@link RequestLogExclusions}).
+ *   A skipped request gets no log record, no request id and no
+ *   `X-Request-Id` header.
  *
  * Userland opts in by listing this class on the `globalBeforeMiddleware`
  * field of the `HttpKernel` class in `bootstrap/HttpKernel.ts` (which extends
@@ -34,6 +38,15 @@ const REQUEST_ID_HEADER = "X-Request-Id";
  */
 export class RequestLoggingMiddleware extends Middleware
 {
+    private static readonly NO_EXCLUDED_PATHS: readonly string[] = [];
+
+    /**
+     * The exclusions parsed from the list config last handed back, kept
+     * with that list so a request parses nothing while the list is the
+     * same one. Null until the first request reads it.
+     */
+    private parsedExclusions: { readonly entries: readonly string[]; readonly exclusions: RequestLogExclusions } | null = null;
+
     public override async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         if (!config<boolean>("logging.requests.enabled", true))
@@ -147,17 +160,27 @@ export class RequestLoggingMiddleware extends Middleware
 
     protected shouldSkipPath(requestPath: string): boolean
     {
-        const excludedPaths = config<readonly string[]>("logging.requests.exclude", []);
+        return this.readExclusions().excludes(requestPath);
+    }
 
-        for (const excludedPath of excludedPaths)
+    /**
+     * The exclusions `logging.requests.exclude` holds now. The setting is
+     * read on every request, and its list is parsed again only when
+     * config hands back another list than the one parsed last.
+     */
+    private readExclusions(): RequestLogExclusions
+    {
+        const entries = config<readonly string[]>(
+            "logging.requests.exclude",
+            RequestLoggingMiddleware.NO_EXCLUDED_PATHS
+        );
+
+        if (this.parsedExclusions === null || this.parsedExclusions.entries !== entries)
         {
-            if (requestPath === excludedPath)
-            {
-                return true;
-            }
+            this.parsedExclusions = { entries: entries, exclusions: new RequestLogExclusions(entries) };
         }
 
-        return false;
+        return this.parsedExclusions.exclusions;
     }
 
     /**

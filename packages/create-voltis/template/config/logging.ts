@@ -119,5 +119,8 @@ export const loggingConfig: LoggingConfigShape = {
     //   4xx    → WARN
     //   5xx    → ERROR
     // Paths listed in exclude are skipped entirely (no log record produced).
+    // An entry is a whole path, matched exactly, or a folder followed by /*,
+    // which skips every path under that folder: '/build/*' skips the files
+    // of public/build/. No other pattern is read.
     requests: { enabled: true, exclude: ['/health', '/ping'], includeIp: false },
 };

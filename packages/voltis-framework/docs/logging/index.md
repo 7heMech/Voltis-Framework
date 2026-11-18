@@ -285,7 +285,7 @@ Staging then gets the same 'verbose console / longer retention' shape as develop
 
 Because `config/logging.ts` is plain TypeScript evaluated at boot, you can use any conditional logic to compute the shape — environment-conditional transports, runtime feature flags, and so on. There is no DSL, no schema-only declaration; the file _is_ the configuration.
 
-See [transports.md](./transports.md), [formatters.md](./formatters.md), [processors.md](./processors.md), and [request-logging.md](./request-logging.md) for the deep dives. Request `exclude` paths are **exact `request.path` matches only** (no wildcards or patterns in v1); see [Path exclusions](./request-logging.md#path-exclusions) in the request-logging guide.
+See [transports.md](./transports.md), [formatters.md](./formatters.md), [processors.md](./processors.md), and [request-logging.md](./request-logging.md) for the deep dives. A request `exclude` entry is a whole path, matched exactly, or a folder followed by `/*`, which matches every path under it; see [Path exclusions](./request-logging.md#path-exclusions) in the request-logging guide.
 
 ---
 
