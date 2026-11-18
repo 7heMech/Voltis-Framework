@@ -12,6 +12,7 @@ import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/Resol
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
 import type { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
@@ -61,6 +62,7 @@ type MatchedRoute<RouteParams extends object> = {
  *  - `scheme`   → derived from the request URL's protocol
  *  - `trustedProxyResolver` → a disabled resolver (direct-connection
  *    mode: no proxies trusted)
+ *  - `allowMethodSpoofing` → off (the method is always the one sent)
  */
 export type RequestConnectionOptions = {
     readonly remoteIp?: string | null;
@@ -87,11 +89,23 @@ export type RequestConnectionOptions = {
      * just with no native disconnect source.
      */
     readonly abortBroker?: RequestAbortBroker;
+    /**
+     * Whether a `POST` may name another method in its `_method` query
+     * parameter, as an HTML form does to reach a `PUT`, `PATCH` or `DELETE`
+     * route: the `http.allowMethodSpoofing` setting, threaded by the
+     * server. Off when omitted.
+     */
+    readonly allowMethodSpoofing?: boolean;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
 {
-    private readonly requestMethod: HttpMethod;
+    // The method the client sent. Everything reads `method` instead,
+    // which is this one unless a form named another.
+    private readonly wireMethod: HttpMethod;
+    private readonly allowsMethodOverride: boolean;
+    // Null until `method` is first read, which works it out once.
+    private resolvedMethod: HttpMethod | null;
     private readonly requestUrlString: string;
     private readonly requestPath: string;
     private readonly requestQueryString: string;
@@ -127,10 +141,13 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         trustedProxyResolver: ForwardedHeaderResolver,
         cookieResolver: CookieResolver,
         inputExpander: BracketKeyExpander,
-        abortBroker: RequestAbortBroker
+        abortBroker: RequestAbortBroker,
+        allowsMethodOverride: boolean
     )
     {
-        this.requestMethod = method;
+        this.wireMethod = method;
+        this.allowsMethodOverride = allowsMethodOverride;
+        this.resolvedMethod = null;
         this.requestUrlString = requestUrlString;
         this.requestPath = path;
         this.requestQueryString = queryString;
@@ -200,7 +217,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             trustedProxyResolver,
             cookieResolver,
             inputExpander,
-            abortBroker
+            abortBroker,
+            options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT
         );
     }
 
@@ -210,11 +228,22 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Get the HTTP method
+     * The request's method: the one the client sent, with one exception.
+     * When `http.allowMethodSpoofing` is on, a `POST` whose query string
+     * names `PUT`, `PATCH` or `DELETE` in `_method`, as an HTML form does
+     * to reach a route a form cannot send, reads as that method here, in
+     * every `is…()` check below and in routing.
      */
     public get method(): HttpMethod
     {
-        return this.requestMethod;
+        if (this.resolvedMethod === null)
+        {
+            this.resolvedMethod = this.allowsMethodOverride
+                ? FormMethodOverride.resolve(this.wireMethod, this.requestQueryString)
+                : this.wireMethod;
+        }
+
+        return this.resolvedMethod;
     }
 
     /**
@@ -885,6 +914,23 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Whether this request should be answered with an HTML page: its
+     * `Accept` header names `text/html` itself, and {@link wantsJson} is
+     * false. A browser loading a page or submitting a form sends such a
+     * header.
+     *
+     * It is not the opposite of {@link wantsJson}. A client that states no
+     * preference, with no `Accept` header or with only a wildcard, as a
+     * bare `fetch()` and `curl` send, wants neither, so both read false
+     * for it. {@link acceptsHtml} is true for that client, since a
+     * wildcard covers HTML; this asks whether the client asked for HTML.
+     */
+    public wantsHtml(): boolean
+    {
+        return this.acceptHeader().explicitlyAccepts(MediaType.Html) && this.wantsJson() === false;
+    }
+
+    /**
      * Whether the request *body* is declared as a JSON-family `Content-Type`
      * — `application/json` or any RFC 6839 `+json` structured suffix
      * (`application/ld+json`, `application/vnd.api+json`). An absent or empty
@@ -1101,7 +1147,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isMethod(method: HttpMethod): boolean
     {
-        return this.requestMethod === method;
+        return this.method === method;
     }
 
     /**
@@ -1109,7 +1155,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isGet(): boolean
     {
-        return this.requestMethod === HttpMethod.GET;
+        return this.method === HttpMethod.GET;
     }
 
     /**
@@ -1117,7 +1163,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isHead(): boolean
     {
-        return this.requestMethod === HttpMethod.HEAD;
+        return this.method === HttpMethod.HEAD;
     }
 
     /**
@@ -1125,7 +1171,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isPost(): boolean
     {
-        return this.requestMethod === HttpMethod.POST;
+        return this.method === HttpMethod.POST;
     }
 
     /**
@@ -1133,7 +1179,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isOptions(): boolean
     {
-        return this.requestMethod === HttpMethod.OPTIONS;
+        return this.method === HttpMethod.OPTIONS;
     }
 
     /**
@@ -1141,7 +1187,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isPut(): boolean
     {
-        return this.requestMethod === HttpMethod.PUT;
+        return this.method === HttpMethod.PUT;
     }
 
     /**
@@ -1149,7 +1195,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isPatch(): boolean
     {
-        return this.requestMethod === HttpMethod.PATCH;
+        return this.method === HttpMethod.PATCH;
     }
 
     /**
@@ -1157,7 +1203,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public isDelete(): boolean
     {
-        return this.requestMethod === HttpMethod.DELETE;
+        return this.method === HttpMethod.DELETE;
     }
 
     /**

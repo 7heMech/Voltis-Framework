@@ -91,10 +91,11 @@ function buildRedirector(response: HttpResponse): Redirector
 function buildRedirectorFrom(
     response: HttpResponse,
     referer: string | null,
-    options: { readonly requestUrl?: string; readonly trustedHosts?: readonly string[] } = {}
+    options: { readonly requestUrl?: string; readonly trustedHosts?: readonly string[]; readonly method?: string } = {}
 ): Redirector
 {
     const bunRequest = new Request(options.requestUrl ?? `${APPLICATION_BASE_URL}/current?step=2`, {
+        method: options.method ?? "GET",
         headers: referer === null ? {} : { Referer: referer },
     });
     const request = options.trustedHosts === undefined
@@ -562,9 +563,25 @@ describe("Redirector", () => {
             expect(buildRedirectorFrom(new HttpResponse(), null).back().headers.get("Location")).toBe("http://app.test/");
         });
 
-        test("a Referer naming the request's own path and query string is refused, so back() never redirects in a loop", () => {
-            expect(backFrom("http://app.test/current?step=2")).toBe("http://app.test/cart");
-        });
+        // A GET or HEAD sent back to its own URL is the same request
+        // again, so following the Referer would redirect in a loop.
+        for (const method of ["GET", "HEAD"])
+        {
+            test(`on a ${method}, a Referer naming the request's own path and query string is refused, so back() never redirects in a loop`, () => {
+                expect(backFrom("http://app.test/current?step=2", { method: method })).toBe("http://app.test/cart");
+            });
+        }
+
+        // A form served at a URL and posted to the same URL names that URL
+        // as its Referer. Sending it back there is how the form is shown
+        // again: the browser fetches the page with a GET, which is another
+        // request, so nothing loops.
+        for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+        {
+            test(`on a ${method}, a Referer naming the request's own path and query string is followed, back to the form that was submitted`, () => {
+                expect(backFrom("http://app.test/current?step=2", { method: method })).toBe("http://app.test/current?step=2");
+            });
+        }
 
         test("the same path with another query string is a different page, and is followed", () => {
             expect(backFrom("http://app.test/current?step=1")).toBe("http://app.test/current?step=1");

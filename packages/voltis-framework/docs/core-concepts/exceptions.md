@@ -184,7 +184,7 @@ this.abort(HttpStatus.NOT_ACCEPTABLE, "Only JSON responses are available.");
 
 ### ValidationException
 
-`ValidationException` lives in `voltis/validation` (NOT `voltis/http`) and is channel-agnostic — it carries no `statusCode` of its own. It exists outside the HTTP exception hierarchy so non-HTTP code (CLI commands, internal services) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to the 422 response shape shown below at the boundary; other channels translate it however their transport requires.
+`ValidationException` lives in `voltis/validation` (NOT `voltis/http`) and is channel-agnostic — it carries no `statusCode` of its own. It exists outside the HTTP exception hierarchy so non-HTTP code (CLI commands, internal services) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to the 422 response shape shown below at the boundary, or, for a form a browser submitted on a route with a session, to [a redirect back to the form](./exception-handling.md#a-failed-form-validation-is-redirected-back); other channels translate it however their transport requires.
 
 `ValidationException` carries an `errors` payload — a map of field names to arrays of validation messages. The framework's HTTP handler includes this payload in the JSON response body under the `errors` key:
 

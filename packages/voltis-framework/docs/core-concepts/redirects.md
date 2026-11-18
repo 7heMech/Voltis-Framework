@@ -63,7 +63,11 @@ The split is also a security boundary. `to` and `route` are **guaranteed same-or
 return context.redirect.back({ fallback: "/cart" });
 ```
 
-The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin `to()` and `route()` build against or, where a [trusted-hosts](./http/trusted-hosts.md) allowlist is configured, on the request's own allowlisted host. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL, which would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin `to()` and `route()` build against or, where a [trusted-hosts](./http/trusted-hosts.md) allowlist is configured, on the request's own allowlisted host. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and, on a `GET` or `HEAD` request, a `Referer` naming the request's own URL, which would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+
+On any other method a `Referer` naming the request's own URL is followed, because that is a form posting to the URL it was served from: `GET /sign-in` shows the form and `POST /sign-in` handles it. Answer such a request with `back({ status: HttpStatus.SEE_OTHER })`. A `303` has the browser fetch the page with a `GET` whatever the request's method was, where a `307` or `308` would have it send the same request again.
+
+`back()` depends on the browser sending the `Referer` header with its path. Under a [`referrerPolicy`](./http/security-headers.md) of `no-referrer`, `origin` or `strict-origin`, a browser leaves the path out even between the application's own pages, so every `back()` goes to its fallback; the boot logs a warning for those three values.
 
 ---
 
@@ -95,3 +99,4 @@ The next request reads them with `context.session.get(NoticeSession.status)`, `c
 - [Signed URLs](./signed-urls.md) — combine with `context.redirect.away(...)` / `to(...)` to redirect to a tamper-proof link.
 - [Flash data and redirects](../session/flash-data-and-redirects.md) — what `with()`, `withErrors()` and `withInput()` store, and reading it on the next request.
 - [Session schemas](../session/schemas.md) — declaring the typed keys `with()` takes.
+- [Exception handling — A failed form validation is redirected back](./exception-handling.md#a-failed-form-validation-is-redirected-back) — the redirect the framework makes through `back()` when a browser's form fails validation.

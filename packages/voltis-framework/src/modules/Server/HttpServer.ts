@@ -23,6 +23,7 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
 
 export type HttpServerOptions = {
     readonly router: Router;
@@ -64,6 +65,10 @@ export type HttpServerOptions = {
     // can render a view. Optional — a boot without the View module has
     // none, and `response.view()` then throws if used.
     readonly viewRenderer?: ViewRenderer | undefined;
+    // Whether a form may name the method its request is handled as
+    // (`http.allowMethodSpoofing`), handed to each request. Optional —
+    // off when omitted.
+    readonly allowMethodSpoofing?: boolean | undefined;
 };
 
 export type HttpServerStopOptions = {
@@ -118,6 +123,7 @@ export class HttpServer
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
+    private readonly allowMethodSpoofing: boolean;
     private readonly activeRequestRegistry: ActiveRequestRegistry = new ActiveRequestRegistry();
     private server: ReturnType<typeof Bun.serve> | null = null;
     private draining: boolean = false;
@@ -151,6 +157,7 @@ export class HttpServer
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
         this.viewRenderer = options.viewRenderer;
+        this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
 
         this.httpKernel = new HttpKernel({
             router: options.router,
@@ -279,6 +286,7 @@ export class HttpServer
                         sessionBinding: this.sessionBinding,
                         viewRenderer: this.viewRenderer,
                         contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
+                        allowMethodSpoofing: this.allowMethodSpoofing,
                     });
 
                     const bunResponse = await this.httpKernel.handle(context);

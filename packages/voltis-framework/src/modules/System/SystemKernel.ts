@@ -36,6 +36,7 @@ import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDi
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
 
 export type SystemKernelOptions = {
     readonly basePath: string;
@@ -288,6 +289,14 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(ViewRenderer)
             : undefined;
 
+        // Whether a form may name the method its request is handled as
+        // (`http.allowMethodSpoofing`). HttpFrameworkModule already failed
+        // the boot on a value that is not a boolean; a kernel with no
+        // `config/http.ts` leaves it off.
+        const allowMethodSpoofing = this.configRepository.has("http.allowMethodSpoofing")
+            ? this.configRepository.getOrFail<boolean>("http.allowMethodSpoofing") === true
+            : FormMethodOverride.ALLOWED_BY_DEFAULT;
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
@@ -306,6 +315,7 @@ export class SystemKernel
             streamingConfig: streamingConfig,
             sessionBinding: sessionBinding,
             viewRenderer: viewRenderer,
+            allowMethodSpoofing: allowMethodSpoofing,
             ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });
         this.serverManager.boot();

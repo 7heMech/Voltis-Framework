@@ -18,7 +18,12 @@ import type { Context } from "@voltis/modules/Http/Context";
 export abstract class FallbackExceptionHandler
 {
     public abstract report(error: unknown, context: Context): void;
-    public abstract render(error: unknown, context: Context): void;
+    /**
+     * Writes the answer to `error` on the context's response. Asynchronous
+     * because an answer may read the request's body first, as the redirect
+     * back after a failed validation does.
+     */
+    public abstract render(error: unknown, context: Context): Promise<void>;
     public abstract renderNotFound(context: Context): void;
     public abstract renderMethodNotAllowed(context: Context, allowHeader: string): void;
 

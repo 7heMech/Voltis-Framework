@@ -96,7 +96,7 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 4. Runs the schema with the merged `messages()` / `attributes()` overrides.
 5. Returns the typed validated payload, or throws `ValidationException`.
 
-When `ValidationException` is thrown, the framework's `DefaultExceptionHandler` renders a 422 response with the field-keyed errors — no rendering code in the controller.
+When `ValidationException` is thrown, the framework's `DefaultExceptionHandler` answers it with no rendering code in the controller: a 422 response with the field-keyed errors, or, for a form a browser submitted on a route with a session, [a redirect back to the form](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) with the errors and input flashed.
 
 **The payload holds only the fields the schema declares, at every depth.** A key the body carries and the schema does not declare — an `isAdmin` a client added, say, at the top level, in a nested schema or in an array's items — is left out of it, so the payload you pass on carries nothing the schema did not check. That is what keeps a controller clear of mass assignment: pass the payload, or name its fields, never the raw body. A [table repository](../database/orm/table-repositories.md)'s row writes only the columns its table declares, but a row built from unvalidated input sets any writable declared column the input names, so validate before input reaches a row.
 
@@ -471,7 +471,7 @@ export class CreateEventRequest extends RequestValidation
 
 ## The 422 response shape
 
-When `request.validate(...)` throws `ValidationException`, the framework's `DefaultExceptionHandler` renders this JSON shape with status `422 Unprocessable Entity` for a request that wants JSON, and otherwise an HTML error page listing the same fields and messages ([Negotiated rendering](../core-concepts/exception-handling.md#negotiated-rendering-json-vs-html)):
+When `request.validate(...)` throws `ValidationException`, the framework's `DefaultExceptionHandler` renders this JSON shape with status `422 Unprocessable Entity` for a request that wants JSON, and otherwise an HTML error page listing the same fields and messages ([Negotiated rendering](../core-concepts/exception-handling.md#negotiated-rendering-json-vs-html)). The one request that gets neither is a form a browser submitted on a route with a session, which is [redirected back to the form](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back):
 
 ```json
 {

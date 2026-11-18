@@ -401,7 +401,7 @@ export class HttpKernel
                         this.exceptionHandler.report(originalError, context);
                     }
 
-                    this.exceptionHandler.render(originalError, context);
+                    await this.exceptionHandler.render(originalError, context);
                 }
             }
             catch (handlerCrashError)

@@ -5,6 +5,7 @@ import type { Context } from "@voltis/modules/Http/Context";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
+import { ValidationFailureRedirect } from "@voltis/modules/Http/ExceptionHandling/ValidationFailureRedirect";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
@@ -21,12 +22,11 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             return;
         }
 
-        // `ValidationException` is no longer an `HttpException`
-        // (it's channel-agnostic), but it still represents a
-        // 4xx-equivalent client error in HTTP terms — a normal
-        // 422 response. Suppress logging the same way we
-        // suppress every other 4xx so validation failures don't
-        // flood production logs.
+        // `ValidationException` is channel-agnostic, so it is not an
+        // `HttpException`, but in HTTP terms it is a client error: a
+        // 422, or a redirect back to the form that was submitted. Its
+        // logging is suppressed like every other 4xx, so validation
+        // failures do not flood production logs.
         if (error instanceof ValidationException)
         {
             return;
@@ -73,10 +73,20 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         );
     }
 
-    public render(error: unknown, context: Context): void
+    public async render(error: unknown, context: Context): Promise<void>
     {
         if (error instanceof ValidationException)
         {
+            // A form a browser submitted is sent back to the page it came
+            // from, with its errors and input flashed for that page to
+            // show. Every other request gets the 422 below.
+            const redirect = await ValidationFailureRedirect.attempt(error, context);
+
+            if (redirect.outcome === "redirected")
+            {
+                return;
+            }
+
             // `ValidationException` is channel-agnostic — it does
             // not carry a status code. The HTTP boundary is the
             // right place to map it to 422 Unprocessable Entity,

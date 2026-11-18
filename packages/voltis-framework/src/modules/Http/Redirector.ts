@@ -119,8 +119,12 @@ export class Redirector
      * configured, the request's own allowlisted host. Its path is then
      * rebuilt through {@link to}, as the fallback is, so the `Location` is
      * same-origin by construction and this cannot be turned into a
-     * redirect off-site. A `Referer` naming the request's own URL is not
-     * followed either, since following it would redirect in a loop.
+     * redirect off-site. On a `GET` or `HEAD` request, a `Referer` naming
+     * the request's own URL is not followed either, since following it
+     * would redirect in a loop. On any other method it is followed: a
+     * form that posts to the URL it was served from is sent back to that
+     * form. Answer such a request with `status: 303`, which has the
+     * browser fetch the page with a `GET` whatever the request's method.
      */
     public back(options?: { readonly fallback?: string; readonly status?: HttpStatus }): HttpResponse
     {
@@ -194,8 +198,9 @@ export class Redirector
         }
 
         const pathWithQueryString = `${referringUrl.pathname}${referringUrl.search}`;
+        const requestRepeatsItself = this.request.isGet() || this.request.isHead();
 
-        if (pathWithQueryString === this.request.pathWithQueryString)
+        if (requestRepeatsItself && pathWithQueryString === this.request.pathWithQueryString)
         {
             return { outcome: "unusable" };
         }

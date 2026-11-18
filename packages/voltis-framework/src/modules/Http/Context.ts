@@ -110,15 +110,22 @@ export class Context
         // header stamp reads it from, and by the view rendering, which
         // writes it on tags only when the configured policy uses one.
         const contentSecurityPolicyNonce = new ContentSecurityPolicyNonce();
-        const viewRendering = options.viewRenderer === undefined
-            ? undefined
-            : new RequestViewRendering(
-                options.viewRenderer,
-                options.contentSecurityPolicyUsesNonce === true ? contentSecurityPolicyNonce : null
-            );
-        const response = new HttpResponse(abortBroker, options.streamingConfig, viewRendering);
+        const response = new HttpResponse(abortBroker, options.streamingConfig);
+        const context = new Context(request, response, options.urlGenerator, options.sessionBinding, contentSecurityPolicyNonce);
 
-        return new Context(request, response, options.urlGenerator, options.sessionBinding, contentSecurityPolicyNonce);
+        // Attached once the context exists, because a rendered view reads
+        // the request's session through it.
+        if (options.viewRenderer !== undefined)
+        {
+            response.attachViewRendering(new RequestViewRendering(
+                options.viewRenderer,
+                context,
+                options.urlGenerator ?? null,
+                options.contentSecurityPolicyUsesNonce === true ? contentSecurityPolicyNonce : null
+            ));
+        }
+
+        return context;
     }
 
     /**
@@ -181,6 +188,16 @@ export class Context
     }
 
     /**
+     * Whether `redirect` can be used: true on every Context the server
+     * builds for a request, and false on one built with no `UrlGenerator`,
+     * where reading `redirect` throws.
+     */
+    public canRedirect(): boolean
+    {
+        return this.urlGenerator !== undefined;
+    }
+
+    /**
      * This request's session: the values stored for the visitor, read and
      * written with the typed keys a module declares with
      * `SessionSchema.define()`. A request with no stored session reads as
@@ -199,6 +216,17 @@ export class Context
         }
 
         return this.sessionBinding.sessionFor(this);
+    }
+
+    /**
+     * Whether this request has a session, so `session` can be read: true
+     * on a route the session middleware runs on, once it has run. It
+     * reads nothing from the session, so asking leaves the response's
+     * caching as it was.
+     */
+    public hasSession(): boolean
+    {
+        return this.sessionBinding !== undefined && this.sessionBinding.hasSession(this);
     }
 
     /**

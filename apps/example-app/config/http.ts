@@ -48,6 +48,19 @@ export const httpConfig: HttpConfigShape = {
     // hops are considered, ignoring excess client-side padding (DoS guard).
     maxForwardedForHops: env<number>('TRUSTED_PROXY_MAX_HOPS', 0),
 
+    // Off (default) => a request is always handled as the method it was sent
+    // with. true lets an HTML form, which can send only GET and POST, reach a
+    // PUT, PATCH or DELETE route by posting to a URL that names the method:
+    //
+    //     <form method="post" action="/articles/1?_method=PUT">
+    //
+    // Only a real POST is changed, and only to those three methods. Leave it
+    // off until every route that changes something checks a CSRF token: a
+    // form on another site can post here without the browser asking first,
+    // and with this on it reaches those routes too. The same in every
+    // environment, so it has no env var.
+    allowMethodSpoofing: false,
+
     // Cookie subsystem. OPTIONAL — omit this whole block and secure defaults
     // apply (cookies encrypted, HttpOnly, SameSite=Lax, Secure in production).
     // Encrypted cookies are read back with request.cookie(name); signed

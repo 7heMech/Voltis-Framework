@@ -1,13 +1,18 @@
 import { AttributeSet } from "@voltis/modules/View/AttributeSet";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
+import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
+import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
 import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
 import { JsonDataBlockEncoder } from "@voltis/modules/View/Escaping/JsonDataBlockEncoder";
+import { CsrfTokenTags } from "@voltis/modules/View/Forms/CsrfTokenTags";
+import { OldInputReader } from "@voltis/modules/View/Forms/OldInputReader";
 import type { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
 import type { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
+import type { LinkParameters } from "@voltis/modules/View/Types/LinkParameters";
 import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
 import type { ViewConstructorArguments } from "@voltis/modules/View/Types/ViewConstructorArguments";
 import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
@@ -158,6 +163,114 @@ export abstract class View<PropsType extends object = NoViewProps>
     }
 
     /**
+     * What a field held when the form was last submitted, to put back in
+     * the form after a submission that failed validation:
+     *
+     *   ```ts
+     *   html`<input name="email" value="${ this.old("email") }">`
+     *   ```
+     *
+     * `field` is a path of names joined by dots, so a field named
+     * `address[city]` is read as `address.city`, and the first of a list
+     * as `tags.0`. A field that was not submitted, and one that holds a
+     * list or a group of fields, reads as an empty string. Password
+     * fields and uploaded files are never kept, so they read as empty.
+     *
+     * Reads the session of the request being answered, so the response
+     * is no longer one a shared cache may store.
+     */
+    protected old(field: string): string
+    {
+        return OldInputReader.textAt(this.sessionOfRender("old").oldInput(), field);
+    }
+
+    /**
+     * The validation messages for one field of the form that was last
+     * submitted, in the order they were raised, and empty when the field
+     * has none:
+     *
+     *   ```ts
+     *   html`${ this.errors("email").map((message) => html`<p class="error">${ message }</p>`) }`
+     *   ```
+     *
+     * `field` is the name the messages were raised under, which for a
+     * nested field is its path joined by dots.
+     *
+     * Reads the session of the request being answered, so the response
+     * is no longer one a shared cache may store.
+     */
+    protected errors(field: string): readonly string[]
+    {
+        const messagesByField = this.sessionOfRender("errors").errors();
+
+        return Object.hasOwn(messagesByField, field) ? messagesByField[field] ?? [] : [];
+    }
+
+    /**
+     * A hidden field holding the session's CSRF token, to put inside
+     * every form that changes something:
+     *
+     *   ```ts
+     *   html`<form method="post" action="/sign-in">${ this.csrfInputField() }…</form>`
+     *   ```
+     *
+     * The field is named `_token`. Reading the token stores the session
+     * when it had none, and the response is no longer one a shared cache
+     * may store.
+     */
+    protected csrfInputField(): TrustedHtml
+    {
+        return CsrfTokenTags.hiddenInputField(this.sessionOfRender("csrfInputField").csrfToken());
+    }
+
+    /**
+     * A meta tag holding the session's CSRF token, for a page whose
+     * scripts send requests of their own. Put it in the page's `<head>`;
+     * a script reads the `csrf-token` meta tag and sends its content in
+     * the `X-CSRF-Token` header.
+     *
+     * Reading the token stores the session when it had none, and the
+     * response is no longer one a shared cache may store.
+     */
+    protected csrfMetaTag(): TrustedHtml
+    {
+        return CsrfTokenTags.metaTag(this.sessionOfRender("csrfMetaTag").csrfToken());
+    }
+
+    /**
+     * The URL of a named route, so a link follows the route when its
+     * path changes:
+     *
+     *   ```ts
+     *   html`<a href="${ this.route("users.show", { id: user.id }) }">${ user.name }</a>`
+     *   ```
+     *
+     * `parameters` fills the route's path, and any left over are put in
+     * the query string. The URL is built against the application's
+     * configured address, `app.url`.
+     */
+    protected route(name: string, parameters?: LinkParameters): string
+    {
+        return this.urlBuilderOfRender("route").route(name, parameters);
+    }
+
+    /**
+     * The URL of a path within the application, with `query` merged into
+     * its query string:
+     *
+     *   ```ts
+     *   html`<a href="${ this.url("/search", { page: 2 }) }">Next</a>`
+     *   ```
+     *
+     * The path always stays on the application's own address, `app.url`,
+     * whatever it holds.
+     */
+    protected url(path: string, query?: LinkParameters): string
+    {
+        return this.urlBuilderOfRender("url").to(path, query);
+    }
+
+    /**
      * The context of the render in progress, for a helper to read from.
      * A helper is usable only while its view renders: not in the view's
      * constructor, and not after `render()` has returned.
@@ -165,6 +278,43 @@ export abstract class View<PropsType extends object = NoViewProps>
     protected renderContext(helperName: string): ViewRenderContext
     {
         return this.requireActiveRender(helperName).context;
+    }
+
+    /**
+     * The session the form helpers read, taken from the render's context
+     * at this call, so a view that uses none of them never reaches the
+     * session.
+     */
+    private sessionOfRender(helperName: string): ViewSessionReader
+    {
+        const sessionReader = this.renderContext(helperName).sessionReader();
+
+        if (sessionReader === null)
+        {
+            throw new ViewHelperUnavailableError(
+                helperName,
+                "it reads the session of the request a page is rendered for, and this render has no request behind " +
+                "it: the view was rendered with ViewRenderer.render(), not with response.view()."
+            );
+        }
+
+        return sessionReader;
+    }
+
+    private urlBuilderOfRender(helperName: string): ViewUrlBuilder
+    {
+        const urlBuilder = this.renderContext(helperName).urlBuilder();
+
+        if (urlBuilder === null)
+        {
+            throw new ViewHelperUnavailableError(
+                helperName,
+                "this render has nothing to build URLs with: the view was rendered with ViewRenderer.render(), not " +
+                "with response.view(), or the request's Context was built with no UrlGenerator."
+            );
+        }
+
+        return urlBuilder;
     }
 
     private requireActiveRender(helperName: string): ViewRenderBinding

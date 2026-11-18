@@ -125,6 +125,8 @@ export const ContactController = bindController(ContactControllerDefinition);
 
 A page that renders HTML reads the same three values to show the notice, mark each field's errors, and fill each field with `oldInput()`. A route that answers JSON to a script usually has no use for any of this: a failed validation there is a `422` with the errors in its body, which `request.validate(...)` gives you ([Validation](../validation/index.md)).
 
+The redirect in `send()` above is written out to show the pieces. An action that calls `await context.request.validate(...)` and lets the `ValidationException` leave it gets the same redirect from the framework, when the form was submitted by a browser: [the default handler sends the visitor back](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) with the errors and the input flashed, and answers a script with the `422`.
+
 TODO: An example of the form itself — a template that shows the notice, marks each field's errors, fills each field with its old input and carries the CSRF token — is planned for when the view layer and the CSRF middleware land.
 
 ---
@@ -137,3 +139,4 @@ TODO: An example of the form itself — a template that shows the notice, marks 
 - [Messages and errors](../validation/messages-and-errors.md#the-errorbag) — the `ErrorBag` `withErrors()` takes.
 - [Configuration](./configuration.md#flashed-input) — `session.input.neverFlash`.
 - [Security](./security.md#flashed-input) — why flashed input never holds a password or a file.
+- [Exception handling — A failed form validation is redirected back](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) — the redirect, with errors and input flashed, that the framework makes for a browser's form.

@@ -94,7 +94,7 @@ describe("the errors raised while a response is shaped", () => {
         test.each(catalogueRows)("%s is answered by the default handler with the generic 500, carrying none of its detail", async (_, entry) => {
             const context = testContext(new Request("https://voltis.test/posts", { headers: { Accept: "application/json" } }));
 
-            new DefaultExceptionHandler().render(entry.construct(new TypeError("underneath")), context);
+            await new DefaultExceptionHandler().render(entry.construct(new TypeError("underneath")), context);
 
             expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
             expect(JSON.parse(await context.response.toBunResponse().text())).toEqual({

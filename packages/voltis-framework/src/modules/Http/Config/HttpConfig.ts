@@ -162,6 +162,28 @@ export type HttpConfigShape = {
     readonly maxForwardedForHops?: number;
 
     /**
+     * When `true`, an HTML form can reach a `PUT`, `PATCH` or `DELETE`
+     * route, which a form cannot send itself, by posting to a URL that
+     * names the method in its query string:
+     *
+     *     <form method="post" action="/articles/1?_method=PUT">
+     *
+     * The request is then handled as that method everywhere: routing,
+     * `request.method` and the `request.is…()` checks. Only a real `POST`
+     * is ever changed, only to one of those three methods, and only from
+     * the query string, never the body.
+     *
+     * Default `false`, and an app with no server-rendered forms should
+     * leave it off. Turn it on only once every route that changes
+     * something checks a CSRF token: a form on another site can post to
+     * this app without the browser asking first, so with this on such a
+     * form reaches the `PUT`, `PATCH` and `DELETE` routes too. A value
+     * that is not `true` or `false` fails the boot with
+     * `InvalidMethodSpoofingSettingError`.
+     */
+    readonly allowMethodSpoofing?: boolean;
+
+    /**
      * Cookie subsystem settings — the encryption toggle, the plaintext
      * exception list (e.g. `XSRF-TOKEN`), secure-by-default attributes, and
      * the per-cookie size budget. OPTIONAL: when absent, secure defaults apply

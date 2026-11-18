@@ -90,24 +90,24 @@ export class HttpResponse
     // for a request that read per-visitor data is no more shareable than
     // the response it replaced.
     private sharedCachingForbidden: boolean = false;
-    // What view() renders through. Kept by reset(): an error page is
-    // rendered for the same request as the response it replaces.
-    private readonly viewRendering: RequestViewRendering | null;
+    // What view() renders through: null until Context.create attaches it,
+    // and for good on a response built by hand. Kept by reset(): an error
+    // page is rendered for the same request as the response it replaces.
+    private viewRendering: RequestViewRendering | null;
 
     /**
-     * Every parameter is framework wiring, threaded by `Context.create` on
+     * Both parameters are framework wiring, threaded by `Context.create` on
      * real traffic: the per-request abort broker (shared with the request's
-     * `signal`), the resolved streaming settings, and what `view()` renders
-     * through. A bare `new HttpResponse()` — tests, hand-built responses —
-     * works for everything but `view()`: the streaming helpers lazily fall
-     * back to a standalone broker and the framework heartbeat default, and
-     * `view()` throws `ViewRenderingUnavailableError`, since a view cannot
-     * be rendered with nothing to render it.
+     * `signal`) and the resolved streaming settings. A bare
+     * `new HttpResponse()` — tests, hand-built responses — works for
+     * everything but `view()`: the streaming helpers lazily fall back to a
+     * standalone broker and the framework heartbeat default, and `view()`
+     * throws `ViewRenderingUnavailableError`, since a view cannot be
+     * rendered with nothing to render it.
      */
     public constructor(
         abortBroker?: RequestAbortBroker,
-        streamingConfig?: ResolvedStreamingConfig,
-        viewRendering?: RequestViewRendering
+        streamingConfig?: ResolvedStreamingConfig
     )
     {
         this.responseStatus = HttpStatus.OK;
@@ -117,7 +117,18 @@ export class HttpResponse
         this.abortBroker = abortBroker ?? null;
         this.streamingConfig = streamingConfig ?? null;
         this.streamEngine = null;
-        this.viewRendering = viewRendering ?? null;
+        this.viewRendering = null;
+    }
+
+    /**
+     * Give this response what `view()` renders through. Framework wiring:
+     * `Context.create` calls it once, when the request's context exists,
+     * since a rendered view reads the request's session through that
+     * context. Handlers never call it.
+     */
+    public attachViewRendering(viewRendering: RequestViewRendering): void
+    {
+        this.viewRendering = viewRendering;
     }
 
     /**

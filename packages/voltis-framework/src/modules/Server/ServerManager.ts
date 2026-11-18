@@ -16,6 +16,7 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
 
 export type ServerManagerOptions = {
     readonly router: Router;
@@ -51,6 +52,10 @@ export type ServerManagerOptions = {
     // response can render a view. Optional — a boot without the View
     // module has none, and `response.view()` then throws if used.
     readonly viewRenderer?: ViewRenderer | undefined;
+    // Whether a form may name the method its request is handled as
+    // (`http.allowMethodSpoofing`), threaded through to each request.
+    // Optional — off when omitted.
+    readonly allowMethodSpoofing?: boolean | undefined;
     // The single-instance guard + status/heartbeat recorder, built by the
     // Application (it holds the config, logger paths, and shutdown timings
     // the record needs). Optional — direct kernel-less constructions in
@@ -78,6 +83,7 @@ export class ServerManager
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
+    private readonly allowMethodSpoofing: boolean;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
 
     public constructor(options: ServerManagerOptions)
@@ -99,6 +105,7 @@ export class ServerManager
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
         this.viewRenderer = options.viewRenderer;
+        this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
         this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
@@ -121,6 +128,7 @@ export class ServerManager
             streamingConfig: this.streamingConfig,
             sessionBinding: this.sessionBinding,
             viewRenderer: this.viewRenderer,
+            allowMethodSpoofing: this.allowMethodSpoofing,
         });
     }
 
