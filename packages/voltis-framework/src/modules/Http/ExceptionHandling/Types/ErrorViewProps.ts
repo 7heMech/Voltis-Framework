@@ -8,7 +8,11 @@ export type ErrorViewProps = {
     /** The response's status, from 400 to 599. */
     readonly status: number;
 
-    /** The line the built-in page prints under the status, such as `404 Not Found`. */
+    /**
+     * What went wrong, in a few words and without the status: `Not Found`
+     * for a `404`, `Internal Server Error` for a `500`, or the message of
+     * the exception that was thrown when the client may see it.
+     */
     readonly message: string;
 
     /**
@@ -16,4 +20,12 @@ export type ErrorViewProps = {
      * Empty for every other error.
      */
     readonly fieldErrors: Readonly<Record<string, readonly string[]>>;
+
+    /**
+     * The request's id, which the response also carries as its
+     * `X-Request-Id` header and the request's log records carry as
+     * `requestId`: what a visitor can quote so the failure can be found
+     * in the logs. `null` when `http.requestIds` is off.
+     */
+    readonly requestId: string | null;
 };

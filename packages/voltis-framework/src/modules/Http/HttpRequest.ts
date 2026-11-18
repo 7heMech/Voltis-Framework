@@ -96,6 +96,12 @@ export type RequestConnectionOptions = {
      * server. Off when omitted.
      */
     readonly allowMethodSpoofing?: boolean;
+    /**
+     * The id the server gave this request, read as `request.id`: made by
+     * the server for each request it accepts, unless `http.requestIds` is
+     * off. `null` when omitted (direct construction in tests).
+     */
+    readonly requestId?: string | null;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
@@ -128,6 +134,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private readonly resolvedCookies: Map<string, string | undefined>;
     private readonly resolvedSignedCookies: Map<string, string | undefined>;
     private readonly abortBroker: RequestAbortBroker;
+    private readonly requestIdentifier: string | null;
 
     private constructor(
         method: HttpMethod,
@@ -142,7 +149,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         cookieResolver: CookieResolver,
         inputExpander: BracketKeyExpander,
         abortBroker: RequestAbortBroker,
-        allowsMethodOverride: boolean
+        allowsMethodOverride: boolean,
+        requestIdentifier: string | null
     )
     {
         this.requestSentMethod = method;
@@ -170,6 +178,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.resolvedCookies = new Map<string, string | undefined>();
         this.resolvedSignedCookies = new Map<string, string | undefined>();
         this.abortBroker = abortBroker;
+        this.requestIdentifier = requestIdentifier;
     }
 
     /**
@@ -218,13 +227,29 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             cookieResolver,
             inputExpander,
             abortBroker,
-            options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT
+            options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT,
+            options.requestId ?? null
         );
     }
 
     private static deriveSchemeFromUrl(urlString: string): HttpScheme
     {
         return urlString.toLowerCase().startsWith("https:") ? HttpScheme.Https : HttpScheme.Http;
+    }
+
+    /**
+     * This request's id: a random UUID the server gave it, the same for
+     * the whole request. The response carries it as the `X-Request-Id`
+     * header, every record logged while the request is handled carries it
+     * as `requestId`, and an HTML error page is given it, so a response a
+     * visitor reports can be matched to its log records.
+     *
+     * `null` when `http.requestIds` is off, and on a request built by
+     * hand with no id.
+     */
+    public get id(): string | null
+    {
+        return this.requestIdentifier;
     }
 
     /**

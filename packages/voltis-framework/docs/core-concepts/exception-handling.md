@@ -73,7 +73,7 @@ You do not need to configure anything. `DefaultExceptionHandler` is built into t
 The default handler does not blindly emit JSON — it negotiates the error format the same way the rest of the framework does, using [`request.wantsJson()`](./http/content-negotiation.md#wantsjson-the-json-or-html-decision):
 
 - **API and XHR clients** (`wantsJson()` is `true`) receive the JSON envelope documented below.
-- **Browsers** receive an **HTML error page**: [a view of your own](#your-own-error-pages) when you mapped one to the status, and otherwise the framework's built-in page, which is minimal and self-contained — the status, the message, and (for validation failures) the list of invalid fields. It carries no stack traces and no internal detail, and every value is HTML-escaped.
+- **Browsers** receive an **HTML error page**: [a view of your own](#your-own-error-pages) when you mapped one to the status, and otherwise the framework's built-in page, which is minimal and self-contained — the status, the message, (for validation failures) the list of invalid fields, and [the request's id](./http/request.md#the-requests-id). It carries no stack traces and no internal detail, and every value is HTML-escaped.
 
 The decision is automatic and applies to every error the default handler renders: thrown exceptions, `ValidationException` (422, unless it is [redirected back to its form](#a-failed-form-validation-is-redirected-back)), the database module's `RecordNotFoundError` (404) and `StaleEntityError` (409), the `404` / `405` routing outcomes, and the `406 Not Acceptable` raised by [`respondTo`](./http/content-negotiation.md#responding-in-multiple-formats-respondto) and [`.produces()`](./routing.md#producible-media-types-and-the-406-gate). Because the same URL can answer in either format, each of these responses carries `Vary: Accept`.
 
@@ -99,8 +99,9 @@ An error view is an ordinary view, a class extending `View` from `voltis/view`, 
 | Prop | Type | Holds |
 | --- | --- | --- |
 | `status` | `number` | The response's status |
-| `message` | `string` | The line the built-in page prints, such as `404 Not Found` |
+| `message` | `string` | What went wrong, without the status: `Not Found`, `Internal Server Error`, or the thrown exception's own message when the client may see it |
 | `fieldErrors` | `Readonly<Record<string, readonly string[]>>` | Each field's messages for a failed validation, and empty for every other error |
+| `requestId` | `string \| null` | [The request's id](./http/request.md#the-requests-id), for a visitor to quote when reporting the failure; `null` when `http.requestIds` is off |
 
 These rules hold:
 
@@ -110,7 +111,7 @@ These rules hold:
 - **A view that fails to render gives way to the built-in page.** The failure is logged on the `HTTP` channel the first time each view class fails, for the life of the server process, so a broken error view never costs a visitor the error page and never fills the log.
 - **Keys are checked at boot.** A key that is not `default` or a status from 400 to 599, a value that is not a view class, and a key mapped twice throw `InvalidErrorViewMappingError`.
 
-When the configured content security policy uses a nonce, the built-in page's own `<style>` block carries it, as a view's does.
+The built-in page is a card with the status, the message, each field's messages for a failed validation, and the request's id. It names no colour of its own: it is drawn in the browser's background and text colours, light or dark as the visitor's device is set. When the configured content security policy uses a nonce, its own `<style>` block carries it, as a view's does.
 
 TODO: A worked `NotFoundView`, with its layout, is planned for the views documentation.
 

@@ -186,6 +186,22 @@ export type HttpConfigShape = {
     readonly allowMethodSpoofing?: boolean;
 
     /**
+     * Whether the server gives each request an id (`request.id`), a
+     * random UUID. The response carries it as the `X-Request-Id` header,
+     * every record logged while the request is handled carries it as
+     * `requestId` (unless `logging.processors.requestId` is off), the
+     * request log names it, and an HTML error page is given it to show,
+     * so a response a visitor reports can be matched to its log records.
+     *
+     * Default `true`. Set it to `false` when something in front of the
+     * application already identifies each request and a second id would
+     * only be noise: a request then has no id, no header is sent, and no
+     * record carries one. A value that is not `true` or `false` fails the
+     * boot with `InvalidRequestIdsSettingError`.
+     */
+    readonly requestIds?: boolean;
+
+    /**
      * Cookie subsystem settings — the encryption toggle, the plaintext
      * exception list (e.g. `XSRF-TOKEN`), secure-by-default attributes, and
      * the per-cookie size budget. OPTIONAL: when absent, secure defaults apply

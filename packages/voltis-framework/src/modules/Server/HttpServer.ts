@@ -24,6 +24,7 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { RequestIdentifier } from "@voltis/modules/Http/RequestIdentifier";
 import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
@@ -72,6 +73,9 @@ export type HttpServerOptions = {
     // (`http.allowMethodSpoofing`), handed to each request. Optional —
     // off when omitted.
     readonly allowMethodSpoofing?: boolean | undefined;
+    // Whether each request is given an id (`http.requestIds`). Optional —
+    // requests are given one when omitted.
+    readonly assignRequestIds?: boolean | undefined;
     // The files of the application's `public/` folder, handed to the
     // kernel, which serves them ahead of routing. Optional — a server
     // given none serves no public file.
@@ -135,6 +139,7 @@ export class HttpServer
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
+    private readonly assignRequestIds: boolean;
     // One for the running application, shared by every request, so its
     // warning is logged once.
     private readonly referringPagePolicy: ReferringPagePolicy;
@@ -172,6 +177,7 @@ export class HttpServer
         this.sessionBinding = options.sessionBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
+        this.assignRequestIds = options.assignRequestIds ?? RequestIdentifier.ASSIGNED_BY_DEFAULT;
         this.referringPagePolicy = new ReferringPagePolicy(options.securityHeaderStamper.referrerPolicy);
 
         this.httpKernel = new HttpKernel({
@@ -306,6 +312,7 @@ export class HttpServer
                         viewRenderer: this.viewRenderer,
                         contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
                         allowMethodSpoofing: this.allowMethodSpoofing,
+                        requestId: this.assignRequestIds ? RequestIdentifier.generate() : null,
                         referringPagePolicy: this.referringPagePolicy,
                     });
 

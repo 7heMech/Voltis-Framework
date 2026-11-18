@@ -8,8 +8,8 @@ export class HttpKernel extends HttpKernelDefinition
 {
     protected override readonly globalBeforeMiddleware: readonly MiddlewareReference[] = [
         // RequestLoggingMiddleware emits one log record per request on the HTTP
-        // channel and threads a request id through async context. Remove if you
-        // prefer a different request log format or none at all.
+        // channel, naming the request's id. Remove if you prefer a different
+        // request log format or none at all.
         RequestLoggingMiddleware,
     ];
 

@@ -415,7 +415,8 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(responseContentType(context)).toContain("text/html");
                 expect(context.response.toBunResponse().headers.get("Vary")).toContain("Accept");
-                expect(html).toContain("500 Internal Server Error");
+                expect(html).toContain("<h1>500</h1>");
+                expect(html).toContain("<p>Internal Server Error</p>");
                 expect(html.trimStart().startsWith("{")).toBe(false);
             });
 
@@ -1000,10 +1001,10 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
                 expect(html.startsWith("<!doctype html>")).toBe(true);
                 expect(html).toContain("<h1>400</h1>");
-                expect(html).toContain("<p>400 Bad Request.</p>");
+                expect(html).toContain("<p>Bad Request.</p>");
             });
 
-            test("a generic HttpException renders its status and prefixed message as an HTML page", async () => {
+            test("a generic HttpException renders its status in the heading and its message, without the status, in the paragraph", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
@@ -1012,7 +1013,7 @@ describe("DefaultExceptionHandler", () => {
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.CONFLICT);
                 expect(html).toContain("<h1>409</h1>");
-                expect(html).toContain("<p>409 Custom.</p>");
+                expect(html).toContain("<p>Custom.</p>");
             });
 
             test("NotAcceptableException (406) is rendered negotiated through the generic HttpException path", async () => {
@@ -1027,7 +1028,7 @@ describe("DefaultExceptionHandler", () => {
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
                 expect(html).toContain("<h1>406</h1>");
-                expect(html).toContain("<p>406 Not Acceptable.</p>");
+                expect(html).toContain("<p>Not Acceptable.</p>");
             });
         });
 
@@ -1043,7 +1044,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
                 expect(html).toContain("<h1>422</h1>");
-                expect(html).toContain("<p>422 The given data was invalid.</p>");
+                expect(html).toContain("<p>The given data was invalid.</p>");
                 // The field names appear in the rendered list.
                 expect(html).toContain("<strong>email</strong>: required, invalid format");
                 expect(html).toContain("<strong>name</strong>: too short");
@@ -1083,7 +1084,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("60");
                 expect(html).toContain("<h1>429</h1>");
-                expect(html).toContain("<p>429 Too Many Requests.</p>");
+                expect(html).toContain("<p>Too Many Requests.</p>");
             });
 
             test("Regression: ServiceUnavailableException sets Retry-After AND renders HTML — the header is present on the HTML path", async () => {
@@ -1096,7 +1097,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("300");
                 expect(html).toContain("<h1>503</h1>");
-                expect(html).toContain("<p>503 Service Unavailable.</p>");
+                expect(html).toContain("<p>Service Unavailable.</p>");
             });
         });
 
@@ -1112,12 +1113,12 @@ describe("DefaultExceptionHandler", () => {
                 expect(html).toContain("<h1>400</h1>");
                 // The error message embeds the offending input via JSON.stringify,
                 // whose surrounding quotes are HTML-escaped in the page.
-                expect(html).toContain("400 Input &quot;not a date&quot; is not a valid RFC 7231 HTTP-date");
+                expect(html).toContain("<p>Input &quot;not a date&quot; is not a valid RFC 7231 HTTP-date");
             });
         });
 
         describe("the 500 fallback renders an HTML page for unknown errors", () => {
-            test("a plain Error renders a 500 HTML page with the literal message (not double-prefixed)", async () => {
+            test("a plain Error renders a 500 HTML page with the fixed message, never the error's own", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
@@ -1128,7 +1129,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(html).toContain("<h1>500</h1>");
                 // The fallback message is the fixed string, NOT the Error's own
                 // message — internal detail must never reach the page.
-                expect(html).toContain("<p>500 Internal Server Error</p>");
+                expect(html).toContain("<p>Internal Server Error</p>");
                 expect(html).not.toContain("internal detail that must not leak");
             });
 
@@ -1170,7 +1171,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
                 expect(html).toContain("<h1>404</h1>");
-                expect(html).toContain("<p>404 Not Found</p>");
+                expect(html).toContain("<p>Not Found</p>");
             });
         });
 
@@ -1187,7 +1188,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.METHOD_NOT_ALLOWED);
                 expect(context.response.toBunResponse().headers.get("Allow")).toBe("GET, POST");
                 expect(html).toContain("<h1>405</h1>");
-                expect(html).toContain("<p>405 Method Not Allowed</p>");
+                expect(html).toContain("<p>Method Not Allowed</p>");
             });
         });
     });

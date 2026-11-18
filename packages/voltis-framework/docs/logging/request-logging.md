@@ -2,11 +2,9 @@
 
 Voltis ships an opt-in HTTP request logger as a global middleware: `RequestLoggingMiddleware`. New projects scaffolded with `create-voltis` register it automatically; existing apps can add it (or remove it) at any time.
 
-It does three things:
+It logs one record per request on the `HTTP` channel, with the method, path, status, duration and the request's id.
 
-1. Generates a UUIDv4 request id and tags every response with `X-Request-Id`.
-2. Enters an async-context frame so every log call made downstream — across awaits, microtasks, `setTimeout`, anywhere — automatically carries the same id via `RequestIdProcessor`.
-3. Logs one record per request on the `HTTP` channel with method, path, status, and duration.
+The id itself is not this middleware's. The server gives every request one ([The request's id](../core-concepts/http/request.md#the-requests-id)), sends it as the `X-Request-Id` response header, and has every record logged while the request is handled carry it, whether or not this middleware is registered.
 
 ---
 
@@ -30,7 +28,7 @@ export class HttpKernel extends HttpKernelDefinition
 
 See [Kernels](../system/kernels.md) for the wider story behind userland kernel definitions.
 
-Order matters slightly — `RequestLoggingMiddleware` should be **before** anything that might short-circuit a response without entering the request-id frame, and the framework's CORS middleware (which is registered automatically before any global middleware) already runs first so request logs are emitted regardless of CORS verdict.
+Order matters slightly — `RequestLoggingMiddleware` should be **before** anything that might short-circuit a response, so that response is logged too, and the framework's CORS middleware (which is registered automatically before any global middleware) already runs first so request logs are emitted regardless of CORS verdict.
 
 ---
 
@@ -78,11 +76,11 @@ This is hard-coded in v1 — if you need different mappings, extend `RequestLogg
 
 ---
 
-## The `X-Request-Id` header
+## The request id
 
-Every response (including 4xx and 5xx) gets `X-Request-Id` set to the same id used in the log record. Clients that print this header on failure (for example `curl -i`) can correlate a user's experience with the exact server-side log line.
+Every record carries the request's id as `requestId`. It is the same id the response carries in its `X-Request-Id` header and the same one every other record logged for the request carries, so a client that prints the header on failure (for example `curl -i`), or a visitor who quotes the id from an error page, leads you to the request's records.
 
-If you want to receive an inbound `X-Request-Id` header from a trusted upstream proxy (instead of generating fresh ones), extend `RequestLoggingMiddleware` and override `handle` to replace the `crypto.randomUUID()` call with `context.request.headers.get('x-request-id') ?? crypto.randomUUID()`.
+The id is the server's own: a random UUID made for each request. An `X-Request-Id` header a client or a proxy sends is not read. With [`http.requestIds`](../core-concepts/http/request.md#the-requests-id) off, a request has no id and its record carries no `requestId`.
 
 ---
 
@@ -103,7 +101,7 @@ The entry is compared with `request.path`, which has no query string.
 
 Nothing else is a pattern. An entry that does not start with `/`, or that holds a `*` anywhere but as that final `/*` (`'*.css'`, `'/build*'`, `'/a/*/b'`), fails the boot with a `LoggerError` naming the entry, so a pattern the list cannot express is never an entry that quietly matches nothing. For a rule the list cannot express, [override `shouldSkipPath()`](#removing-or-replacing-the-middleware).
 
-A request that is left out gets no log record at all, whatever its status: a `404` or a `500` under an excluded folder is not in the request log. It also gets no request id, so its response has no `X-Request-Id` header and the records logged while it runs carry no `requestId`. An exception it throws is still logged by the exception handler.
+A request that is left out gets no record in the request log, whatever its status: a `404` or a `500` under an excluded folder is not there. It keeps its id: its response still has the `X-Request-Id` header, the records logged while it runs still carry `requestId`, and an exception it throws is still logged by the exception handler.
 
 ---
 
@@ -130,7 +128,7 @@ When enabled, the record gains an `ip` field with the resolved client IP:
 
 ## Async-context propagation
 
-The middleware enters a `RequestIdProcessor` frame around the inner chain, which means every `log().channel('...').info(...)` call **inside the request** automatically carries the same request id, at any depth:
+The HTTP kernel handles each request inside the logger's request-id scope, which means every `log().channel('...').info(...)` call made **for the request** automatically carries its id, at any depth: in middleware, in the handler, in an exception handler, and in the producer of a streamed response:
 
 ```typescript
 // Illustrative — the Orders module's OrderController, with PlaceOrderHandler injected as placeOrder
@@ -178,7 +176,7 @@ If the `requestId` processor is disabled in `config/logging.ts`, the callback ex
 
 `RequestLoggingMiddleware` is a normal middleware class. Drop it from `HttpKernel.globalBeforeMiddleware` and the request log goes away entirely.
 
-To customise the behaviour — different log fields, different level rules, reading an inbound `X-Request-Id` header from a trusted proxy — extend the class and override the methods you want to change:
+To customise the behaviour — different log fields, different level rules — extend the class and override the methods you want to change:
 
 ```typescript
 // shared/Interface/Middleware/CustomRequestLoggingMiddleware.ts
@@ -218,6 +216,7 @@ If the change you need cannot be achieved through extension, remove the middlewa
 ## Related
 
 - [Logging](./index.md) — the `requests` block of `config/logging.ts`, channels and levels, and how a record reaches its transports.
+- [Request — The request's id](../core-concepts/http/request.md#the-requests-id) — `request.id`, the `X-Request-Id` header, and the `http.requestIds` setting that turns the ids off.
 - [Processors — `RequestIdProcessor`](./processors.md#requestidprocessor) — the processor that adds the request id to every record made inside the frame, and the `processors.requestId` setting that turns it off.
 - [Kernels](../system/kernels.md#httpkernel) — the userland `HttpKernel` and its `globalBeforeMiddleware`, where the middleware is registered.
 - [Middleware](../core-concepts/middleware.md) — writing the `Middleware` subclass a replacement logger extends.

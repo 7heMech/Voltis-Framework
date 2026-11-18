@@ -188,7 +188,7 @@ The response carries a standard WHATWG `Headers` object, with chainable mutators
 ```typescript
 return context.response
     .setHeaders({
-        "X-Request-Id": requestId,
+        "X-Robots-Tag": "noindex",
         "Cache-Control": "no-store",
     })
     .json(payload);

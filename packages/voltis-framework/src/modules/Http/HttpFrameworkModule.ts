@@ -15,6 +15,7 @@ import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { InvalidMethodSpoofingSettingError } from "@voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
+import { InvalidRequestIdsSettingError } from "@voltis/modules/Http/Config/InvalidRequestIdsSettingError";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
@@ -53,8 +54,8 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  *                   block into a frozen policy (fail-loud on malformed
  *                   values) and registers the {@link SecurityHeaderStamper}
  *                   the server threads into the kernel, and fails the
- *                   boot on an `http.allowMethodSpoofing` value that is
- *                   not a boolean.
+ *                   boot on an `http.allowMethodSpoofing` or
+ *                   `http.requestIds` value that is not a boolean.
  *
  *   - `boot()`      emits a warning when trust-all (`trustedProxies: '*'`)
  *                   is active, since it is only safe behind a
@@ -109,6 +110,14 @@ export class HttpFrameworkModule extends FrameworkModule
         if (httpConfig.allowMethodSpoofing !== undefined && typeof httpConfig.allowMethodSpoofing !== "boolean")
         {
             throw new InvalidMethodSpoofingSettingError(httpConfig.allowMethodSpoofing);
+        }
+
+        // The optional `requestIds` setting is read by SystemKernel and
+        // threaded into the server, which gives each request its id. As
+        // above, a value that is not a boolean fails the boot here.
+        if (httpConfig.requestIds !== undefined && typeof httpConfig.requestIds !== "boolean")
+        {
+            throw new InvalidRequestIdsSettingError(httpConfig.requestIds);
         }
 
         // `fromConfig` parses every `trustedProxies` entry into an

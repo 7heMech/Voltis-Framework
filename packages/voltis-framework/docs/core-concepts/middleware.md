@@ -87,7 +87,7 @@ return context.response.json({ error: "rate limit exceeded" }, HttpStatus.TOO_MA
 **Pre-processing (run before the handler, then continue):**
 
 ```typescript
-context.set("requestId", crypto.randomUUID());
+context.set("startedAt", performance.now());
 return next();
 ```
 
@@ -552,21 +552,21 @@ When middleware short-circuits by returning a response:
 Middleware and route handlers can share per-request state through the `Context`.
 
 ```typescript
-export class RequestIdMiddleware extends Middleware
+export class RequestTimingMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        context.set("requestId", crypto.randomUUID());
+        context.set("startedAt", performance.now());
 
         return next();
     }
 }
 
 router.get("/profile", (context) => {
-    const requestId = context.get<string>("requestId");
+    const startedAt = context.get<number>("startedAt");
 
     return context.response.json({
-        requestId: requestId ?? null,
+        startedAt: startedAt ?? null,
     });
 });
 ```

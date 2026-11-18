@@ -624,6 +624,39 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 
 ---
 
+## The request's id
+
+The server gives every request an id, a random UUID, read as `request.id`:
+
+```typescript
+context.request.id;   // "5466fd4a-b6ff-4693-9c9d-d9c199eaecbb", or null when ids are off
+```
+
+It is how a response a visitor reports is matched to what the server logged:
+
+- **The response carries it** as the `X-Request-Id` header, on every response the application answers: a success, a redirect, a `304`, a public file, and every error.
+- **Every log record carries it** as `requestId`, for whatever is logged while the request is handled, an unhandled exception included ([Processors](../../logging/processors.md#requestidprocessor)). The [request log](../../logging/request-logging.md) names it too.
+- **An HTML error page shows it.** The built-in page prints it under the message, and an error view of your own is given it as `requestId` ([Your own error pages](../exception-handling.md#your-own-error-pages)).
+
+The id is the server's own. An `X-Request-Id` header a client or a proxy sends is not read. A response your own code gave an `X-Request-Id` header keeps that value.
+
+Two responses carry no id, because the server answers them before a request is handed to the application: the `503` a server that is shutting down gives a new request, and the bare `500` for a request it could not read.
+
+### Turning the ids off
+
+`requestIds` in `config/http.ts` decides whether requests are given an id. It is on by default:
+
+```typescript
+// config/http.ts
+requestIds: true,
+```
+
+Set it to `false` when something in front of the application already identifies each request and a second id would only be noise. A request then has no id: `request.id` is `null`, no `X-Request-Id` header is sent, no log record carries `requestId`, and an error page shows none. A value that is not `true` or `false` fails the boot with `InvalidRequestIdsSettingError`.
+
+To keep the ids but leave them off log records, turn off the logger's processor instead (`processors.requestId` in `config/logging.ts`).
+
+---
+
 ## The client-disconnect signal
 
 `request.signal` is an `AbortSignal` that fires when the client is gone — pass it anywhere an `AbortSignal` is accepted, so an abandoned request stops its upstream work instead of running to completion for nobody:
@@ -649,6 +682,7 @@ It never fires on normal completion. Two SSE companions live alongside it: `requ
 - [Paginating requests](../../pagination/paginating-requests.md) — `paginate(context.request)`: the page parameters read from `request.query` with `filled()` and the typed coercion above, the `422` a bad size or page earns, and the links written from `request.url`.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
 - [Redirects — A request sent back to its own URL](../redirects.md#a-request-sent-back-to-its-own-url) — the rule that reads `request.sentMethod` to know whether a browser repeats a request after a redirect.
+- [Request logging](../../logging/request-logging.md) — the request log, whose record names `request.id`, and how to leave paths out of it.
 - [Response streaming](./streaming.md) — `request.signal`'s disconnect sources and fidelity tiers, and the streamed responses it protects.
 - [Server-sent events](./server-sent-events.md) — `request.lastEventId()` and the `EventSource` reconnect flow it powers.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.

@@ -105,8 +105,8 @@ export class LoggerConfigurator
     }
 
     /**
-     * Exposed so framework HTTP middleware can enter request-id frames using
-     * the same storage instance the configured processor reads from.
+     * The one request-id processor this configurator gives the logger,
+     * whose storage instance every request-id frame is entered on.
      */
     public get requestIdProcessor(): RequestIdProcessor
     {

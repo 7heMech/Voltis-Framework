@@ -87,7 +87,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Transports](./logging/transports.md) — console, file, rotating-file, null, and writing your own
 - [Formatters](./logging/formatters.md) — pretty vs JSON, custom formatters
 - [Processors](./logging/processors.md) — env, memory, request-id, introspection, timestamp
-- [Request logging](./logging/request-logging.md) — the `RequestLoggingMiddleware` and request-id pipeline
+- [Request logging](./logging/request-logging.md) — the `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 
 ---
 

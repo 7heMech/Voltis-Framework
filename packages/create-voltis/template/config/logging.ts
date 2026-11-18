@@ -93,11 +93,11 @@ export const loggingConfig: LoggingConfigShape = {
         // aggregators (e.g. staging vs production logs in the same Datadog index).
         env: true,
 
-        // Attaches the per-request UUID to every record made during an HTTP
-        // request (extra.requestId). Requires RequestLoggingMiddleware to be
-        // listed on HttpKernel.globalBeforeMiddleware in bootstrap/HttpKernel.ts
-        // so the ID is seeded at request start. Disable if you are not using
-        // request logging at all.
+        // Attaches the request's id (request.id) to every record made while
+        // an HTTP request is handled (extra.requestId), and a queue job's id
+        // to every record its attempt makes. Set false to keep ids off log
+        // records; requestIds in config/http.ts turns the request's id off
+        // altogether.
         requestId: true,
 
         // Attaches a high-resolution timestamp (performance.now()) to each

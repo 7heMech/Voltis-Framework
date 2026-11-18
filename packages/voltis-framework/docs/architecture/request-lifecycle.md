@@ -119,15 +119,16 @@ the `Context` and a `next` callback; calling `next()` descends to the next layer
 import type { Context, MiddlewareContract, MiddlewareNext } from "voltis/http";
 import type { HttpResponse } from "voltis/http";
 
-export class RequestIdMiddleware implements MiddlewareContract
+export class ResponseTimeMiddleware implements MiddlewareContract
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         // "before" phase — runs on the way in.
+        const startedAt = performance.now();
         const response = await next();
 
         // "after" phase — runs on the way back out, on the final response.
-        response.setHeader("X-Request-Id", crypto.randomUUID());
+        response.setHeader("X-Response-Time", `${ Math.round(performance.now() - startedAt) }ms`);
 
         return response;
     }

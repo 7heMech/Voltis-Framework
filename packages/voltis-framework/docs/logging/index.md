@@ -399,6 +399,6 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
 - [Processors](./processors.md) — env, memory, request-id, introspection, timestamp
-- [Request logging](./request-logging.md) — `RequestLoggingMiddleware` and the request-id pipeline
+- [Request logging](./request-logging.md) — `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 - [Where state lives](../database/orm/where-state-lives.md) — why an object the ORM hands out belongs to its request, and what a log line can read of it
 - [Workers](../queue/workers.md) — the `Queue` channel's lines from a worker, the job id each job's lines carry, and `flush()` in long CPU work

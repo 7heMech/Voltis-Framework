@@ -41,6 +41,7 @@ import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/I
 import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { RequestIdentifier } from "@voltis/modules/Http/RequestIdentifier";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -196,8 +197,25 @@ export class HttpKernel
      * stream settles (see {@link settleRequestScope}). The request's
      * outcome recorder rides beside the store, so the store is disposed
      * with how the request actually ended.
+     *
+     * When the request has an id, all of that runs inside the logger's
+     * request-id scope, so every record logged for the request carries
+     * the id: the handler's, each exception layer's, and those written
+     * while the response is finalised.
      */
     public async handle(context: Context): Promise<Response>
+    {
+        const requestId = context.request.id;
+
+        if (requestId === null)
+        {
+            return await this.handleWithinRequestScope(context);
+        }
+
+        return await log().runWithRequestId(requestId, () => this.handleWithinRequestScope(context));
+    }
+
+    private async handleWithinRequestScope(context: Context): Promise<Response>
     {
         const requestScopedInstanceStore = this.serviceContainer.createRequestScopedInstanceStore();
         const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
@@ -923,8 +941,9 @@ export class HttpKernel
      * The one point every response the kernel answers leaves through,
      * success and error paths alike. Its steps, in order: the session is
      * saved and its cookie queued; the queued cookies are written; the
-     * `Date` header is stamped; the cache headers are settled; the security
-     * headers are stamped; and a `HEAD` response loses its body.
+     * `Date` header and the request's id are stamped; the cache headers
+     * are settled; the security headers are stamped; and a `HEAD` response
+     * loses its body.
      *
      * `dispatchEnding` says which path of the dispatch came here. A request
      * whose signal has fired is `aborted` whichever path that was, since
@@ -963,6 +982,7 @@ export class HttpKernel
         await this.flushCookies(context, finalResponse, requestEnding, scopeOutcomeRecorder);
 
         this.stampDateHeader(finalResponse);
+        this.stampRequestIdHeader(context, finalResponse);
 
         // After the cookie flush, since a `Set-Cookie` header is one of the
         // two things that make a response private, and as the last writer of
@@ -1167,5 +1187,26 @@ export class HttpKernel
         }
 
         response.headers.set("Date", Clock.now().toHttpDate());
+    }
+
+    /**
+     * Sets the `X-Request-Id` response header to the request's id, when
+     * the request has one. It is set here, as the response is finalised,
+     * so a response an error path rebuilt carries it too.
+     *
+     * A value the application set on the response itself is left alone:
+     * an application that sends its own id has said which one its clients
+     * should see.
+     */
+    private stampRequestIdHeader(context: Context, response: HttpResponse): void
+    {
+        const requestId = context.request.id;
+
+        if (requestId === null || response.headers.has(RequestIdentifier.RESPONSE_HEADER))
+        {
+            return;
+        }
+
+        response.headers.set(RequestIdentifier.RESPONSE_HEADER, requestId);
     }
 }

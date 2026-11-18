@@ -4,20 +4,23 @@ import type { Template } from "@voltis/modules/View/Template";
 import { View } from "@voltis/modules/View/View";
 
 /**
- * The framework's built-in HTML error page: a status, a message, and,
- * for a failed validation, the messages of each field. It stands alone,
- * with a small inline style and nothing loaded from elsewhere.
- *
- * The style names no colour of its own. The page is drawn in the
- * browser's own background and text colours (the CSS system colours
- * `Canvas` and `CanvasText`), light or dark as the visitor's device is
- * set, with the secondary text a mix of the two, so it sits beside any
- * application's design. A browser too old to mix colours draws the
- * secondary text in the text colour.
+ * The framework's built-in HTML error page: a card holding the status,
+ * a message, for a failed validation the messages of each field, and
+ * the request's id when the request has one. It stands alone, with a
+ * small inline style and nothing loaded from elsewhere.
  *
  * It never shows a stack trace or any detail of the failure. The
  * message and the field names come from the request, so every value is
  * written through a template, which escapes it.
+ *
+ * The style names no colour of its own. The page is drawn in the
+ * browser's own background and text colours (the CSS system colours
+ * `Canvas` and `CanvasText`), light or dark as the visitor's device is
+ * set, with the secondary text, the card's border and the shade behind
+ * the card each a mix of the two, so it sits beside any application's
+ * design. A browser too old to mix colours draws a plain page: the
+ * secondary text in the text colour, and the card with a grey border
+ * on an unshaded background.
  */
 export class ErrorPageView extends View<ErrorViewProps>
 {
@@ -44,20 +47,26 @@ export class ErrorPageView extends View<ErrorViewProps>
                             place-items: center;
                             font: 1rem/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
                             background: Canvas;
+                            background: color-mix(in srgb, CanvasText 4%, Canvas);
                             color: CanvasText;
                         }
 
                         main {
                             box-sizing: border-box;
-                            width: 100%;
-                            max-width: 34rem;
-                            padding: 2rem 1.5rem;
-                            text-align: center;
+                            width: calc(100% - 2rem);
+                            max-width: 30rem;
+                            margin: 1rem;
+                            padding: 2.25rem 2.5rem;
+                            border: 1px solid GrayText;
+                            border-color: color-mix(in srgb, CanvasText 14%, Canvas);
+                            border-radius: 0.75rem;
+                            background: Canvas;
+                            overflow-wrap: anywhere;
                         }
 
                         h1 {
                             margin: 0;
-                            font-size: 4rem;
+                            font-size: 3.5rem;
                             font-weight: 600;
                             line-height: 1;
                             letter-spacing: -0.03em;
@@ -66,19 +75,15 @@ export class ErrorPageView extends View<ErrorViewProps>
 
                         p {
                             margin: 0.75rem 0 0;
+                            font-size: 1.125rem;
                             color: color-mix(in srgb, CanvasText 62%, Canvas);
-                            overflow-wrap: anywhere;
                         }
 
                         ul {
-                            display: inline-block;
-                            margin: 1.5rem 0 0;
-                            padding: 1.25rem 0 0;
-                            border-top: 1px solid color-mix(in srgb, CanvasText 16%, Canvas);
+                            margin: 1.25rem 0 0;
+                            padding: 0;
                             list-style: none;
-                            text-align: left;
                             color: color-mix(in srgb, CanvasText 62%, Canvas);
-                            overflow-wrap: anywhere;
                         }
 
                         li + li {
@@ -89,6 +94,35 @@ export class ErrorPageView extends View<ErrorViewProps>
                             font-weight: 600;
                             color: CanvasText;
                         }
+
+                        footer {
+                            margin-top: 1.75rem;
+                            padding-top: 1rem;
+                            border-top: 1px solid GrayText;
+                            border-color: color-mix(in srgb, CanvasText 14%, Canvas);
+                            font-size: 0.8125rem;
+                            color: color-mix(in srgb, CanvasText 62%, Canvas);
+                        }
+
+                        code {
+                            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                        }
+
+                        @media (prefers-color-scheme: dark) {
+                            body {
+                                background: Canvas;
+                            }
+
+                            main {
+                                background: color-mix(in srgb, CanvasText 5%, Canvas);
+                            }
+                        }
+
+                        @media (max-width: 30rem) {
+                            main {
+                                padding: 1.75rem 1.5rem;
+                            }
+                        }
                     </style>
                 </head>
                 <body>
@@ -96,6 +130,7 @@ export class ErrorPageView extends View<ErrorViewProps>
                         <h1>${ this.props.status }</h1>
                         <p>${ this.props.message }</p>
                         ${ this.fieldList() }
+                        ${ this.requestReference() }
                     </main>
                 </body>
             </html>`;
@@ -124,5 +159,19 @@ export class ErrorPageView extends View<ErrorViewProps>
         const messages = this.props.fieldErrors[fieldName] ?? [];
 
         return html`<li><strong>${ fieldName }</strong>: ${ messages.join(", ") }</li>`;
+    }
+
+    /**
+     * The request's id, for a visitor to quote when reporting the
+     * failure, or nothing when the request has none.
+     */
+    private requestReference(): Template | null
+    {
+        if (this.props.requestId === null)
+        {
+            return null;
+        }
+
+        return html`<footer>Request ID: <code>${ this.props.requestId }</code></footer>`;
     }
 }

@@ -61,6 +61,15 @@ export const httpConfig: HttpConfigShape = {
     // environment, so it has no env var.
     allowMethodSpoofing: false,
 
+    // On (default) => every request is given an id, a random UUID read as
+    // request.id. The response carries it as the X-Request-Id header, every
+    // record logged while the request is handled carries it as requestId, and
+    // an HTML error page shows it, so a visitor reporting a failure can quote
+    // it and you can find its log records. Set false when something in front
+    // of the app already identifies each request: no id is then made, sent or
+    // logged. The same in every environment, so it has no env var.
+    requestIds: true,
+
     // Cookie subsystem. OPTIONAL — omit this whole block and secure defaults
     // apply (cookies encrypted, HttpOnly, SameSite=Lax, Secure in production).
     // Encrypted cookies are read back with request.cookie(name); signed

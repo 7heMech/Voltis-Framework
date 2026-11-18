@@ -37,6 +37,7 @@ import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { RequestIdentifier } from "@voltis/modules/Http/RequestIdentifier";
 import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
@@ -307,6 +308,14 @@ export class SystemKernel
             ? this.configRepository.getOrFail<boolean>("http.allowMethodSpoofing") === true
             : FormMethodOverride.ALLOWED_BY_DEFAULT;
 
+        // Whether each request is given an id (`http.requestIds`).
+        // HttpFrameworkModule already failed the boot on a value that is
+        // not a boolean; a kernel with no `config/http.ts`, or a file
+        // without the setting, gives every request one.
+        const assignRequestIds = this.configRepository.has("http.requestIds")
+            ? this.configRepository.getOrFail<boolean>("http.requestIds") === true
+            : RequestIdentifier.ASSIGNED_BY_DEFAULT;
+
         // The application's public folder, which the server walks as it
         // starts. In development the walk is repeated for a request that
         // finds neither a file nor a route, so a file added while the server
@@ -336,6 +345,7 @@ export class SystemKernel
             sessionBinding: sessionBinding,
             viewRenderer: viewRenderer,
             allowMethodSpoofing: allowMethodSpoofing,
+            assignRequestIds: assignRequestIds,
             publicFileIndex: publicFileIndex,
             ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });

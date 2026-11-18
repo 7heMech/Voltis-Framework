@@ -527,7 +527,8 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             // other negotiated 5xx.
             expect(response.headers.get("vary")).toContain("Accept");
             // The HTML page carries the status message; it is not the JSON envelope.
-            expect(text).toContain("500 Internal Server Error");
+            expect(text).toContain("<h1>500</h1>");
+            expect(text).toContain("<p>Internal Server Error</p>");
             expect(text.trimStart().startsWith("{")).toBe(false);
         });
     });

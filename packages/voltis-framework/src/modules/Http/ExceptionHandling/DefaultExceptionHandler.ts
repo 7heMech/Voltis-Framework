@@ -120,7 +120,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context,
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 error.code,
-                this.prefixStatus(HttpStatus.UNPROCESSABLE_ENTITY, error.message),
+                error.message,
                 error.errors
             );
             return;
@@ -133,7 +133,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
+            this.renderNegotiated(context, error.statusCode, error.code, error.message);
             return;
         }
 
@@ -144,13 +144,13 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
+            this.renderNegotiated(context, error.statusCode, error.code, error.message);
             return;
         }
 
         if (error instanceof HttpException)
         {
-            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
+            this.renderNegotiated(context, error.statusCode, error.code, error.message);
             return;
         }
 
@@ -165,7 +165,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // fall through to the 500 path below, which is wrong
             // for peer input — the input is malformed, not the
             // server.
-            this.renderNegotiated(context, HttpStatus.BAD_REQUEST, error.code, this.prefixStatus(HttpStatus.BAD_REQUEST, error.message));
+            this.renderNegotiated(context, HttpStatus.BAD_REQUEST, error.code, error.message);
             return;
         }
 
@@ -188,11 +188,11 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // this request loaded it, or a version the caller saw that no
             // longer stands: 409 Conflict, with a generic body, since the
             // message names the table.
-            this.renderNegotiated(context, HttpStatus.CONFLICT, "conflict", "409 Conflict");
+            this.renderNegotiated(context, HttpStatus.CONFLICT, "conflict", "Conflict");
             return;
         }
 
-        this.renderNegotiated(context, HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", "500 Internal Server Error");
+        this.renderNegotiated(context, HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", "Internal Server Error");
     }
 
     public renderServerError(context: Context): void
@@ -203,7 +203,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context,
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "internal_server_error",
-                "500 Internal Server Error"
+                "Internal Server Error"
             );
         }
         catch (renderError)
@@ -232,13 +232,13 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
     public renderNotFound(context: Context): void
     {
-        this.renderNegotiated(context, HttpStatus.NOT_FOUND, "not_found", "404 Not Found");
+        this.renderNegotiated(context, HttpStatus.NOT_FOUND, "not_found", "Not Found");
     }
 
     public renderMethodNotAllowed(context: Context, allowHeader: string): void
     {
         context.response.setHeader("Allow", allowHeader);
-        this.renderNegotiated(context, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", "405 Method Not Allowed");
+        this.renderNegotiated(context, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", "Method Not Allowed");
     }
 
     /**
@@ -252,9 +252,14 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
      * body for an API caller and an HTML page for a browser, with no
      * per-handler work.
      *
+     * `message` says what went wrong without the status. The JSON body's
+     * `message` is the status followed by it (`404 Not Found`); the page
+     * is given the two apart, so it shows the status once.
+     *
      * The page's views render with no session to read, whichever route
-     * failed, and are given only the status, the message and the field
-     * errors, so an error view shows no more than the built-in page.
+     * failed, and are given only the status, the message, the field
+     * errors and the request's id, so an error view shows no more than
+     * the built-in page.
      *
      * Any `Retry-After` / `Allow` headers set by the caller before this runs
      * persist through both branches (the content methods set only status,
@@ -274,10 +279,12 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
         if (context.request.wantsJson())
         {
+            const envelopeMessage = `${status} ${message}`;
+
             context.response.json(
                 errors === undefined
-                    ? { code: code, message: message }
-                    : { code: code, message: message, errors: errors },
+                    ? { code: code, message: envelopeMessage }
+                    : { code: code, message: envelopeMessage, errors: errors },
                 status
             );
 
@@ -285,7 +292,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         }
 
         const errorPage = this.errorPageRenderer.render(
-            { status: status, message: message, fieldErrors: errors ?? {} },
+            { status: status, message: message, fieldErrors: errors ?? {}, requestId: context.request.id },
             new ErrorViewRenderContext(
                 this.contentSecurityPolicyUsesNonce ? () => context.cspNonce : null,
                 this.urlGenerator
@@ -293,10 +300,5 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         );
 
         context.response.html(errorPage, status);
-    }
-
-    private prefixStatus(statusCode: number, message: string): string
-    {
-        return `${statusCode} ${message}`;
     }
 }

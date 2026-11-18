@@ -123,31 +123,47 @@ describe("RequestLoggingMiddleware (integration)", () => {
         });
     });
 
-    describe("X-Request-Id header", () => {
-        test("stamps every response with an X-Request-Id matching the log record's requestId", async () => {
-            // The header is what makes server-side logs correlatable with
-            // client-side errors (curl -i, browser devtools, etc.).
+    describe("the request's id", () => {
+        test("names the request's id on the record, so the record can be matched to the response's X-Request-Id header", async () => {
+            // The id is the request's own (`request.id`), which the HTTP
+            // kernel sends as the header. The record must carry that same
+            // id, or the two cannot be matched.
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const middleware = new RequestLoggingMiddleware();
+            const context = testContext(new Request("https://voltis.test/users"), { requestId: "request-id-of-this-test" });
+
+            await runMiddlewareAndFlush(middleware, context, emptyResponseFor(context, HttpStatus.OK));
+
+            const record = capturingTransport.records().find((r) => r.channel === "HTTP");
+            expect((record?.context as { requestId?: string } | undefined)?.requestId).toBe("request-id-of-this-test");
+        });
+
+        test("writes a record with no requestId for a request that has no id (http.requestIds off)", async () => {
             installLogger();
             installTestConfigRepository(new ConfigRepository());
 
             const middleware = new RequestLoggingMiddleware();
             const context = makeContext("/users");
 
-            const response = await runMiddlewareAndFlush(middleware, context, emptyResponseFor(context, HttpStatus.OK));
-
-            const headerValue = response.headers.get("X-Request-Id");
-            expect(headerValue).not.toBeNull();
-
-            if (headerValue === null)
-            {
-                throw new Error("X-Request-Id header was not set on the response");
-            }
-
-            expect(headerValue.length).toBeGreaterThan(0);
+            await runMiddlewareAndFlush(middleware, context, emptyResponseFor(context, HttpStatus.OK));
 
             const record = capturingTransport.records().find((r) => r.channel === "HTTP");
-            const recordRequestId = (record?.context as { requestId: string } | undefined)?.requestId;
-            expect(recordRequestId).toBe(headerValue);
+            expect(record).toBeDefined();
+            expect(Object.keys(record?.context ?? {})).not.toContain("requestId");
+        });
+
+        test("leaves the X-Request-Id header to the HTTP kernel — the middleware sets no header itself", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const middleware = new RequestLoggingMiddleware();
+            const context = testContext(new Request("https://voltis.test/users"), { requestId: "request-id-of-this-test" });
+
+            const response = await runMiddlewareAndFlush(middleware, context, emptyResponseFor(context, HttpStatus.OK));
+
+            expect(response.headers.has("X-Request-Id")).toBe(false);
         });
     });
 

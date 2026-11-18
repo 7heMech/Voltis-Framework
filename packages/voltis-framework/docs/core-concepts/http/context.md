@@ -77,11 +77,11 @@ The state map is deliberately separate from the request and response. It is not 
 ### Reading and writing state
 
 ```typescript
-context.set("requestId", crypto.randomUUID());
+context.set("startedAt", performance.now());
 
-const requestId = context.get<string>("requestId");   // string | undefined
-const hasRequestId = context.has("requestId");          // boolean
-context.delete("requestId");                            // true if the key existed
+const startedAt = context.get<number>("startedAt");   // number | undefined
+const hasStartedAt = context.has("startedAt");          // boolean
+context.delete("startedAt");                            // true if the key existed
 ```
 
 The full surface:

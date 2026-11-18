@@ -6,17 +6,15 @@ import { config } from "@voltis/modules/Config/Helpers/config";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
 
-const REQUEST_ID_HEADER = "X-Request-Id";
-
 /**
- * Logs every HTTP request as a single record on the `HTTP` channel and tags
- * the response with `X-Request-Id` so client-side log lines can be correlated
- * with server-side records.
+ * Logs every HTTP request as a single record on the `HTTP` channel.
  *
  * Behaviour
- * - Generates a UUIDv4 per request via `crypto.randomUUID()`.
- * - Enters a {@link RequestIdProcessor} frame so every downstream log call
- *   automatically carries the same request id without manual threading.
+ * - Names the request's id (`request.id`) on the record as `requestId`,
+ *   so the record can be matched to the response's `X-Request-Id` header
+ *   and to every other record logged for the request. The id is the
+ *   server's, made for every request whether or not this middleware
+ *   runs; with `http.requestIds` off the record carries none.
  * - Records timing via `performance.now()` for sub-millisecond accuracy.
  * - Picks log level by status: <400 → INFO, 4xx → WARN, 5xx → ERROR.
  * - Names the method the request was handled as. When that is not the
@@ -26,7 +24,7 @@ const REQUEST_ID_HEADER = "X-Request-Id";
  * - Skips the paths `config('logging.requests.exclude')` lists: an entry
  *   is a whole path, matched exactly, or a folder followed by `/*`, which
  *   matches every path under that folder ({@link RequestLogExclusions}).
- *   A skipped request gets no log record, no request id and no
+ *   A skipped request gets no record here; it keeps its id and its
  *   `X-Request-Id` header.
  *
  * Userland opts in by listing this class on the `globalBeforeMiddleware`
@@ -61,20 +59,13 @@ export class RequestLoggingMiddleware extends Middleware
             return await next();
         }
 
-        const requestId = crypto.randomUUID();
-        const startedAt = performance.now();
-
-        context.response.setHeader(REQUEST_ID_HEADER, requestId);
-
-        return await log().runWithRequestId(requestId, async () => {
-            return await this.runRequestAndLog(context, next, requestId, startedAt);
-        });
+        return await this.runRequestAndLog(context, next, context.request.id, performance.now());
     }
 
     protected async runRequestAndLog(
         context: Context,
         next: MiddlewareNext,
-        requestId: string,
+        requestId: string | null,
         startedAt: number
     ): Promise<HttpResponse>
     {
@@ -92,9 +83,13 @@ export class RequestLoggingMiddleware extends Middleware
                 method: context.request.method,
                 path: context.request.path,
                 durationMs: this.normaliseDuration(elapsed),
-                requestId: requestId,
                 error: error,
             };
+
+            if (requestId !== null)
+            {
+                errorContext.requestId = requestId;
+            }
 
             if (context.request.sentMethod !== context.request.method)
             {
@@ -115,7 +110,7 @@ export class RequestLoggingMiddleware extends Middleware
         context: Context,
         statusCode: number,
         elapsed: number,
-        requestId: string
+        requestId: string | null
     ): void
     {
         const httpChannel = log().channel("HTTP");
@@ -125,8 +120,12 @@ export class RequestLoggingMiddleware extends Middleware
             path: context.request.path,
             status: statusCode,
             durationMs: this.normaliseDuration(elapsed),
-            requestId: requestId,
         };
+
+        if (requestId !== null)
+        {
+            logContext.requestId = requestId;
+        }
 
         if (context.request.sentMethod !== context.request.method)
         {
