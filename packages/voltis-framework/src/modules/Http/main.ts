@@ -5,6 +5,9 @@
 export { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 export { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
 export type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+// What an error view is given, for typing the props of a view declared as
+// `errorViews` on the HTTP kernel.
+export type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
 export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 
 // HTTP exceptions

@@ -114,7 +114,9 @@ storage/framework/cache/
   main.compiled.ts              ← auto-generated wrapper entry (do not edit)
 ```
 
-The `dist/` directory is the only artefact you need to **deploy**. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
+The `dist/` directory is the only build artefact you need to **deploy**. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
+
+An app that serves files from its `public/` folder deploys that folder too. The bundle does not contain it: the server reads `public/` from disk, at the `applicationBasePath` the build embedded, as it starts.
 
 > **`dist/` is gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore `dist/` so the bundle never enters source control.
 

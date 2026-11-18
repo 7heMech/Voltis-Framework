@@ -429,7 +429,7 @@ describe("DefaultExceptionHandler", () => {
                 // failure is logged at ERROR rather than swallowed.
                 ensureTestLoggerBootstrapped();
                 const { transport, restore } = installCapturingLogger();
-                const rendererSpy = spyOn(ErrorPageRenderer, "render").mockImplementation(() => {
+                const rendererSpy = spyOn(ErrorPageRenderer.prototype, "render").mockImplementation(() => {
                     throw new Error("error-page renderer faulted");
                 });
 

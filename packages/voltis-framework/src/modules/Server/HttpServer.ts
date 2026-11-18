@@ -25,6 +25,8 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
 import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
+import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type HttpServerOptions = {
     readonly router: Router;
@@ -70,6 +72,14 @@ export type HttpServerOptions = {
     // (`http.allowMethodSpoofing`), handed to each request. Optional —
     // off when omitted.
     readonly allowMethodSpoofing?: boolean | undefined;
+    // The files of the application's `public/` folder, handed to the
+    // kernel, which serves them ahead of routing. Optional — a server
+    // given none serves no public file.
+    readonly publicFileIndex?: PublicFileIndex | undefined;
+    // The views the application mapped to error statuses, handed to the
+    // kernel's default exception handler. Optional — a server given none
+    // renders the built-in error page for every status.
+    readonly errorViews?: ErrorViewMap | undefined;
 };
 
 export type HttpServerStopOptions = {
@@ -176,6 +186,10 @@ export class HttpServer
             exceptionHandlers: options.exceptionHandlers ?? [],
             globalMaxBodySize: this.globalMaxBodySize,
             ...(options.sessionBinding !== undefined ? { sessionBinding: options.sessionBinding } : {}),
+            ...(options.publicFileIndex !== undefined ? { publicFileIndex: options.publicFileIndex } : {}),
+            ...(options.errorViews !== undefined ? { errorViews: options.errorViews } : {}),
+            ...(options.viewRenderer !== undefined ? { viewRenderer: options.viewRenderer } : {}),
+            ...(options.urlGenerator !== undefined ? { urlGenerator: options.urlGenerator } : {}),
         });
     }
 

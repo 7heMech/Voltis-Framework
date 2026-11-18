@@ -9,9 +9,9 @@ framework once; the request lifecycle is what runs on every request afterwards.
 
 Every request is handled by the **runtime `HttpKernel`** (one per server, built
 at boot). The kernel wraps each request in a fresh per-request dependency scope,
-runs a fixed sequence of gates (forwarded-header firewall → routing → CORS →
-body-size limit), then drives the request through the **middleware onion** to
-the route handler, and finally serialises the response. Anything thrown along
+runs a fixed sequence of gates (forwarded-header firewall → public files →
+routing → CORS → body-size limit), then drives the request through the
+**middleware onion** to the route handler, and finally serialises the response. Anything thrown along
 the way unwinds into a three-layer exception pipeline. The per-request scope
 always settles, success or failure — as the kernel returns for buffered
 responses, or when the stream ends for streamed ones.
@@ -49,19 +49,28 @@ carries the per-request [state map](../core-concepts/http/context.md). One
    `ConflictingForwardedHeadersException` (400) and an untrusted `Host` raises
    `UntrustedHostException` (400). Otherwise this is a no-op and forwarded
    resolution stays lazy. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
-3. **Route resolution.** The router matches method + path to a route, or
+3. **Public files.** A `GET` or `HEAD` whose path is a file of the
+   application's `public/` folder is answered with that file, ahead of
+   routing, so a file wins over a route of the same path. The global
+   middleware stack still runs around it, with the file as its last step,
+   and the response is finalised as below, so CORS, the security headers and
+   the request log apply. Nothing a route declares applies: no group or
+   route middleware, so no session and no cookie from the framework, no
+   body-size step and no input transforms. Every other request goes on to
+   the steps below.
+4. **Route resolution.** The router matches method + path to a route, or
    reports not-found / method-not-allowed / a trailing-slash redirect.
-4. **CORS preparation.** When CORS is configured, request state is prepared so
+5. **CORS preparation.** When CORS is configured, request state is prepared so
    the response carries the right `Access-Control-*` headers (including on the
    error paths below). See [CORS](../core-concepts/http/cors.md).
-5. **Body-size limit.** For a matched route, the `Content-Length` is pre-checked
+6. **Body-size limit.** For a matched route, the `Content-Length` is pre-checked
    and a lazy cap is armed against the streamed body; an over-limit request
    raises `PayloadTooLargeException` (413). This is the framework guard that
    sits *behind* Bun's own transport ceiling — see
    [Request size limits](../core-concepts/http/request-size-limits.md).
-6. **Build the global middleware stack**, honouring any per-route exclusions
+7. **Build the global middleware stack**, honouring any per-route exclusions
    (`.withoutMiddleware(...)`).
-7. **Run the middleware onion** (see below). At the centre of the onion, for a
+8. **Run the middleware onion** (see below). At the centre of the onion, for a
    matched route:
    - **Produces gate** — if the route declares the media types it can produce
      (`.produces(...)`) and the client accepts none of them, raise
@@ -71,7 +80,7 @@ carries the per-request [state map](../core-concepts/http/context.md). One
    - For a **non-matched** route, apply the resolver's outcome instead: a
      redirect, a 404, a 405 (with an accurate `Allow` header), or the automatic
      `204` courtesy answer to a bare `OPTIONS`.
-8. **Finalise the response.** On every path, an error render included:
+9. **Finalise the response.** On every path, an error render included:
    - the request's session, if its route started one, is saved, its cookie
      queued and its events dispatched — see
      [Sessions — Storage and saving](../session/storage-and-saving.md#one-save-per-request);

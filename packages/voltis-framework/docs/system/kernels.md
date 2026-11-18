@@ -23,11 +23,13 @@ Each kernel definition file holds one class with the same name as the file. The 
 
 ## `HttpKernel`
 
-The HTTP kernel definition declares three things:
+The HTTP kernel definition declares these things:
 
 - `globalBeforeMiddleware` — middleware that runs before every request handler.
 - `globalAfterMiddleware` — middleware that runs after every request handler.
 - `exceptionHandlers` — mappings of exception classes to handlers (see [Exception handling](../core-concepts/exception-handling.md)).
+- `errorViews` — the views HTML error pages are rendered with, by status (see [Exception handling — Your own error pages](../core-concepts/exception-handling.md#your-own-error-pages)).
+- `inputTransforms` — transforms applied to the parsed body of every request (see [Input transforms](../core-concepts/http/input-transforms.md)).
 
 > **Definition vs runtime.** The class you write here is `HttpKernel extends HttpKernelDefinition` — a declarative configuration container. The framework also has an internal class called `HttpKernel` (the real HTTP runtime kernel that dispatches requests through middleware, controllers, and exception handlers). The two live in separate namespaces and never collide at the import site: userland imports `HttpKernelDefinition`; the runtime `HttpKernel` is framework plumbing you don't touch. Worth knowing the split exists so the source tree makes sense if you go reading it.
 
@@ -177,7 +179,7 @@ export function createApplication(basePath: string)
 
 The shape is fully type-checked. TypeScript will reject `kernels: { http: new JobKernel() }` at compile time — a `JobKernel` cannot land in the `http` slot, and so on. Each slot is optional, so you can omit channels you aren't yet using.
 
-When `Application` is constructed, it walks each registered slot in order (`http`, `job`, `console`) and calls `kernel.register(this)` on each one. The HTTP kernel definition's `register()` then funnels its declared middleware and exception handler arrays into the existing fluent methods on `Application` — `app.middleware(...)`, `app.afterMiddleware(...)`, `app.exceptionHandlers(...)` — so the runtime sees a fully wired application by the time `app.boot()` is called.
+When `Application` is constructed, it walks each registered slot in order (`http`, `job`, `console`) and calls `kernel.register(this)` on each one. The HTTP kernel definition's `register()` then funnels its declared fields into the existing fluent methods on `Application` — `app.middleware(...)`, `app.afterMiddleware(...)`, `app.exceptionHandlers(...)`, `app.errorViews(...)`, `app.inputTransforms(...)` — so the runtime sees a fully wired application by the time `app.boot()` is called.
 
 ## The `boot()` lifecycle hook
 
@@ -207,6 +209,7 @@ Most apps never override this. Default to leaving it alone unless you have a spe
 
 - [Middleware](../core-concepts/middleware.md) — how middleware references registered on `HttpKernel.globalBeforeMiddleware` and `globalAfterMiddleware` are resolved.
 - [Exception handling](../core-concepts/exception-handling.md) — the handler types you can register on `HttpKernel.exceptionHandlers`.
+- [Exception handling — Your own error pages](../core-concepts/exception-handling.md#your-own-error-pages) — the views `HttpKernel.errorViews` maps to error statuses, and what an error view is given.
 - [Console](../console/index.md) — the channel the `ConsoleKernel` definition configures.
 - [Failures and retries](../queue/failures-and-retries.md) — what the mappings on `JobKernel.exceptionHandlers` decide, and the default that runs after them.
 - [Jobs and Queues](../queue/index.md) — the channel the `JobKernel` definition configures.

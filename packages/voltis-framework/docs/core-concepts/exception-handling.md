@@ -73,11 +73,46 @@ You do not need to configure anything. `DefaultExceptionHandler` is built into t
 The default handler does not blindly emit JSON — it negotiates the error format the same way the rest of the framework does, using [`request.wantsJson()`](./http/content-negotiation.md#wantsjson-the-json-or-html-decision):
 
 - **API and XHR clients** (`wantsJson()` is `true`) receive the JSON envelope documented below.
-- **Browsers** receive a minimal, self-contained **HTML error page** — the status, the message, and (for validation failures) the list of invalid fields. It carries no stack traces and no internal detail, and every value is HTML-escaped.
+- **Browsers** receive an **HTML error page**: [a view of your own](#your-own-error-pages) when you mapped one to the status, and otherwise the framework's built-in page, which is minimal and self-contained — the status, the message, and (for validation failures) the list of invalid fields. It carries no stack traces and no internal detail, and every value is HTML-escaped.
 
 The decision is automatic and applies to every error the default handler renders: thrown exceptions, `ValidationException` (422, unless it is [redirected back to its form](#a-failed-form-validation-is-redirected-back)), the database module's `RecordNotFoundError` (404) and `StaleEntityError` (409), the `404` / `405` routing outcomes, and the `406 Not Acceptable` raised by [`respondTo`](./http/content-negotiation.md#responding-in-multiple-formats-respondto) and [`.produces()`](./routing.md#producible-media-types-and-the-406-gate). Because the same URL can answer in either format, each of these responses carries `Vary: Accept`.
 
 This negotiation belongs to the **framework default's** fallback rendering only. A userland handler whose `render()` returns an `HttpResponse` still wins outright and is never second-guessed; if you want your own handler to negotiate, branch on `context.request.wantsJson()` inside its `render()`.
+
+### Your own error pages
+
+The built-in HTML error page can be replaced, for one status or for all of them, with views of your own. Declare them as `errorViews` on the HTTP kernel in `bootstrap/HttpKernel.ts`: a view class for a status from 400 to 599, and one under `default` for every status with none of its own.
+
+```typescript
+// Illustrative — NotFoundView and ErrorView are views of your own.
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly errorViews = {
+        404: NotFoundView,
+        default: ErrorView,
+    };
+}
+```
+
+An error view is an ordinary view, a class extending `View` from `voltis/view`, that takes `ErrorViewProps` from `voltis/http`, or no props at all:
+
+| Prop | Type | Holds |
+| --- | --- | --- |
+| `status` | `number` | The response's status |
+| `message` | `string` | The line the built-in page prints, such as `404 Not Found` |
+| `fieldErrors` | `Readonly<Record<string, readonly string[]>>` | Each field's messages for a failed validation, and empty for every other error |
+
+These rules hold:
+
+- **It applies wherever the default handler renders an HTML page:** an exception no handler of yours claimed, and a request that matched no route (`404`) or no method (`405`), which never reach your exception handlers at all. A client that wants JSON still gets the JSON envelope.
+- **An error view is shown no more than the built-in page shows.** Its props are the built-in page's own, so for a `500` the message is the generic one and never the error's.
+- **An error view has no session to read**, whichever route failed, so one view behaves the same for a path with no route, which never had a session, and for a route that did. `old()`, `errors()`, `csrfInputField()` and `csrfMetaTag()` throw in it. `route()` and `url()` work.
+- **A view that fails to render gives way to the built-in page.** The failure is logged on the `HTTP` channel the first time each view class fails, for the life of the server process, so a broken error view never costs a visitor the error page and never fills the log.
+- **Keys are checked at boot.** A key that is not `default` or a status from 400 to 599, a value that is not a view class, and a key mapped twice throw `InvalidErrorViewMappingError`.
+
+When the configured content security policy uses a nonce, the built-in page's own `<style>` block carries it, as a view's does.
+
+TODO: A worked `NotFoundView`, with its layout, is planned for the views documentation.
 
 ### A failed form validation is redirected back
 

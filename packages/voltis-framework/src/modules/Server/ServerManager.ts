@@ -17,6 +17,9 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type ServerManagerOptions = {
     readonly router: Router;
@@ -56,6 +59,13 @@ export type ServerManagerOptions = {
     // (`http.allowMethodSpoofing`), threaded through to each request.
     // Optional — off when omitted.
     readonly allowMethodSpoofing?: boolean | undefined;
+    // The files of the application's `public/` folder, unbuilt: the server
+    // walks the folder as it starts. Optional — a manager given none serves
+    // no public file.
+    readonly publicFileIndex?: PublicFileIndex | undefined;
+    // The views the application mapped to error statuses, threaded
+    // through to the kernel's default exception handler. Optional.
+    readonly errorViews?: ErrorViewMap | undefined;
     // The single-instance guard + status/heartbeat recorder, built by the
     // Application (it holds the config, logger paths, and shutdown timings
     // the record needs). Optional — direct kernel-less constructions in
@@ -84,6 +94,8 @@ export class ServerManager
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
+    private readonly publicFileIndex: PublicFileIndex;
+    private readonly errorViews: ErrorViewMap | undefined;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
 
     public constructor(options: ServerManagerOptions)
@@ -106,6 +118,8 @@ export class ServerManager
         this.sessionBinding = options.sessionBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
+        this.publicFileIndex = options.publicFileIndex ?? PublicFileIndex.empty();
+        this.errorViews = options.errorViews;
         this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
@@ -129,6 +143,8 @@ export class ServerManager
             sessionBinding: this.sessionBinding,
             viewRenderer: this.viewRenderer,
             allowMethodSpoofing: this.allowMethodSpoofing,
+            publicFileIndex: this.publicFileIndex,
+            errorViews: this.errorViews,
         });
     }
 
@@ -138,6 +154,11 @@ export class ServerManager
         // failed start must never leave instance files claiming a server
         // that does not exist.
         this.instanceRecorder?.assertNoLiveInstance();
+
+        // Walked here, as the server starts, and never at a command's or a
+        // queue worker's boot, which serve no request.
+        this.publicFileIndex.build();
+        this.warnOfRoutesBehindPublicFiles();
 
         this.httpServer.start(this.hostname, this.port);
 
@@ -151,6 +172,31 @@ export class ServerManager
                 requestsServed: this.httpServer.requestsServed,
                 activeRequests: this.httpServer.activeRequestCount,
             })
+        );
+    }
+
+    /**
+     * A public file is answered ahead of routing, so a route with the
+     * same path as one is never reached by a `GET`. Each such route is
+     * almost certainly a mistake on one side or the other, so the server
+     * names them as it starts. Only a route with no parameters in its
+     * path is checked: a route such as `/:slug` matches every file's
+     * path by design.
+     */
+    private warnOfRoutesBehindPublicFiles(): void
+    {
+        const shadowedPaths = this.publicFileIndex.urlPaths()
+            .filter((urlPath) => this.router.hasStaticRoute(HttpMethod.GET, urlPath));
+
+        if (shadowedPaths.length === 0)
+        {
+            return;
+        }
+
+        log().channel("Server").warn(
+            "A file in the public folder has the same path as a GET route. The file is served, and the route is " +
+            "never reached by a GET or a HEAD. Remove or rename one of the two.",
+            { paths: shadowedPaths }
         );
     }
 

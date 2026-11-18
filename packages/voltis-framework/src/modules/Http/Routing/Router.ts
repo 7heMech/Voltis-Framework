@@ -346,6 +346,18 @@ export class Router
         return this.controllerActionRouteIndexInstance;
     }
 
+    /**
+     * Whether a route with no parameters in its path answers `method` at
+     * exactly `path`. The server asks this as it starts, to name the
+     * routes a public file of the same path keeps requests from.
+     */
+    public hasStaticRoute(method: HttpMethod, path: string): boolean
+    {
+        const staticRouteMatch = this.requireStaticRouteTable().findMatch(normaliseRoutePath(path));
+
+        return staticRouteMatch !== null && resolveCompiledRouteRecord(staticRouteMatch.bucket, method) !== null;
+    }
+
     public count(): number
     {
         if (this.compiled)

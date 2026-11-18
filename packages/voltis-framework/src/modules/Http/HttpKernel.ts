@@ -11,6 +11,12 @@ import { isControllerActionReference } from "@voltis/modules/Http/Controllers/Co
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { PublicFileResponder } from "@voltis/modules/Http/PublicFiles/PublicFileResponder";
+import type { ServablePublicFile } from "@voltis/modules/Http/PublicFiles/Types/ServablePublicFile";
 import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
 import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
@@ -76,6 +82,18 @@ export type HttpKernelOptions = {
     // sessions; the real server supplies the Session module's, the same one
     // each request's Context reads `context.session` through.
     readonly sessionBinding?: RequestSessionBinding;
+    // The files of the application's `public/` folder, which the kernel
+    // serves ahead of routing. The server builds it as it starts. Omitted
+    // by headless/test kernels, which then serve no public file.
+    readonly publicFileIndex?: PublicFileIndex;
+    // What the default exception handler renders HTML error pages with:
+    // the application's view renderer, the views it mapped to error
+    // statuses, and what an error view's link helpers build URLs with.
+    // Omitted by headless/test kernels, which then render the built-in
+    // page through a renderer of the handler's own.
+    readonly viewRenderer?: ViewRenderer;
+    readonly errorViews?: ErrorViewMap;
+    readonly urlGenerator?: UrlGenerator;
 };
 
 /**
@@ -128,6 +146,8 @@ export class HttpKernel
     private readonly securityHeaderStamper: SecurityHeaderStamper;
     private readonly sessionBinding: RequestSessionBinding | null;
     private readonly cacheHeaderGuard: CacheHeaderGuard;
+    private readonly publicFileIndex: PublicFileIndex;
+    private readonly publicFileResponder: PublicFileResponder;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -143,7 +163,13 @@ export class HttpKernel
         this.trustedProxyResolver = options.trustedProxyResolver;
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
         this.plainHandlerInvoker = new PlainHandlerInvoker();
-        this.exceptionHandler = new DefaultExceptionHandler();
+        this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
+        this.exceptionHandler = new DefaultExceptionHandler({
+            viewRenderer: options.viewRenderer,
+            errorViews: options.errorViews,
+            urlGenerator: options.urlGenerator,
+            contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
+        });
         this.globalExceptionResolver = new GlobalExceptionResolver(
             this.serviceContainer,
             options.exceptionHandlers ?? []
@@ -151,9 +177,10 @@ export class HttpKernel
         this.requestBodyLimitGuard = new RequestBodyLimitGuard();
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.cookieManager = options.cookieManager ?? CookieManager.plaintext();
-        this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
         this.sessionBinding = options.sessionBinding ?? null;
         this.cacheHeaderGuard = new CacheHeaderGuard();
+        this.publicFileIndex = options.publicFileIndex ?? PublicFileIndex.empty();
+        this.publicFileResponder = new PublicFileResponder();
     }
 
     /**
@@ -227,7 +254,36 @@ export class HttpKernel
 
             this.enforceForwardedRequestPolicy(context);
 
+            // A file of the application's public folder is answered ahead of
+            // routing, so it wins over a route of the same path.
+            const publicFile = await this.findServablePublicFile(context);
+
+            if (publicFile !== null)
+            {
+                return await this.dispatchPublicFile(context, publicFile, requestScopedInstanceStore, scopeOutcomeRecorder);
+            }
+
             const routeResolveResult = this.router.resolve(context);
+
+            // A request that found neither a file nor a route may have the
+            // index walk the folder again, at most once a second, so a file
+            // added while the server runs is served without a restart. The
+            // index decides: it walks again only when it was built with
+            // `refreshesOnMiss`, which SystemKernel sets when `app.environment`
+            // is `development`, and otherwise refreshAfterMiss() returns false.
+            const walkedThePublicFolderAgain = routeResolveResult.status === "not-found"
+                && this.isPublicFileRequest(context)
+                && this.publicFileIndex.refreshAfterMiss();
+
+            if (walkedThePublicFolderAgain)
+            {
+                const addedPublicFile = await this.findServablePublicFile(context);
+
+                if (addedPublicFile !== null)
+                {
+                    return await this.dispatchPublicFile(context, addedPublicFile, requestScopedInstanceStore, scopeOutcomeRecorder);
+                }
+            }
 
             if (this.corsRequestProcessor !== null)
             {
@@ -655,6 +711,86 @@ export class HttpKernel
 
         this.requestBodyLimitGuard.enforce(context, effectiveLimitBytes);
         context.request.applyBodyLimit(effectiveLimitBytes);
+    }
+
+    /** Only a `GET` or a `HEAD` is ever answered with a public file. */
+    private isPublicFileRequest(context: Context): boolean
+    {
+        return context.request.isGet() || context.request.isHead();
+    }
+
+    /**
+     * The public file the request names, with its size and modification
+     * time as they are on disk now, or `null` when it names none that can
+     * be served: the request is no `GET` or `HEAD`, the index holds no
+     * file at its path, or the file has gone since the index was built,
+     * or is now reached through a symbolic link. Such a file is then
+     * answered like any path with no file: by a route, or with the `404`.
+     */
+    private async findServablePublicFile(context: Context): Promise<ServablePublicFile | null>
+    {
+        if (this.isPublicFileRequest(context) === false)
+        {
+            return null;
+        }
+
+        const publicFile = this.publicFileIndex.find(context.request.path);
+
+        if (publicFile === null)
+        {
+            return null;
+        }
+
+        const description = await this.publicFileIndex.describe(publicFile);
+
+        if (description.outcome === "missing")
+        {
+            return null;
+        }
+
+        return { publicFile: publicFile, sizeInBytes: description.sizeInBytes, modifiedAt: description.modifiedAt };
+    }
+
+    /**
+     * Answers a request with a public file, as the last step of the global
+     * middleware stack, so the application's global middleware, its CORS
+     * policy, the security headers and the request log all apply to a
+     * file as they do to a route.
+     *
+     * Nothing a route declares applies, since no route matched: no group
+     * or route middleware, so no session is started and no cookie is set
+     * by the framework, no body-size step, no input transforms and no
+     * per-route security-header setting. CORS is prepared as for a path
+     * with no route, which leaves the application's global policy in
+     * force, so a font or a script is served to an allowed origin.
+     */
+    private async dispatchPublicFile(
+        context: Context,
+        servablePublicFile: ServablePublicFile,
+        requestScopedInstanceStore: RequestScopedInstanceStore,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
+    ): Promise<Response>
+    {
+        if (this.corsRequestProcessor !== null)
+        {
+            this.corsRequestProcessor.prepareRequestState(context, this.router, { status: "not-found" });
+        }
+
+        const globalMiddlewareStack = this.middlewareStackBuilder.buildGlobalMiddlewareStack(this.middlewareGlobalRegistry, []);
+
+        const finalResponse = await this.middlewareRunner.run(context, globalMiddlewareStack, async () =>
+        {
+            this.publicFileResponder.respond(
+                context,
+                servablePublicFile.publicFile,
+                servablePublicFile.sizeInBytes,
+                servablePublicFile.modifiedAt
+            );
+
+            return context.response;
+        }, requestScopedInstanceStore);
+
+        return await this.finaliseResponse(context, finalResponse, "completed", scopeOutcomeRecorder);
     }
 
     /**

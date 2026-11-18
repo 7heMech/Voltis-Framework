@@ -1,9 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
+import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import { StandaloneViewRenderContext } from "@voltis/modules/View/Rendering/StandaloneViewRenderContext";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
+
+// A renderer with no error view mapped, so every page here is the
+// built-in one, rendered with no nonce in play.
+const builtInPageRenderer = new ErrorPageRenderer(new ViewRenderer(new HtmlSanitiser()), ErrorViewMap.empty());
+
+/** The built-in error page for `status`, as the default handler has it rendered. */
+function renderBuiltInPage(status: number, message: string, errors?: Readonly<Record<string, string[]>>): string
+{
+    return builtInPageRenderer.render(
+        { status: status, message: message, fieldErrors: errors ?? {} },
+        new StandaloneViewRenderContext()
+    );
+}
 
 /**
- * `ErrorPageRenderer.render(status, message, errors?)` produces the framework's
- * built-in HTML error page — the non-JSON branch of negotiated error rendering.
+ * `renderBuiltInPage(props, renderContext)`, with no error view
+ * mapped, produces the framework's built-in HTML error page — the
+ * non-JSON branch of negotiated error rendering.
  *
  * The renderer is a security boundary: every interpolated value (the message
  * and every validation field name / field message) is user-influenced, so the
@@ -23,7 +41,7 @@ describe("ErrorPageRenderer", () =>
     {
         test("renders a full HTML document opening with a doctype declaration", () =>
         {
-            const page = ErrorPageRenderer.render(404, "404 Not Found");
+            const page = renderBuiltInPage(404, "404 Not Found");
 
             // A bare fragment would not be a valid standalone error response;
             // the page must be a complete document a browser can render.
@@ -34,14 +52,14 @@ describe("ErrorPageRenderer", () =>
 
         test("places the status code inside the <h1> element", () =>
         {
-            const page = ErrorPageRenderer.render(503, "503 Service Unavailable");
+            const page = renderBuiltInPage(503, "503 Service Unavailable");
 
             expect(page).toContain("<h1>503</h1>");
         });
 
         test("places the message inside a <p> paragraph element", () =>
         {
-            const page = ErrorPageRenderer.render(404, "404 Not Found");
+            const page = renderBuiltInPage(404, "404 Not Found");
 
             expect(page).toContain("<p>404 Not Found</p>");
         });
@@ -52,7 +70,7 @@ describe("ErrorPageRenderer", () =>
             // (`"422 The given data was invalid."`). If the renderer also
             // prepended the status the paragraph would read
             // "422 422 The given data was invalid." — a double prefix.
-            const page = ErrorPageRenderer.render(422, "422 The given data was invalid.");
+            const page = renderBuiltInPage(422, "422 The given data was invalid.");
             const paragraph = page.match(/<p>(.*?)<\/p>/)?.[1];
 
             expect(paragraph).toBe("422 The given data was invalid.");
@@ -61,14 +79,14 @@ describe("ErrorPageRenderer", () =>
 
         test("uses the status code as the document <title>", () =>
         {
-            const page = ErrorPageRenderer.render(500, "500 Internal Server Error");
+            const page = renderBuiltInPage(500, "500 Internal Server Error");
 
             expect(page).toContain("<title>500</title>");
         });
 
         test("omits the field list entirely when no errors are provided", () =>
         {
-            const page = ErrorPageRenderer.render(404, "404 Not Found");
+            const page = renderBuiltInPage(404, "404 Not Found");
 
             expect(page).not.toContain("<ul>");
             expect(page).not.toContain("<li>");
@@ -76,7 +94,7 @@ describe("ErrorPageRenderer", () =>
 
         test("renders a field list with one <li> per field when errors are provided", () =>
         {
-            const page = ErrorPageRenderer.render(422, "422 The given data was invalid.", {
+            const page = renderBuiltInPage(422, "422 The given data was invalid.", {
                 email: ["required", "invalid format"],
                 name: ["too short"],
             });
@@ -96,7 +114,7 @@ describe("ErrorPageRenderer", () =>
             // renderer must not be surfacing `error.stack` anywhere of its own
             // accord — the only stack-like text in the output is the (escaped)
             // message we handed in.
-            const page = ErrorPageRenderer.render(500, "500 Internal Server Error");
+            const page = renderBuiltInPage(500, "500 Internal Server Error");
 
             // No "at functionName (file:line:col)" frames.
             expect(page).not.toMatch(/\n\s*at \S+ \(/);
@@ -110,7 +128,7 @@ describe("ErrorPageRenderer", () =>
     {
         test("a message containing angle brackets is escaped so script tags cannot execute", () =>
         {
-            const page = ErrorPageRenderer.render(400, "400 <script>alert(1)</script>");
+            const page = renderBuiltInPage(400, "400 <script>alert(1)</script>");
 
             // The literal closing-then-opening tag must never appear unescaped.
             expect(page).not.toContain("<script>alert(1)</script>");
@@ -119,25 +137,25 @@ describe("ErrorPageRenderer", () =>
 
         test("a message containing an ampersand is escaped to &amp;", () =>
         {
-            const page = ErrorPageRenderer.render(400, "400 Tom & Jerry");
+            const page = renderBuiltInPage(400, "400 Tom & Jerry");
 
             expect(page).toContain("400 Tom &amp; Jerry");
         });
 
         test("a message containing double quotes is escaped to &quot;", () =>
         {
-            const page = ErrorPageRenderer.render(400, "400 say \"hello\"");
+            const page = renderBuiltInPage(400, "400 say \"hello\"");
 
             expect(page).toContain("400 say &quot;hello&quot;");
             // The raw double-quoted substring must not survive inside the body.
             expect(page).not.toContain("say \"hello\"");
         });
 
-        test("a message containing single quotes / apostrophes is escaped to &#39;", () =>
+        test("a message containing single quotes / apostrophes is escaped to &#x27;", () =>
         {
-            const page = ErrorPageRenderer.render(400, "400 it's broken");
+            const page = renderBuiltInPage(400, "400 it's broken");
 
-            expect(page).toContain("400 it&#39;s broken");
+            expect(page).toContain("400 it&#x27;s broken");
         });
 
         test("the ampersand is escaped first so an already-escaped entity is not double-decoded into live markup", () =>
@@ -148,7 +166,7 @@ describe("ErrorPageRenderer", () =>
             // collide. Pin that a literal "&lt;" typed by the user survives as
             // the visible text "&lt;" (its ampersand escaped), never as a real
             // less-than sign.
-            const page = ErrorPageRenderer.render(400, "400 &lt;b&gt;");
+            const page = renderBuiltInPage(400, "400 &lt;b&gt;");
 
             expect(page).toContain("400 &amp;lt;b&amp;gt;");
             expect(page).not.toContain("400 <b>");
@@ -159,7 +177,7 @@ describe("ErrorPageRenderer", () =>
             // Field names can originate from request payload keys, so a hostile
             // client can choose them. They flow into <strong>...</strong> and
             // must be escaped exactly like field messages.
-            const page = ErrorPageRenderer.render(422, "422 The given data was invalid.", {
+            const page = renderBuiltInPage(422, "422 The given data was invalid.", {
                 "<img src=x onerror=alert(1)>": ["required"],
             });
 
@@ -171,7 +189,7 @@ describe("ErrorPageRenderer", () =>
 
         test("a validation field MESSAGE containing markup is escaped", () =>
         {
-            const page = ErrorPageRenderer.render(422, "422 The given data was invalid.", {
+            const page = renderBuiltInPage(422, "422 The given data was invalid.", {
                 bio: ["must not contain <b>markup</b> & symbols"],
             });
 
@@ -183,7 +201,7 @@ describe("ErrorPageRenderer", () =>
 
         test("a field with multiple messages escapes every message and joins them with a comma", () =>
         {
-            const page = ErrorPageRenderer.render(422, "422 The given data was invalid.", {
+            const page = renderBuiltInPage(422, "422 The given data was invalid.", {
                 token: ["contains <bad>", "and \"quotes\""],
             });
 
@@ -213,7 +231,7 @@ describe("ErrorPageRenderer", () =>
             // `__proto__` key (otherwise the test would pass vacuously).
             expect(Object.prototype.hasOwnProperty.call(errors, "__proto__")).toBe(true);
 
-            const page = ErrorPageRenderer.render(422, "422 invalid", errors);
+            const page = renderBuiltInPage(422, "422 invalid", errors);
 
             // Rendered as a literal label — the value is reproduced verbatim,
             // proving we read the own key rather than walking to the prototype.
@@ -230,7 +248,7 @@ describe("ErrorPageRenderer", () =>
                 '{"__proto__": ["polluting-value"], "email": ["required"]}'
             ) as Record<string, string[]>;
 
-            ErrorPageRenderer.render(422, "422 invalid", errors);
+            renderBuiltInPage(422, "422 invalid", errors);
 
             expect(({} as Record<string, unknown>)["polluting-value"]).toBeUndefined();
             expect(({} as Record<string, unknown>)["0"]).toBeUndefined();
@@ -244,7 +262,7 @@ describe("ErrorPageRenderer", () =>
             // the label must be the literal text "constructor".
             const errors: Record<string, string[]> = { constructor: ["reserved word"], age: ["required"] };
 
-            const page = ErrorPageRenderer.render(422, "422 invalid", errors);
+            const page = renderBuiltInPage(422, "422 invalid", errors);
 
             expect(page).toContain("<strong>constructor</strong>: reserved word");
             // The function source of `Object` must never leak into the markup.
@@ -260,7 +278,7 @@ describe("ErrorPageRenderer", () =>
             // The handler can hand the renderer an empty bag (a schema-root
             // refinement failure with no per-field entries). With zero keys the
             // field-list builder returns an empty string, so no <ul> appears.
-            const page = ErrorPageRenderer.render(422, "422 The given data was invalid.", {});
+            const page = renderBuiltInPage(422, "422 The given data was invalid.", {});
 
             expect(page).not.toContain("<ul>");
             expect(page).not.toContain("<li>");
@@ -272,14 +290,14 @@ describe("ErrorPageRenderer", () =>
             // A field present with no messages is unusual but valid. The join of
             // zero messages is the empty string, so the <li> renders the label
             // followed by ": " and nothing.
-            const page = ErrorPageRenderer.render(422, "422 invalid", { email: [] });
+            const page = renderBuiltInPage(422, "422 invalid", { email: [] });
 
             expect(page).toContain("<li><strong>email</strong>: </li>");
         });
 
         test("an empty message string renders the page without crashing and with an empty paragraph", () =>
         {
-            const page = ErrorPageRenderer.render(500, "");
+            const page = renderBuiltInPage(500, "");
 
             expect(page).toContain("<p></p>");
             expect(page.startsWith("<!doctype html>")).toBe(true);
@@ -289,17 +307,17 @@ describe("ErrorPageRenderer", () =>
         {
             // Stress the escaper with a value made only of the characters it
             // targets — every one must be converted, none may pass through raw.
-            const page = ErrorPageRenderer.render(400, "\"'\"'\"");
+            const page = renderBuiltInPage(400, "\"'\"'\"");
             const paragraph = page.match(/<p>(.*?)<\/p>/)?.[1];
 
-            expect(paragraph).toBe("&quot;&#39;&quot;&#39;&quot;");
+            expect(paragraph).toBe("&quot;&#x27;&quot;&#x27;&quot;");
         });
 
         test("an emoji / surrogate-pair message is preserved intact (non-ASCII characters are not mangled by escaping)", () =>
         {
             // The escaper only rewrites the five HTML-significant characters; a
             // surrogate-pair emoji must pass through untouched.
-            const page = ErrorPageRenderer.render(500, "500 boom 🙂 ok");
+            const page = renderBuiltInPage(500, "500 boom 🙂 ok");
 
             expect(page).toContain("<p>500 boom 🙂 ok</p>");
         });
@@ -307,7 +325,7 @@ describe("ErrorPageRenderer", () =>
         test("a very long message is rendered in full inside the paragraph", () =>
         {
             const longMessage = "400 " + "x".repeat(5000);
-            const page = ErrorPageRenderer.render(400, longMessage);
+            const page = renderBuiltInPage(400, longMessage);
 
             expect(page).toContain(`<p>${longMessage}</p>`);
         });
@@ -320,7 +338,7 @@ describe("ErrorPageRenderer", () =>
                 errors[`field${index}`] = ["required"];
             }
 
-            const page = ErrorPageRenderer.render(422, "422 invalid", errors);
+            const page = renderBuiltInPage(422, "422 invalid", errors);
             const itemCount = (page.match(/<li>/g) ?? []).length;
 
             expect(itemCount).toBe(50);

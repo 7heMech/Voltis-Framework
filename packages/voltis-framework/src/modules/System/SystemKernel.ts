@@ -37,6 +37,8 @@ import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type SystemKernelOptions = {
     readonly basePath: string;
@@ -74,6 +76,12 @@ export type SystemKernelOptions = {
      */
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
     /**
+     * The views the application mapped to error statuses, declared as
+     * `errorViews` on its HTTP kernel. Threaded down into the HTTP
+     * kernel's default exception handler, as the mappings above are.
+     */
+    readonly errorViews?: ErrorViewMap;
+    /**
      * The single-instance guard + status recorder, built by the
      * Application (which holds the config, logger paths, and shutdown
      * timings the record needs) and threaded down to the ServerManager.
@@ -98,6 +106,7 @@ export class SystemKernel
     private readonly port: number;
     private readonly frameworkModules: readonly FrameworkModule[];
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
+    private readonly errorViews: ErrorViewMap | undefined;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
@@ -120,6 +129,7 @@ export class SystemKernel
         this.port = options.port;
         this.frameworkModules = options.frameworkModules ?? [];
         this.exceptionHandlers = options.exceptionHandlers ?? [];
+        this.errorViews = options.errorViews;
         this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
@@ -297,6 +307,15 @@ export class SystemKernel
             ? this.configRepository.getOrFail<boolean>("http.allowMethodSpoofing") === true
             : FormMethodOverride.ALLOWED_BY_DEFAULT;
 
+        // The application's public folder, which the server walks as it
+        // starts. In development the walk is repeated for a request that
+        // finds neither a file nor a route, so a file added while the server
+        // runs is served without a restart.
+        const publicFileIndex = new PublicFileIndex({
+            publicFolderPath: `${this.basePath}/${PublicFileIndex.FOLDER_NAME}`,
+            refreshesOnMiss: this.configRepository.get<string>("app.environment", "development") === "development",
+        });
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
@@ -310,12 +329,14 @@ export class SystemKernel
             hostname: this.hostname,
             port: this.port,
             exceptionHandlers: this.exceptionHandlers,
+            errorViews: this.errorViews,
             globalMaxBodySize: globalMaxBodySize,
             inputExpander: inputExpander,
             streamingConfig: streamingConfig,
             sessionBinding: sessionBinding,
             viewRenderer: viewRenderer,
             allowMethodSpoofing: allowMethodSpoofing,
+            publicFileIndex: publicFileIndex,
             ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });
         this.serverManager.boot();

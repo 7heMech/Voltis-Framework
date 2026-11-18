@@ -293,8 +293,9 @@ export abstract class View<PropsType extends object = NoViewProps>
         {
             throw new ViewHelperUnavailableError(
                 helperName,
-                "it reads the session of the request a page is rendered for, and this render has no request behind " +
-                "it: the view was rendered with ViewRenderer.render(), not with response.view()."
+                "it reads the session of the request a page is rendered for, and this render has no session to " +
+                "read: the view was rendered with ViewRenderer.render(), not with response.view(), or it is an " +
+                "error page, which never reads the session."
             );
         }
 

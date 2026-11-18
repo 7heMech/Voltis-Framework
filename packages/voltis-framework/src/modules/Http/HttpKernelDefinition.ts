@@ -1,6 +1,7 @@
 import type { Application } from "@voltis/modules/System/Application";
 import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import type { ErrorViewDefinitions } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
 import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
@@ -8,10 +9,11 @@ import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/
  * Userland-extension abstract base for the HTTP kernel definition.
  *
  * Userland subclasses this in `bootstrap/HttpKernel.ts` and declares its
- * channel-specific configuration via the three protected fields:
- * `globalBeforeMiddleware`, `globalAfterMiddleware`, and `exceptionHandlers`.
- * Each field is optional — leaving any of them at the default empty array is
- * a valid configuration that produces no calls on the application.
+ * channel-specific configuration via the protected fields:
+ * `globalBeforeMiddleware`, `globalAfterMiddleware`, `exceptionHandlers`,
+ * `errorViews` and `inputTransforms`. Each field is optional — leaving any
+ * of them at its empty default is a valid configuration that produces no
+ * calls on the application.
  *
  * The framework owns `register()` so userland never has to know which
  * fluent methods on `Application` correspond to which declared field. When
@@ -31,6 +33,19 @@ export abstract class HttpKernelDefinition extends KernelDefinition
     protected readonly globalAfterMiddleware: readonly MiddlewareReference[] = [];
     protected readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [];
     /**
+     * The views HTML error pages are rendered with: a view class for a
+     * status from 400 to 599, and one under `default` for every status
+     * with none of its own.
+     *
+     *     protected override readonly errorViews = { 404: NotFoundView, default: ErrorView };
+     *
+     * A view is given the status, the message and the field errors the
+     * framework's built-in page shows (`ErrorViewProps`), or takes no
+     * props at all. It has no session to read. A status with no view,
+     * and a view that fails to render, get the built-in page.
+     */
+    protected readonly errorViews: ErrorViewDefinitions = {};
+    /**
      * Application-wide input transforms, applied in declaration order to the
      * parsed body of every request before the handler runs. The base default is
      * empty — a kernel that declares none normalises nothing. Distinct from
@@ -42,7 +57,7 @@ export abstract class HttpKernelDefinition extends KernelDefinition
     /**
      * Framework-internal — **DO NOT override.** This method wires every
      * declared field above (`globalBeforeMiddleware`, `globalAfterMiddleware`,
-     * `exceptionHandlers`, `inputTransforms`) into the application's existing
+     * `exceptionHandlers`, `errorViews`, `inputTransforms`) into the application's existing
      * fluent API. Subclasses customise the HTTP channel by **declaring fields**,
      * not by reimplementing `register()`. Overriding it bypasses the framework's
      * wiring and breaks new HTTP-channel concerns added in future versions.
@@ -62,6 +77,11 @@ export abstract class HttpKernelDefinition extends KernelDefinition
         if (this.exceptionHandlers.length > 0)
         {
             application.exceptionHandlers(...this.exceptionHandlers);
+        }
+
+        if (Object.keys(this.errorViews).length > 0)
+        {
+            application.errorViews(this.errorViews);
         }
 
         if (this.inputTransforms.length > 0)

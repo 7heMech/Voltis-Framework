@@ -4,17 +4,39 @@ import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHtt
 import type { Context } from "@voltis/modules/Http/Context";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
+import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { DefaultExceptionHandlerOptions } from "@voltis/modules/Http/ExceptionHandling/Types/DefaultExceptionHandlerOptions";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { ValidationFailureRedirect } from "@voltis/modules/Http/ExceptionHandling/ValidationFailureRedirect";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { ErrorViewRenderContext } from "@voltis/modules/Http/View/ErrorViewRenderContext";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 
 export class DefaultExceptionHandler extends FallbackExceptionHandler
 {
+    private readonly errorPageRenderer: ErrorPageRenderer;
+    private readonly urlGenerator: UrlGenerator | null;
+    private readonly contentSecurityPolicyUsesNonce: boolean;
+
+    public constructor(options: DefaultExceptionHandlerOptions = {})
+    {
+        super();
+
+        this.errorPageRenderer = new ErrorPageRenderer(
+            options.viewRenderer ?? new ViewRenderer(new HtmlSanitiser()),
+            options.errorViews ?? ErrorViewMap.empty()
+        );
+        this.urlGenerator = options.urlGenerator ?? null;
+        this.contentSecurityPolicyUsesNonce = options.contentSecurityPolicyUsesNonce === true;
+    }
+
     public report(error: unknown, context: Context): void
     {
         if (error instanceof HttpException && error.statusCode < 500)
@@ -224,9 +246,15 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
      *
      * JSON clients (and AJAX requests) get the framework's stable
      * `{ code, message, errors? }` shape; browsers and other HTML clients
-     * get the built-in {@link ErrorPageRenderer} page. The decision is the
-     * request's own `wantsJson()` — so the same exception is a JSON body for
-     * an API caller and an HTML page for a browser, with no per-handler work.
+     * get the page the {@link ErrorPageRenderer} renders: the view the
+     * application mapped to the status, or the built-in page. The decision
+     * is the request's own `wantsJson()` — so the same exception is a JSON
+     * body for an API caller and an HTML page for a browser, with no
+     * per-handler work.
+     *
+     * The page's views render with no session to read, whichever route
+     * failed, and are given only the status, the message and the field
+     * errors, so an error view shows no more than the built-in page.
      *
      * Any `Retry-After` / `Allow` headers set by the caller before this runs
      * persist through both branches (the content methods set only status,
@@ -256,7 +284,15 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             return;
         }
 
-        context.response.html(ErrorPageRenderer.render(status, message, errors), status);
+        const errorPage = this.errorPageRenderer.render(
+            { status: status, message: message, fieldErrors: errors ?? {} },
+            new ErrorViewRenderContext(
+                this.contentSecurityPolicyUsesNonce ? () => context.cspNonce : null,
+                this.urlGenerator
+            )
+        );
+
+        context.response.html(errorPage, status);
     }
 
     private prefixStatus(statusCode: number, message: string): string

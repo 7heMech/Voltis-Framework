@@ -122,7 +122,7 @@ return context.response;
 
 ## Cache-Control — `response.cacheControl()`
 
-`Cache-Control` (RFC 9111) is the modern way to state caching policy. **Every response is private by default:** one that sets no `Cache-Control` leaves with `private, no-cache`, so a shared cache (a CDN, a proxy) stores a response only when your code says it may.
+`Cache-Control` (RFC 9111) is the modern way to state caching policy. **Every response your code builds is private by default:** one that sets no `Cache-Control` leaves with `private, no-cache`, so a shared cache (a CDN, a proxy) stores a response only when your code says it may. The one response that is public without your code saying so is a file of the application's `public/` folder, which the framework serves itself: `public, no-cache`, or `public, max-age=31536000, immutable` for a file under `/build/`, whose name carries a hash of its content.
 
 To say so, build a directive set with the immutable `CacheControl` builder and pass it to `response.cacheControl(...)`:
 
