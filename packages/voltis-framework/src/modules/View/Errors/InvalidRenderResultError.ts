@@ -1,3 +1,4 @@
+import { ValueKind } from "@voltis/modules/View/Errors/ValueKind";
 import { ViewError } from "@voltis/modules/View/Errors/ViewError";
 
 /**
@@ -21,39 +22,12 @@ export class InvalidRenderResultError extends ViewError
     public constructor(viewName: string, renderResult: unknown, options?: { cause?: unknown })
     {
         super(
-            `${viewName}.render() returned ${InvalidRenderResultError.describe(renderResult)}. A view's render() ` +
+            `${viewName}.render() returned ${ValueKind.of(renderResult)}. A view's render() ` +
             `returns an html template, or another view such as a layout.${InvalidRenderResultError.adviceFor(renderResult)}`,
             options
         );
         this.name = "InvalidRenderResultError";
         this.viewName = viewName;
-    }
-
-    /** What was returned, by its kind and never by its content. */
-    private static describe(renderResult: unknown): string
-    {
-        if (renderResult === null || renderResult === undefined)
-        {
-            return String(renderResult);
-        }
-        else if (typeof renderResult === "string")
-        {
-            return "text";
-        }
-        else if (InvalidRenderResultError.isPromise(renderResult))
-        {
-            return "a Promise";
-        }
-        else if (Array.isArray(renderResult))
-        {
-            return "an array";
-        }
-        else if (typeof renderResult === "object")
-        {
-            return "an object";
-        }
-
-        return `a ${typeof renderResult}`;
     }
 
     /** One more sentence for the mistakes that have a known cause, or nothing. */
@@ -67,7 +41,7 @@ export class InvalidRenderResultError extends ViewError
         {
             return " Write the HTML as a template: html`…`.";
         }
-        else if (InvalidRenderResultError.isPromise(renderResult))
+        else if (ValueKind.isPromise(renderResult))
         {
             return " render() cannot be async: load the data before rendering, and pass it to the view as a prop.";
         }
@@ -77,12 +51,5 @@ export class InvalidRenderResultError extends ViewError
         }
 
         return "";
-    }
-
-    private static isPromise(renderResult: unknown): boolean
-    {
-        return typeof renderResult === "object"
-            && renderResult !== null
-            && typeof (renderResult as { then?: unknown }).then === "function";
     }
 }

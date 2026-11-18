@@ -48,6 +48,7 @@ export { InvalidRawHtmlError } from "@voltis/modules/View/Errors/InvalidRawHtmlE
 export { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
 export { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 export { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
+export { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
 export { InvalidAttributeNameError } from "@voltis/modules/View/Errors/InvalidAttributeNameError";
 export { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
 export { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";

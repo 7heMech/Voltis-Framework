@@ -5,6 +5,7 @@ import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRende
 import type { ViewStackWriter } from "@voltis/modules/View/Contracts/ViewStackWriter";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
 import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
+import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
 import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
@@ -94,6 +95,15 @@ export class ViewRenderPass implements ViewStackWriter
 
     public render(renderable: View<object> | Template): string
     {
+        // Typed as a view or a template, but read as unknown: a caller in
+        // plain JavaScript, or past a cast, can hand over anything.
+        const givenToRender: unknown = renderable;
+
+        if (View.isView(givenToRender) === false && Template.isTemplate(givenToRender) === false)
+        {
+            throw new InvalidRenderableError(givenToRender);
+        }
+
         this.renderNested(renderable);
         this.stacks.fill(this.writtenParts);
 
