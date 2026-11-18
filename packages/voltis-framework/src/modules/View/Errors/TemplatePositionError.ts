@@ -46,7 +46,7 @@ export class TemplatePositionError extends ViewError
         else if (reason === TemplatePositionReason.InsideScript)
         {
             return `A value cannot be written inside a <script> block ${place}. ` +
-                "Hand data to a script as JSON in a data block, and read it from the script.";
+                "Hand data to a script with this.jsonDataBlock(), and read it from the script.";
         }
         else if (reason === TemplatePositionReason.InsideStyle)
         {

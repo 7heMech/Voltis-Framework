@@ -52,6 +52,12 @@ export class UrlSchemeGuard
 
     private static readonly SCHEME_NAME: RegExp = /^[a-zA-Z][a-zA-Z0-9+.-]*$/;
 
+    /** The names of the attributes whose value a browser loads or navigates to. */
+    public static urlAttributeNames(): readonly string[]
+    {
+        return [...UrlSchemeGuard.URL_ATTRIBUTE_NAMES];
+    }
+
     public static isUrlAttribute(lowerCaseAttributeName: string): boolean
     {
         return UrlSchemeGuard.URL_ATTRIBUTE_NAMES.has(lowerCaseAttributeName);

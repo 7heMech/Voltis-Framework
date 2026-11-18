@@ -1,4 +1,4 @@
-import { JsonScriptError } from "@voltis/modules/View/Errors/JsonScriptError";
+import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
 
 /**
  * Writes data as JSON that is safe inside a `<script>` block.
@@ -11,7 +11,7 @@ import { JsonScriptError } from "@voltis/modules/View/Errors/JsonScriptError";
  * and paragraph separators are escaped the same way, since older script
  * engines read them as line breaks.
  */
-export class JsonScriptEncoder
+export class JsonDataBlockEncoder
 {
     private static readonly LINE_SEPARATOR: string = String.fromCharCode(0x2028);
 
@@ -27,7 +27,7 @@ export class JsonScriptEncoder
         }
         catch (stringifyError)
         {
-            throw new JsonScriptError(
+            throw new JsonDataBlockError(
                 "the data has no JSON form. A bigint, or an object that holds itself, cannot be written as JSON.",
                 { cause: stringifyError }
             );
@@ -35,7 +35,7 @@ export class JsonScriptEncoder
 
         if (json === undefined)
         {
-            throw new JsonScriptError(
+            throw new JsonDataBlockError(
                 "the data has no JSON form. undefined, a function and a symbol are written as nothing; pass null for an empty value."
             );
         }
@@ -44,7 +44,7 @@ export class JsonScriptEncoder
             .replaceAll("<", "\\u003c")
             .replaceAll(">", "\\u003e")
             .replaceAll("&", "\\u0026")
-            .replaceAll(JsonScriptEncoder.LINE_SEPARATOR, "\\u2028")
-            .replaceAll(JsonScriptEncoder.PARAGRAPH_SEPARATOR, "\\u2029");
+            .replaceAll(JsonDataBlockEncoder.LINE_SEPARATOR, "\\u2028")
+            .replaceAll(JsonDataBlockEncoder.PARAGRAPH_SEPARATOR, "\\u2029");
     }
 }

@@ -1,9 +1,10 @@
 import { AttributeSet } from "@voltis/modules/View/AttributeSet";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import { JsonScriptError } from "@voltis/modules/View/Errors/JsonScriptError";
+import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
-import { JsonScriptEncoder } from "@voltis/modules/View/Escaping/JsonScriptEncoder";
+import { JsonDataBlockEncoder } from "@voltis/modules/View/Escaping/JsonDataBlockEncoder";
+import type { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
 import type { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
@@ -98,12 +99,19 @@ export abstract class View<PropsType extends object = NoViewProps>
      *   html`<article>${ this.sanitise(this.props.comment.body) }</article>`
      *   ```
      *
-     * Only text formatting, lists, headings, tables, quotes, code and
-     * links are kept. Usable while the view renders.
+     * With no policy, only text formatting, lists, headings, tables,
+     * quotes, code and links are kept. Hand it a `SanitisationPolicy` to
+     * keep more, such as the images a rich text editor produces:
+     *
+     *   ```ts
+     *   html`<article>${ this.sanitise(this.props.article.body, articlePolicy) }</article>`
+     *   ```
+     *
+     * Usable while the view renders.
      */
-    protected sanitise(untrustedHtml: string): TrustedHtml
+    protected sanitise(untrustedHtml: string, policy?: SanitisationPolicy): TrustedHtml
     {
-        return this.requireActiveRender("sanitise").sanitiser.sanitise(untrustedHtml);
+        return this.requireActiveRender("sanitise").sanitiser.sanitise(untrustedHtml, policy);
     }
 
     /**
@@ -112,22 +120,22 @@ export abstract class View<PropsType extends object = NoViewProps>
      * reads with `JSON.parse()`.
      *
      *   ```ts
-     *   html`${ this.jsonScript("cart-data", this.props.cart) }`
+     *   html`${ this.jsonDataBlock("cart-data", this.props.cart) }`
      *   ```
      *
      * No value can be written into an ordinary script block, so this is
      * how a view passes data to one. Nothing in the data can end the
      * block or be read as HTML, and the browser does not run it.
      */
-    protected jsonScript(elementId: string, data: unknown): TrustedHtml
+    protected jsonDataBlock(elementId: string, data: unknown): TrustedHtml
     {
         if (typeof elementId !== "string" || elementId === "")
         {
-            throw new JsonScriptError("it needs the id a script will find the block by, as a string that is not empty.");
+            throw new JsonDataBlockError("it needs the id a script will find the block by, as a string that is not empty.");
         }
 
         return new TrustedHtml(
-            `<script type="application/json" id="${HtmlEscaper.escape(elementId)}">${JsonScriptEncoder.encode(data)}</script>`
+            `<script type="application/json" id="${HtmlEscaper.escape(elementId)}">${JsonDataBlockEncoder.encode(data)}</script>`
         );
     }
 

@@ -20,6 +20,10 @@ export { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 // inject it into a service to clean HTML once, when it is stored
 export { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 
+// What the sanitiser keeps. `sanitise()` uses the standard policy when it
+// is given none; build on it to keep more, such as images
+export { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
+
 // What `html` and `raw()` return. Types only: a template is made by the
 // tag, and trusted HTML by `raw()`, the sanitiser and a view's helpers,
 // never by `new`
@@ -41,4 +45,5 @@ export { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelp
 export { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 export { InvalidAttributeNameError } from "@voltis/modules/View/Errors/InvalidAttributeNameError";
 export { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
-export { JsonScriptError } from "@voltis/modules/View/Errors/JsonScriptError";
+export { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+export { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
