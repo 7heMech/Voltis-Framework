@@ -5,6 +5,7 @@ import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRende
 import type { ViewStackWriter } from "@voltis/modules/View/Contracts/ViewStackWriter";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
 import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
+import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
@@ -163,11 +164,25 @@ export class ViewRenderPass implements ViewStackWriter
 
     private renderView(view: View<object>): void
     {
-        this.viewNames.push(readConstructorName(view.constructor));
+        const viewName = readConstructorName(view.constructor);
+
+        this.viewNames.push(viewName);
 
         try
         {
-            this.renderNested(View.renderWithBinding(view, this.binding));
+            // Typed as a template or a view, but read as unknown: a view
+            // written in plain JavaScript, or past a cast, can return
+            // anything, and it is named here, where the view is known.
+            const renderResult: unknown = View.renderWithBinding(view, this.binding);
+
+            if (Template.isTemplate(renderResult) || View.isView(renderResult))
+            {
+                this.renderNested(renderResult);
+            }
+            else
+            {
+                throw new InvalidRenderResultError(viewName, renderResult);
+            }
         }
         finally
         {
@@ -503,7 +518,7 @@ export class ViewRenderPass implements ViewStackWriter
      * `expectation` says what that place takes; a function and a Promise
      * get advice of their own, since each is one particular mistake.
      */
-    private unrenderable(value: unknown, nearbyText: string, expectation: string): UnrenderableValueError | ViewStackError
+    private unrenderable(value: unknown, nearbyText: string, expectation: string): UnrenderableValueError
     {
         const origin = this.describeOrigin();
 
