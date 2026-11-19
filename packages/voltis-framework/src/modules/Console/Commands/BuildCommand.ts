@@ -120,10 +120,11 @@ export class BuildCommand extends Command
     }
 
     /**
-     * Run `vite build` for an application that has a front end, and do
-     * nothing for one that has none. Vite's own output goes straight to
-     * the terminal. The backend is built only when this returns: a
-     * failed front-end build ends the command here.
+     * Run `vite build` for an application that has a front end. For one
+     * that has none, such as an application that serves only an API,
+     * print a line saying there is no front end to build. Vite's own
+     * output goes straight to the terminal. The backend is built only
+     * when this returns: a failed front-end build ends the command here.
      */
     private async buildFrontEnd(basePath: string, minify: boolean): Promise<void>
     {
@@ -131,6 +132,10 @@ export class BuildCommand extends Command
 
         if (viteProject === null)
         {
+            this.io.comment(
+                "No Vite config file (vite.config.ts) in the application's root, so there is no front end to build."
+            );
+
             return;
         }
 
