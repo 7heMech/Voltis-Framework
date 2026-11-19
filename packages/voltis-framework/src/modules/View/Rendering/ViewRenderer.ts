@@ -1,3 +1,4 @@
+import type { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import { StandaloneViewRenderContext } from "@voltis/modules/View/Rendering/StandaloneViewRenderContext";
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
@@ -32,9 +33,15 @@ export class ViewRenderer
     // render is for.
     private readonly sanitiser: HtmlSanitiser;
 
-    public constructor(sanitiser: HtmlSanitiser)
+    // What a view's assets() writes its tags through, or null for a
+    // renderer built without the application's front end, whose views
+    // cannot call assets().
+    private readonly assetTagRenderer: AssetTagRenderer | null;
+
+    public constructor(sanitiser: HtmlSanitiser, assetTagRenderer: AssetTagRenderer | null = null)
     {
         this.sanitiser = sanitiser;
+        this.assetTagRenderer = assetTagRenderer;
     }
 
     /**
@@ -53,7 +60,32 @@ export class ViewRenderer
      */
     public renderWithContext(renderable: View<object> | Template, renderContext: ViewRenderContext): string
     {
-        return new ViewRenderPass(this, renderContext, this.sanitiser).render(renderable);
+        return new ViewRenderPass(this, renderContext, this.sanitiser, this.assetTagRenderer).render(renderable);
+    }
+
+    /**
+     * Read the front-end build's manifest now, when there is one. The
+     * HTTP server calls this as it starts, so a manifest that cannot be
+     * used stops the server with `AssetManifestInvalidError` before it
+     * answers a request. Anything else that renders reads the manifest
+     * at its first `assets()` call.
+     */
+    public loadAssetManifest(): void
+    {
+        this.assetTagRenderer?.loadManifest();
+    }
+
+    /**
+     * The origin of the Vite development server that pages load the
+     * front end from, such as `http://localhost:5173`, or `null` when
+     * they load the build. It is only ever an origin in development,
+     * while that server is running. The HTTP kernel reads it for each
+     * response, to let the page's content security policy reach that
+     * server.
+     */
+    public frontEndDevelopmentServerOrigin(): string | null
+    {
+        return this.assetTagRenderer === null ? null : this.assetTagRenderer.frontEndDevelopmentServerOrigin();
     }
 
     /**

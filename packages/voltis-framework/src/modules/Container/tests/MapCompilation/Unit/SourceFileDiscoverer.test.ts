@@ -56,6 +56,49 @@ describe("SourceFileDiscoverer", () => {
             expect(relativePaths).not.toContain("modules/Billing/build/Service.ts");
         });
 
+        // Browser code imports stylesheets, components and the browser's
+        // own APIs. Every exported class the scan finds is imported into
+        // the server's bundle, so a file found here would be bundled into
+        // the server and loaded by it.
+        test("excludes a module's resources/ folder and the shared one, where the application's browser code lives", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "modules/Calendar/CalendarModule.ts"), "export class CalendarModule {}");
+            await writeFixtureFile(joinPath(tempBasePath, "modules/Calendar/resources/main.ts"), "export class Widget {}");
+            await writeFixtureFile(joinPath(tempBasePath, "modules/Calendar/resources/pages/store.ts"), "export class Store {}");
+            await writeFixtureFile(joinPath(tempBasePath, "shared/resources/main.ts"), "export class AppShell {}");
+            await writeFixtureFile(joinPath(tempBasePath, "shared/resources/client/api.ts"), "export class Api {}");
+
+            const discoverer = new SourceFileDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath);
+            const relativePaths = discovered.map((file) => file.relativePath);
+
+            expect(relativePaths).toEqual(["modules/Calendar/CalendarModule.ts"]);
+        });
+
+        // The exclusion is the lowercase folder directly inside a module.
+        // `Interface/Resources/` holds the module's response transformers,
+        // which are server classes the container must find.
+        test("still discovers a module's Interface/Resources/ folder, and a resources/ folder deeper inside a module", async () => {
+            await writeFixtureFile(
+                joinPath(tempBasePath, "modules/Calendar/Interface/Resources/EventResource.ts"),
+                "export class EventResource {}"
+            );
+            await writeFixtureFile(
+                joinPath(tempBasePath, "modules/Calendar/Infrastructure/resources/Exporter.ts"),
+                "export class Exporter {}"
+            );
+            await writeFixtureFile(joinPath(tempBasePath, "shared/Interface/Resources/PageResource.ts"), "export class PageResource {}");
+
+            const discoverer = new SourceFileDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath);
+            const relativePaths = discovered.map((file) => file.relativePath).sort();
+
+            expect(relativePaths).toEqual([
+                "modules/Calendar/Infrastructure/resources/Exporter.ts",
+                "modules/Calendar/Interface/Resources/EventResource.ts",
+                "shared/Interface/Resources/PageResource.ts",
+            ]);
+        });
+
         test("excludes *.test.ts and *.spec.ts files", async () => {
             await writeFixtureFile(joinPath(tempBasePath, "modules/Foo/Service.ts"), "export class Service {}");
             await writeFixtureFile(joinPath(tempBasePath, "modules/Foo/Service.test.ts"), "");

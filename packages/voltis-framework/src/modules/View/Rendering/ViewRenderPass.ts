@@ -1,6 +1,9 @@
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
+import { PageAssetLinks } from "@voltis/modules/View/Assets/PageAssetLinks";
 import { AttributeSet } from "@voltis/modules/View/AttributeSet";
+import type { ViewAssetWriter } from "@voltis/modules/View/Contracts/ViewAssetWriter";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewStackWriter } from "@voltis/modules/View/Contracts/ViewStackWriter";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
@@ -8,6 +11,7 @@ import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
 import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
 import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
+import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
@@ -54,7 +58,7 @@ import { View } from "@voltis/modules/View/View";
  * view deep in a page's body can add a stylesheet to the `<head>` its
  * layout wrote before the view ran.
  */
-export class ViewRenderPass implements ViewStackWriter
+export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 {
     // Far deeper than a page's layouts and components go, and far short
     // of the call stack's limit, so a view that returns itself is reported
@@ -78,6 +82,10 @@ export class ViewRenderPass implements ViewStackWriter
     private readonly renderer: ViewRenderer;
     private readonly binding: ViewRenderBinding;
     private readonly stacks: ViewStacks = new ViewStacks();
+    private readonly assetTagRenderer: AssetTagRenderer | null;
+    // The front-end files this page links so far, so a file two
+    // assets() calls both need is linked once.
+    private readonly assetLinks: PageAssetLinks = new PageAssetLinks();
     // The parts of the output being written: the page's own, or, while
     // content pushed to a stack is rendered, that content's.
     private writtenParts: string[] = [];
@@ -87,10 +95,21 @@ export class ViewRenderPass implements ViewStackWriter
     // `writtenParts` is pushed content and not the page.
     private pushedContentDepth: number = 0;
 
-    public constructor(renderer: ViewRenderer, renderContext: ViewRenderContext, sanitiser: HtmlSanitiser)
+    /**
+     * `assetTagRenderer` writes the tags of the application's front
+     * end, and is `null` for a renderer built without one, whose views
+     * cannot call `assets()`.
+     */
+    public constructor(
+        renderer: ViewRenderer,
+        renderContext: ViewRenderContext,
+        sanitiser: HtmlSanitiser,
+        assetTagRenderer: AssetTagRenderer | null
+    )
     {
         this.renderer = renderer;
-        this.binding = { context: renderContext, sanitiser: sanitiser, stacks: this };
+        this.assetTagRenderer = assetTagRenderer;
+        this.binding = { context: renderContext, sanitiser: sanitiser, stacks: this, assets: this };
     }
 
     public render(renderable: View<object> | Template): string
@@ -149,6 +168,27 @@ export class ViewRenderPass implements ViewStackWriter
             this.writtenParts = pageParts;
             this.pushedContentDepth -= 1;
         }
+    }
+
+    /**
+     * The tags that load `entry` in this page, with this render's
+     * nonce, leaving out any file an earlier call already linked. The
+     * nonce is read here, which is what makes the request's nonce when
+     * nothing has yet.
+     */
+    public assetTags(entry: unknown): TrustedHtml
+    {
+        if (this.assetTagRenderer === null)
+        {
+            throw new ViewHelperUnavailableError(
+                "assets",
+                "this ViewRenderer was built by hand, with no front end to read. The renderer the framework " +
+                "registers always has one: render with response.view(), or with a ViewRenderer injected from " +
+                "the container."
+            );
+        }
+
+        return this.assetTagRenderer.tagsFor(entry, this.binding.context.nonce, this.assetLinks);
     }
 
     private renderNested(renderable: View<object> | Template): void

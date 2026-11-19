@@ -53,7 +53,8 @@
     "./system": "./src/modules/System/main.ts",
     "./utilities": "./src/modules/Utilities/main.ts",
     "./validation": "./src/modules/Validation/main.ts",
-    "./view": "./src/modules/View/main.ts"
+    "./view": "./src/modules/View/main.ts",
+    "./vite": "./src/modules/View/Vite/main.ts"
   },
   "scripts": {
     "build": "bun build ./src/main.ts --outdir=dist",
@@ -116,7 +117,15 @@
     "@types/luxon": "^3.7.1",
     "@types/pg": "^8.23.1",
     "@types/pg-cursor": "^2.7.2",
-    "@types/sanitize-html": "^2.16.2"
+    "@types/sanitize-html": "^2.16.2",
+    "vite": "^8.3.8"
   },
-  "peerDependencies": {}
+  "peerDependencies": {
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  }
 }

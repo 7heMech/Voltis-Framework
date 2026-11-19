@@ -20,6 +20,9 @@ packages/voltis-framework/**/fixtures/**/storage/
 apps/example-app/dist/
 packages/voltis-framework/dist/
 
+# The example app's front-end build, which `bun voltis build` writes.
+apps/example-app/public/build/
+
 .env
 .env.local
 .env.*.local

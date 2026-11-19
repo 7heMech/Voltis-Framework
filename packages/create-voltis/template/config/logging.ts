@@ -122,7 +122,12 @@ export const loggingConfig: LoggingConfigShape = {
     //   5xx    → ERROR
     // Paths listed in exclude are skipped entirely (no log record produced).
     // An entry is a whole path, matched exactly, or a folder followed by /*,
-    // which skips every path under that folder: '/build/*' skips the files
-    // of public/build/. No other pattern is read.
-    requests: { enabled: true, exclude: ['/health', '/ping'], includeIp: false },
+    // which skips every path under that folder. No other pattern is read.
+    //
+    // '/build/*' leaves out the files of public/build/, the front-end build:
+    // each browser fetches them once and keeps them, so their records say
+    // little. The cost is that a 404 for a build file is left out too, such
+    // as one for a file an old page still names after a new build replaced
+    // it. Remove the entry to log them.
+    requests: { enabled: true, exclude: ['/health', '/ping', '/build/*'], includeIp: false },
 };

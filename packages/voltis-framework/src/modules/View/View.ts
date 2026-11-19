@@ -324,6 +324,35 @@ export abstract class View<PropsType extends object = NoViewProps>
     }
 
     /**
+     * The tags that load a front-end entry in the page, to put in its
+     * `<head>`:
+     *
+     *   ```ts
+     *   html`<head>${ this.assets("shared/resources/main.ts") }</head>`
+     *   ```
+     *
+     * `entry` is the entry's path from the application's root, exactly
+     * as it is written in `entries` in `vite.config.ts`. From a build,
+     * the tags name the built files: the entry's stylesheets, the entry
+     * itself, and a preload for each chunk it imports. In development,
+     * while the Vite development server is running, they load the entry
+     * from that server instead, so a change shows without a reload.
+     *
+     * Each tag carries the page's nonce when the content security
+     * policy uses one. A file is linked once in a page however many
+     * calls need it, so a layout and a view can each name an entry of
+     * their own.
+     *
+     * Throws `AssetEntryNotFoundError` for an entry the front end does
+     * not have, and `AssetManifestMissingError` when there is no build
+     * and no development server. Usable while the view renders.
+     */
+    protected assets(entry: string): TrustedHtml
+    {
+        return this.requireActiveRender("assets").assets.assetTags(entry);
+    }
+
+    /**
      * The context of the render in progress, for a helper to read from.
      * A helper is usable only while its view renders: not in the view's
      * constructor, and not after `render()` has returned.

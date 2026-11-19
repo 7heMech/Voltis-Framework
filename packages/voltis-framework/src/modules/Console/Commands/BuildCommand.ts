@@ -7,6 +7,7 @@ import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/Comman
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
+import { ViteProject } from "@voltis/modules/View/Vite/ViteProject";
 
 const defaultEntryRelativePath = "main.ts";
 const wrapperRelativePath = "storage/framework/cache/main.compiled.ts";
@@ -35,16 +36,24 @@ const externalConsolePackages: readonly string[] = [
  *
  * Produces a deployable bundle by:
  *
- * 1. Compiling the dependency-map JSON and the generated class
+ * 1. Building the front end, when the application has one: an
+ *    application whose root holds a Vite config file has `vite build`
+ *    run first, minified or not as `--minify` says, which writes
+ *    `public/build/`. A front end that fails to build fails the
+ *    command before anything of the backend is compiled.
+ * 2. Compiling the dependency-map JSON and the generated class
  *    registry under `storage/framework/cache/`.
- * 2. Writing a small wrapper entry (`main.compiled.ts`) that installs
+ * 3. Writing a small wrapper entry (`main.compiled.ts`) that installs
  *    the compiled artefacts via `setCompiledArtefacts(...)` before
  *    importing the user's real `main.ts`. The wrapper exists purely so
  *    the user's `main.ts` stays untouched and their dev workflow
  *    (`bun run main.ts`) is byte-for-byte unchanged.
- * 3. Spawning `bun build` against the wrapper. The bundler follows
+ * 4. Spawning `bun build` against the wrapper. The bundler follows
  *    static imports through the registry and inlines every userland
  *    class plus the framework into the output bundle.
+ *
+ * Every path and command line it prints is sanitised first: a folder
+ * name is text from outside the process, and may hold anything.
  *
  * Bootless tier: runs without a booted application (and without a
  * valid `.env`) so CI images can build before any runtime secrets
@@ -65,8 +74,9 @@ export class BuildCommand extends Command
     {
         const basePath = this.context.basePath;
 
-        this.io.info(`Starting production build for '${basePath}'`);
+        this.io.info(`Starting production build for '${this.io.sanitise(basePath)}'`);
 
+        await this.buildFrontEnd(basePath, input.option("minify"));
         await this.compileArtefacts(basePath);
 
         const wrapperAbsolutePath = await this.writeWrapperEntry(basePath, defaultEntryRelativePath);
@@ -81,7 +91,7 @@ export class BuildCommand extends Command
             input.option("compile")
         );
 
-        this.io.comment(`Spawning: bun ${bunBuildArguments.join(" ")}`);
+        this.io.comment(`Spawning: bun ${this.io.sanitise(bunBuildArguments.join(" "))}`);
 
         const bunBuildProcess = Bun.spawn(["bun", ...bunBuildArguments], {
             cwd: basePath,
@@ -96,7 +106,7 @@ export class BuildCommand extends Command
             this.fail(`bun build exited with code ${buildExitCode}.`);
         }
 
-        this.io.success(`Build complete. Output at '${outputDirectoryAbsolutePath}'.`);
+        this.io.success(`Build complete. Output at '${this.io.sanitise(outputDirectoryAbsolutePath)}'.`);
 
         if (input.option("compile"))
         {
@@ -109,9 +119,51 @@ export class BuildCommand extends Command
         return this.succeed();
     }
 
+    /**
+     * Run `vite build` for an application that has a front end, and do
+     * nothing for one that has none. Vite's own output goes straight to
+     * the terminal. The backend is built only when this returns: a
+     * failed front-end build ends the command here.
+     */
+    private async buildFrontEnd(basePath: string, minify: boolean): Promise<void>
+    {
+        const viteProject = ViteProject.at(basePath);
+
+        if (viteProject === null)
+        {
+            return;
+        }
+
+        const viteBuildCommandLine = viteProject.buildCommandLine({ minify: minify });
+
+        if (viteBuildCommandLine === null)
+        {
+            this.fail(
+                `The application has a Vite config file ('${this.io.sanitise(viteProject.configFile)}'), ` +
+                "but `vite` is not installed. Add it to the application's development dependencies and install them."
+            );
+        }
+
+        this.io.info(`Building the front end with Vite ('${this.io.sanitise(viteProject.configFile)}')...`);
+        this.io.comment(`Spawning: ${this.io.sanitise(viteBuildCommandLine.join(" "))}`);
+
+        const viteBuildProcess = Bun.spawn([...viteBuildCommandLine], {
+            cwd: basePath,
+            stdout: "inherit",
+            stderr: "inherit",
+        });
+
+        const viteBuildExitCode = await viteBuildProcess.exited;
+
+        if (viteBuildExitCode !== 0)
+        {
+            this.fail(`vite build exited with code ${viteBuildExitCode}. The backend was not built.`);
+        }
+    }
+
     private async compileArtefacts(basePath: string): Promise<void>
     {
-        this.io.info(`Compiling dependency map for '${basePath}'...`);
+        this.io.info(`Compiling dependency map for '${this.io.sanitise(basePath)}'...`);
 
         const dependencyMapCompiler = new DependencyMapCompiler();
         const compiledArtefacts = await dependencyMapCompiler.compile({

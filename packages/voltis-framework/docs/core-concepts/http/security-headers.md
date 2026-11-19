@@ -143,7 +143,7 @@ Three behaviours are load-bearing once enabled:
 
 ### `Content-Security-Policy`
 
-Off by default — a CSP allowlists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted as written, with one exception: the `{csp-nonce}` placeholder, described below.
+Off by default — a CSP allowlists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted as written, with two exceptions, both described below: the `{csp-nonce}` placeholder, and, in development only, the address of a running Vite development server.
 
 ```typescript
 // A starter policy for a JSON API or server-rendered app with no inline scripts:
@@ -181,7 +181,11 @@ contentSecurityPolicy: {
 },
 ```
 
-The same nonce is written on every `<script>`, `<style>` and stylesheet or module-preload `<link>` tag a view's own templates emit, so those run and a tag an attacker managed to inject does not. Read `context.cspNonce` to write the nonce on a tag in HTML you build by hand. The placeholder anywhere but inside a nonce source fails the boot, and a policy without it is emitted exactly as written.
+The same nonce is written on every `<script>`, `<style>` and stylesheet or module-preload `<link>` tag a view's own templates emit, so those run and a tag an attacker managed to inject does not. Read `context.cspNonce` to write the nonce on a tag in HTML you build by hand. The placeholder anywhere but inside a nonce source fails the boot.
+
+**The Vite development server, in development.** A page of an app with a front end loads it from the Vite development server while that server runs, and a policy written for production does not name that server. So while `app.environment` is `development` and the development server is running, the policy that is sent has the server's address added to `script-src`, `style-src`, `connect-src` (with its `ws:` address, for hot reload), `img-src` and `font-src`, and `blob:` added to `worker-src`, which Vite's reconnection after a restart needs. A directive the policy lacks is started from the one a browser reads in its place, `default-src` for most, so nothing the policy allowed is dropped, and a directive with no such fallback is left out, since the policy does not limit it. The configured policy itself is not changed, no other environment is affected, and a policy a handler writes on the response itself is sent as written.
+
+Adding the address does not allow inline styles. Vite adds a stylesheet that a script imports to the page as a `<style>` tag, so in development `style-src` needs `'nonce-{csp-nonce}'`, which those tags then carry, or `'unsafe-inline'`.
 
 ### `Permissions-Policy`
 

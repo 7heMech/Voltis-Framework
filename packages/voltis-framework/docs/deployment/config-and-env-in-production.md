@@ -36,7 +36,7 @@ Here is what your production server needs:
 
 > **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/pagination.ts`, `config/queue.ts`, `config/session.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
-**`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
+**`dist/`** is what `voltis build` produces, with **`public/build/`** beside it for an app that has a front end (a `vite.config.ts` in its root). Everything else stays in your application root, exactly where it is in development.
 
 ---
 

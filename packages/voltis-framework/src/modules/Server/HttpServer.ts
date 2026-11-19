@@ -276,7 +276,8 @@ export class HttpServer
                     });
                     this.securityHeaderStamper.applyToHeaders(
                         drainResponseHeaders,
-                        this.boundScheme === HttpScheme.Https
+                        this.boundScheme === HttpScheme.Https,
+                        this.frontEndDevelopmentServerOrigin()
                     );
 
                     return new Response(null, {
@@ -395,7 +396,8 @@ export class HttpServer
                     const lastResortResponseHeaders = new Headers({ "Cache-Control": "no-store" });
                     this.securityHeaderStamper.applyToHeaders(
                         lastResortResponseHeaders,
-                        this.boundScheme === HttpScheme.Https
+                        this.boundScheme === HttpScheme.Https,
+                        this.frontEndDevelopmentServerOrigin()
                     );
 
                     return new Response(null, { status: 500, headers: lastResortResponseHeaders });
@@ -769,6 +771,18 @@ export class HttpServer
     private hasRequestInFlight(server: ReturnType<typeof Bun.serve>): boolean
     {
         return server.pendingRequests > 0 || this.activeRequestRegistry.size > 0;
+    }
+
+    /**
+     * Where a running Vite development server is, for the content
+     * security policy of the two responses this server builds without
+     * the kernel, or `null` when there is none: no such server is
+     * running, the environment is not development, or the server was
+     * built with no view renderer.
+     */
+    private frontEndDevelopmentServerOrigin(): string | null
+    {
+        return this.viewRenderer === undefined ? null : this.viewRenderer.frontEndDevelopmentServerOrigin();
     }
 
     /**

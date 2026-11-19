@@ -124,7 +124,9 @@ The entry is compared with `request.path`, which has no query string.
 
 Nothing else is a pattern. An entry that does not start with `/`, or that holds a `*` anywhere but as that final `/*` (`'*.css'`, `'/build*'`, `'/a/*/b'`), fails the boot with a `LoggerError` naming the entry, so a pattern the list cannot express is never an entry that quietly matches nothing. For a rule the list cannot express, [override `shouldSkipPath()`](#removing-or-replacing-the-middleware).
 
-A request that is left out gets no record in the request log, whatever its status: a `404` or a `500` under an excluded folder is not there. It keeps its id: its response still has the `X-Request-Id` header, the records logged while it runs still carry `requestId`, and an exception it throws is still logged by the exception handler.
+The `config/logging.ts` a new app ships with lists `'/build/*'`, the front-end build's folder: each browser fetches those files once and keeps them, so their records say little.
+
+A request that is left out gets no record in the request log, whatever its status: a `404` or a `500` under an excluded folder is not there. With `'/build/*'` listed, that includes the `404` for a build file an old page still names after a new build replaced it; remove the entry to log those. It keeps its id: its response still has the `X-Request-Id` header, the records logged while it runs still carry `requestId`, and an exception it throws is still logged by the exception handler.
 
 ---
 

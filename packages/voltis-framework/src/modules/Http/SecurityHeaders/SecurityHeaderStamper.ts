@@ -5,6 +5,9 @@ import type {
     SecurityHeaderPair,
 } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
 import { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
+import {
+    FrontEndDevelopmentServerPolicyWidener,
+} from "@voltis/modules/Http/SecurityHeaders/FrontEndDevelopmentServerPolicyWidener";
 import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
 import { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
 import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
@@ -40,10 +43,14 @@ const preservedSecurityHeadersStateKey = "__voltis_security_headers_preserved_va
  * keeps that value on its own error response instead of downgrading to the
  * configured policy.
  *
- * A content security policy that holds the `{csp-nonce}` placeholder is the
- * one value not stamped as configured: the placeholder is replaced with
- * the request's nonce, the same one its views write on their tags. A
- * policy without the placeholder is stamped exactly as written.
+ * A content security policy is the one value that is not always stamped
+ * as configured, in two cases. A policy that holds the `{csp-nonce}`
+ * placeholder has it replaced with the request's nonce, the same one its
+ * views write on their tags. And while a Vite development server is
+ * running, which happens in development only, the policy is given that
+ * server's origin, so the page can load its front end from it. Outside
+ * those two cases a policy is stamped exactly as written, and a policy a
+ * handler wrote on the response itself is never changed.
  *
  * HSTS is kept apart from the unconditional pairs because its emission is
  * gated on the request being secure (`request.secure()`); browsers ignore
@@ -154,8 +161,17 @@ export class SecurityHeaderStamper
      * `.withoutSecurityHeaders()` route — preserved values are the app's
      * own writes, not framework policy, and the opt-out only suppresses the
      * policy stamp that follows.
+     *
+     * `frontEndDevelopmentServerOrigin` is the origin of the Vite
+     * development server pages are loading their front end from, which
+     * the content security policy is widened to reach, or `null` when
+     * there is none.
      */
-    public stampResponse(context: Context, response: HttpResponse): void
+    public stampResponse(
+        context: Context,
+        response: HttpResponse,
+        frontEndDevelopmentServerOrigin: string | null = null
+    ): void
     {
         this.restorePreservedSecurityHeaders(context, response.headers);
 
@@ -166,10 +182,17 @@ export class SecurityHeaderStamper
             return;
         }
 
-        this.applyPolicy(response.headers, context.request.secure(), () =>
+        const readRequestNonce = (): string =>
         {
             return context.cspNonce;
-        });
+        };
+
+        this.applyPolicy(
+            response.headers,
+            context.request.secure(),
+            readRequestNonce,
+            frontEndDevelopmentServerOrigin
+        );
     }
 
     /**
@@ -180,10 +203,16 @@ export class SecurityHeaderStamper
      * bound scheme since no request context exists there. With no request
      * there is no request's nonce either, so a policy that uses one is
      * stamped with a nonce made for that response, which no tag carries.
+     * `frontEndDevelopmentServerOrigin` is as `stampResponse` takes
+     * it.
      */
-    public applyToHeaders(headers: Headers, isSecure: boolean): void
+    public applyToHeaders(
+        headers: Headers,
+        isSecure: boolean,
+        frontEndDevelopmentServerOrigin: string | null = null
+    ): void
     {
-        this.applyPolicy(headers, isSecure, ContentSecurityPolicyNonce.generate);
+        this.applyPolicy(headers, isSecure, ContentSecurityPolicyNonce.generate, frontEndDevelopmentServerOrigin);
     }
 
     /**
@@ -191,13 +220,18 @@ export class SecurityHeaderStamper
      * header is about to be set, so a request whose policy has no
      * placeholder never makes one.
      */
-    private applyPolicy(headers: Headers, isSecure: boolean, readNonce: () => string): void
+    private applyPolicy(
+        headers: Headers,
+        isSecure: boolean,
+        readNonce: () => string,
+        frontEndDevelopmentServerOrigin: string | null
+    ): void
     {
         for (const headerPair of this.policy.headers)
         {
             if (headers.has(headerPair.name) === false)
             {
-                headers.set(headerPair.name, this.valueToStamp(headerPair, readNonce));
+                headers.set(headerPair.name, this.valueToStamp(headerPair, readNonce, frontEndDevelopmentServerOrigin));
             }
         }
 
@@ -209,17 +243,30 @@ export class SecurityHeaderStamper
         }
     }
 
-    private valueToStamp(headerPair: SecurityHeaderPair, readNonce: () => string): string
+    private valueToStamp(
+        headerPair: SecurityHeaderPair,
+        readNonce: () => string,
+        frontEndDevelopmentServerOrigin: string | null
+    ): string
     {
         const isContentSecurityPolicy = headerPair.name === SecurityHeaderName.ContentSecurityPolicy
             || headerPair.name === SecurityHeaderName.ContentSecurityPolicyReportOnly;
 
-        if (this.policy.contentSecurityPolicyUsesNonce === false || isContentSecurityPolicy === false)
+        if (isContentSecurityPolicy === false)
         {
             return headerPair.value;
         }
 
-        return headerPair.value.replaceAll(SecurityHeadersConfigurationNormaliser.NONCE_PLACEHOLDER, readNonce());
+        // Widened before the nonce goes in: the widening reads the
+        // policy by its directives, and the placeholder is one of a
+        // directive's sources like any other.
+        const policy = frontEndDevelopmentServerOrigin === null
+            ? headerPair.value
+            : FrontEndDevelopmentServerPolicyWidener.widen(headerPair.value, frontEndDevelopmentServerOrigin);
+
+        return this.policy.contentSecurityPolicyUsesNonce
+            ? policy.replaceAll(SecurityHeadersConfigurationNormaliser.NONCE_PLACEHOLDER, readNonce())
+            : policy;
     }
 
     /**

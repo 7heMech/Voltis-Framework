@@ -13,6 +13,15 @@ const excludedFilePatterns: readonly string[] = [
     "**/*.spec.ts",
     "**/dist/**",
     "**/build/**",
+    // An application's browser code: a module's own `resources/` folder
+    // and the shared one. Those files import stylesheets, components and
+    // the browser's own APIs, which the server cannot load, and every
+    // exported class the scan finds is imported into the server's
+    // bundle. Both patterns are anchored and lowercase, and `Bun.Glob`
+    // matches case as written, so a module's `Interface/Resources/`
+    // folder, which holds server classes, is still scanned.
+    "modules/*/resources/**",
+    "shared/resources/**",
 ];
 
 // Pre-compile exclusion glob patterns once at module load. These are static and never change,

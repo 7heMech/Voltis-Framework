@@ -96,6 +96,16 @@ export class ServiceContainer
     }
 
     /**
+     * The absolute path of the application's root folder, for a framework
+     * module whose services read files kept under it, such as the
+     * front-end build the View module reads.
+     */
+    public get applicationBasePath(): string
+    {
+        return this.basePath;
+    }
+
+    /**
      * Register a framework-owned singleton.
      *
      * `typeName`, when supplied, is the string under which userland parameter-type-based

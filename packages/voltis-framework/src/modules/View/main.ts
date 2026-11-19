@@ -40,7 +40,8 @@ export type { StackOutlet } from "@voltis/modules/View/StackOutlet";
 
 // ViewError is the family of everything the view layer could not do — a
 // template with a value where none can be written, a value that cannot be
-// rendered, a helper called where it has nothing to read
+// rendered, a helper called where it has nothing to read, a front-end
+// entry or build that is not there
 export { ViewError } from "@voltis/modules/View/Errors/ViewError";
 export { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 export { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
@@ -54,3 +55,6 @@ export { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidS
 export { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
 export { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
 export { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
+export { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
+export { AssetManifestMissingError } from "@voltis/modules/View/Errors/AssetManifestMissingError";
+export { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";

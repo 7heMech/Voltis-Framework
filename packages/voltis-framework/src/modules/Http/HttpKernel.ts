@@ -156,6 +156,9 @@ export class HttpKernel
     private readonly cacheHeaderGuard: CacheHeaderGuard;
     private readonly publicFileIndex: PublicFileIndex;
     private readonly publicFileResponder: PublicFileResponder;
+    // Asked, for each response, where a running Vite development server
+    // is. Null on a kernel with no view renderer, which has none.
+    private readonly viewRenderer: ViewRenderer | null;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -191,6 +194,7 @@ export class HttpKernel
         this.cacheHeaderGuard = new CacheHeaderGuard();
         this.publicFileIndex = options.publicFileIndex ?? PublicFileIndex.empty();
         this.publicFileResponder = new PublicFileResponder();
+        this.viewRenderer = options.viewRenderer ?? null;
     }
 
     /**
@@ -1003,8 +1007,15 @@ export class HttpKernel
         // Headers instance via `reset()`) and before the HEAD branch, so HEAD
         // responses carry the headers too. Restores any security-family values
         // preserved from before an error reset first, then stamps the policy —
-        // both set-if-absent, like the Date stamp.
-        this.securityHeaderStamper.stampResponse(context, finalResponse);
+        // both set-if-absent, like the Date stamp. The renderer is asked
+        // for the development server at each response, since that server
+        // starts and stops while this one runs; outside development the
+        // answer is always that there is none.
+        this.securityHeaderStamper.stampResponse(
+            context,
+            finalResponse,
+            this.viewRenderer === null ? null : this.viewRenderer.frontEndDevelopmentServerOrigin()
+        );
 
         // Last, so a listener reads the response as the client is sent it.
         this.notifyResponseFinalisedListeners(context, finalResponse, requestEnding);

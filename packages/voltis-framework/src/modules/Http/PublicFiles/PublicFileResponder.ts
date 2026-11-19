@@ -2,6 +2,7 @@ import type { Context } from "@voltis/modules/Http/Context";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import type { PublicFile } from "@voltis/modules/Http/PublicFiles/Types/PublicFile";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
 
 /**
  * Writes one public file onto a request's response: its type, a
@@ -24,9 +25,6 @@ export class PublicFileResponder
      * whether it has changed before each use, which a `304` answers.
      */
     public static readonly REVALIDATED_CACHE_CONTROL: string = "public, no-cache";
-
-    /** The URL path prefix of the front-end build's output, whose file names carry a content hash. */
-    private static readonly BUILD_PATH_PREFIX: string = "/build/";
 
     private static readonly TEXT_CHARSET: string = "; charset=utf-8";
 
@@ -92,7 +90,10 @@ export class PublicFileResponder
 
     private static cacheControlFor(urlPath: string): string
     {
-        return urlPath.startsWith(PublicFileResponder.BUILD_PATH_PREFIX)
+        // The front-end build's folder, whose file names carry a hash of
+        // their content. The Vite plugin writes the build there and
+        // addresses it by the same path.
+        return urlPath.startsWith(AssetPaths.BUILD_URL_PATH)
             ? PublicFileResponder.IMMUTABLE_CACHE_CONTROL
             : PublicFileResponder.REVALIDATED_CACHE_CONTROL;
     }

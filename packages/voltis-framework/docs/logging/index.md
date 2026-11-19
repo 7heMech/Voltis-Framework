@@ -225,7 +225,7 @@ export const loggingConfig: LoggingConfigShape = {
 
     queue: { maxSize: 10_000 },
 
-    requests: { enabled: true, exclude: ['/health', '/ping'] },
+    requests: { enabled: true, exclude: ['/health', '/ping', '/build/*'] },
 };
 ```
 

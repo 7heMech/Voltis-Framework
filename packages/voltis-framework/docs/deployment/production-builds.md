@@ -66,10 +66,11 @@ You do not need to run `voltis compile` separately before `voltis build`. The bu
 
 `voltis build` produces a deployable, self-contained bundle. It:
 
-1. Runs `voltis compile` (always — this refreshes both artefacts).
-2. Compiles the **command manifest** (`storage/framework/cache/command-manifest.json`) — the metadata that lets console commands dispatch from the bundle without scanning source. See [Console commands and the production bundle](#console-commands-and-the-production-bundle).
-3. Writes a thin wrapper entry at `storage/framework/cache/main.compiled.ts`. This wrapper installs the compiled artefacts before delegating to your real `main.ts`.
-4. Spawns `bun build` against the wrapper, producing `dist/main.compiled.js` (or another path if you customise `--outdir`).
+1. Builds the front end, when the application has one. An application whose root holds a Vite config file (`vite.config.ts`) has `vite build` run first, which writes `public/build/`. If it fails, the command stops there and nothing of the backend is built. An application with no Vite config file skips this step.
+2. Runs `voltis compile` (always — this refreshes both artefacts).
+3. Compiles the **command manifest** (`storage/framework/cache/command-manifest.json`) — the metadata that lets console commands dispatch from the bundle without scanning source. See [Console commands and the production bundle](#console-commands-and-the-production-bundle).
+4. Writes a thin wrapper entry at `storage/framework/cache/main.compiled.ts`. This wrapper installs the compiled artefacts before delegating to your real `main.ts`.
+5. Spawns `bun build` against the wrapper, producing `dist/main.compiled.js` (or another path if you customise `--outdir`).
 
 Run from your application root:
 
@@ -81,7 +82,7 @@ bun voltis build
 
 | Flag | Description |
 |---|---|
-| `--minify` | Enable minification. Recommended for production — this is the flag that validates minification-safety. |
+| `--minify` | Enable minification. Recommended for production — this is the flag that validates minification-safety. The front end follows it too: Vite minifies its build with the flag, and leaves it unminified without. |
 | `--outdir <dir>` | Output directory. Defaults to `dist/`. |
 | `--compile` | Produce a single self-contained binary via `bun build --compile`. **Experimental** — see below. |
 
@@ -107,6 +108,8 @@ After `voltis build --minify`:
 dist/
   main.compiled.js      ← the deployable bundle (3–10 MB depending on app size)
 
+public/build/           ← the front-end build, when the app has a Vite config file
+
 storage/framework/cache/
   dependency-map.json           ← metadata cache (used by dev-time boots)
   class-registry.generated.ts   ← static class registry (bundled into dist/)
@@ -114,11 +117,11 @@ storage/framework/cache/
   main.compiled.ts              ← auto-generated wrapper entry (do not edit)
 ```
 
-The `dist/` directory is the only build artefact you need to **deploy**. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
+The `dist/` directory is the build artefact you **deploy**, with `public/` beside it when the app has one. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
 
-An app that serves files from its `public/` folder deploys that folder too. The bundle does not contain it: the server reads `public/` from disk, at the `applicationBasePath` the build embedded, as it starts.
+An app that serves files from its `public/` folder deploys that folder too. The bundle does not contain it: the server reads `public/` from disk, at the `applicationBasePath` the build embedded, as it starts. The front-end build is inside it, at `public/build/`, with the manifest the server reads to name the built files in a page. The two come from one build, so deploy them together: a server started against a manifest it cannot read stops as it starts.
 
-> **`dist/` is gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore `dist/` so the bundle never enters source control.
+> **`dist/` and `public/build/` are gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore them, so neither build enters source control.
 
 ---
 

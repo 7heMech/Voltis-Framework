@@ -168,6 +168,11 @@ export class ServerManager
         this.publicFileIndex.build();
         this.warnOfRoutesBehindPublicFiles();
 
+        // Read here for the same reason: only a server sends pages that
+        // name the front-end build's files. A manifest that cannot be
+        // used throws, and the server does not start.
+        this.viewRenderer?.loadAssetManifest();
+
         this.httpServer.start(this.hostname, this.port);
 
         this.instanceRecorder?.recordStarted(
