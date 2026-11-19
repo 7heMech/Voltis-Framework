@@ -1,5 +1,6 @@
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { SourcePositionFrame } from "@voltis/modules/System/SourcePositionFrame";
 
 /**
  * Reports fatal errors that occur during application boot or run with a clear,
@@ -29,6 +30,15 @@ import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownVa
  * before they reach the terminal, so a control character in such a value
  * cannot recolour the output, move the cursor or retitle the window.
  * Newlines and tabs survive, so a multi-line message keeps its layout.
+ *
+ * ## Where a file could not be loaded
+ *
+ * A file of the application that Bun cannot parse or compile, such as a
+ * view with a syntax error, fails the boot with an error that names no
+ * file in its message ("Unexpected ;") and has no stack trace. Bun puts
+ * the place in its `position`, so the banner shows it below the
+ * message: the file, line and column, and the line of code with a
+ * marker under the column ({@link SourcePositionFrame}).
  */
 export class FatalBootErrorReporter
 {
@@ -51,6 +61,7 @@ export class FatalBootErrorReporter
         }
 
         const message = ControlCharacterSanitiser.sanitiseMultiline(this.extractMessage(error));
+        const sourceFrameLines = SourcePositionFrame.linesFor(error);
         const rawStackTrace = this.extractStackTrace(error);
         const stackTrace = rawStackTrace === null ? null : ControlCharacterSanitiser.sanitiseMultiline(rawStackTrace);
 
@@ -61,6 +72,16 @@ export class FatalBootErrorReporter
         console.error("");
         console.error(`  ${message}`);
         console.error("");
+
+        if (sourceFrameLines !== null)
+        {
+            for (const sourceFrameLine of sourceFrameLines)
+            {
+                console.error(sourceFrameLine === "" ? "" : `  ${sourceFrameLine}`);
+            }
+
+            console.error("");
+        }
 
         if (stackTrace !== null)
         {

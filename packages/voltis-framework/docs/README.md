@@ -157,7 +157,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Configuration](./console/configuration.md) — `config/console.ts`, the `CONSOLE_*` env vars, the userland `ConsoleKernel` fields, and the global flags
 - [Generators](./console/generators.md) — `create:command` / `create:controller` / `create:facade` / `create:middleware` / `create:request` / `create:table` / `create:repository` / `create:resource`: what each writes and prints, every refusal, and writing your own on the `Generator` base
 - [Key management](./console/key-management.md) — `key:generate` / `key:rotate` and the atomic, line-preserving `.env` editor behind them
-- [Serve and production](./console/serve-and-production.md) — `voltis serve`, the bootless vs application dispatch tiers, argv-aware production bundles, and boot-log suppression
+- [Serve and production](./console/serve-and-production.md) — `voltis serve`, `voltis dev` for development, the bootless vs application dispatch tiers, argv-aware production bundles, and boot-log suppression
 - [Detached server management](./console/detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: the HTTP server as a managed background process, the pid/status instance files, crash visibility, and the single-instance guard
 
 ---

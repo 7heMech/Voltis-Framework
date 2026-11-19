@@ -145,7 +145,7 @@ export class BuildCommand extends Command
         {
             this.fail(
                 `The application has a Vite config file ('${this.io.sanitise(viteProject.configFile)}'), ` +
-                "but `vite` is not installed. Add it to the application's development dependencies and install them."
+                ViteProject.NOT_INSTALLED_ADVICE
             );
         }
 

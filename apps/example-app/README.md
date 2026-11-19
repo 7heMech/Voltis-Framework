@@ -12,7 +12,8 @@ The structure follows Voltis's opinionated **MVC + DDD hybrid** architecture. Th
 ## Running the app
 
 ```bash
-bun voltis serve        # boot the app and start the HTTP server
+bun voltis dev          # develop: the server, started again each time the source changes
+bun voltis serve        # boot the app and start the HTTP server, with no restarts
 bun voltis list         # every available console command
 bun voltis calendar:sync --dry-run   # the showcase console command
 bun voltis calendar:sync             # queues SyncCalendarJob
@@ -29,7 +30,7 @@ bun voltis queue:stats               # what is waiting, running, failed and sche
 
 `SyncCalendarJob` goes on a queue of its own, `calendar`, which a plain `queue:work` serves with every other queue, and also runs on a timetable from `CalendarModule`'s `schedule()` hook, which only a worker on the `database` connection runs. The queue is documented in [Jobs and Queues](../../packages/voltis-framework/docs/queue/index.md).
 
-The package scripts (`bun run dev`, `bun run start`) remain as thin wrappers over the same entry points.
+The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, and `bun run start` runs `main.ts`.
 
 The server starts on `http://localhost:80` by default. Test routes:
 

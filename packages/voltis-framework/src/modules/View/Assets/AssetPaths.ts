@@ -7,9 +7,11 @@ import { join as joinPath } from "node:path";
  * disagree about a folder's name.
  *
  * The paths are conventions, not settings: the build is written to
- * `public/build`, where the server already serves files from, and the
+ * `public/build`, where the server already serves files from, the
  * address of a running Vite development server is written to
- * `storage/framework/vite.hot`.
+ * `storage/framework/vite.hot`, and the `dev` command writes
+ * `storage/framework/vite.reload` each time the server it restarted is
+ * listening again, which is when the plugin reloads the open pages.
  */
 export class AssetPaths
 {
@@ -26,6 +28,9 @@ export class AssetPaths
 
     /** The file that holds a running development server's origin, from the application's root. */
     private static readonly HOT_FILE: string = "storage/framework/vite.hot";
+
+    /** The file whose writing tells the plugin to reload the open pages, from the application's root. */
+    private static readonly RELOAD_MARKER_FILE: string = "storage/framework/vite.reload";
 
     private readonly applicationBasePath: string;
 
@@ -50,5 +55,11 @@ export class AssetPaths
     public get hotFile(): string
     {
         return joinPath(this.applicationBasePath, AssetPaths.HOT_FILE);
+    }
+
+    /** The absolute path of the file whose writing tells the plugin to reload the open pages. */
+    public get reloadMarkerFile(): string
+    {
+        return joinPath(this.applicationBasePath, AssetPaths.RELOAD_MARKER_FILE);
     }
 }

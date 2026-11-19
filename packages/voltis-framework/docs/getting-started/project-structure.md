@@ -175,7 +175,7 @@ Its `boot()` registers one route, `GET /`, named `welcome`, and its `register()`
 bun install
 cp .env.example .env
 bun voltis key:generate     # writes APP_KEY into .env
-bun voltis serve
+bun run dev                 # bun voltis dev: the server, started again on each change
 ```
 
 Then `/` answers with a JSON body ([Key management](../console/key-management.md)):

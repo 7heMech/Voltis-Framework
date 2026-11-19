@@ -3,7 +3,8 @@ import { dirname as dirnamePath, join as joinPath } from "node:path";
 
 /**
  * An application's front end as the console commands see it: whether
- * the application has one, and the command line that builds it.
+ * the application has one, and the command lines that build it and
+ * that run its development server.
  *
  * An application has a front end when its root holds a Vite config
  * file. One without is a server-rendered or API application, and every
@@ -26,6 +27,14 @@ export class ViteProject
         "vite.config.mts",
         "vite.config.cts",
     ];
+
+    /**
+     * How a command's message ends when the application has a Vite
+     * config file and no `vite` to run it with, after the message has
+     * named the config file.
+     */
+    public static readonly NOT_INSTALLED_ADVICE: string =
+        "but `vite` is not installed. Add it to the application's development dependencies and install them.";
 
     /** Vite's command-line script, from the folder its package is installed in. */
     private static readonly COMMAND_LINE_SCRIPT: string = "bin/vite.js";
@@ -83,6 +92,25 @@ export class ViteProject
         return options.minify
             ? [process.execPath, commandLineScript, "build"]
             : [process.execPath, commandLineScript, "build", "--minify", "false"];
+    }
+
+    /**
+     * The command line that runs the front end's development server, to
+     * run from the application's root, or `null` when `vite` is not
+     * installed where the application can import it. It is found and
+     * run as the build is.
+     *
+     * Vite clears the terminal as its server starts. The `dev` command
+     * runs it in the terminal the Voltis server also writes to, so it is
+     * told not to.
+     */
+    public developmentCommandLine(): readonly string[] | null
+    {
+        const commandLineScript = this.locateCommandLineScript();
+
+        return commandLineScript === null
+            ? null
+            : [process.execPath, commandLineScript, "--clearScreen", "false"];
     }
 
     /**

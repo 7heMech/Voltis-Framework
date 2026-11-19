@@ -5,7 +5,7 @@ How the CLI dispatches in development, how `serve` runs the HTTP server, and how
 ## `voltis serve`
 
 ```bash
-bun voltis serve        # also the app's `dev` script
+bun voltis serve
 ```
 
 Boots the application, binds the HTTP server, and prints the startup summary:
@@ -34,6 +34,23 @@ Serve is the one command that calls `Application.run()` in *your* terminal — e
 
 To run the server as a **background process** instead — spawned detached, managed afterwards with `server:status` / `server:stop` — see [Detached server management](./detached-server.md).
 
+## `voltis dev`
+
+```bash
+bun voltis dev          # the app's `dev` script
+```
+
+The command to develop with. It starts `serve` as a process of its own and starts it again each time the application's source changes, so a change shows without a restart by hand:
+
+- **What restarts the server:** a change under `modules/`, `shared/`, `config/`, `bootstrap/` or `public/`, or to `main.ts`, `env.schema.ts` or `.env`. The server is sent one `SIGTERM`, so it finishes the requests it is handling and shuts down as it does on Ctrl+C, and is then started again.
+- **What does not:** browser code under `modules/<Name>/resources/` and `shared/resources/`, the front-end build in `public/build/`, and a file whose name starts with a dot or ends with `~`, as an editor's swap file does.
+- **With a front end:** when the application's root holds a Vite config file, `dev` also runs the Vite development server, and the pages open in a browser reload once the restarted server is listening. With no Vite config file it runs the server alone and says so.
+- **A server that fails to start** is left stopped, with its error on the terminal, until the next change starts it again.
+- **Ctrl+C stops both.** One `dev` runs per application directory, and it refuses to start while a server started another way runs from the same directory.
+- **Queue workers are not restarted.** A worker started with `queue:work` or `queue:start` keeps the code it loaded until it is restarted. On the `sync` queue connection jobs run inside the server, so the restart covers them.
+
+`dev` runs the application from its source, so it needs `main.ts`: it is not a way to run a production bundle.
+
 ## What Ctrl+C does
 
 `serve` attaches the framework's shutdown reporter before starting the server, so one Ctrl+C runs the full [graceful shutdown sequence](../system/shutdown.md#the-shutdown-sequence) with a live narrative:
@@ -59,7 +76,7 @@ Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired
 
 `bin/voltis` routes every invocation through one of two tiers, and so does the app's own entry (`bun main.ts <command>`, or the compiled bundle):
 
-- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, `schema:validate`, the `create:*` generators, the [`server:*` lifecycle commands](./detached-server.md), and the queue supervisor's commands (`queue:start`, `queue:stop`, `queue:restart`, `queue:status`) run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` and `queue:stop` stop processes whose current code no longer boots, whether they are run through `bun voltis`, `bun main.ts` or the bundle. The supervisor `queue:start` spawns runs bootless too, from the app's entry (the compiled bundle under `--dist`): it reads no config and no env, and each worker it starts boots the app itself, so the deploy still needs what a booting app needs, its `config/*.ts` files among them. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier. With nothing booted, a failure in one meets only the framework's [default handler](./exception-handling.md#the-default-handler), never the handlers your `ConsoleKernel` declares.
+- **Bootless** — `build`, `compile`, `dev`, `key:generate`, `key:rotate`, `schema:validate`, the `create:*` generators, the [`server:*` lifecycle commands](./detached-server.md), and the queue supervisor's commands (`queue:start`, `queue:stop`, `queue:restart`, `queue:status`) run with no config, no `.env`, and no `Application` at all. `dev` only supervises: the server it starts boots the app, and `dev` keeps watching while the app's current code does not boot. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` and `queue:stop` stop processes whose current code no longer boots, whether they are run through `bun voltis`, `bun main.ts` or the bundle. The supervisor `queue:start` spawns runs bootless too, from the app's entry (the compiled bundle under `--dist`): it reads no config and no env, and each worker it starts boots the app itself, so the deploy still needs what a booting app needs, its `config/*.ts` files among them. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier. With nothing booted, a failure in one meets only the framework's [default handler](./exception-handling.md#the-default-handler), never the handlers your `ConsoleKernel` declares.
 - **Application** — `serve`, the queue's job commands (`queue:install-tables`, `queue:work`, `queue:failed`, `queue:retry`, `queue:stats`), the session's commands (`session:install-table`, `session:prune`, `session:revoke`) and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
 
 Bare `voltis`, `voltis list`, and `--help` render entirely from the command manifest — your command classes are never loaded or instantiated just to be listed.

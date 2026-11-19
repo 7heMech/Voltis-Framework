@@ -1,5 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname as dirnamePath, join as joinPath, resolve as resolvePath } from "node:path";
+import { existsSync, mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
+import { basename as basenamePath, dirname as dirnamePath, join as joinPath, resolve as resolvePath } from "node:path";
 
 import type { ConfigEnv, Plugin, UserConfig, ViteDevServer } from "vite";
 
@@ -34,6 +34,10 @@ import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/Vo
  *   runs. It is written when the server starts listening and removed
  *   when it stops, and its presence is how the Voltis server knows to
  *   point pages at the development server.
+ * - **The reload marker** is the file the `dev` command writes once the
+ *   Voltis server it restarted is listening again. The plugin reloads
+ *   every open page each time the file is written, so a page shows a
+ *   backend change without a reload by hand.
  *
  * Each of these is set over whatever the application's own config
  * holds for it, since the server reads the conventions and not the
@@ -53,6 +57,13 @@ export class VoltisVitePlugin
     // 128 plus the signal's number.
     private static readonly EXIT_CODE_AFTER_HANG_UP: number = 129;
     private static readonly EXIT_CODE_AFTER_INTERRUPT: number = 130;
+
+    /**
+     * How long the plugin waits after the reload marker is written
+     * before it reloads the pages. One write is reported more than once
+     * on some platforms, and the wait makes one reload of them.
+     */
+    private static readonly RELOAD_COALESCING_WINDOW_MS: number = 50;
 
     private readonly entries: readonly string[];
 
@@ -85,7 +96,11 @@ export class VoltisVitePlugin
         return {
             name: VoltisVitePlugin.PLUGIN_NAME,
             config: (userConfig, environment) => this.configFor(userConfig, environment),
-            configureServer: (developmentServer) => this.publishDevelopmentServer(developmentServer),
+            configureServer: (developmentServer) =>
+            {
+                this.publishDevelopmentServer(developmentServer);
+                this.reloadPagesOnMarker(developmentServer);
+            },
         };
     }
 
@@ -196,6 +211,83 @@ export class VoltisVitePlugin
         process.once("exit", removeHotFile);
         process.once("SIGINT", exitAfterInterrupt);
         process.once("SIGHUP", exitAfterHangUp);
+    }
+
+    /**
+     * Reload every open page each time the reload marker is written,
+     * for as long as the development server's HTTP server is open.
+     *
+     * The marker's folder is watched, not the file, so the watch holds
+     * when the file is not there yet and when it is replaced. The file
+     * is never read. Its removal is reported like a write, so the pages
+     * are reloaded only while the file is there.
+     */
+    private reloadPagesOnMarker(developmentServer: ViteDevServer): void
+    {
+        const httpServer = developmentServer.httpServer;
+
+        // In middleware mode another server owns the pages' reloading.
+        if (httpServer === null)
+        {
+            return;
+        }
+
+        const markerPath = new AssetPaths(developmentServer.config.root).reloadMarkerFile;
+        const markerFolder = dirnamePath(markerPath);
+        const markerFileName = basenamePath(markerPath);
+
+        // Vite's own logger, never the framework's: the plugin runs
+        // inside Vite, where the framework's logger is not bound, and
+        // its lines belong beside Vite's own.
+        const viteLogger = developmentServer.config.logger;
+        let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const reloadPages = (): void =>
+        {
+            reloadTimer = null;
+
+            if (existsSync(markerPath))
+            {
+                viteLogger.info("page reload: the Voltis server restarted", { timestamp: true });
+                developmentServer.environments.client.hot.send({ type: "full-reload" });
+            }
+        };
+
+        mkdirSync(markerFolder, { recursive: true });
+
+        const markerWatcher = watch(markerFolder, { persistent: false }, (_eventType, fileName) =>
+        {
+            if (fileName === markerFileName && reloadTimer === null)
+            {
+                reloadTimer = setTimeout(reloadPages, VoltisVitePlugin.RELOAD_COALESCING_WINDOW_MS);
+            }
+        });
+
+        const stopWatchingMarker = (): void =>
+        {
+            markerWatcher.close();
+
+            if (reloadTimer !== null)
+            {
+                clearTimeout(reloadTimer);
+                reloadTimer = null;
+            }
+        };
+
+        // Only the error's code is shown: its message holds the folder's
+        // path, which is text from outside the process.
+        markerWatcher.on("error", (watchError) =>
+        {
+            const errorCode = (watchError as NodeJS.ErrnoException).code ?? "an error with no code";
+
+            viteLogger.warn(
+                `The folder storage/framework can no longer be watched (${errorCode}), so pages are not reloaded ` +
+                "after the Voltis server restarts until the Vite development server is started again."
+            );
+            stopWatchingMarker();
+        });
+
+        httpServer.once("close", stopWatchingMarker);
     }
 
     private static requireEntries(entries: unknown): readonly string[]

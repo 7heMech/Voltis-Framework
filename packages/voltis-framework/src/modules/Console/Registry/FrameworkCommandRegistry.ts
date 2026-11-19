@@ -1,6 +1,7 @@
 import type { Command } from "@voltis/modules/Console/Command";
 import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
 import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
+import { DevCommand } from "@voltis/modules/Console/Commands/DevCommand";
 import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
 import { QueueFailedCommand } from "@voltis/modules/Console/Commands/QueueFailedCommand";
@@ -107,6 +108,14 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Application,
                 commandClass: ServeCommand,
                 create: () => new ServeCommand(),
+            },
+            // Bootless because it only supervises: the server it starts
+            // boots the app, and it must keep watching when the app's
+            // current code would not boot, so the fix restarts the server.
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: DevCommand,
+                create: () => new DevCommand(),
             },
             {
                 tier: FrameworkCommandTier.Application,
