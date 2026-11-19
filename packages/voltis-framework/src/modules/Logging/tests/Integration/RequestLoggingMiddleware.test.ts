@@ -6,6 +6,15 @@ import { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { Router } from "@voltis/modules/Http/Routing/Router";
+import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { RequestLoggingMiddleware } from "@voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
 import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
@@ -33,27 +42,57 @@ function emptyResponseFor(context: Context, status: HttpStatus): MiddlewareNext
 }
 
 /**
- * Run the middleware and flush the queue before returning. The middleware
- * uses `.info`/`.warn`/`.error` which dispatch through the async queue, so
- * tests must wait for the drain before they can observe records.
+ * Run the middleware, then do what the HTTP kernel does once it has
+ * finalised a response: call the listeners registered with
+ * `context.onResponseFinalised()`, with the response and how the request
+ * ended. The middleware writes its record from such a listener, so with
+ * no kernel in the test this step is what makes the record appear. The
+ * queue is flushed before returning, since the record is dispatched
+ * through it.
  */
 async function runMiddlewareAndFlush(
     middleware: RequestLoggingMiddleware,
     context: Context,
-    next: MiddlewareNext
+    next: MiddlewareNext,
+    requestEnding: RequestEnding = "completed"
 ): Promise<HttpResponse>
 {
-    try
+    const response = await middleware.handle(context, next);
+
+    for (const notifyResponseFinalised of context.closeResponseFinalisedListeners())
     {
-        const response = await middleware.handle(context, next);
-        await flushTestLogger();
-        return response;
+        notifyResponseFinalised(response, requestEnding);
     }
-    catch (error)
-    {
-        await flushTestLogger();
-        throw error;
-    }
+
+    await flushTestLogger();
+
+    return response;
+}
+
+/**
+ * A kernel with the request-logging middleware as its one global
+ * middleware and the given routes, for the cases only the kernel can
+ * produce: a handler that throws has its exception turned into a response
+ * after every middleware has unwound.
+ */
+function kernelWithRequestLog(registerRoutes: (router: Router) => void): ReturnType<typeof createTestHttpKernel>
+{
+    const router = new Router();
+    registerRoutes(router);
+
+    const serviceContainer = createTestServiceContainer();
+    serviceContainer.registerFrameworkSingleton(
+        RequestLoggingMiddleware,
+        new RequestLoggingMiddleware(),
+        "RequestLoggingMiddleware"
+    );
+
+    const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+    middlewareGlobalRegistry.registerBeforeMiddleware(RequestLoggingMiddleware);
+
+    return createTestHttpKernel(router.compile(serviceContainer), middlewareGlobalRegistry, null, {
+        serviceContainer: serviceContainer,
+    });
 }
 
 describe("RequestLoggingMiddleware (integration)", () => {
@@ -140,7 +179,7 @@ describe("RequestLoggingMiddleware (integration)", () => {
             expect((record?.context as { requestId?: string } | undefined)?.requestId).toBe("request-id-of-this-test");
         });
 
-        test("writes a record with no requestId for a request that has no id (http.requestIds off)", async () => {
+        test("writes a record with no requestId for a request that has no id (http.requestId.enabled off)", async () => {
             installLogger();
             installTestConfigRepository(new ConfigRepository());
 
@@ -293,31 +332,103 @@ describe("RequestLoggingMiddleware (integration)", () => {
             const recordedContext = record!.context as Record<string, unknown>;
             expect("ip" in recordedContext).toBe(false);
         });
+    });
 
-        test("the error path also includes the IP when includeIp is true and the inner chain throws", async () => {
+    describe("a request whose handler throws", () => {
+        // A thrown exception unwinds through every middleware before the
+        // kernel turns it into a response, so the middleware cannot know the
+        // status as the exception passes. Regression: it once logged every
+        // such request at ERROR as it passed, whatever it became, so a
+        // visitor's mistake (a thrown 404, a failed validation) read as a
+        // server error, and a real 500 was logged twice.
+
+        function requestLogRecords(): readonly LogRecord[]
+        {
+            return capturingTransport.records().filter((record) => record.channel === "HTTP" && record.message.includes(" -> "));
+        }
+
+        test("a thrown 404 is one WARN record naming the status it became — never an ERROR", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/posts/7", () => { throw new NotFoundException(); });
+            });
+
+            const response = await kernel.handle(makeContext("/posts/7"));
+            await flushTestLogger();
+
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            expect(requestLogRecords().map((record) => [record.level, record.message.replace(/ \(.*\)$/, "")]))
+                .toEqual([[LogLevel.WARN, "GET /posts/7 -> 404"]]);
+            expect(capturingTransport.records().filter((record) => record.level >= LogLevel.ERROR)).toEqual([]);
+        });
+
+        test("a failed validation is one WARN record at 422", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.post("/posts", () => { throw new ValidationException({ title: ["required"] }); });
+            });
+
+            const response = await kernel.handle(testContext(new Request("https://voltis.test/posts", {
+                method: "POST",
+                headers: { Accept: "application/json" },
+            })));
+            await flushTestLogger();
+
+            expect(response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+            expect(requestLogRecords().map((record) => [record.level, record.message.replace(/ \(.*\)$/, "")]))
+                .toEqual([[LogLevel.WARN, "POST /posts -> 422"]]);
+        });
+
+        test("a thrown error is one ERROR record at 500, without the exception — the exception handler reports that, once", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/explodes", () => { throw new Error("downstream blew up"); });
+            });
+
+            const response = await kernel.handle(makeContext("/explodes"));
+            await flushTestLogger();
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+
+            const [requestLogRecord, ...otherRequestLogRecords] = requestLogRecords();
+
+            expect(otherRequestLogRecords).toEqual([]);
+            expect(requestLogRecord?.level).toBe(LogLevel.ERROR);
+            expect(requestLogRecord?.message).toContain("GET /explodes -> 500");
+            expect((requestLogRecord?.context as Record<string, unknown>).status).toBe(500);
+            expect(Object.keys(requestLogRecord?.context ?? {})).not.toContain("error");
+
+            // The exception is still reported, by the default handler, as
+            // its own record: one report of the failure, not two.
+            const exceptionRecords = capturingTransport.records()
+                .filter((record) => record.message.startsWith("Unhandled exception"));
+
+            expect(exceptionRecords).toHaveLength(1);
+        });
+
+        test("the IP is on a thrown request's record too when includeIp is on", async () => {
             installLogger();
             const repository = new ConfigRepository();
             repository.set("logging.requests.includeIp", true);
             installTestConfigRepository(repository);
 
-            const middleware = new RequestLoggingMiddleware();
-            const context = makeContext("/explodes", "203.0.113.42");
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/explodes", () => { throw new Error("downstream blew up"); });
+            });
 
-            const throwingNext: MiddlewareNext = async () => {
-                throw new Error("downstream blew up");
-            };
+            await kernel.handle(makeContext("/explodes", "203.0.113.42"));
+            await flushTestLogger();
 
-            await expect(runMiddlewareAndFlush(middleware, context, throwingNext))
-                .rejects.toThrow("downstream blew up");
-
-            const errorRecord = capturingTransport.records().find((r) => r.channel === "HTTP" && r.level === LogLevel.ERROR);
-            expect(errorRecord).toBeDefined();
-            expect((errorRecord!.context as Record<string, unknown>).ip).toBe("203.0.113.42");
+            expect((requestLogRecords()[0]?.context as Record<string, unknown>).ip).toBe("203.0.113.42");
         });
-    });
 
-    describe("error path", () => {
-        test("logs an ERROR record on the HTTP channel and re-throws so the kernel still produces a 500", async () => {
+        test("the middleware writes nothing as the exception passes through it — the record waits for the response", async () => {
             installLogger();
             installTestConfigRepository(new ConfigRepository());
 
@@ -328,13 +439,63 @@ describe("RequestLoggingMiddleware (integration)", () => {
                 throw new Error("downstream blew up");
             };
 
-            await expect(runMiddlewareAndFlush(middleware, context, throwingNext))
-                .rejects.toThrow("downstream blew up");
+            await expect(middleware.handle(context, throwingNext)).rejects.toThrow("downstream blew up");
+            await flushTestLogger();
 
-            const errorRecord = capturingTransport.records().find((r) => r.channel === "HTTP" && r.level === LogLevel.ERROR);
-            expect(errorRecord).toBeDefined();
-            expect(errorRecord!.message).toContain("Request handling threw");
-            expect((errorRecord!.context as Record<string, unknown>).error).toBeInstanceOf(Error);
+            expect(capturingTransport.records().filter((record) => record.channel === "HTTP")).toEqual([]);
+        });
+    });
+
+    describe("a request that was aborted", () => {
+        test("a client that disconnected is one INFO record with no status — nothing was sent to anyone", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const abortBroker = RequestAbortBroker.standalone();
+            const middleware = new RequestLoggingMiddleware();
+            const context = testContext(new Request("https://voltis.test/reports"), { abortBroker: abortBroker });
+
+            const disconnectingNext: MiddlewareNext = async () => {
+                abortBroker.abortForClientDisconnect();
+
+                // The placeholder the kernel leaves for a request nobody
+                // is left to read.
+                return context.response.empty(HttpStatus.INTERNAL_SERVER_ERROR);
+            };
+
+            await runMiddlewareAndFlush(middleware, context, disconnectingNext, "aborted");
+
+            const records = capturingTransport.records().filter((record) => record.channel === "HTTP");
+
+            expect(records.map((record) => record.level)).toEqual([LogLevel.INFO]);
+            expect(records[0]?.message).toContain("GET /reports -> client disconnected");
+
+            const recordedContext = records[0]?.context as Record<string, unknown>;
+
+            expect(recordedContext.clientDisconnected).toBe(true);
+            expect("status" in recordedContext).toBe(false);
+        });
+
+        test("a request the shutdown drain ended is written with the 503 its waiting client was sent", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const abortBroker = RequestAbortBroker.standalone();
+            const middleware = new RequestLoggingMiddleware();
+            const context = testContext(new Request("https://voltis.test/reports"), { abortBroker: abortBroker });
+
+            const drainedNext: MiddlewareNext = async () => {
+                abortBroker.abortForServerShutdown();
+
+                return context.response.empty(HttpStatus.SERVICE_UNAVAILABLE);
+            };
+
+            await runMiddlewareAndFlush(middleware, context, drainedNext, "aborted");
+
+            const records = capturingTransport.records().filter((record) => record.channel === "HTTP");
+
+            expect(records.map((record) => record.level)).toEqual([LogLevel.ERROR]);
+            expect(records[0]?.message).toContain("GET /reports -> 503");
         });
     });
 });

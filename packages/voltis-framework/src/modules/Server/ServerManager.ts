@@ -17,7 +17,7 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import { RequestIdentifier } from "@voltis/modules/Http/RequestIdentifier";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
@@ -60,9 +60,10 @@ export type ServerManagerOptions = {
     // (`http.allowMethodSpoofing`), threaded through to each request.
     // Optional — off when omitted.
     readonly allowMethodSpoofing?: boolean | undefined;
-    // Whether each request is given an id (`http.requestIds`), threaded
-    // through to the server. Optional — requests are given one when omitted.
-    readonly assignRequestIds?: boolean | undefined;
+    // Whether each request is given an id, and where the id is shown (the
+    // `http.requestId` block), threaded through to the server. Optional —
+    // the standard policy when omitted.
+    readonly requestIdPolicy?: RequestIdPolicy | undefined;
     // The files of the application's `public/` folder, unbuilt: the server
     // walks the folder as it starts. Optional — a manager given none serves
     // no public file.
@@ -98,7 +99,7 @@ export class ServerManager
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
-    private readonly assignRequestIds: boolean;
+    private readonly requestIdPolicy: RequestIdPolicy;
     private readonly publicFileIndex: PublicFileIndex;
     private readonly errorViews: ErrorViewMap | undefined;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
@@ -123,7 +124,7 @@ export class ServerManager
         this.sessionBinding = options.sessionBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
-        this.assignRequestIds = options.assignRequestIds ?? RequestIdentifier.ASSIGNED_BY_DEFAULT;
+        this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
         this.publicFileIndex = options.publicFileIndex ?? PublicFileIndex.empty();
         this.errorViews = options.errorViews;
         this.instanceRecorder = options.instanceRecorder ?? null;
@@ -149,7 +150,7 @@ export class ServerManager
             sessionBinding: this.sessionBinding,
             viewRenderer: this.viewRenderer,
             allowMethodSpoofing: this.allowMethodSpoofing,
-            assignRequestIds: this.assignRequestIds,
+            requestIdPolicy: this.requestIdPolicy,
             publicFileIndex: this.publicFileIndex,
             errorViews: this.errorViews,
         });

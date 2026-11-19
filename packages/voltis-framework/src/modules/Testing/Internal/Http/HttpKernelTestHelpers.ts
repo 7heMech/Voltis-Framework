@@ -10,6 +10,7 @@ import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/M
 import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import type { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import type { Router } from "@voltis/modules/Http/Routing/Router";
 import type { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
@@ -48,6 +49,10 @@ export type TestHttpKernelOverrides = {
     readonly errorViews?: ErrorViewMap;
     readonly viewRenderer?: ViewRenderer;
     readonly urlGenerator?: UrlGenerator;
+    // Where a request's id is shown to the client. Omitted (the default),
+    // the kernel uses the standard policy: a request that has an id has
+    // it sent as the response header and shown on error responses.
+    readonly requestIdPolicy?: RequestIdPolicy;
 };
 
 export function createTestHttpKernel(
@@ -97,6 +102,9 @@ export function createTestHttpKernel(
             : {}),
         ...(overrides.urlGenerator !== undefined
             ? { urlGenerator: overrides.urlGenerator }
+            : {}),
+        ...(overrides.requestIdPolicy !== undefined
+            ? { requestIdPolicy: overrides.requestIdPolicy }
             : {}),
     });
 }

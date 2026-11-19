@@ -6,6 +6,10 @@ import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBo
 import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
+import { InvalidRequestIdConfigError } from "@voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import {
     MaxNestingDepthExceededError,
@@ -406,6 +410,149 @@ describe("HttpFrameworkModule.register() — bracket-key expander registration &
  * relies on this message shape, so the template is part of the public surface, not an internal
  * detail.
  */
+/**
+ * The `http.requestId` block: `register()` reads it into the
+ * {@link RequestIdPolicy} the server threads into each request and the
+ * kernel, and `boot()` checks it against the logger's own setting.
+ *
+ * The two settings live in different config files on purpose: the HTTP
+ * block decides whether a request has an id and where clients are shown
+ * it, and `logging.processors.requestId` decides whether log records
+ * carry it (it covers a queue job's records as well). They still depend
+ * on each other: an id shown to a client is only useful if the logs
+ * carry it, so `boot()` warns when an application shows ids it does not
+ * log.
+ */
+async function resolveRequestIdPolicy(requestIdBlock: unknown): Promise<RequestIdPolicy>
+{
+    const httpConfig: Record<string, unknown> = { maxBodySize: 16777216, trustedProxies: "" };
+
+    if (requestIdBlock !== undefined)
+    {
+        httpConfig.requestId = requestIdBlock;
+    }
+
+    const container = registerWithHttpConfigReturningContainer(httpConfig);
+
+    return await container.resolve(RequestIdPolicy as unknown as ServiceConstructor<RequestIdPolicy>);
+}
+
+/**
+ * The warnings `boot()` logs about request ids for an application with
+ * the given `http.requestId` block and `logging.processors.requestId`
+ * setting (`undefined` leaves the setting out, as most apps do).
+ */
+async function requestIdWarningsAtBoot(requestIdBlock: unknown, loggingProcessorSetting: boolean | undefined): Promise<readonly string[]>
+{
+    const capture = installCapturingLogger();
+
+    try
+    {
+        const repository = new ConfigRepository();
+
+        repository.set("http", { maxBodySize: 16777216, trustedProxies: "", requestId: requestIdBlock });
+        repository.set("app", { url: "" });
+
+        if (loggingProcessorSetting !== undefined)
+        {
+            repository.set("logging", { processors: { requestId: loggingProcessorSetting } });
+        }
+
+        installTestConfigRepository(repository);
+
+        const module = new HttpFrameworkModule();
+        const container = createTestServiceContainer();
+
+        module.register(container);
+        module.boot(container);
+
+        return (await warningsCapturedBy(capture.transport))
+            .map((warning) => warning.message)
+            .filter((message) => message.includes("Request ids"));
+    }
+    finally
+    {
+        capture.restore();
+    }
+}
+
+describe("HttpFrameworkModule — the http.requestId block", () => {
+    describe("register()", () => {
+        test("with no block, registers the standard policy: every request has an id, shown in both places", async () => {
+            const policy = await resolveRequestIdPolicy(undefined);
+
+            expect([policy.assignsIds, policy.sendsResponseHeader, policy.showsIdOnErrorResponses]).toEqual([true, true, true]);
+        });
+
+        test("a configured block reaches the registered policy the server resolves", async () => {
+            const policy = await resolveRequestIdPolicy({ responseHeader: false });
+
+            expect([policy.assignsIds, policy.sendsResponseHeader, policy.showsIdOnErrorResponses]).toEqual([true, false, true]);
+        });
+
+        test("a block that cannot be read fails the boot here, naming the setting — never at the first request", () => {
+            expect(() => registerWithHttpConfig({ maxBodySize: 16777216, trustedProxies: "", requestId: { enabled: "false" } }))
+                .toThrow(InvalidRequestIdConfigError);
+            expect(() => registerWithHttpConfig({ maxBodySize: 16777216, trustedProxies: "", requestId: { enabled: "false" } }))
+                .toThrow("'enabled' must be true or false, but got \"false\".");
+        });
+    });
+
+    describe("boot() — ids shown to clients but kept off log records", () => {
+        test("warns once, naming both settings, when the header and error responses show an id no log record carries", async () => {
+            const warnings = await requestIdWarningsAtBoot({}, false);
+
+            expect(warnings).toHaveLength(1);
+            expect(warnings[0]).toContain("'logging.processors.requestId' is off");
+            expect(warnings[0]).toContain("'http.requestId.responseHeader'");
+            expect(warnings[0]).toContain("'http.requestId.errorResponses'");
+        });
+
+        test.each([
+            ["only the response header shows the id", { errorResponses: false }],
+            ["only error responses show the id", { responseHeader: false }],
+        ])("warns when %s — one place is enough for a visitor to quote an id the logs cannot answer", async (_, requestIdBlock) => {
+            expect(await requestIdWarningsAtBoot(requestIdBlock, false)).toHaveLength(1);
+        });
+
+        test.each([
+            ["the logger's setting is left out, which is on", {}, undefined],
+            ["the logger's setting is on", {}, true],
+            ["no id is shown to clients, so there is nothing to look up", { responseHeader: false, errorResponses: false }, false],
+            ["requests are given no id at all", { enabled: false }, false],
+        ])("does not warn when %s", async (_, requestIdBlock, loggingProcessorSetting) => {
+            expect(await requestIdWarningsAtBoot(requestIdBlock, loggingProcessorSetting)).toEqual([]);
+        });
+
+        test("the warning is a warning — the boot goes on, since sending the id to a client that logs it itself is a real use", async () => {
+            const capture = installCapturingLogger();
+
+            try
+            {
+                const repository = new ConfigRepository();
+
+                repository.set("http", { maxBodySize: 16777216, trustedProxies: "" });
+                repository.set("app", { url: "" });
+                repository.set("logging", { processors: { requestId: false } });
+                installTestConfigRepository(repository);
+
+                const module = new HttpFrameworkModule();
+                const container = createTestServiceContainer();
+
+                module.register(container);
+
+                expect(() => module.boot(container)).not.toThrow();
+                expect((await warningsCapturedBy(capture.transport)).length).toBeGreaterThan(0);
+                expect(capture.transport.records().every((record) => record.level <= LogLevel.WARN)).toBe(true);
+            }
+            finally
+            {
+                capture.restore();
+            }
+        });
+    });
+});
+
 describe("InvalidExpansionLimitError — class contract", () => {
     test("carries the minification-safe identity: static displayName, instance name, and a stable code", () => {
         const error = new InvalidExpansionLimitError("The 'http.bracketExpansion.maxDepth' config value", 0);

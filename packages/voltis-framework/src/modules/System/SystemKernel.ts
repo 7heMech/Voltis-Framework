@@ -37,7 +37,7 @@ import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import { RequestIdentifier } from "@voltis/modules/Http/RequestIdentifier";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
@@ -308,13 +308,15 @@ export class SystemKernel
             ? this.configRepository.getOrFail<boolean>("http.allowMethodSpoofing") === true
             : FormMethodOverride.ALLOWED_BY_DEFAULT;
 
-        // Whether each request is given an id (`http.requestIds`).
-        // HttpFrameworkModule already failed the boot on a value that is
-        // not a boolean; a kernel with no `config/http.ts`, or a file
-        // without the setting, gives every request one.
-        const assignRequestIds = this.configRepository.has("http.requestIds")
-            ? this.configRepository.getOrFail<boolean>("http.requestIds") === true
-            : RequestIdentifier.ASSIGNED_BY_DEFAULT;
+        // The request id policy, registered by HttpFrameworkModule from the
+        // (optional) `http.requestId` block: whether the server gives each
+        // request an id, and where the id is shown. A minimal kernel with no
+        // HttpFrameworkModule falls back to the standard policy, as the
+        // security-header stamper above does.
+        const requestIdPolicyConstructor = RequestIdPolicy as unknown as ServiceConstructor<RequestIdPolicy>;
+        const requestIdPolicy = this.serviceContainer.has(requestIdPolicyConstructor)
+            ? await this.serviceContainer.resolve(requestIdPolicyConstructor)
+            : RequestIdPolicy.standard();
 
         // The application's public folder, which the server walks as it
         // starts. In development the walk is repeated for a request that
@@ -345,7 +347,7 @@ export class SystemKernel
             sessionBinding: sessionBinding,
             viewRenderer: viewRenderer,
             allowMethodSpoofing: allowMethodSpoofing,
-            assignRequestIds: assignRequestIds,
+            requestIdPolicy: requestIdPolicy,
             publicFileIndex: publicFileIndex,
             ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });

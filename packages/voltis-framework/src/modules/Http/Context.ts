@@ -2,11 +2,13 @@ import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { Redirector } from "@voltis/modules/Http/Redirector";
 import type { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
+import type { ResponseFinalisedListener } from "@voltis/modules/Http/Types/ResponseFinalisedListener";
 import { SessionUnavailableError } from "@voltis/modules/Http/Session/Errors/SessionUnavailableError";
 import { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
@@ -73,6 +75,10 @@ export class Context
     private readonly contentSecurityPolicyNonce: ContentSecurityPolicyNonce;
     private readonly referringPagePolicy: ReferringPagePolicy | undefined;
     private redirectorInstance: Redirector | null = null;
+    private readonly responseFinalisedListeners: ResponseFinalisedListener[] = [];
+    // Flipped by the kernel as it finalises the response, after which no
+    // listener can be registered.
+    private responseFinalised: boolean = false;
 
     private constructor(
         request: HttpRequest,
@@ -257,6 +263,67 @@ export class Context
     public get cspNonce(): string
     {
         return this.contentSecurityPolicyNonce.value;
+    }
+
+    /**
+     * Have `listener` called once the kernel has finalised this request's
+     * response: after the session is saved, the cookies are written and
+     * every header is stamped, and before the response is sent. It is
+     * given the response the client is sent and how the request ended.
+     *
+     * This is how middleware learns what a request really came to. A
+     * handler that throws unwinds through every middleware before its
+     * exception is turned into a response, so code after `await next()`
+     * never sees that response; a listener registered here does, with the
+     * final status. The request log is written this way.
+     *
+     * Listeners are called in the order they were registered, each once.
+     * They are for reading: the response has been finalised, so a change
+     * made to it here may not reach the client. One that throws is logged
+     * and does not stop the others or the response.
+     *
+     * Write a listener as a short, synchronous function, never an async
+     * one: the kernel does not wait for an async listener, so what it does
+     * after its first `await` runs once the request's scope has ended. Its
+     * rejection is still logged, as a safety net. See
+     * {@link ResponseFinalisedListener}.
+     *
+     * @throws ResponseAlreadyFinalisedError when the response has already
+     * been finalised, so the listener could never be called.
+     */
+    public onResponseFinalised(listener: ResponseFinalisedListener): void
+    {
+        if (this.responseFinalised === true)
+        {
+            throw new ResponseAlreadyFinalisedError();
+        }
+
+        this.responseFinalisedListeners.push(listener);
+    }
+
+    /**
+     * Framework wiring for the kernel, which calls it once as it finalises
+     * the response: ends registration and hands back the listeners to
+     * call, in the order they were registered. A second call hands back
+     * none, so no listener is ever called twice.
+     */
+    public closeResponseFinalisedListeners(): readonly ResponseFinalisedListener[]
+    {
+        this.responseFinalised = true;
+
+        return this.responseFinalisedListeners.splice(0);
+    }
+
+    /**
+     * This request's id: `request.id`, read from the context. A random
+     * UUID the server gave the request, which the response carries as its
+     * `X-Request-Id` header and every record logged for the request
+     * carries as `requestId`. `null` when `http.requestId.enabled` is off,
+     * and on a context built by hand with no id.
+     */
+    public get requestId(): string | null
+    {
+        return this.requestInstance.id;
     }
 
     /**

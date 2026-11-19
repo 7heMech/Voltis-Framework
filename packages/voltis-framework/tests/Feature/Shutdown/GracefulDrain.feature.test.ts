@@ -3,6 +3,7 @@ import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { DrainProbeStore } from "../fixtures/shutdown-app/modules/Drain/Application/Services/DrainProbeStore";
+import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 
 /**
  * Graceful shutdown as a client experiences it: a real app, bound to a real
@@ -13,7 +14,8 @@ import { DrainProbeStore } from "../fixtures/shutdown-app/modules/Drain/Applicat
  * integration tiers, so this suite keeps only what the ASSEMBLED surface
  * can prove — the config-wired drain reaching the server through a real
  * boot (with the report recording it), the SSE shutdown frame as a client
- * reads it off the wire, and multi-boot drain-state isolation.
+ * reads it off the wire, a shutdown's length when a client has left an
+ * unused connection open, and multi-boot drain-state isolation.
  *
  * One fixture backs the suite: `shutdown-app` configures a generous 5s
  * shared drain window and serves an instant buffered response, a
@@ -337,6 +339,43 @@ describe("Graceful HTTP drain across a real shutdown (feature)", () => {
         // not a client disconnect and not a heartbeat failure.
         expect(DrainProbeStore.snapshot(probeKey).abortReasonMessages)
             .toEqual([SERVER_SHUTDOWN_ABORT_MESSAGE]);
+    }, 15_000);
+
+    test("a connection a client opened and never used does not hold a real shutdown open — the drain step ends far inside the configured window, and the shutdown is clean", async () => {
+        // What a developer sees after visiting the app in a browser and
+        // pressing Ctrl+C: the browser's spare connection is still open and
+        // has sent nothing. The runtime's graceful stop waits ten seconds
+        // for such a connection; the drain must not.
+        const featureApp = await FeatureApp.serve("shutdown-app");
+        expect((await featureApp.fetch("/health")).status).toBe(200);
+
+        const unusedConnection = await KeepAliveConnection.open(Number(new URL(featureApp.baseUrl).port));
+
+        try
+        {
+            // Lets the server accept the connection, so the shutdown begins
+            // with the server holding it.
+            await Bun.sleep(50);
+
+            const report = await featureApp.app.shutdown();
+
+            expect(report.outcome).toBe("clean");
+
+            const drainStep = httpDrainStep(report);
+
+            expect(drainStep.outcome).toBe("completed");
+
+            // The fixture's window is 5 seconds, and the runtime's own idle
+            // timeout ten. Ending inside one second means the drain ended
+            // because no request was in flight, not because either ran out.
+            expect(drainStep.durationMs).toBeLessThan(1_000);
+
+            await unusedConnection.waitUntilClosedByPeer();
+        }
+        finally
+        {
+            unusedConnection.close();
+        }
     }, 15_000);
 
     test("booting, serving and draining twice in one process leaves no drain state behind — the second app serves normally instead of answering 503", async () => {

@@ -2,6 +2,9 @@ import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
+import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
+import type { ResponseFinalisedListener } from "@voltis/modules/Http/Types/ResponseFinalisedListener";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
@@ -10,13 +13,22 @@ import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/Request
  * Logs every HTTP request as a single record on the `HTTP` channel.
  *
  * Behaviour
+ * - Writes the record once the kernel has finalised the response, through
+ *   `context.onResponseFinalised()`, so it names the status the client is
+ *   sent. A handler that throws unwinds through this middleware before its
+ *   exception is turned into a response; the record is written after, with
+ *   that response's status, like any other request's. The exception itself
+ *   is reported by the exception handler, never here.
+ * - Picks log level by status: <400 → INFO, 4xx → WARN, 5xx → ERROR.
+ * - Writes a request whose client disconnected before a response could be
+ *   sent as its own INFO record, with no status: nothing was sent.
  * - Names the request's id (`request.id`) on the record as `requestId`,
  *   so the record can be matched to the response's `X-Request-Id` header
  *   and to every other record logged for the request. The id is the
  *   server's, made for every request whether or not this middleware
- *   runs; with `http.requestIds` off the record carries none.
- * - Records timing via `performance.now()` for sub-millisecond accuracy.
- * - Picks log level by status: <400 → INFO, 4xx → WARN, 5xx → ERROR.
+ *   runs; with `http.requestId.enabled` off the record carries none.
+ * - Records timing via `performance.now()` for sub-millisecond accuracy,
+ *   from this middleware's turn to the response's finalisation.
  * - Names the method the request was handled as. When that is not the
  *   method that was sent, because a form's `POST` named another, the
  *   record carries the sent one too, as `sentMethod`, so it can be matched
@@ -59,51 +71,54 @@ export class RequestLoggingMiddleware extends Middleware
             return await next();
         }
 
-        return await this.runRequestAndLog(context, next, context.request.id, performance.now());
+        const startedAt = performance.now();
+
+        const writeRequestLogRecord: ResponseFinalisedListener = (response, requestEnding) =>
+        {
+            this.logRequest(context, response.status, requestEnding, performance.now() - startedAt);
+        };
+
+        context.onResponseFinalised(writeRequestLogRecord);
+
+        return await next();
     }
 
-    protected async runRequestAndLog(
-        context: Context,
-        next: MiddlewareNext,
-        requestId: string | null,
-        startedAt: number
-    ): Promise<HttpResponse>
+    /**
+     * Writes the request's record, once its response is finalised. A
+     * request whose client disconnected is written as abandoned; every
+     * other request, one that threw and one the shutdown drain ended
+     * included, is written with the status it was answered with.
+     */
+    private logRequest(context: Context, statusCode: number, requestEnding: RequestEnding, elapsed: number): void
     {
-        try
+        const clientDisconnected = requestEnding === "aborted"
+            && RequestAbortClassifier.isServerShutdownAbort(context.request.signal) === false;
+
+        if (clientDisconnected === true)
         {
-            const response = await next();
-            const elapsed = performance.now() - startedAt;
-            this.logFinishedRequest(context, response.status, elapsed, requestId);
-            return response;
+            this.logAbandonedRequest(context, elapsed, context.request.id);
+            return;
         }
-        catch (error)
-        {
-            const elapsed = performance.now() - startedAt;
-            const errorContext: Record<string, unknown> = {
-                method: context.request.method,
-                path: context.request.path,
-                durationMs: this.normaliseDuration(elapsed),
-                error: error,
-            };
 
-            if (requestId !== null)
-            {
-                errorContext.requestId = requestId;
-            }
+        this.logFinishedRequest(context, statusCode, elapsed, context.request.id);
+    }
 
-            if (context.request.sentMethod !== context.request.method)
-            {
-                errorContext.sentMethod = context.request.sentMethod;
-            }
+    /**
+     * The record for a request whose client disconnected before a
+     * response could be sent. It carries no status, since no response
+     * reached anyone, and is written at INFO: a visitor leaving a page
+     * before it loads is routine, never a server error.
+     */
+    protected logAbandonedRequest(context: Context, elapsed: number, requestId: string | null): void
+    {
+        const logContext = this.describeRequest(context, null, elapsed, requestId);
 
-            if (this.shouldIncludeIp() && context.request.clientIp() !== null)
-            {
-                errorContext.ip = context.request.clientIp();
-            }
+        logContext.clientDisconnected = true;
 
-            log().channel("HTTP").error("Request handling threw before producing a response", errorContext);
-            throw error;
-        }
+        log().channel("HTTP").info(
+            `${context.request.method} ${context.request.path} -> client disconnected (${this.formatDuration(elapsed)})`,
+            logContext
+        );
     }
 
     protected logFinishedRequest(
@@ -115,12 +130,48 @@ export class RequestLoggingMiddleware extends Middleware
     {
         const httpChannel = log().channel("HTTP");
         const message = `${context.request.method} ${context.request.path} -> ${statusCode} (${this.formatDuration(elapsed)})`;
+        const logContext = this.describeRequest(context, statusCode, elapsed, requestId);
+
+        if (statusCode >= 500)
+        {
+            httpChannel.error(message, logContext);
+            return;
+        }
+
+        if (statusCode >= 400)
+        {
+            httpChannel.warn(message, logContext);
+            return;
+        }
+
+        httpChannel.info(message, logContext);
+    }
+
+    /**
+     * What a record says of its request, in the order the fields are
+     * written: the method it was handled as, its path, the status it was
+     * answered with (`null` for a request that was sent no response) and
+     * its duration, then its id, the method it was sent with and the
+     * client's address, each only when there is one to give.
+     */
+    private describeRequest(
+        context: Context,
+        statusCode: number | null,
+        elapsed: number,
+        requestId: string | null
+    ): Record<string, unknown>
+    {
         const logContext: Record<string, unknown> = {
             method: context.request.method,
             path: context.request.path,
-            status: statusCode,
-            durationMs: this.normaliseDuration(elapsed),
         };
+
+        if (statusCode !== null)
+        {
+            logContext.status = statusCode;
+        }
+
+        logContext.durationMs = this.normaliseDuration(elapsed);
 
         if (requestId !== null)
         {
@@ -137,19 +188,7 @@ export class RequestLoggingMiddleware extends Middleware
             logContext.ip = context.request.clientIp();
         }
 
-        if (statusCode >= 500)
-        {
-            httpChannel.error(message, logContext);
-            return;
-        }
-
-        if (statusCode >= 400)
-        {
-            httpChannel.warn(message, logContext);
-            return;
-        }
-
-        httpChannel.info(message, logContext);
+        return logContext;
     }
 
     protected shouldIncludeIp(): boolean

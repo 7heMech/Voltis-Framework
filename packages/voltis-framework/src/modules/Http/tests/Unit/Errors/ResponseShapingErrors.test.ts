@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
+import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
@@ -16,7 +17,8 @@ import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFa
 
 /**
  * The errors raised while a response is shaped — by a resource, by
- * `response.json()`, or by `response.view()` — as one catalogue: each carries the
+ * `response.json()`, by `response.view()`, or by a listener registered for
+ * the response's finalisation too late — as one catalogue: each carries the
  * minification-safe name pair, a stable code, its message and fields,
  * and a cause; each is a programmer error that extends `Error`, never
  * `HttpException`, so the default handler answers it with the generic
@@ -62,6 +64,13 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         expectedCode: "http-response-empty-json",
         isResourceError: false,
         construct: (cause) => new EmptyJsonResponseError("undefined", cause === undefined ? undefined : { cause }),
+    },
+    {
+        className: "ResponseAlreadyFinalisedError",
+        errorClass: ResponseAlreadyFinalisedError,
+        expectedCode: "http-response-already-finalised",
+        isResourceError: false,
+        construct: (cause) => new ResponseAlreadyFinalisedError(cause === undefined ? undefined : { cause }),
     },
     {
         className: "ViewRenderingUnavailableError",
@@ -204,6 +213,14 @@ describe("the errors raised while a response is shaped", () => {
                 `response.json() was given ${description}, which JSON.stringify writes as nothing, so the response would `
                 + "declare JSON and send an empty body that no client can parse. Pass the value the response should carry, "
                 + "null for an empty JSON value, or use response.noContent() for a response with no body."
+            );
+        });
+
+        test("ResponseAlreadyFinalisedError says the listener could never be called, and where to register it", () => {
+            expect(new ResponseAlreadyFinalisedError().message).toBe(
+                "context.onResponseFinalised() was called after this request's response had been finalised, so the "
+                + "listener could never be called. Register it from middleware or from the handler, before the response "
+                + "is returned."
             );
         });
 

@@ -98,8 +98,8 @@ export type RequestConnectionOptions = {
     readonly allowMethodSpoofing?: boolean;
     /**
      * The id the server gave this request, read as `request.id`: made by
-     * the server for each request it accepts, unless `http.requestIds` is
-     * off. `null` when omitted (direct construction in tests).
+     * the server for each request it accepts, unless
+     * `http.requestId.enabled` is off. `null` when omitted (direct construction in tests).
      */
     readonly requestId?: string | null;
 };
@@ -244,8 +244,9 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * as `requestId`, and an HTML error page is given it, so a response a
      * visitor reports can be matched to its log records.
      *
-     * `null` when `http.requestIds` is off, and on a request built by
-     * hand with no id.
+     * The same value is `context.requestId`. `null` when
+     * `http.requestId.enabled` is off, and on a request built by hand
+     * with no id.
      */
     public get id(): string | null
     {

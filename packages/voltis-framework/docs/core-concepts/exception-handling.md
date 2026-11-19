@@ -101,7 +101,7 @@ An error view is an ordinary view, a class extending `View` from `voltis/view`, 
 | `status` | `number` | The response's status |
 | `message` | `string` | What went wrong, without the status: `Not Found`, `Internal Server Error`, or the thrown exception's own message when the client may see it |
 | `fieldErrors` | `Readonly<Record<string, readonly string[]>>` | Each field's messages for a failed validation, and empty for every other error |
-| `requestId` | `string \| null` | [The request's id](./http/request.md#the-requests-id), for a visitor to quote when reporting the failure; `null` when `http.requestIds` is off |
+| `requestId` | `string \| null` | [The request's id](./http/request.md#the-requests-id), for a visitor to quote when reporting the failure; `null` when [`http.requestId.errorResponses` or `http.requestId.enabled`](./http/request.md#request-id-settings) is off |
 
 These rules hold:
 
@@ -133,11 +133,13 @@ An app that maps `ValidationException` to a handler of its own still wins, as wi
 
 ### JSON response envelope
 
-For API and XHR clients, every exception becomes a JSON response with a `code` and a `message`. The message is always prefixed with the HTTP status code:
+For API and XHR clients, every exception becomes a JSON response with a `code`, a `message` and the request's id. The message is always prefixed with the HTTP status code:
 
 ```json
-{ "code": "not_found", "message": "404 Not Found." }
+{ "code": "not_found", "message": "404 Not Found.", "requestId": "5466fd4a-b6ff-4693-9c9d-d9c199eaecbb" }
 ```
+
+`requestId` is [the request's id](./http/request.md#the-requests-id), the same value the response's `X-Request-Id` header carries, so a client can report either and the request's log records can be found. It is left out, never sent empty, when [`http.requestId.errorResponses` or `http.requestId.enabled`](./http/request.md#request-id-settings) is off. The bodies shown in the rest of this page leave it out for brevity.
 
 ### ValidationException — errors payload
 

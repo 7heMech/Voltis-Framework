@@ -24,6 +24,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
     private readonly errorPageRenderer: ErrorPageRenderer;
     private readonly urlGenerator: UrlGenerator | null;
     private readonly contentSecurityPolicyUsesNonce: boolean;
+    private readonly showsRequestIdOnErrorResponses: boolean;
 
     public constructor(options: DefaultExceptionHandlerOptions = {})
     {
@@ -35,6 +36,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         );
         this.urlGenerator = options.urlGenerator ?? null;
         this.contentSecurityPolicyUsesNonce = options.contentSecurityPolicyUsesNonce === true;
+        this.showsRequestIdOnErrorResponses = options.showsRequestIdOnErrorResponses !== false;
     }
 
     public report(error: unknown, context: Context): void
@@ -224,7 +226,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
             context.response.reset();
             context.response.json(
-                { code: "internal_server_error", message: "500 Internal Server Error" },
+                this.withRequestId({ code: "internal_server_error", message: "500 Internal Server Error" }, context),
                 HttpStatus.INTERNAL_SERVER_ERROR
             );
         }
@@ -245,7 +247,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
      * Render an error response in the format the client prefers.
      *
      * JSON clients (and AJAX requests) get the framework's stable
-     * `{ code, message, errors? }` shape; browsers and other HTML clients
+     * `{ code, message, errors?, requestId? }` shape; browsers and other HTML clients
      * get the page the {@link ErrorPageRenderer} renders: the view the
      * application mapped to the status, or the built-in page. The decision
      * is the request's own `wantsJson()` — so the same exception is a JSON
@@ -260,6 +262,10 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
      * failed, and are given only the status, the message, the field
      * errors and the request's id, so an error view shows no more than
      * the built-in page.
+     *
+     * Both shapes carry the request's id when the request has one and
+     * `http.requestId.errorResponses` is on: the JSON body as `requestId`,
+     * and the page as the `requestId` an error view is given.
      *
      * Any `Retry-After` / `Allow` headers set by the caller before this runs
      * persist through both branches (the content methods set only status,
@@ -282,9 +288,12 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             const envelopeMessage = `${status} ${message}`;
 
             context.response.json(
-                errors === undefined
-                    ? { code: code, message: envelopeMessage }
-                    : { code: code, message: envelopeMessage, errors: errors },
+                this.withRequestId(
+                    errors === undefined
+                        ? { code: code, message: envelopeMessage }
+                        : { code: code, message: envelopeMessage, errors: errors },
+                    context
+                ),
                 status
             );
 
@@ -292,7 +301,12 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         }
 
         const errorPage = this.errorPageRenderer.render(
-            { status: status, message: message, fieldErrors: errors ?? {}, requestId: context.request.id },
+            {
+                status: status,
+                message: message,
+                fieldErrors: errors ?? {},
+                requestId: this.requestIdToShow(context),
+            },
             new ErrorViewRenderContext(
                 this.contentSecurityPolicyUsesNonce ? () => context.cspNonce : null,
                 this.urlGenerator
@@ -300,5 +314,27 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         );
 
         context.response.html(errorPage, status);
+    }
+
+    /**
+     * The request's id as an error response may show it: the id, or
+     * `null` when the request has none or `http.requestId.errorResponses`
+     * is off.
+     */
+    private requestIdToShow(context: Context): string | null
+    {
+        return this.showsRequestIdOnErrorResponses ? context.request.id : null;
+    }
+
+    /**
+     * The JSON error body with the request's id added as `requestId`,
+     * or the body as it is when no id is to be shown, so a body never
+     * carries an empty `requestId`.
+     */
+    private withRequestId<Envelope extends object>(envelope: Envelope, context: Context): Envelope | (Envelope & { readonly requestId: string })
+    {
+        const requestId = this.requestIdToShow(context);
+
+        return requestId === null ? envelope : { ...envelope, requestId: requestId };
     }
 }

@@ -61,14 +61,30 @@ export const httpConfig: HttpConfigShape = {
     // environment, so it has no env var.
     allowMethodSpoofing: false,
 
-    // On (default) => every request is given an id, a random UUID read as
-    // request.id. The response carries it as the X-Request-Id header, every
-    // record logged while the request is handled carries it as requestId, and
-    // an HTML error page shows it, so a visitor reporting a failure can quote
-    // it and you can find its log records. Set false when something in front
-    // of the app already identifies each request: no id is then made, sent or
-    // logged. The same in every environment, so it has no env var.
-    requestIds: true,
+    // Request ids. OPTIONAL — omit this whole block and these same defaults
+    // apply. Every request is given an id, a random UUID read as request.id
+    // or context.requestId, so that a response a visitor reports can be
+    // matched to what the server logged. The same in every environment, so
+    // the block has no env vars.
+    requestId: {
+        // false => no request has an id, so nothing below is sent and no
+        // log record of a request carries one. Turn it off when something
+        // in front of the app already identifies each request.
+        enabled: true,
+
+        // Send the id on every response, as the X-Request-Id header. A
+        // value your own code set on a response is left alone.
+        responseHeader: true,
+
+        // Show the id on error responses: on the HTML error page, and as
+        // requestId in the JSON error body.
+        errorResponses: true,
+
+        // Whether LOG RECORDS carry the id is the logger's own setting,
+        // processors.requestId in config/logging.ts. Keep that on while
+        // either setting above is on, or an id a visitor quotes cannot be
+        // found in the logs: the boot warns when the two disagree.
+    },
 
     // Cookie subsystem. OPTIONAL — omit this whole block and secure defaults
     // apply (cookies encrypted, HttpOnly, SameSite=Lax, Secure in production).

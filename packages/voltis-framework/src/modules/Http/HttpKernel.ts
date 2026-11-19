@@ -41,7 +41,7 @@ import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/I
 import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-import { RequestIdentifier } from "@voltis/modules/Http/RequestIdentifier";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -95,6 +95,12 @@ export type HttpKernelOptions = {
     readonly viewRenderer?: ViewRenderer;
     readonly errorViews?: ErrorViewMap;
     readonly urlGenerator?: UrlGenerator;
+    // Where a request's id is shown to the client (the `http.requestId`
+    // block): the `X-Request-Id` response header this kernel stamps, and
+    // the error responses its default handler renders. Omitted by
+    // headless/test kernels, which then use the standard policy: a request
+    // that has an id has it shown in both places.
+    readonly requestIdPolicy?: RequestIdPolicy;
 };
 
 /**
@@ -145,6 +151,7 @@ export class HttpKernel
     private readonly globalMaxBodySize: number | null;
     private readonly cookieManager: CookieManager;
     private readonly securityHeaderStamper: SecurityHeaderStamper;
+    private readonly requestIdPolicy: RequestIdPolicy;
     private readonly sessionBinding: RequestSessionBinding | null;
     private readonly cacheHeaderGuard: CacheHeaderGuard;
     private readonly publicFileIndex: PublicFileIndex;
@@ -165,11 +172,13 @@ export class HttpKernel
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
         this.plainHandlerInvoker = new PlainHandlerInvoker();
         this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
+        this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
         this.exceptionHandler = new DefaultExceptionHandler({
             viewRenderer: options.viewRenderer,
             errorViews: options.errorViews,
             urlGenerator: options.urlGenerator,
             contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
+            showsRequestIdOnErrorResponses: this.requestIdPolicy.showsIdOnErrorResponses,
         });
         this.globalExceptionResolver = new GlobalExceptionResolver(
             this.serviceContainer,
@@ -942,8 +951,9 @@ export class HttpKernel
      * success and error paths alike. Its steps, in order: the session is
      * saved and its cookie queued; the queued cookies are written; the
      * `Date` header and the request's id are stamped; the cache headers
-     * are settled; the security headers are stamped; and a `HEAD` response
-     * loses its body.
+     * are settled; the security headers are stamped; the listeners
+     * registered with `context.onResponseFinalised()` are called; and a
+     * `HEAD` response loses its body.
      *
      * `dispatchEnding` says which path of the dispatch came here. A request
      * whose signal has fired is `aborted` whichever path that was, since
@@ -995,6 +1005,9 @@ export class HttpKernel
         // preserved from before an error reset first, then stamps the policy —
         // both set-if-absent, like the Date stamp.
         this.securityHeaderStamper.stampResponse(context, finalResponse);
+
+        // Last, so a listener reads the response as the client is sent it.
+        this.notifyResponseFinalisedListeners(context, finalResponse, requestEnding);
 
         if (context.request.isMethod(HttpMethod.HEAD))
         {
@@ -1190,9 +1203,57 @@ export class HttpKernel
     }
 
     /**
+     * Calls the listeners registered with `context.onResponseFinalised()`,
+     * each once and in the order they were registered, with the finalised
+     * response and how the request ended. A listener that throws is logged
+     * here and neither stops the others nor changes the response: a
+     * listener observes a response that is already settled, so its failure
+     * must not cost the client that response.
+     *
+     * An async listener is not waited for, so the response is never held
+     * back by one. Its rejection is logged the same way. Left unhandled it
+     * would end the process, since the runtime exits on a rejection
+     * nothing handles.
+     */
+    private notifyResponseFinalisedListeners(context: Context, response: HttpResponse, requestEnding: RequestEnding): void
+    {
+        const logListenerFailure = (listenerError: unknown): void =>
+        {
+            log().channel("HTTP").error(
+                "A listener registered with context.onResponseFinalised() threw. The response is sent as it was finalised.",
+                {
+                    method: context.request.method,
+                    path: context.request.path,
+                    error: ThrownValueDescriber.messageOf(listenerError),
+                    stack: ThrownValueDescriber.stackOf(listenerError),
+                }
+            );
+        };
+
+        for (const notifyResponseFinalised of context.closeResponseFinalisedListeners())
+        {
+            try
+            {
+                // Typed `void`, yet an async listener hands back a promise.
+                const pendingListener: unknown = notifyResponseFinalised(response, requestEnding);
+
+                if (pendingListener instanceof Promise)
+                {
+                    pendingListener.catch(logListenerFailure);
+                }
+            }
+            catch (listenerError)
+            {
+                logListenerFailure(listenerError);
+            }
+        }
+    }
+
+    /**
      * Sets the `X-Request-Id` response header to the request's id, when
-     * the request has one. It is set here, as the response is finalised,
-     * so a response an error path rebuilt carries it too.
+     * the request has one and the request id policy sends the header. It
+     * is set here, as the response is finalised, so a response an error
+     * path rebuilt carries it too.
      *
      * A value the application set on the response itself is left alone:
      * an application that sends its own id has said which one its clients
@@ -1202,11 +1263,15 @@ export class HttpKernel
     {
         const requestId = context.request.id;
 
-        if (requestId === null || response.headers.has(RequestIdentifier.RESPONSE_HEADER))
+        if (
+            requestId === null
+            || this.requestIdPolicy.sendsResponseHeader === false
+            || response.headers.has(RequestIdPolicy.RESPONSE_HEADER)
+        )
         {
             return;
         }
 
-        response.headers.set(RequestIdentifier.RESPONSE_HEADER, requestId);
+        response.headers.set(RequestIdPolicy.RESPONSE_HEADER, requestId);
     }
 }

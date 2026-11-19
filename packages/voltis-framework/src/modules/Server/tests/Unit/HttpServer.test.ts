@@ -1,3 +1,4 @@
+import type { Socket } from "bun";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
@@ -6,6 +7,7 @@ import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/Sec
 import { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
@@ -13,7 +15,14 @@ import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import {
+    ensureTestLoggerBootstrapped,
+    installCapturingLogger,
+    recordsCapturedOnChannel,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 
@@ -34,6 +43,8 @@ import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepA
 const TRANSPORT_CEILING_MARGIN_BYTES = ByteSize.mebibytes(4);
 
 const okHandler: RoutePlainHandler = (context) => context.response.text("ok");
+
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 function buildServer(
     router: Router,
@@ -131,7 +142,9 @@ function sleep(milliseconds: number): Promise<void>
  * closure, on every platform; a connection that sends nothing until
  * after the drain began is platform-dependent, so it cannot anchor a
  * test. The drain promise is returned un-awaited: a half-sent request
- * holds Bun's graceful stop open until it completes.
+ * holds Bun's graceful stop open until it completes, or until the drain
+ * closes the connections that hold no request, one poll interval after
+ * it finds nothing in flight.
  */
 async function startDrainMidRequest(
     server: HttpServer,
@@ -361,6 +374,22 @@ describe("HttpServer shutdown drain", () => {
     {
         const connection = await KeepAliveConnection.open(port);
         openedConnections.push(connection);
+
+        return connection;
+    }
+
+    /**
+     * Open a connection and send nothing on it, as a browser does with the
+     * spare connection it keeps beside the one it uses. Client and server
+     * share this process's event loop, so the short yield is what lets the
+     * server accept the connection: stopping before it has would refuse the
+     * connection at the listener, and the test would never see the server
+     * holding it.
+     */
+    async function openTrackedUnusedConnection(port: number): Promise<KeepAliveConnection>
+    {
+        const connection = await openTrackedConnection(port);
+        await sleep(50);
 
         return connection;
     }
@@ -791,6 +820,250 @@ describe("HttpServer shutdown drain", () => {
             // Families the configured policy leaves alone still stamp.
             expect(refusedResponse.headerBlock).toContain("X-Content-Type-Options: nosniff");
 
+            await drain;
+        });
+    });
+
+    describe("a connection that holds no request", () => {
+        // Bun's graceful stop closes an idle keep-alive connection that has
+        // served a request, but goes on waiting for a connection that holds
+        // no request until Bun's own idle timeout closes it, ten seconds
+        // after the connection last carried anything. A browser keeps such a
+        // connection open as a spare. Left to Bun, stopping a server a
+        // browser had visited took seconds with no request in flight, so the
+        // drain closes these connections itself once two polls in a row find
+        // nothing in flight.
+
+        test("a connection a client opened and never used does not hold the drain open — it is closed one poll interval after the drain finds nothing in flight, reported at debug level and never as a forced termination", async () => {
+            const capture = installCapturingLogger();
+            log().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+
+            try
+            {
+                const router = new Router();
+                router.get("/ping", okHandler);
+
+                const server = startTrackedServer(router);
+                const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
+
+                const startedAt = performance.now();
+                const drain = server.stop({ httpDrainTimeoutMs: 5_000 });
+
+                await unusedConnection.waitUntilClosedByPeer();
+                await drain;
+
+                const elapsedMs = performance.now() - startedAt;
+
+                // Far inside both the 5-second budget and Bun's ten-second
+                // idle timeout: the drain ended because nothing was in flight.
+                expect(elapsedMs).toBeLessThan(1_500);
+
+                // Not at once either. The interval between the two polls is
+                // what a request whose bytes were already arriving gets to
+                // reach the server and be answered 503.
+                expect(elapsedMs).toBeGreaterThanOrEqual(200);
+
+                const serverRecords = await recordsCapturedOnChannel(capture.transport, "Server");
+                const closeRecords = serverRecords.filter((record) => record.message.includes("holds no request"));
+
+                expect(closeRecords.map((record) => record.level)).toEqual([LogLevel.DEBUG]);
+
+                // Nothing was terminated and nothing was force-closed as
+                // unfinished work, so neither warning may appear.
+                expect(serverRecords.filter((record) => record.level >= LogLevel.WARN)).toEqual([]);
+            }
+            finally
+            {
+                capture.restore();
+            }
+        });
+
+        test("a request whose head never finishes arriving cannot hold the drain open — its connection is closed after the same poll interval", async () => {
+            const router = new Router();
+            router.get("/ping", okHandler);
+
+            const server = startTrackedServer(router);
+            const connection = await openTrackedConnection(server.boundPort);
+
+            // Only the request line and Host header are sent, and the rest
+            // never follows, so the server has a connection with part of a
+            // request on it and nothing it can dispatch.
+            connection.beginGetRequest("/ping");
+            await sleep(50);
+
+            const startedAt = performance.now();
+            const drain = server.stop({ httpDrainTimeoutMs: 5_000 });
+
+            await connection.waitUntilClosedByPeer();
+            await drain;
+
+            expect(performance.now() - startedAt).toBeLessThan(1_500);
+        });
+
+        test("with a zero budget and only an unused connection open, the drain ends without the forced-termination warning — no request was terminated, so none is reported", async () => {
+            const capture = installCapturingLogger();
+            log().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+
+            try
+            {
+                const server = startTrackedServer(new Router());
+                const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
+
+                const startedAt = performance.now();
+                await server.stop({ httpDrainTimeoutMs: 0 });
+
+                // One poll interval, not the full one-second grace the
+                // deadline path gives aborted handlers to unwind.
+                expect(performance.now() - startedAt).toBeLessThan(800);
+
+                await unusedConnection.waitUntilClosedByPeer();
+
+                const serverRecords = await recordsCapturedOnChannel(capture.transport, "Server");
+
+                expect(serverRecords.filter((record) => record.level >= LogLevel.WARN)).toEqual([]);
+                expect(serverRecords.some((record) => record.message.includes("holds no request"))).toBe(true);
+            }
+            finally
+            {
+                capture.restore();
+            }
+        });
+
+        slowTest("a response still being written to a slow client counts as in flight — the drain does not cut it, though its handler returned long ago, and every byte arrives", async () => {
+            // The drain closes what is left once "nothing is in flight", so
+            // what counts as in flight decides whether a download survives
+            // a shutdown. A buffered response's handler has returned and its
+            // request has left the active-request registry while the body
+            // is still going out; only the runtime's own count still holds
+            // it. Reading the registry alone would cut this response.
+            const bodySizeInBytes = 32 * 1024 * 1024;
+
+            const router = new Router();
+            router.get("/large", (context) => context.response.text("x".repeat(bodySizeInBytes)));
+
+            const server = startTrackedServer(router);
+            const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
+
+            let receivedBytes = 0;
+            let readingIsPaused = true;
+            let closedByServer = false;
+            let slowClientSocket: Socket<undefined> | null = null;
+
+            await Bun.connect({
+                hostname: "127.0.0.1",
+                port: server.boundPort,
+                socket: {
+                    open: function(socket): void
+                    {
+                        slowClientSocket = socket;
+                        socket.write(`GET /large HTTP/1.1\r\nHost: 127.0.0.1:${server.boundPort}\r\n\r\n`);
+                    },
+                    data: function(socket, chunk: Buffer): void
+                    {
+                        receivedBytes += chunk.byteLength;
+
+                        // Take the first bytes, then stop reading: the rest
+                        // of the response has nowhere to go and stays
+                        // unsent on the server's side.
+                        if (readingIsPaused === true)
+                        {
+                            socket.pause();
+                        }
+                    },
+                    close: function(): void
+                    {
+                        closedByServer = true;
+                    },
+                    error: function(): void
+                    {
+                        closedByServer = true;
+                    },
+                },
+            });
+
+            try
+            {
+                const responseStartedBy = performance.now() + 3_000;
+
+                while (receivedBytes === 0)
+                {
+                    if (performance.now() > responseStartedBy)
+                    {
+                        throw new Error("The large response never started arriving.");
+                    }
+
+                    await sleep(10);
+                }
+
+                const drain = server.stop({ httpDrainTimeoutMs: 5_000 });
+
+                // Longer than two poll intervals, so the drain has looked
+                // twice while the response sat part-sent.
+                await sleep(700);
+
+                expect(closedByServer).toBe(false);
+
+                // Pins that the case really held a response mid-flight: had
+                // the whole body fitted in the socket buffers, the drain
+                // would have had nothing to protect.
+                expect(receivedBytes).toBeLessThan(bodySizeInBytes);
+
+                readingIsPaused = false;
+                (slowClientSocket as Socket<undefined> | null)?.resume();
+
+                const responseCompleteBy = performance.now() + 5_000;
+
+                while (receivedBytes < bodySizeInBytes && closedByServer === false)
+                {
+                    if (performance.now() > responseCompleteBy)
+                    {
+                        throw new Error(`Only ${receivedBytes} of at least ${bodySizeInBytes} bytes arrived.`);
+                    }
+
+                    await sleep(10);
+                }
+
+                // The whole body, plus the response's head.
+                expect(receivedBytes).toBeGreaterThanOrEqual(bodySizeInBytes);
+
+                await unusedConnection.waitUntilClosedByPeer();
+                await drain;
+            }
+            finally
+            {
+                (slowClientSocket as Socket<undefined> | null)?.end();
+            }
+        }, 15_000);
+
+        slowTest("the close waits for work in flight — a request still running when the drain begins is answered in full with an unused connection open beside it, and only then is that connection closed", async () => {
+            const enteredHandler = createTrackedGate();
+
+            const router = new Router();
+            router.get("/slow", async (context) => {
+                enteredHandler.open();
+
+                // Longer than one poll interval, so at least one poll finds
+                // this request in flight while the unused connection is open.
+                await sleep(350);
+
+                return context.response.text("finished");
+            });
+
+            const server = startTrackedServer(router);
+            const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
+            const responsePromise = fetch(`http://127.0.0.1:${server.boundPort}/slow`);
+            await enteredHandler.waitUntilOpened();
+
+            const drain = server.stop({ httpDrainTimeoutMs: 5_000 });
+
+            // A close that ignored the request in flight would cut this
+            // connection at the first poll, and the fetch would reject.
+            const response = await responsePromise;
+
+            expect(response.status).toBe(200);
+            expect(await response.text()).toBe("finished");
+
+            await unusedConnection.waitUntilClosedByPeer();
             await drain;
         });
     });
@@ -1587,6 +1860,88 @@ describe("HttpServer requestsServed counter", () => {
  * reports for every socket-level bind failure — is mapped to the typed
  * PortInUseError, and every other bind failure rethrows untouched.
  */
+describe("HttpServer request ids", () => {
+    // The server is what gives a request its id: it makes one for each
+    // request it hands to the kernel, by the request id policy it was
+    // built with. Nothing above it makes an id, so a server that reused
+    // one, or made one for a policy that gives requests none, would be
+    // the only place the mistake could come from.
+    const UUID_VERSION_4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const startedServers: HttpServer[] = [];
+
+    function startServerWithPolicy(requestIdPolicy: RequestIdPolicy | undefined): HttpServer
+    {
+        const router = new Router();
+        router.get("/id", (context) => context.response.json({ id: context.request.id }));
+
+        const server = new HttpServer({
+            router: router.compile(createTestServiceContainer()),
+            middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
+            corsRequestProcessor: null,
+            serviceContainer: createTestServiceContainer(),
+            trustedProxyResolver: ForwardedHeaderResolver.disabled(),
+            cookieManager: CookieManager.plaintext(),
+            securityHeaderStamper: SecurityHeaderStamper.withDefaultPolicy(),
+            globalMaxBodySize: null,
+            inputExpander: defaultTestExpander,
+            ...(requestIdPolicy !== undefined ? { requestIdPolicy: requestIdPolicy } : {}),
+        });
+
+        server.start("127.0.0.1", 0);
+        startedServers.push(server);
+
+        return server;
+    }
+
+    beforeAll(() => {
+        ensureTestLoggerBootstrapped();
+    });
+
+    afterEach(async () => {
+        for (const server of startedServers)
+        {
+            await server.stop({ httpDrainTimeoutMs: 0 });
+        }
+
+        startedServers.length = 0;
+    });
+
+    test("every request gets an id of its own: a UUID, the same in the handler and on the response header, and never one another request had", async () => {
+        const server = startServerWithPolicy(undefined);
+        const seenIds = new Set<string>();
+
+        for (let requestNumber = 0; requestNumber < 20; requestNumber += 1)
+        {
+            const response = await fetch(`http://127.0.0.1:${server.boundPort}/id`);
+            const headerId = response.headers.get("X-Request-Id");
+            const handlerId = (await response.json() as { id: string | null }).id;
+
+            expect(headerId).toMatch(UUID_VERSION_4);
+            expect(handlerId).toBe(headerId);
+
+            seenIds.add(headerId ?? "");
+        }
+
+        expect(seenIds.size).toBe(20);
+    });
+
+    test("a server whose policy gives requests no id makes none — the handler reads null and no header is sent", async () => {
+        const server = startServerWithPolicy(RequestIdPolicy.fromConfig({ enabled: false }));
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/id`);
+
+        expect(response.headers.has("X-Request-Id")).toBe(false);
+        expect(await response.json()).toEqual({ id: null });
+    });
+
+    test("a server whose policy keeps the id off the response header still gives the request its id", async () => {
+        const server = startServerWithPolicy(RequestIdPolicy.fromConfig({ responseHeader: false }));
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/id`);
+
+        expect(response.headers.has("X-Request-Id")).toBe(false);
+        expect((await response.json() as { id: string | null }).id).toMatch(UUID_VERSION_4);
+    });
+});
+
 describe("HttpServer bind failures", () => {
     const startedServers: HttpServer[] = [];
 

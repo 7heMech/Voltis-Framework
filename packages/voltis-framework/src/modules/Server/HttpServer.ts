@@ -12,6 +12,7 @@ import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/Secu
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
 import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
+import type { GracefulStopOutcome } from "@voltis/modules/Server/Types/GracefulStopOutcome";
 import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
@@ -24,7 +25,7 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import { RequestIdentifier } from "@voltis/modules/Http/RequestIdentifier";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
@@ -73,9 +74,11 @@ export type HttpServerOptions = {
     // (`http.allowMethodSpoofing`), handed to each request. Optional —
     // off when omitted.
     readonly allowMethodSpoofing?: boolean | undefined;
-    // Whether each request is given an id (`http.requestIds`). Optional —
-    // requests are given one when omitted.
-    readonly assignRequestIds?: boolean | undefined;
+    // Whether each request is given an id, and where the id is shown (the
+    // `http.requestId` block): the server makes each request's id by it and
+    // hands it on to the kernel. Optional — the standard policy when
+    // omitted.
+    readonly requestIdPolicy?: RequestIdPolicy | undefined;
     // The files of the application's `public/` folder, handed to the
     // kernel, which serves them ahead of routing. Optional — a server
     // given none serves no public file.
@@ -119,7 +122,10 @@ export class HttpServer
     // open.
     private static readonly FORCE_CLOSE_SETTLE_MS: number = 500;
 
-    // Cadence of the drain's pendingRequests progress polling.
+    // Cadence of the drain's pendingRequests progress polling. It is also
+    // how long the drain goes on waiting once no request is in flight,
+    // before it closes the connections that are left (see
+    // awaitGracefulStop).
     private static readonly DRAIN_POLL_INTERVAL_MS: number = 250;
 
     // How far the transport ceiling sits above the largest body-size
@@ -139,7 +145,7 @@ export class HttpServer
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
-    private readonly assignRequestIds: boolean;
+    private readonly requestIdPolicy: RequestIdPolicy;
     // One for the running application, shared by every request, so its
     // warning is logged once.
     private readonly referringPagePolicy: ReferringPagePolicy;
@@ -177,7 +183,7 @@ export class HttpServer
         this.sessionBinding = options.sessionBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
-        this.assignRequestIds = options.assignRequestIds ?? RequestIdentifier.ASSIGNED_BY_DEFAULT;
+        this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
         this.referringPagePolicy = new ReferringPagePolicy(options.securityHeaderStamper.referrerPolicy);
 
         this.httpKernel = new HttpKernel({
@@ -196,6 +202,7 @@ export class HttpServer
             ...(options.errorViews !== undefined ? { errorViews: options.errorViews } : {}),
             ...(options.viewRenderer !== undefined ? { viewRenderer: options.viewRenderer } : {}),
             ...(options.urlGenerator !== undefined ? { urlGenerator: options.urlGenerator } : {}),
+            requestIdPolicy: this.requestIdPolicy,
         });
     }
 
@@ -247,7 +254,8 @@ export class HttpServer
             fetch: async (request, server) => {
                 // Once draining, refuse before any framework work. Necessary,
                 // not defensive: Bun's graceful stop() closes the listener
-                // and idle keep-alive connections, but a request whose bytes
+                // and each idle keep-alive connection that has served a
+                // request, but a request whose bytes
                 // were already arriving when the drain began is still
                 // delivered here (as, on some platforms, is the first
                 // request on a connection opened just before the drain).
@@ -312,7 +320,7 @@ export class HttpServer
                         viewRenderer: this.viewRenderer,
                         contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
                         allowMethodSpoofing: this.allowMethodSpoofing,
-                        requestId: this.assignRequestIds ? RequestIdentifier.generate() : null,
+                        requestId: this.requestIdPolicy.newRequestId(),
                         referringPagePolicy: this.referringPagePolicy,
                     });
 
@@ -409,14 +417,21 @@ export class HttpServer
      *      on their own, so Bun's graceful stop would wait on them forever;
      *      clients auto-reconnect onto the replacement process.
      *   3. Close the listener via Bun's graceful `server.stop()` — which
-     *      also closes idle keep-alive connections — and give finite
-     *      in-flight work (buffered handlers, downloads, uploads) the drain
-     *      budget, polling `pendingRequests` for progress.
-     *   4. On deadline: fan out termination through the active-request
-     *      registry — streams are errored and handlers have their signals
-     *      aborted — then give the aborted handlers one short grace to
-     *      unwind and answer their still-connected clients.
-     *   5. Anything still open after the grace has its connection
+     *      also closes each idle keep-alive connection that has served a
+     *      request — and give finite in-flight work (buffered handlers,
+     *      downloads, uploads) the drain budget, polling `pendingRequests`
+     *      for progress.
+     *   4. Once no request is in flight, the drain is over. Bun's graceful
+     *      stop goes on waiting for any connection that holds no request
+     *      (one a client opened and never used, or one whose request has
+     *      only partly arrived) until Bun's own idle timeout closes it, so
+     *      after a short grace the drain closes those connections itself.
+     *   5. On deadline, with requests still in flight: fan out termination
+     *      through the active-request registry — streams are errored and
+     *      handlers have their signals aborted — then give the aborted
+     *      handlers one short grace to unwind and answer their
+     *      still-connected clients.
+     *   6. Anything still open after that grace has its connection
      *      force-closed with Bun's `stop(true)`. A handler that ignores its
      *      aborted signal runs on, but it cannot hold shutdown open.
      */
@@ -522,7 +537,7 @@ export class HttpServer
                 gracefulStopFailure.reason = stopError;
             });
 
-            const drainedWithinBudget = await this.awaitDrain(server, gracefulStop, httpDrainTimeoutMs, onDrainProgress);
+            const drainOutcome = await this.awaitDrain(server, gracefulStop, httpDrainTimeoutMs, onDrainProgress);
 
             if (gracefulStopFailure.rejected === true)
             {
@@ -534,7 +549,7 @@ export class HttpServer
                 );
             }
 
-            if (drainedWithinBudget === false || gracefulStopFailure.rejected === true)
+            if (drainOutcome === "deadline-reached" || gracefulStopFailure.rejected === true)
             {
                 const terminatedCount = this.activeRequestRegistry.endAllForShutdown();
 
@@ -553,15 +568,24 @@ export class HttpServer
                 // every connection the instant the fan-out aborted it, so a
                 // drain-killed request that unwinds promptly could never
                 // deliver its 503 to the client still waiting on it.
-                const settledAfterTermination = await PromiseSettlement.settledWithin(
+                const outcomeAfterTermination = await this.awaitGracefulStop(
+                    server,
                     gracefulStop,
                     HttpServer.FORCE_DRAIN_GRACE_MS
                 );
 
-                if (settledAfterTermination === false)
+                if (outcomeAfterTermination === "deadline-reached")
                 {
                     await this.forceCloseRemainingConnections(server);
                 }
+                else if (outcomeAfterTermination === "no-request-in-flight")
+                {
+                    await this.closeConnectionsHoldingNoRequest(server);
+                }
+            }
+            else if (drainOutcome === "no-request-in-flight")
+            {
+                await this.closeConnectionsHoldingNoRequest(server);
             }
         }
         finally
@@ -597,10 +621,37 @@ export class HttpServer
             `${server.pendingRequests} request(s) did not finish after the shutdown abort — force-closing their connections.`
         );
 
-        const forcedStop = server.stop(true);
+        await this.settleForcedStop(server.stop(true));
+    }
 
-        // Side-observer so a rejected forced stop is reported rather than
-        // read as "settled" and forgotten; the bounded wait below attaches
+    /**
+     * Ends a drain that has no request left to wait for. Bun's graceful
+     * stop is still pending because a connection is open that holds no
+     * request, and Bun closes such a connection only at its own idle
+     * timeout. Bun's forced `stop(true)` closes it now. Nothing is cut
+     * short: no request is in flight, so no response is being written.
+     *
+     * The settlement of the forced stop is awaited only within a short
+     * bound, as for the drain's last resort.
+     */
+    private async closeConnectionsHoldingNoRequest(server: ReturnType<typeof Bun.serve>): Promise<void>
+    {
+        log().channel("Server").debug(
+            "No request is in flight, but a connection that holds no request is still open — closing it rather than waiting for the idle timeout."
+        );
+
+        await this.settleForcedStop(server.stop(true));
+    }
+
+    /**
+     * Awaits Bun's forced stop within a short bound. A rejected forced
+     * stop is reported, never read as "settled" and forgotten, and one
+     * that does not settle in time is reported and left behind: a runtime
+     * that never settles must not hold shutdown open.
+     */
+    private async settleForcedStop(forcedStop: Promise<void>): Promise<void>
+    {
+        // Side-observer for the rejection; the bounded wait below attaches
         // its own handler to the same promise.
         forcedStop.catch((forceStopError: unknown) =>
         {
@@ -624,27 +675,62 @@ export class HttpServer
     }
 
     /**
-     * Wait for the graceful stop to settle within the drain budget,
-     * reporting the live in-flight count on each poll tick. Returns whether
-     * it settled in time; a budget of `0` reports nothing and waits for
-     * nothing. A non-finite budget (`NaN`, `±Infinity`) takes the same
-     * no-grace path — the deadline arithmetic below needs a finite number
-     * to terminate, and `NaN` would even busy-spin the poll (`setTimeout`
-     * coerces a `NaN` delay to zero).
+     * Wait for the graceful stop within the drain budget, reporting the
+     * live in-flight count on each poll tick. A budget of `0` reports
+     * nothing and waits for nothing: it is the deadline, reached at once.
+     * A non-finite budget (`NaN`, `±Infinity`) takes the same no-grace
+     * path — the deadline arithmetic needs a finite number to terminate,
+     * and `NaN` would even busy-spin the poll (`setTimeout` coerces a
+     * `NaN` delay to zero).
      */
     private async awaitDrain(
         server: ReturnType<typeof Bun.serve>,
         gracefulStop: Promise<void>,
         httpDrainTimeoutMs: number,
         onDrainProgress: ((pendingRequests: number) => void) | undefined
-    ): Promise<boolean>
+    ): Promise<GracefulStopOutcome>
     {
         if (Number.isFinite(httpDrainTimeoutMs) === false || httpDrainTimeoutMs <= 0)
         {
-            return false;
+            return "deadline-reached";
         }
 
-        const deadline = performance.now() + httpDrainTimeoutMs;
+        return await this.awaitGracefulStop(server, gracefulStop, httpDrainTimeoutMs, onDrainProgress);
+    }
+
+    /**
+     * Wait up to `windowMs` for the graceful stop, polling on the drain's
+     * cadence, and say how the wait ended (see {@link GracefulStopOutcome}).
+     *
+     * The wait ends early, as `no-request-in-flight`, when two polls in a
+     * row find no request in flight and the graceful stop still pending.
+     * What Bun is then waiting on is a connection that holds no request:
+     * one a client opened and has sent nothing on, which a browser keeps
+     * as a spare, or one whose request has only partly arrived. Bun closes
+     * such a connection only at its own idle timeout, seconds later, so
+     * the caller closes it instead. The poll interval between the two
+     * looks is what a request whose bytes were already arriving gets to
+     * reach the server and be answered `503` first; the last interval of
+     * a window is cut short by the window's end.
+     *
+     * "In flight" is read from both ledgers: Bun's `pendingRequests`,
+     * which counts a request until its response has been written out in
+     * full, and the active-request registry, which holds a stream until
+     * it reaches its terminal state.
+     *
+     * `onDrainProgress`, when given, is told the live in-flight count on
+     * each poll. The drain window passes the caller's observer; the short
+     * wait after a deadline's fan-out passes none.
+     */
+    private async awaitGracefulStop(
+        server: ReturnType<typeof Bun.serve>,
+        gracefulStop: Promise<void>,
+        windowMs: number,
+        onDrainProgress?: (pendingRequests: number) => void
+    ): Promise<GracefulStopOutcome>
+    {
+        const deadline = performance.now() + windowMs;
+        let noRequestWasInFlightAtLastPoll = this.hasRequestInFlight(server) === false;
 
         for (;;)
         {
@@ -654,7 +740,7 @@ export class HttpServer
 
             if (remainingMs <= 0)
             {
-                return false;
+                return "deadline-reached";
             }
 
             const settled = await PromiseSettlement.settledWithin(
@@ -665,9 +751,24 @@ export class HttpServer
             if (settled === true)
             {
                 onDrainProgress?.(server.pendingRequests);
-                return true;
+                return "settled";
             }
+
+            const noRequestIsInFlight = this.hasRequestInFlight(server) === false;
+
+            if (noRequestIsInFlight === true && noRequestWasInFlightAtLastPoll === true)
+            {
+                onDrainProgress?.(server.pendingRequests);
+                return "no-request-in-flight";
+            }
+
+            noRequestWasInFlightAtLastPoll = noRequestIsInFlight;
         }
+    }
+
+    private hasRequestInFlight(server: ReturnType<typeof Bun.serve>): boolean
+    {
+        return server.pendingRequests > 0 || this.activeRequestRegistry.size > 0;
     }
 
     /**

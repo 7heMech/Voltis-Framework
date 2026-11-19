@@ -15,7 +15,7 @@ import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { InvalidMethodSpoofingSettingError } from "@voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
-import { InvalidRequestIdsSettingError } from "@voltis/modules/Http/Config/InvalidRequestIdsSettingError";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
@@ -54,8 +54,11 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  *                   block into a frozen policy (fail-loud on malformed
  *                   values) and registers the {@link SecurityHeaderStamper}
  *                   the server threads into the kernel, and fails the
- *                   boot on an `http.allowMethodSpoofing` or
- *                   `http.requestIds` value that is not a boolean.
+ *                   boot on an `http.allowMethodSpoofing` value that is
+ *                   not a boolean. It reads the optional `http.requestId`
+ *                   block into the {@link RequestIdPolicy} the server
+ *                   threads into each request and the kernel (fail-loud
+ *                   on a malformed block).
  *
  *   - `boot()`      emits a warning when trust-all (`trustedProxies: '*'`)
  *                   is active, since it is only safe behind a
@@ -79,6 +82,7 @@ export class HttpFrameworkModule extends FrameworkModule
 
     private configuration: TrustedProxyConfiguration | null = null;
     private securityHeadersPolicy: NormalisedSecurityHeadersPolicy | null = null;
+    private requestIdPolicy: RequestIdPolicy | null = null;
 
     public override register(container: ServiceContainer): void
     {
@@ -112,13 +116,19 @@ export class HttpFrameworkModule extends FrameworkModule
             throw new InvalidMethodSpoofingSettingError(httpConfig.allowMethodSpoofing);
         }
 
-        // The optional `requestIds` setting is read by SystemKernel and
-        // threaded into the server, which gives each request its id. As
-        // above, a value that is not a boolean fails the boot here.
-        if (httpConfig.requestIds !== undefined && typeof httpConfig.requestIds !== "boolean")
-        {
-            throw new InvalidRequestIdsSettingError(httpConfig.requestIds);
-        }
+        // The optional `http.requestId` block becomes the request id policy:
+        // whether requests are given an id, and where it is shown. A block
+        // that cannot be read fails the boot here. The policy is registered
+        // as a framework singleton the server threads into each request and
+        // the kernel, like the cookie manager below, and kept on the module
+        // for boot()'s check against the logger's own setting.
+        this.requestIdPolicy = RequestIdPolicy.fromConfig(httpConfig.requestId);
+
+        container.registerFrameworkSingleton(
+            RequestIdPolicy as unknown as ServiceConstructor<RequestIdPolicy>,
+            this.requestIdPolicy,
+            "RequestIdPolicy"
+        );
 
         // `fromConfig` parses every `trustedProxies` entry into an
         // IpRange and throws InvalidCidrRangeError on a malformed one, so
@@ -267,6 +277,7 @@ export class HttpFrameworkModule extends FrameworkModule
     {
         this.validateApplicationUrl();
         this.warnWhenHstsPreloadPreconditionsUnmet();
+        this.warnWhenShownRequestIdsAreNotLogged();
 
         if (this.configuration === null)
         {
@@ -300,6 +311,37 @@ export class HttpFrameworkModule extends FrameworkModule
     {
         // No teardown required — the HTTP listener itself is drained and
         // stopped by the shutdown sequence before module hooks run.
+    }
+
+    // A request's id is shown to the client so that it can be quoted back
+    // and looked up in the logs. With the logger's request-id processor off,
+    // no log record carries the id, so an id a visitor quotes finds nothing
+    // but the request log's own line. The two settings live in different
+    // config files because the logger's also covers a queue job's records;
+    // this is the one place that reads them together. A warning, not an
+    // error: sending the id to a client that logs it itself is a real use.
+    private warnWhenShownRequestIdsAreNotLogged(): void
+    {
+        if (this.requestIdPolicy === null)
+        {
+            return;
+        }
+
+        const idIsShownToClients = this.requestIdPolicy.sendsResponseHeader || this.requestIdPolicy.showsIdOnErrorResponses;
+
+        if (idIsShownToClients === false || config<boolean>("logging.processors.requestId", true) !== false)
+        {
+            return;
+        }
+
+        log().channel("Server").warn(
+            "Request ids are shown to clients, in the X-Request-Id response header or on error responses " +
+            "('http.requestId'), but 'logging.processors.requestId' is off, so log records carry no request id. " +
+            "An id a visitor reports can then be matched only to the request log's own record of the request, " +
+            "and not to an exception's record or to anything else the request logged. Turn " +
+            "'logging.processors.requestId' on, or turn 'http.requestId.responseHeader' and " +
+            "'http.requestId.errorResponses' off."
+        );
     }
 
     // HSTS is only emitted on responses to secure requests. Behind a

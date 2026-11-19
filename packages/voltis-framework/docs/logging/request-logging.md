@@ -60,7 +60,26 @@ A 5xx is logged as `ERROR`:
 2026-05-01T08:36:04.501Z [Voltis] [HTTP]         ERROR  GET /reports -> 500 (1247ms)
 ```
 
-If the inner chain throws before producing a response, the middleware logs an `ERROR` record with the exception attached and re-throws so the framework's standard error handling takes over.
+### A request whose handler throws
+
+A request that throws is logged like any other, with the status its exception became: a thrown `NotFoundException` is a `WARN` record at `404`, a failed validation a `WARN` at `422`, and an unexpected error an `ERROR` at `500`.
+
+```
+2026-05-01T08:36:04.612Z [Voltis] [HTTP]         WARN   GET /posts/7 -> 404 (3ms)
+```
+
+The middleware writes its record once the response is finalised ([`context.onResponseFinalised()`](../core-concepts/http/context.md#when-the-response-is-finalised)), which is what lets it name that status: an exception passes through every middleware before it is turned into a response. The record does not carry the exception. The [exception handler](../core-concepts/exception-handling.md) reports that, once, as its own record with the stack trace, and both records carry the request's id.
+
+### A client that disconnected
+
+A request whose client went away before a response could be sent is written at `INFO`, with no status, since no response reached anyone:
+
+```
+2026-05-01T08:36:05.020Z [Voltis] [HTTP]         INFO   GET /reports -> client disconnected (1247ms)
+  context={ method="GET", path="/reports", durationMs=1247, requestId="01H4PJK9...", clientDisconnected=true }
+```
+
+A request the shutdown drain ended is not one of these: its client is still waiting, and is sent a `503`, which the record names.
 
 ---
 
@@ -72,7 +91,11 @@ If the inner chain throws before producing a response, the middleware logs an `E
 | `400`–`499`  | `warn`    |
 | `500`+       | `error`   |
 
-This is hard-coded in v1 — if you need different mappings, extend `RequestLoggingMiddleware` and override `logFinishedRequest`.
+The status is the one the client is sent, so the mapping holds for a request that threw as well. A client that disconnected is the one record outside it, at `info`.
+
+This is hard-coded in v1 — if you need different mappings, extend `RequestLoggingMiddleware` and override `logFinishedRequest` (and `logAbandonedRequest` for a client that disconnected).
+
+The duration runs from the middleware's turn to the response's finalisation. For a streamed response that is the time to its headers, not the stream's lifetime.
 
 ---
 
@@ -80,7 +103,7 @@ This is hard-coded in v1 — if you need different mappings, extend `RequestLogg
 
 Every record carries the request's id as `requestId`. It is the same id the response carries in its `X-Request-Id` header and the same one every other record logged for the request carries, so a client that prints the header on failure (for example `curl -i`), or a visitor who quotes the id from an error page, leads you to the request's records.
 
-The id is the server's own: a random UUID made for each request. An `X-Request-Id` header a client or a proxy sends is not read. With [`http.requestIds`](../core-concepts/http/request.md#the-requests-id) off, a request has no id and its record carries no `requestId`.
+The id is the server's own: a random UUID made for each request. An `X-Request-Id` header a client or a proxy sends is not read. With [`http.requestId.enabled`](../core-concepts/http/request.md#request-id-settings) off, a request has no id and its record carries no `requestId`.
 
 ---
 
@@ -209,14 +232,15 @@ export class HttpKernel extends HttpKernelDefinition
 }
 ```
 
-If the change you need cannot be achieved through extension, remove the middleware entirely and register your own class that extends `Middleware` directly.
+If the change you need cannot be achieved through extension, remove the middleware entirely and register your own class that extends `Middleware` directly. Have it write its record from a listener registered with [`context.onResponseFinalised()`](../core-concepts/http/context.md#when-the-response-is-finalised), as the built-in one does: code after `await next()` never sees the response of a request that threw.
 
 ---
 
 ## Related
 
 - [Logging](./index.md) — the `requests` block of `config/logging.ts`, channels and levels, and how a record reaches its transports.
-- [Request — The request's id](../core-concepts/http/request.md#the-requests-id) — `request.id`, the `X-Request-Id` header, and the `http.requestIds` setting that turns the ids off.
+- [Request — The request's id](../core-concepts/http/request.md#the-requests-id) — `request.id`, the `X-Request-Id` header, and the `http.requestId` settings that decide where the id is shown.
+- [Context — When the response is finalised](../core-concepts/http/context.md#when-the-response-is-finalised) — `context.onResponseFinalised()`, which the middleware writes its record from, and a replacement logger can use too.
 - [Processors — `RequestIdProcessor`](./processors.md#requestidprocessor) — the processor that adds the request id to every record made inside the frame, and the `processors.requestId` setting that turns it off.
 - [Kernels](../system/kernels.md#httpkernel) — the userland `HttpKernel` and its `globalBeforeMiddleware`, where the middleware is registered.
 - [Middleware](../core-concepts/middleware.md) — writing the `Middleware` subclass a replacement logger extends.

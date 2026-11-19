@@ -25,7 +25,9 @@ export type ErrorViewProps = {
      * The request's id, which the response also carries as its
      * `X-Request-Id` header and the request's log records carry as
      * `requestId`: what a visitor can quote so the failure can be found
-     * in the logs. `null` when `http.requestIds` is off.
+     * in the logs. `null` when the request has no id
+     * (`http.requestId.enabled` off) or error responses do not show it
+     * (`http.requestId.errorResponses` off).
      */
     readonly requestId: string | null;
 };

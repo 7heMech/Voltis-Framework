@@ -12,6 +12,7 @@
 import type { HttpCookieConfigShape } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
 import type { HttpStreamingConfigShape } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { HttpSecurityHeadersConfigShape } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import type { HttpRequestIdConfigShape } from "@voltis/modules/Http/RequestId/Config/RequestIdConfig";
 
 /**
  * The canonical list of `X-Forwarded-*` header names the framework can be
@@ -186,20 +187,14 @@ export type HttpConfigShape = {
     readonly allowMethodSpoofing?: boolean;
 
     /**
-     * Whether the server gives each request an id (`request.id`), a
-     * random UUID. The response carries it as the `X-Request-Id` header,
-     * every record logged while the request is handled carries it as
-     * `requestId` (unless `logging.processors.requestId` is off), the
-     * request log names it, and an HTML error page is given it to show,
-     * so a response a visitor reports can be matched to its log records.
-     *
-     * Default `true`. Set it to `false` when something in front of the
-     * application already identifies each request and a second id would
-     * only be noise: a request then has no id, no header is sent, and no
-     * record carries one. A value that is not `true` or `false` fails the
-     * boot with `InvalidRequestIdsSettingError`.
+     * Request ids: whether the server gives each request an id, and where
+     * the id is shown to the client (the `X-Request-Id` response header,
+     * and error responses). OPTIONAL: omit it and every request has an id
+     * that is shown in both places. See {@link HttpRequestIdConfigShape}
+     * for each setting. Whether log records carry the id is
+     * `logging.processors.requestId`.
      */
-    readonly requestIds?: boolean;
+    readonly requestId?: HttpRequestIdConfigShape;
 
     /**
      * Cookie subsystem settings — the encryption toggle, the plaintext

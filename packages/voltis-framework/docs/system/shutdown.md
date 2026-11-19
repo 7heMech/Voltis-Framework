@@ -62,7 +62,7 @@ The `http-drain` step is stream-aware — it distinguishes new arrivals, finite 
 
 ### New arrivals are refused
 
-The instant the drain begins, the listener stops accepting connections and every **idle keep-alive connection** is closed, so no new request can start on a connection that was sitting between requests. A request can still reach the server after that — most often one whose bytes were already on the wire when the drain began — and the server answers it `503 Service Unavailable` with `Retry-After: 1`, `Connection: close` and `Cache-Control: no-store`, before any framework work runs. `Connection: close` makes the client's transport drop the connection after the refusal; `Retry-After: 1` tells well-behaved clients and load balancers the condition is retryable — against the replacement instance in a rolling deploy.
+The instant the drain begins, the listener stops accepting connections and every **idle keep-alive connection** that has served a request is closed, so no new request can start on a connection that was sitting between requests. A request can still reach the server after that — most often one whose bytes were already on the wire when the drain began — and the server answers it `503 Service Unavailable` with `Retry-After: 1`, `Connection: close` and `Cache-Control: no-store`, before any framework work runs. `Connection: close` makes the client's transport drop the connection after the refusal; `Retry-After: 1` tells well-behaved clients and load balancers the condition is retryable — against the replacement instance in a rolling deploy.
 
 ### Event streams are ended proactively
 
@@ -73,6 +73,12 @@ Server-sent event streams never end on their own — that is their design — so
 Everything else in flight — buffered handlers, streamed downloads, `request.bodyStream()` uploads — gets the **drain window** (`app.shutdown.httpDrainTimeoutMs`, default 10 seconds) to finish naturally. The window is **one shared budget for all in-flight requests collectively**, not a per-request allowance: a drain with thirty in-flight requests still ends at most 10 seconds after it began. While the drain waits, it polls the live in-flight count — that is what feeds the `Draining HTTP requests — 3 in flight…` spinner on `voltis serve`.
 
 A window of `0` skips the wait entirely: new work is refused and in-flight work is terminated immediately.
+
+### The drain ends when the work does
+
+The window is a ceiling, never a fixed wait: the drain is over as soon as no request is in flight. One kind of connection would otherwise hold it open, and the drain closes it itself: a connection that **holds no request**. That is a connection a client opened and has sent nothing on, which a browser keeps as a spare beside the one it uses, or one whose request has only partly arrived. The runtime's own graceful stop waits for such a connection until its idle timeout, ten seconds after the connection last carried anything, which is why stopping a server a browser had just visited once took seconds with nothing to wait for.
+
+So once the drain finds no request in flight at two polls in a row, a quarter of a second apart, it closes whatever connections are left. No response is cut short, since none is being written: a request counts as in flight until its response has been sent in full, and a stream until it ends. A request whose bytes were already arriving has that quarter of a second to reach the server and get its `503`; one that has not arrived by then finds its connection closed, which a client or load balancer retries as it would the `503`. The close is logged at `debug` on the `Server` channel, and never as a terminated request.
 
 ### At the deadline, remaining work is terminated
 

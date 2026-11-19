@@ -68,6 +68,38 @@ It works on every route the session middleware runs on, which in a new app is ev
 
 ---
 
+## The request's id
+
+`context.requestId` is the id the server gave the request, the same value as `context.request.id`: a random UUID the response carries as its `X-Request-Id` header and every log record of the request carries as `requestId`. It is `null` when request ids are turned off. See [The request's id](./request.md#the-requests-id).
+
+---
+
+## When the response is finalised
+
+`context.onResponseFinalised(listener)` has a function called once the kernel has finalised the request's response: after the session is saved, the cookies are written and every header is stamped, and before the response is sent.
+
+```typescript
+// Illustrative — inside a middleware's handle()
+context.onResponseFinalised((response, requestEnding) => {
+    metrics.record(context.request.path, response.status, requestEnding);
+});
+
+return next();
+```
+
+It exists because code after `await next()` does not always see the response the client gets. A handler that throws unwinds through every middleware before its exception is turned into a response, so a middleware that wants the real status of every request, a thrown `404` or `500` included, registers a listener. The [request log](../../logging/request-logging.md) is written this way.
+
+- **`response`** is the response the client is sent, with its final status and headers.
+- **`requestEnding`** is `"completed"`, `"failed"` when something threw and the response is an error one, or `"aborted"` when the client disconnected or the server is shutting down, so whoever made the request may never read the response.
+- **Listeners are called in the order they were registered**, each once. One that throws is logged on the `HTTP` channel and stops neither the others nor the response.
+- **A listener reads.** The response is already finalised, so a change made to it there may not reach the client.
+- **Keep a listener short and synchronous.** Write a log record, add to a count kept in memory. Do not write a listener as an `async` function: the kernel does not wait for it, so the response is sent while it runs, and what it does after its first `await` runs once the request's scope has ended, where nothing request-scoped can be resolved and its order against the other listeners is lost. Work that has to wait on something, such as a call over the network, does not belong in a listener. An async listener's rejection is still logged like a throw, as a safety net, since one nothing handles would end the server process.
+- **Register before the response is returned**, from middleware or the handler. A registration made after the response was finalised, from a stream's producer say, throws `ResponseAlreadyFinalisedError`.
+
+For a streamed response the listener runs when the response's headers are ready to send, not when the stream ends.
+
+---
+
 ## The state map
 
 Beyond the request and response, every `Context` carries a string-keyed state map. This is the sanctioned channel for passing data **forward** through the pipeline — a middleware computes something once, stashes it, and a later middleware or the route handler reads it back.
@@ -169,6 +201,8 @@ You never call `Context.create(...)` directly in application code — the framew
 
 ## Related
 
+- [Request — The request's id](./request.md#the-requests-id) — what `context.requestId` is, where clients are shown it, and the `http.requestId` settings.
+- [Request logging](../../logging/request-logging.md) — the request log, written from a `context.onResponseFinalised()` listener so it names the status a thrown request became.
 - [Request](./request.md) — the full `HttpRequest` surface: typed query and body accessors, route parameters, and header helpers reached through `context.request`.
 - [Immutable request input](./immutable-input.md) — why the state map (not the request) is the home for forward-looking data: request input is a frozen read-model you never rewrite.
 - [Response](./response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, and redirects.

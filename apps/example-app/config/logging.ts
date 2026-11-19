@@ -95,9 +95,11 @@ export const loggingConfig: LoggingConfigShape = {
 
         // Attaches the request's id (request.id) to every record made while
         // an HTTP request is handled (extra.requestId), and a queue job's id
-        // to every record its attempt makes. Set false to keep ids off log
-        // records; requestIds in config/http.ts turns the request's id off
-        // altogether.
+        // to every record its attempt makes. This is the only setting that
+        // decides whether log records carry the id; whether a request HAS
+        // an id, and whether clients are shown it, is the requestId block
+        // of config/http.ts. Leave this on while that block shows the id
+        // to clients, or a quoted id cannot be found in the logs.
         requestId: true,
 
         // Attaches a high-resolution timestamp (performance.now()) to each
