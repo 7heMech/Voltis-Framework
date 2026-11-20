@@ -11,11 +11,12 @@ type SiteLayoutProps = {
  * The frame every server-rendered page of the example app is shown in:
  * the document, its styles, the header and the page's own content.
  *
- * The styles are written into the page, so a server-rendered page loads
- * nothing from the front-end build. The engine stamps the request's
- * nonce on the <style> tag, which is what lets it through the content
- * security policy in config/http.ts. A page adds to the <head> by
- * pushing to the `head` stack.
+ * The styles are written into the page, so the layout loads nothing from
+ * the front-end build. The engine stamps the request's nonce on the
+ * <style> tag, which is what lets it through the content security policy
+ * in config/http.ts. A page adds to the <head> by pushing to the `head`
+ * stack: its own styles, or the tags assets() writes for a front-end
+ * entry, as the streaming demo does for its script.
  */
 export class SiteLayout extends View<SiteLayoutProps>
 {

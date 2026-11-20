@@ -83,7 +83,7 @@ Domain never knows about HTTP or the database. You can test your business rules 
 
 ## The front end
 
-The app has two kinds of page. The front page and the subscribe form are **views**, rendered on the server. The calendar is a **Vue application**: its pages live in `modules/Calendar/resources/`, are built by Vite, and read and change data through `voltis/client`.
+The app has two kinds of page. The front page, the subscribe form and the streaming demo (`/streaming`) are **views**, rendered on the server; the streaming demo's view loads a script of its own, `modules/Streaming/resources/streaming-demo.ts`, built by Vite, with `assets()`. The calendar is a **Vue application**: its pages live in `modules/Calendar/resources/`, are built by Vite, and read and change data through `voltis/client`.
 
 ```bash
 bun voltis dev                # the server and Vite's development server; open the address it prints
@@ -95,7 +95,7 @@ bun run typecheck:resources   # type-checks the browser code and vite.config.ts
 - **What `dev` does.** It restarts the server when a file under `modules/`, `shared/`, `config/`, `bootstrap/` or `public/` changes, and reloads the browser once the server is back. A change under a `resources/` folder is Vite's: the open page updates in place, and the server is left running.
 - **What `dev` does not do.** It starts and restarts no queue worker: after a change to a job, restart workers by hand, with `bun voltis queue:restart`, or `Ctrl+C` and `bun voltis queue:work` again. Vite's keyboard shortcuts are off under it. One `dev` runs per directory, and not beside a server started with `serve` or `server:start`.
 - **Each page has a route on both sides.** `modules/Calendar/Interface/Routes/calendar.pages.ts` holds the pages' addresses; the server's routes answer each with the shell (`shared/Interface/Views/AppShellView.ts`), and the Vue router shows the page. An address with no route gets the shell with a `404`, from the fallback route in `shared/Interface/Routes/site.routes.ts`.
-- **The pages in the web group need the database.** The shell writes the session's CSRF token for the client to send, which stores the session, so `/calendar` needs the sessions table (`bun voltis session:install-table`).
+- **The pages in the web group need the database.** The shell and the streaming demo write the session's CSRF token for their scripts to send, which stores the session, so `/calendar` and `/streaming` need the sessions table (`bun voltis session:install-table`).
 - **A content security policy is on** (`config/http.ts`): scripts and styles load from the app's own address, and an inline one only from a tag that carries the response's nonce.
 
 ### Installing, on the host and in the container

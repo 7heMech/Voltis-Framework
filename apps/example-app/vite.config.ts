@@ -9,7 +9,14 @@ import { voltis } from 'voltis/vite';
 // `entries` lists the files a view loads by name, with this.assets().
 export default defineConfig({
     plugins: [
-        voltis({ entries: ['shared/resources/main.ts'] }),
+        voltis({
+            entries: [
+                // The Vue application: the calendar's pages and the not-found page.
+                'shared/resources/main.ts',
+                // The script of the streaming demo, a server-rendered view.
+                'modules/Streaming/resources/streaming-demo.ts',
+            ],
+        }),
         vue(),
     ],
 

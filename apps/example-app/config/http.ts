@@ -193,7 +193,7 @@ export const httpConfig: HttpConfigShape = {
         // place of {csp-nonce}, and the <script>, <style> and stylesheet
         // <link> tags a view writes carry the same one, as do the tags
         // assets() writes for the front end. A page built by hand writes it
-        // itself, from context.cspNonce (the streaming demo does). A `style`
+        // itself, from context.cspNonce (the slow-stream demo does). A `style`
         // attribute is never allowed: a nonce belongs to a tag.
         //
         // Under `bun run dev` the framework adds the Vite development

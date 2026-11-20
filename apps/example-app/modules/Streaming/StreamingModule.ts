@@ -11,8 +11,10 @@ import { registerStreamingRoutes } from '@modules/Streaming/Interface/Routes/str
  *
  * Deliberately Interface-only: it has no domain of its own and exists purely
  * to demonstrate the streaming trio end to end. Open `/streaming` in a
- * browser for a live EventSource demo, or `curl -N` any of the routes. See
- * `Interface/Controllers/StreamController.ts` for the worked examples.
+ * browser for the demo page, a view (`Interface/Views/StreamingDemoView.ts`)
+ * whose script (`resources/streaming-demo.ts`) calls every route, or
+ * `curl -N` any of the routes. See `Interface/Controllers/StreamController.ts`
+ * for the worked examples.
  */
 export class StreamingModule extends Module
 {
