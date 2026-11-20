@@ -11,19 +11,14 @@ export class SubscribeRequest extends RequestValidation
         });
     }
 
-    // A field a browser's form leaves empty arrives as an empty string,
-    // which the app's ConvertEmptyStringsToNull input transform
-    // (bootstrap/HttpKernel.ts) makes null. A required field that is null
-    // fails the `null` rule, and one that is not sent at all fails
-    // `required`, so a form's "please fill this in" message is given for
-    // both.
+    // A `required` message words a field that is missing and one the
+    // form sends empty alike: an empty field arrives as null, through the
+    // app's ConvertEmptyStringsToNull input transform.
     public override messages(): Record<string, string>
     {
         return {
             'name.required':  'Please tell us your name.',
-            'name.null':      'Please tell us your name.',
             'email.required': 'Please give an email address.',
-            'email.null':     'Please give an email address.',
             'email.email':    'That does not look like an email address.',
         };
     }

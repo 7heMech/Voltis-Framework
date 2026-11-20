@@ -58,6 +58,12 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     // `FieldValidator<any, any, any>` slot. Public chain methods
     // (`pushRule`, `custom`) stay strongly typed in their parameter
     // signatures so the user-facing API is unchanged.
+    /** The default message for a field the input must carry and does not. */
+    protected static readonly REQUIRED_MESSAGE: string = "The :attribute field is required.";
+
+    /** The default message for a `null` a field that may be left out does not accept. */
+    protected static readonly NULL_MESSAGE: string = "This :attribute must not be null.";
+
     protected validationRules: RuleEntry<any>[] = [];
     protected optionalField: boolean = false;
     protected nullableField: boolean = false;
@@ -409,7 +415,10 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
             // coerces `null` to `undefined` at the public entry point
             // before this method ever sees it. That conflation belongs
             // at the request boundary, not on every nested field.
-            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "null", "This :attribute must not be null."));
+            //
+            // Which words the rejection uses depends on whether the
+            // field must be sent: see resolveNullRejectionMessage().
+            errors.add(context.fieldPath, this.resolveNullRejectionMessage(context, FieldValidator.REQUIRED_MESSAGE));
             return { kind: "error" };
         }
 
@@ -425,7 +434,7 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
             }
             else
             {
-                errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "required", "The :attribute field is required."));
+                errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "required", FieldValidator.REQUIRED_MESSAGE));
                 return { kind: "error" };
             }
         }
@@ -559,6 +568,41 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
         const overrideKey = `${context.fieldPath}.${messageKey}`;
         const fromUserland = findCustomMessage(overrideKey, context.customMessages);
         const template = fromUserland ?? fallback;
+        return formatMessage(template, { attribute: context.attributeName });
+    }
+
+    /**
+     * The message for a `null` this field does not accept. The error is
+     * a null rejection either way; what changes is how it is worded.
+     *
+     * A field the input must carry, one neither `.optional()` nor given
+     * a `.default()`, is told it is required, as it is when its key is
+     * missing. A form sends a field left empty as an empty string, which
+     * an input transform such as `ConvertEmptyStringsToNull` turns into
+     * `null`, and to the person filling in the form that is a required
+     * field not filled in. The app's own `<fieldPath>.null` message is
+     * used first, then its `<fieldPath>.required` message, then
+     * `requiredFallback`, so an app writes one message for both.
+     *
+     * A field that may be left out is told that `null` is not accepted,
+     * with the app's `<fieldPath>.null` message or the default: the
+     * caller sent a value the field refuses, as an API that sends `null`
+     * to clear a value does, and calling the field required would be
+     * untrue.
+     */
+    protected resolveNullRejectionMessage(context: ValidationContext, requiredFallback: string): string
+    {
+        const mustBeSent = this.optionalField === false && this.hasDefaultValue === false;
+
+        if (mustBeSent === false)
+        {
+            return this.resolveBuiltInMessage(context, "null", FieldValidator.NULL_MESSAGE);
+        }
+
+        const template = findCustomMessage(`${context.fieldPath}.null`, context.customMessages)
+            ?? findCustomMessage(`${context.fieldPath}.required`, context.customMessages)
+            ?? requiredFallback;
+
         return formatMessage(template, { attribute: context.attributeName });
     }
 }

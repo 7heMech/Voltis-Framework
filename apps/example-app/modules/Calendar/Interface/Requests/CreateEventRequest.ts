@@ -60,14 +60,11 @@ export class CreateEventRequest extends RequestValidation
     public override messages(): Record<string, string>
     {
         return {
+            // A `required` message also words a required field the
+            // calendar's form sends empty, which arrives as null.
             'title.required':           'Please provide a title for the event.',
-            // The calendar's Vue form sends an empty field as an empty
-            // string, which the app's ConvertEmptyStringsToNull input
-            // transform makes null. A required field that is null fails the
-            // `null` rule, not `required`, so each gets its message here too.
-            'title.null':               'Please provide a title for the event.',
-            'startsAt.null':            'Please choose when the event starts.',
-            'endsAt.null':              'Please choose when the event ends.',
+            'startsAt.required':        'Please choose when the event starts.',
+            'endsAt.required':          'Please choose when the event ends.',
             // Uses `:attribute` so the `attributes()` override below has
             // a visible effect in custom messages too — renders as
             // "The end date must come after the start date." rather than

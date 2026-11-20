@@ -117,6 +117,8 @@ The "latest call wins" rule means there is no surprising silent fallback to a de
 | `.optional().nullable()`  | Preserved as `null` in the output           | Key omitted from the output                               |
 | `.nullish()`              | Preserved as `null` in the output           | Key omitted from the output                               |
 
+A null rejection on a field that must be sent, `.required()` or the default, is worded as the field being required (`The :attribute field is required.`, or your `required` message), since a form sends a field left empty as `null`; on an optional field, or one with a default, it reads `This :attribute must not be null.` The table above is what passes and fails, which the wording does not change.
+
 This matters for PATCH-style APIs where `null` is the explicit "clear this value" signal — a `.optional()` field that silently treated `null` as absent would drop the caller's intent. If your field can be cleared by `null` and omitted by absence, use `.optional().nullable()` — or its shorthand `.nullish()`, which is exactly equivalent.
 
 The same matrix applies to nested schemas (`v.schema({...}).optional()` dropped inside another schema's shape), array items (`v.array(v.string().optional())`), and every other field type.

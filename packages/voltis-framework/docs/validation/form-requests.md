@@ -197,8 +197,9 @@ Built-in field-level errors (presence / null / type) also accept custom messages
 ```typescript
 'email.required': 'Email is required to sign up.',
 'email.type':     'Email must be text.',
-'email.null':     'Email cannot be null.',
 ```
+
+A field a form leaves empty arrives as `null` (the `ConvertEmptyStringsToNull` input transform), and for a field that must be sent that is worded with the `required` message, so `email.required` covers a missing field and an empty one alike. An `email.null` key, when you write one, is used for the `null` instead ([Rules reference → Built-in field-level errors](./rules.md#built-in-field-level-errors)).
 
 See [Messages and errors](./messages-and-errors.md) for the full lookup order and the `:placeholder` substitution syntax.
 

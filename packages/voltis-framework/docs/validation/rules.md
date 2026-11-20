@@ -88,18 +88,19 @@ These fire from the framework itself (not from a rule class), but you can overri
 | Key         | Fires when                                                  | Default message                          |
 |-------------|-------------------------------------------------------------|------------------------------------------|
 | `required`  | Field is `undefined` and `.required()` / no default.        | `The :attribute field is required.`      |
-| `null`      | Field is `null` and the field is not `.nullable()`.         | `This :attribute must not be null.`      |
+| `null`      | Field is `null` and the field is not `.nullable()`.         | For a field that must be sent: `The :attribute field is required.` For one that may be left out: `This :attribute must not be null.` |
 | `type`      | Field is the wrong runtime type (e.g. number on a string).  | Per-field — see each field's section.    |
 
 A [database rule's](#database-rules) value check reports under `type` too, with `The :attribute is invalid.`, when the value is one the checked column cannot hold.
+
+**A `null` on a field that must be sent is worded as the field being required.** A field that must be sent is one with neither `.optional()` nor `.default()`. A form sends a field left empty as an empty string, which the `ConvertEmptyStringsToNull` input transform turns into `null`, and to the person filling in the form that is a required field not filled in. So for such a field the message is the `null` key's if you wrote one, else the `required` key's, else `The :attribute field is required.`: one `required` message covers a field that is missing and one that is sent empty. A field that may be left out (`.optional()`, or one with a default) uses the `null` key's message or `This :attribute must not be null.`, since there the caller chose to send a value the field refuses. Either way the error is a null rejection: what passes and what fails does not change.
 
 Example override in `RequestValidation.messages()`:
 
 ```typescript
 return {
-    'email.required': 'Email is required to sign up.',
+    'email.required': 'Email is required to sign up.',   // missing, or sent empty
     'email.type':     'Email must be text.',
-    'email.null':     'Email cannot be null.',
 };
 ```
 
