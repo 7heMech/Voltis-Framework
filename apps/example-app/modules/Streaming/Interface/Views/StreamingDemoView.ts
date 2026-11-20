@@ -18,7 +18,7 @@ import { SiteLayout } from '@shared/Interface/Views/Layouts/SiteLayout';
  */
 export class StreamingDemoView extends View
 {
-    public render(): View<object>
+    public render(): SiteLayout
     {
         this.pushTo('head', html`
             ${ this.csrfMetaTag() }

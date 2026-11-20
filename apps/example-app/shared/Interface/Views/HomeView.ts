@@ -8,7 +8,7 @@ import { SiteLayout } from '@shared/Interface/Views/Layouts/SiteLayout';
  */
 export class HomeView extends View
 {
-    public render(): View<object>
+    public render(): SiteLayout
     {
         return new SiteLayout({
             title: 'Home',

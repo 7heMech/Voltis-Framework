@@ -12,7 +12,7 @@ import { SiteLayout } from '@shared/Interface/Views/Layouts/SiteLayout';
  */
 export class NotFoundView extends View<ErrorViewProps>
 {
-    public render(): View<object>
+    public render(): SiteLayout
     {
         return new SiteLayout({
             title: 'Not found',

@@ -18,7 +18,7 @@ type SubscribeViewProps = {
  */
 export class SubscribeView extends View<SubscribeViewProps>
 {
-    public render(): View<object>
+    public render(): SiteLayout
     {
         return new SiteLayout({
             title: 'Subscribe',

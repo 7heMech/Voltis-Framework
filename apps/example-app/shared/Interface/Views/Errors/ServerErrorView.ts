@@ -10,7 +10,7 @@ import { SiteLayout } from '@shared/Interface/Views/Layouts/SiteLayout';
  */
 export class ServerErrorView extends View<ErrorViewProps>
 {
-    public render(): View<object>
+    public render(): SiteLayout
     {
         return new SiteLayout({
             title: 'Something went wrong',
