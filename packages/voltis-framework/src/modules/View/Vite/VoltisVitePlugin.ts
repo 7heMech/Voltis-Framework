@@ -7,6 +7,7 @@ import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
 import { FrontEndDevelopmentServerOrigin } from "@voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
 import { RelativeAssetPath } from "@voltis/modules/View/Assets/RelativeAssetPath";
 import { ValueKind } from "@voltis/modules/View/Errors/ValueKind";
+import { BrowserImportGuard } from "@voltis/modules/View/Vite/BrowserImportGuard";
 import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
 import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
 
@@ -38,6 +39,10 @@ import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/Vo
  *   Voltis server it restarted is listening again. The plugin reloads
  *   every open page each time the file is written, so a page shows a
  *   backend change without a reload by hand.
+ * - **The browser's code imports no server code.** Each import Vite
+ *   resolves for a page is checked first by `BrowserImportGuard`, so a
+ *   build, or the development server, fails on one that would bring
+ *   server code into the browser's bundle, naming the file.
  *
  * Each of these is set over whatever the application's own config
  * holds for it, since the server reads the conventions and not the
@@ -100,6 +105,22 @@ export class VoltisVitePlugin
             {
                 this.publishDevelopmentServer(developmentServer);
                 this.reloadPagesOnMarker(developmentServer);
+            },
+            // Ordered first, ahead of Vite's own resolving, which would
+            // otherwise find the file and never call a later hook.
+            resolveId: {
+                order: "pre",
+                handler: function (importedPath, importerFile)
+                {
+                    const environmentConfig = this.environment.config;
+
+                    if (environmentConfig.consumer === "client")
+                    {
+                        BrowserImportGuard.check(importedPath, importerFile, environmentConfig.root);
+                    }
+
+                    return null;
+                },
             },
         };
     }

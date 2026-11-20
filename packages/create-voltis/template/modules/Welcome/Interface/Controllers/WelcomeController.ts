@@ -1,4 +1,6 @@
+import { config } from 'voltis/config';
 import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import type { WelcomeJson } from '@modules/Welcome/Interface/Resources/WelcomeJson';
 
 /**
  * The starter controller. Each action takes the request's context and
@@ -10,9 +12,15 @@ export class WelcomeControllerDefinition extends Controller
 {
     public static readonly displayName: string = 'WelcomeController';
 
-    public async index(context: Context): Promise<HttpResponse>
+    /** What the welcome page shows, which it reads through the browser's client. */
+    public async show(context: Context): Promise<HttpResponse>
     {
-        return context.response.json({ message: 'Welcome to Voltis.' });
+        const welcome: WelcomeJson = {
+            applicationName: config.getOrFail<string>('app.name'),
+            environment: config.getOrFail<string>('app.environment'),
+        };
+
+        return context.response.json(welcome);
     }
 }
 

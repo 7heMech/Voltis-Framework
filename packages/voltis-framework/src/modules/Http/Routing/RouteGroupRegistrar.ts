@@ -5,6 +5,8 @@ import {
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { joinRoutePaths } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
+import { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
+import { ScopedFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import { cloneRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/cloneRouteCorsDefinition";
 import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
@@ -35,6 +37,12 @@ type RouteDefinitionRegistrar = (
     metadata: RouteDefinitionMetadata
 ) => void;
 
+/**
+ * Hands the router an application's fallback route: its handler, and
+ * the metadata of the group it was registered in.
+ */
+type FallbackRouteRegistrar = (handler: RouteHandler, metadata: RouteDefinitionMetadata) => void;
+
 type RouteGroupMetadata = RouteDefinitionMetadata & {
     prefix: string;
     // The group-level accumulator is internal plumbing the group builder pushes
@@ -48,12 +56,14 @@ type RouteGroupMetadata = RouteDefinitionMetadata & {
 export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends RouteMiddlewareConfigurator
 {
     private readonly routeDefinitionRegistrar: RouteDefinitionRegistrar;
+    private readonly fallbackRouteRegistrar: FallbackRouteRegistrar;
     private readonly metadata: RouteGroupMetadata;
 
     public constructor(
         routeDefinitionRegistrar: RouteDefinitionRegistrar,
         routeMutationGuard: RouteMutationGuard,
-        metadata: RouteGroupMetadata
+        metadata: RouteGroupMetadata,
+        fallbackRouteRegistrar: FallbackRouteRegistrar
     )
     {
         super({
@@ -66,12 +76,19 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             mutationGuard: routeMutationGuard,
         });
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
+        this.fallbackRouteRegistrar = fallbackRouteRegistrar;
         this.metadata = metadata;
     }
 
+    /**
+     * The root group of a router. A registrar built with no
+     * `fallbackRouteRegistrar` has no router to hold a fallback route,
+     * so its `fallback()` throws.
+     */
     public static createRoot(
         routeDefinitionRegistrar: RouteDefinitionRegistrar,
-        routeMutationGuard: RouteMutationGuard = () => undefined
+        routeMutationGuard: RouteMutationGuard = () => undefined,
+        fallbackRouteRegistrar: FallbackRouteRegistrar = RouteGroupRegistrar.refuseFallbackRoute
     ): RouteGroupRegistrar<"">
     {
         return new RouteGroupRegistrar(routeDefinitionRegistrar, routeMutationGuard, {
@@ -87,7 +104,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             produces: [],
             bodyLimit: createInheritedRouteBodyLimit(),
             allowEncodedSlashes: false,
-        });
+        }, fallbackRouteRegistrar);
     }
 
     public get<const Path extends string>(
@@ -165,13 +182,52 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         const childRouteGroupRegistrar = new RouteGroupRegistrar<JoinRoutePaths<ResolvedPrefix, Prefix>>(
             this.routeDefinitionRegistrar,
             this.routeMutationGuard,
-            childRouteGroupMetadata
+            childRouteGroupMetadata,
+            this.fallbackRouteRegistrar
         );
 
         // Call the registerRoutes callback with the child route group registrar.
         registerRoutes(childRouteGroupRegistrar);
 
         return this;
+    }
+
+    /**
+     * Register the application's fallback route: the handler that
+     * answers a `GET` or `HEAD` request for a page (one whose `Accept`
+     * header asks for HTML) when no route matched its path. Every other
+     * unmatched request is answered with the `404` as before.
+     *
+     * The fallback runs as a matched route does, with this group's
+     * middleware, which is why it is registered in a group: an
+     * unmatched request runs no group's middleware, so the group is how
+     * an application says which middleware a page with no route gets, a
+     * session among it.
+     *
+     *     router.group({ middleware: [HttpGroup.Web] }, (group) =>
+     *     {
+     *         group.fallback(AppShellController.notFound);
+     *     });
+     *
+     * The status is the handler's own: a single-page application's
+     * shell is returned with `404`, so its own not-found page is shown
+     * under the right status.
+     *
+     * An application has one fallback, and the group may set middleware
+     * only: a second fallback throws `DuplicateFallbackRouteError`, and
+     * a group with a prefix, a domain or a subdomain throws
+     * `ScopedFallbackRouteError`, since the fallback answers at every
+     * path.
+     */
+    public fallback(handler: RouteHandler<Record<string, never>>): void
+    {
+        this.routeMutationGuard();
+        this.assertGroupCanHoldFallbackRoute();
+
+        this.fallbackRouteRegistrar(
+            handler as RouteHandler,
+            this.createRouteDefinitionMetadata([...this.metadata.produces])
+        );
     }
 
     /**
@@ -189,6 +245,32 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
     public override withoutSecurityHeaders(): never
     {
         throw new GroupSecurityHeadersOptOutError();
+    }
+
+    private assertGroupCanHoldFallbackRoute(): void
+    {
+        if (this.metadata.prefix !== "/")
+        {
+            throw new ScopedFallbackRouteError(FallbackRouteScope.PREFIX, this.metadata.prefix);
+        }
+
+        if (this.metadata.domain !== null)
+        {
+            throw new ScopedFallbackRouteError(FallbackRouteScope.DOMAIN, this.metadata.domain);
+        }
+
+        if (this.metadata.subdomain !== null)
+        {
+            throw new ScopedFallbackRouteError(FallbackRouteScope.SUBDOMAIN, this.metadata.subdomain);
+        }
+    }
+
+    private static refuseFallbackRoute(): never
+    {
+        throw new Error(
+            "This route group registrar was created without a router to hold a fallback route. "
+            + "Register the fallback through Router.fallback() or a group of a Router."
+        );
     }
 
     private registerGroupedRoute(method: HttpMethod, path: string, handler: RouteHandler): RouteDefinitionBuilder

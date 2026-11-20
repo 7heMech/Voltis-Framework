@@ -13,6 +13,12 @@ import { calendarEventsCreateStatement } from '@modules/Calendar/Infrastructure/
 import { CalendarControllerExceptionHandler } from '@modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler';
 import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
 import { CalendarEventResource } from '@modules/Calendar/Interface/Resources/CalendarEventResource';
+import type {
+    CalendarEventListJson,
+    CreatedCalendarEventJson,
+} from '@modules/Calendar/Interface/Resources/CalendarEventJson';
+import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
+import { AppShellView } from '@shared/Interface/Views/AppShellView';
 
 export class CalendarControllerDefinition extends Controller
 {
@@ -40,12 +46,48 @@ export class CalendarControllerDefinition extends Controller
         // and read here via the global `config()` helper.
         const maxEventsPerPage = config<number>('calendar.maxEventsPerPage', 100);
 
-        return context.response.json({
+        const eventList: CalendarEventListJson = {
             route: 'calendar.index',
             message: 'Calendar events listing',
             data: CalendarEventResource.collection(events),
             maxEventsPerPage: maxEventsPerPage,
-        });
+        };
+
+        return context.response.json(eventList);
+    }
+
+    /**
+     * The page of one event, at /calendar/:id: the shell the Vue
+     * application starts in, which then reads the event from
+     * /data/calendar/events/:id. An event that does not exist is answered
+     * with the same shell and a 404, as the fallback route answers an
+     * address with no route, so the Vue page says so under the true
+     * status. A thrown not-found here would be answered with the
+     * server's own error page, which has no Vue application in it.
+     */
+    public async showPage(context: Context): Promise<HttpResponse>
+    {
+        const event = await this.findEvent(context.request.params.id);
+
+        return context.response.view(
+            AppShellView,
+            { hasSession: context.hasSession() },
+            event === null ? HttpStatus.NOT_FOUND : HttpStatus.OK
+        );
+    }
+
+    /** One event as JSON, for its page, or a 404 the page shows as "no such event". */
+    public async event(context: Context): Promise<HttpResponse>
+    {
+        const id = context.request.params.id;
+        const event = await this.findEvent(id);
+
+        if (event === null)
+        {
+            this.notFound(`Calendar event '${id}' does not exist.`);
+        }
+
+        return context.response.json(CalendarEventResource.make(event));
     }
 
     /**
@@ -113,8 +155,9 @@ export class CalendarControllerDefinition extends Controller
         // calendar_events.date is a timestamp without one.
         const date = data.startsAt.atZone(config.getOrFail<IanaTimeZone>('app.timezone')).toLocalDateTime();
         const eventId = await this.createEventHandler.handle(new CreateEventAction(data.title, date));
+        const createdEvent: CreatedCalendarEventJson = { route: 'calendar.store', id: eventId };
 
-        return context.response.json({ route: 'calendar.store', id: eventId }, HttpStatus.CREATED);
+        return context.response.json(createdEvent, HttpStatus.CREATED);
     }
 
     public async destroy(context: Context): Promise<HttpResponse>
@@ -157,6 +200,14 @@ export class CalendarControllerDefinition extends Controller
             data: data,
             capacityType: typeof data.capacity,
         });
+    }
+
+    /** The event with this id among those the read model holds, or `null`. */
+    private async findEvent(id: string | undefined): Promise<CalendarEventDTO | null>
+    {
+        const events = await this.getEventsHandler.handle({});
+
+        return events.find((event) => event.id === id) ?? null;
     }
 }
 

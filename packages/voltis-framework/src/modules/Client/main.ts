@@ -1,0 +1,24 @@
+// ---------------------------------------------------------------------------
+// Client module: `voltis/client`
+// ---------------------------------------------------------------------------
+//
+// The one part of the framework that runs in a browser. An application's
+// front end imports it, so Vite bundles this source into the page and the
+// front end's own type-check reads it. Neither resolves the framework's
+// `@voltis/*` alias, which is why every import in this module is relative,
+// and why the module imports nothing that needs the server.
+
+// The client a page's scripts call the application with
+export { VoltisClient } from "./VoltisClient";
+export type { VoltisClientOptions } from "./Types/VoltisClientOptions";
+export type { ClientPage } from "./Types/ClientPage";
+
+// What a failed validation gave, by field
+export type { FieldErrors } from "./Types/FieldErrors";
+
+// The errors the client raises, and their base
+export { ClientError } from "./Errors/ClientError";
+export { ValidationFailedError } from "./Errors/ValidationFailedError";
+export { RequestFailedError } from "./Errors/RequestFailedError";
+export { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
+export { RedirectedRequestError } from "./Errors/RedirectedRequestError";

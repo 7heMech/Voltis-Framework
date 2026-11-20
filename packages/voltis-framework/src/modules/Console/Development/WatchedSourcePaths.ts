@@ -8,10 +8,12 @@
  * - **`modules/`, `shared/`, `config/` and `bootstrap/`**, the server's
  *   own source, views included.
  * - **`public/`**, since the server lists the files it serves from it
- *   as it starts. In development it looks again after a request that
- *   matched no route, which never happens in an application with a
- *   catch-all route, as a single-page application has, so there a file
- *   added to the folder is not served until the server starts again.
+ *   as it starts. In development it also looks again after a request
+ *   that matched no route of its own path, the fallback route's
+ *   requests among them, so a file added to the folder is usually
+ *   served without a restart. The restart covers the servers that never
+ *   look again: one whose application has a route matching every path,
+ *   and one run in another environment.
  * - **`main.ts`, `env.schema.ts` and `.env`** in the root.
  *
  * And never for a file the server does not read under `dev`:

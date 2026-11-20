@@ -5,9 +5,11 @@ import { registerWelcomeRoutes } from '@modules/Welcome/Interface/Routes/welcome
 
 /**
  * The starter module, in the shape every module takes: Interface/
- * holds its one route and controller, and Domain/, Application/ and
+ * holds its routes and controller, resources/ holds its page, written
+ * in Vue for the browser, and Domain/, Application/ and
  * Infrastructure/ wait for the code that belongs in each. Build your
- * first module beside it, then delete it.
+ * first module beside it, then delete it, and its line in
+ * shared/resources/router.ts with it.
  */
 export class WelcomeModule extends Module
 {

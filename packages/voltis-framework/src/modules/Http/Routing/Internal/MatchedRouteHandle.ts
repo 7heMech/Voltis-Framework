@@ -7,10 +7,12 @@ import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDe
 export class MatchedRouteHandle
 {
     private readonly compiledRouteRecord: CompiledRouteRecord;
+    private readonly answersAsFallback: boolean;
 
-    public constructor(compiledRouteRecord: CompiledRouteRecord)
+    public constructor(compiledRouteRecord: CompiledRouteRecord, answersAsFallback: boolean)
     {
         this.compiledRouteRecord = compiledRouteRecord;
+        this.answersAsFallback = answersAsFallback;
     }
 
     public get definition(): RouteDefinition
@@ -21,5 +23,16 @@ export class MatchedRouteHandle
     public get handler(): RouteDefinition["handler"]
     {
         return this.compiledRouteRecord.definition.handler;
+    }
+
+    /**
+     * Whether this is the application's fallback route, which answers a
+     * page request no route matched. Its path never matched the
+     * request's, so the request carries no matched route and no route
+     * parameters.
+     */
+    public get isFallback(): boolean
+    {
+        return this.answersAsFallback;
     }
 }

@@ -147,9 +147,10 @@ export const httpConfig: HttpConfigShape = {
 
     // Default security response headers, stamped set-if-absent on EVERY response
     // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
-    // whole block and the framework's secure defaults apply — EXCEPT hsts and
-    // permissionsPolicy below, which this app enables deliberately (both are off
-    // by default; deleting the block would drop them from every response). It is
+    // whole block and the framework's secure defaults apply — EXCEPT hsts,
+    // contentSecurityPolicy and permissionsPolicy below, which this app enables
+    // deliberately (all three are off by default; deleting the block would drop
+    // them from every response). It is
     // spelled out here so each option is discoverable. Set a key to false (or
     // null) to disable that header, opt a route out entirely with
     // .withoutSecurityHeaders(), and a header your own code sets always wins
@@ -185,14 +186,22 @@ export const httpConfig: HttpConfigShape = {
             preload: false,
         },
 
-        // Off until you write a policy — a CSP is app-specific. Start with
-        // { policy: "default-src 'self'", reportOnly: true } to trial one.
-        // To allow the scripts and styles your own views write, and no
-        // others, give the policy a nonce source, quotes included:
-        // "script-src 'self' 'nonce-{csp-nonce}'". Each response then carries a
-        // fresh nonce in place of {csp-nonce}, and the <script>, <style> and
-        // stylesheet <link> tags a view writes carry the same one.
-        contentSecurityPolicy: false,
+        // Deliberately CONFIGURED in the example-app (the template ships false,
+        // since a policy is app-specific): everything loads from the app's own
+        // address, and an inline <script> or <style> runs only when its tag
+        // carries the response's nonce. Each response gets a fresh nonce in
+        // place of {csp-nonce}, and the <script>, <style> and stylesheet
+        // <link> tags a view writes carry the same one, as do the tags
+        // assets() writes for the front end. A page built by hand writes it
+        // itself, from context.cspNonce (the streaming demo does). A `style`
+        // attribute is never allowed: a nonce belongs to a tag.
+        //
+        // Under `bun run dev` the framework adds the Vite development
+        // server's address to the policy, in development only.
+        contentSecurityPolicy: {
+            policy: "default-src 'self'; script-src 'self' 'nonce-{csp-nonce}'; style-src 'self' 'nonce-{csp-nonce}'; "
+                + "img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'",
+        },
 
         // Deliberately CONFIGURED in the example-app (the template ships false):
         // a locked-down policy the showcase routes demonstrate, and the value the

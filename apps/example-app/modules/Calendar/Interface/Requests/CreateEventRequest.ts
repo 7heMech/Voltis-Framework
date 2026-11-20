@@ -1,4 +1,6 @@
 import { RequestValidation, v } from 'voltis/validation';
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { CreateEventInput } from '@modules/Calendar/Interface/Requests/CreateEventInput';
 
 export class CreateEventRequest extends RequestValidation
 {
@@ -59,6 +61,13 @@ export class CreateEventRequest extends RequestValidation
     {
         return {
             'title.required':           'Please provide a title for the event.',
+            // The calendar's Vue form sends an empty field as an empty
+            // string, which the app's ConvertEmptyStringsToNull input
+            // transform makes null. A required field that is null fails the
+            // `null` rule, not `required`, so each gets its message here too.
+            'title.null':               'Please provide a title for the event.',
+            'startsAt.null':            'Please choose when the event starts.',
+            'endsAt.null':              'Please choose when the event ends.',
             // Uses `:attribute` so the `attributes()` override below has
             // a visible effect in custom messages too — renders as
             // "The end date must come after the start date." rather than
@@ -109,3 +118,8 @@ export class CreateEventRequest extends RequestValidation
             .toLowerCase('attendees.*.email');
     }
 }
+
+// CreateEventInput, the type the calendar's Vue form is written against, is
+// checked here against the schema above: this line fails to compile, naming
+// the fields, when the two drift apart.
+export type CreateEventInputMatchesRequest = InputMatchesRequest<CreateEventInput, CreateEventRequest>;

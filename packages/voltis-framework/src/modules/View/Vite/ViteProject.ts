@@ -102,15 +102,21 @@ export class ViteProject
      *
      * Vite clears the terminal as its server starts. The `dev` command
      * runs it in the terminal the Voltis server also writes to, so it is
-     * told not to.
+     * told not to. A `port` is passed as Vite's `--port`, which wins over
+     * the config file's `server.port`; with `null` the config decides.
      */
-    public developmentCommandLine(): readonly string[] | null
+    public developmentCommandLine(port: number | null): readonly string[] | null
     {
         const commandLineScript = this.locateCommandLineScript();
 
-        return commandLineScript === null
-            ? null
-            : [process.execPath, commandLineScript, "--clearScreen", "false"];
+        if (commandLineScript === null)
+        {
+            return null;
+        }
+
+        const commandLine = [process.execPath, commandLineScript, "--clearScreen", "false"];
+
+        return port === null ? commandLine : [...commandLine, "--port", String(port)];
     }
 
     /**

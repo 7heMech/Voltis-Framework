@@ -296,13 +296,17 @@ export class HttpKernel
 
             const routeResolveResult = this.router.resolve(context);
 
-            // A request that found neither a file nor a route may have the
+            // A request that found neither a file nor a route of its own
+            // path, which the fallback route may still answer, may have the
             // index walk the folder again, at most once a second, so a file
             // added while the server runs is served without a restart. The
             // index decides: it walks again only when it was built with
             // `refreshesOnMiss`, which SystemKernel sets when `app.environment`
             // is `development`, and otherwise refreshAfterMiss() returns false.
-            const walkedThePublicFolderAgain = routeResolveResult.status === "not-found"
+            const matchedNoRouteOfItsPath = routeResolveResult.status === "not-found"
+                || (routeResolveResult.status === "matched" && routeResolveResult.handle.isFallback);
+
+            const walkedThePublicFolderAgain = matchedNoRouteOfItsPath
                 && this.isPublicFileRequest(context)
                 && this.publicFileIndex.refreshAfterMiss();
 
@@ -382,12 +386,19 @@ export class HttpKernel
                 {
                     this.enforceProducesGate(context, routeResolveResult.handle.definition.metadata.produces);
 
-                    return this.router.executeMatchedRoute(
+                    const routeResponse = await this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
                         this.createRouteHandlerInvoker(requestScopedInstanceStore, scopeOutcomeRecorder),
                         requestScopedInstanceStore
                     );
+
+                    // The fallback answers a path only for a request that
+                    // asks for an HTML page; any other request for the same
+                    // path gets the 404, which varies on Accept too. So
+                    // what the URL answers depends on that header, and a
+                    // cache is told so.
+                    return routeResolveResult.handle.isFallback ? routeResponse.vary("Accept") : routeResponse;
                 }
 
                 this.applyNonMatchedRouteResult(context, routeResolveResult);

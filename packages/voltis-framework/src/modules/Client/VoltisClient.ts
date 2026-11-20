@@ -1,0 +1,346 @@
+import { Result } from "../Utilities/Result/Result";
+import { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
+import { RedirectedRequestError } from "./Errors/RedirectedRequestError";
+import { RequestFailedError } from "./Errors/RequestFailedError";
+import { ValidationFailedError } from "./Errors/ValidationFailedError";
+import type { ClientPage } from "./Types/ClientPage";
+import type { FieldErrors } from "./Types/FieldErrors";
+import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
+
+/**
+ * How a page's scripts call the application they were loaded from:
+ * JSON out, JSON back, with the session's cookie and its CSRF token
+ * sent along.
+ *
+ *   ```ts
+ *   const client = new VoltisClient();
+ *
+ *   const events = await client.get<EventJson[]>("/data/calendar/events");
+ *
+ *   const result = await client.post<EventJson, CreateEventInput>("/action/calendar/events", input);
+ *
+ *   if (result.ok)
+ *   {
+ *       show(result.value);
+ *   }
+ *   else
+ *   {
+ *       showMessages(result.error.fields.title);
+ *   }
+ *   ```
+ *
+ * What each request carries:
+ *
+ * - `Accept: application/json`, so the server answers with JSON and
+ *   never with a page or a redirect back to a form.
+ * - The session's cookie, since the request goes to the page's own
+ *   origin.
+ * - On every method but `GET`, the CSRF token from the page's
+ *   `csrf-token` meta tag, in the `X-CSRF-Token` header. A page whose
+ *   view writes no such tag sends none.
+ *
+ * What comes back:
+ *
+ * - A `2xx` answer gives its body, parsed, as the type the call names.
+ *   The type is the caller's statement about the route and is not
+ *   checked. An answer with no body gives `undefined`.
+ * - `post()`, `put()` and `patch()` return a `Result`. A `422` in the
+ *   framework's validation shape gives one holding a
+ *   `ValidationFailedError` with each field's messages: a form that
+ *   needs correcting is an outcome to show, so it is returned and not
+ *   thrown.
+ * - Any other answer throws `RequestFailedError`, with the status and
+ *   the body, as every answer outside `2xx` does from `get()` and
+ *   `delete()`, a `422` included.
+ *
+ * It calls its own origin only. An address on another origin throws
+ * `CrossOriginRequestError` before anything is sent, and a redirect is
+ * not followed (`RedirectedRequestError`), so neither the cookie nor
+ * the token can be sent to another site.
+ *
+ * It runs in a browser, and imports nothing that needs the server.
+ */
+export class VoltisClient
+{
+    public static readonly displayName: string = "VoltisClient";
+
+    /** The meta tag a view's `csrfMetaTag()` writes the session's token in. */
+    private static readonly CSRF_META_SELECTOR: string = "meta[name=\"csrf-token\"]";
+
+    /** The header the token is sent back in. */
+    private static readonly CSRF_HEADER_NAME: string = "X-CSRF-Token";
+
+    private static readonly JSON_MEDIA_TYPE: string = "application/json";
+
+    private static readonly UNPROCESSABLE_ENTITY_STATUS: number = 422;
+
+    private readonly sendRequest: (address: string, init: RequestInit) => Promise<Response>;
+    private readonly page: ClientPage;
+
+    public constructor(options: VoltisClientOptions = {})
+    {
+        // The browser's own `window`, read through the few members the
+        // client uses: the framework's type-check has no browser types.
+        this.page = options.page ?? (globalThis as unknown as ClientPage);
+
+        // Called through `globalThis` at each request, never taken off it
+        // here: a browser's `fetch` refuses to run detached from its window.
+        this.sendRequest = options.fetch ?? ((address, init) => globalThis.fetch(address, init));
+    }
+
+    /** Read from the application. A failure of any kind throws. */
+    public async get<ResponseType = unknown>(path: string): Promise<ResponseType>
+    {
+        return await this.requestWithoutInput<ResponseType>("GET", path);
+    }
+
+    /** Remove something, with no input. A failure of any kind throws. */
+    public async delete<ResponseType = unknown>(path: string): Promise<ResponseType>
+    {
+        return await this.requestWithoutInput<ResponseType>("DELETE", path);
+    }
+
+    public async post<ResponseType = unknown, InputType extends object = Record<string, unknown>>(
+        path: string,
+        input?: InputType
+    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    {
+        return await this.requestWithInput<ResponseType, InputType>("POST", path, input);
+    }
+
+    public async put<ResponseType = unknown, InputType extends object = Record<string, unknown>>(
+        path: string,
+        input?: InputType
+    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    {
+        return await this.requestWithInput<ResponseType, InputType>("PUT", path, input);
+    }
+
+    public async patch<ResponseType = unknown, InputType extends object = Record<string, unknown>>(
+        path: string,
+        input?: InputType
+    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    {
+        return await this.requestWithInput<ResponseType, InputType>("PATCH", path, input);
+    }
+
+    private async requestWithoutInput<ResponseType>(method: string, path: string): Promise<ResponseType>
+    {
+        const response = await this.send(method, path, undefined);
+        const body = await VoltisClient.readBody(response);
+
+        if (response.ok === false)
+        {
+            throw VoltisClient.requestFailure(method, path, response.status, body.value);
+        }
+
+        return VoltisClient.requireJson(method, path, response.status, body) as ResponseType;
+    }
+
+    private async requestWithInput<ResponseType, InputType extends object>(
+        method: string,
+        path: string,
+        input: InputType | undefined
+    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    {
+        const response = await this.send(method, path, input);
+        const body = await VoltisClient.readBody(response);
+
+        if (response.ok)
+        {
+            return Result.ok(VoltisClient.requireJson(method, path, response.status, body) as ResponseType);
+        }
+
+        const validationFailure = response.status === VoltisClient.UNPROCESSABLE_ENTITY_STATUS && body.isJson
+            ? VoltisClient.readValidationFailure<InputType>(body.value)
+            : null;
+
+        if (validationFailure === null)
+        {
+            throw VoltisClient.requestFailure(method, path, response.status, body.value);
+        }
+
+        return Result.error(validationFailure);
+    }
+
+    private async send(method: string, path: string, input: object | undefined): Promise<Response>
+    {
+        const address = this.resolveOwnOriginAddress(path);
+        const headers: Record<string, string> = { "Accept": VoltisClient.JSON_MEDIA_TYPE };
+
+        if (method !== "GET")
+        {
+            const csrfToken = this.readCsrfToken();
+
+            if (csrfToken !== null)
+            {
+                headers[VoltisClient.CSRF_HEADER_NAME] = csrfToken;
+            }
+        }
+
+        const init: RequestInit = {
+            method: method,
+            headers: headers,
+            credentials: "same-origin",
+            redirect: "manual",
+        };
+
+        if (input !== undefined)
+        {
+            headers["Content-Type"] = VoltisClient.JSON_MEDIA_TYPE;
+            init.body = JSON.stringify(input);
+        }
+
+        const response = await this.sendRequest(address, init);
+
+        // A browser hides a redirect it was told not to follow behind an
+        // answer of this type, with no status. Elsewhere the redirect's
+        // own status is what comes back.
+        if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400))
+        {
+            throw new RedirectedRequestError(method, path);
+        }
+
+        return response;
+    }
+
+    /**
+     * The address to send to: `path` read against the page's own
+     * origin, the way the browser itself would read it. Anything that
+     * leaves that origin is refused, whichever way it is written: a
+     * full URL, one that starts `//`, or one a browser reads as such.
+     * So is an address on another scheme that reports the same origin,
+     * such as a `blob:` URL the page made, which is not the application.
+     * A page whose origin is `null` (a sandboxed frame, a file opened
+     * from disk) cannot be read against at all, so every address is
+     * refused there.
+     */
+    private resolveOwnOriginAddress(path: string): string
+    {
+        const ownOrigin = this.page.location.origin;
+        let ownOriginAddress: URL;
+        let address: URL;
+
+        try
+        {
+            ownOriginAddress = new URL(ownOrigin);
+            address = new URL(path, ownOrigin);
+        }
+        catch (parseError)
+        {
+            throw new CrossOriginRequestError({ cause: parseError });
+        }
+
+        if (address.origin !== ownOrigin || address.protocol !== ownOriginAddress.protocol)
+        {
+            throw new CrossOriginRequestError();
+        }
+
+        return address.href;
+    }
+
+    private readCsrfToken(): string | null
+    {
+        const metaTag = this.page.document.querySelector(VoltisClient.CSRF_META_SELECTOR);
+        const token = metaTag === null ? null : metaTag.getAttribute("content");
+
+        return token === null || token === "" ? null : token;
+    }
+
+    /**
+     * An answer's body: parsed when it is JSON, its text when it is
+     * not, and `null` when it has none.
+     */
+    private static async readBody(response: Response): Promise<{ readonly isJson: boolean; readonly value: unknown }>
+    {
+        const text = await response.text();
+
+        if (text === "")
+        {
+            return { isJson: false, value: null };
+        }
+
+        try
+        {
+            return { isJson: true, value: JSON.parse(text) as unknown };
+        }
+        catch
+        {
+            // Not JSON: the text itself is what the caller is given.
+            return { isJson: false, value: text };
+        }
+    }
+
+    /**
+     * The value a `2xx` answer hands back: its parsed body, or
+     * `undefined` when it has none. A body that is not JSON is a
+     * failure, since the caller asked for a value and was sent a page
+     * or plain text.
+     */
+    private static requireJson(
+        method: string,
+        path: string,
+        status: number,
+        body: { readonly isJson: boolean; readonly value: unknown }
+    ): unknown
+    {
+        if (body.isJson)
+        {
+            return body.value;
+        }
+
+        if (body.value === null)
+        {
+            return undefined;
+        }
+
+        throw new RequestFailedError(
+            `The server answered ${method} ${path} with ${status} and a body that is not JSON.`,
+            status,
+            body.value
+        );
+    }
+
+    private static requestFailure(method: string, path: string, status: number, body: unknown): RequestFailedError
+    {
+        return new RequestFailedError(`The server answered ${method} ${path} with ${status}.`, status, body);
+    }
+
+    /**
+     * The validation failure a `422` body describes, or `null` when the
+     * body is not in the framework's shape: an object whose `errors` is
+     * an object of lists of text, by field.
+     *
+     * The messages are copied into an object with no prototype, field
+     * by field, so a field name the server sent can never be read as,
+     * or stand in for, a property every object has.
+     */
+    private static readValidationFailure<InputType>(body: unknown): ValidationFailedError<InputType> | null
+    {
+        if (VoltisClient.isRecord(body) === false || VoltisClient.isRecord(body["errors"]) === false)
+        {
+            return null;
+        }
+
+        const fields: Record<string, readonly string[]> = Object.create(null) as Record<string, readonly string[]>;
+
+        for (const [fieldPath, messages] of Object.entries(body["errors"]))
+        {
+            if (Array.isArray(messages) === false || messages.every((message) => typeof message === "string") === false)
+            {
+                return null;
+            }
+
+            fields[fieldPath] = Object.freeze([...(messages as string[])]);
+        }
+
+        const message = typeof body["message"] === "string" ? body["message"] : "The input was not valid.";
+
+        return new ValidationFailedError<InputType>(message, Object.freeze(fields) as FieldErrors<InputType>);
+    }
+
+    private static isRecord(candidate: unknown): candidate is Record<string, unknown>
+    {
+        return typeof candidate === "object" && candidate !== null && Array.isArray(candidate) === false;
+    }
+}

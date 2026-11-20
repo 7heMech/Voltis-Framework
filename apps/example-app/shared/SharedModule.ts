@@ -1,11 +1,12 @@
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
-import { HttpGroup } from 'voltis/http';
+import { HttpGroup, Router } from 'voltis/http';
 import { SessionMiddleware } from 'voltis/session';
 import { WebMiddleware } from '@shared/Interface/Middleware/WebMiddleware';
 import { ApiMiddleware } from '@shared/Interface/Middleware/ApiMiddleware';
 import { AuthMiddleware } from '@shared/Interface/Middleware/AuthMiddleware';
+import { registerSiteRoutes } from '@shared/Interface/Routes/site.routes';
 
 export class SharedModule extends Module
 {
@@ -23,5 +24,11 @@ export class SharedModule extends Module
         group.add(HttpGroup.Web,  [SessionMiddleware, WebMiddleware]);
         group.add(HttpGroup.Api,  [ApiMiddleware]);
         group.add(HttpGroup.Auth, [AuthMiddleware]);
+    }
+
+    public override async boot(container: ServiceContainer): Promise<void>
+    {
+        const router = await container.resolve(Router);
+        registerSiteRoutes(router);
     }
 }

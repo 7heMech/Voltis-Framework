@@ -13,7 +13,7 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 ```
 ╭─ Voltis ───────────────────────────────────────────────────╮
 │                                                            │
-│   Local      http://0.0.0.0:8080/                          │
+│   Local      http://127.0.0.1:8080/                        │
 │   Env        development                                   │
 │   Version    voltis 0.0.0 · bun 1.4.2                      │
 │   Database   primary — PostgreSQL 18.6 — connected (3ms)   │
@@ -37,7 +37,8 @@ To run the server as a **background process** instead — spawned detached, mana
 ## `voltis dev`
 
 ```bash
-bun voltis dev          # the app's `dev` script
+bun voltis dev                       # the app's `dev` script
+bun voltis dev --vite-port=5183      # the Vite development server on another port
 ```
 
 The command to develop with. It starts `serve` as a process of its own and starts it again each time the application's source changes, so a change shows without a restart by hand:
@@ -45,6 +46,7 @@ The command to develop with. It starts `serve` as a process of its own and start
 - **What restarts the server:** a change under `modules/`, `shared/`, `config/`, `bootstrap/` or `public/`, or to `main.ts`, `env.schema.ts` or `.env`. The server is sent one `SIGTERM`, so it finishes the requests it is handling and shuts down as it does on Ctrl+C, and is then started again.
 - **What does not:** browser code under `modules/<Name>/resources/` and `shared/resources/`, the front-end build in `public/build/`, and a file whose name starts with a dot or ends with `~`, as an editor's swap file does.
 - **With a front end:** when the application's root holds a Vite config file, `dev` also runs the Vite development server, and the pages open in a browser reload once the restarted server is listening. With no Vite config file it runs the server alone and says so.
+- **The Vite development server's port** is the one the Vite config names, or 5173. `--vite-port` gives it another, a whole number from 1 to 65535, for a machine where that port is taken: a container that publishes it, or a second application. Vite ending as it starts ends `dev`, and its own message says when the port is in use.
 - **A server that fails to start** is left stopped, with its error on the terminal, until the next change starts it again.
 - **Ctrl+C stops both.** One `dev` runs per application directory, and it refuses to start while a server started another way runs from the same directory.
 - **Queue workers are not restarted.** A worker started with `queue:work` or `queue:start` keeps the code it loaded until it is restarted. On the `sync` queue connection jobs run inside the server, so the restart covers them.

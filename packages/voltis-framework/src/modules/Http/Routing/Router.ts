@@ -25,6 +25,7 @@ import { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegis
 import { ControllerActionRouteIndex } from "@voltis/modules/Http/Routing/ControllerActionRouteIndex";
 import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
+import { DuplicateFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
 import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
 import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable";
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
@@ -174,7 +175,20 @@ export class Router
         return Router.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
     };
 
+    /**
+     * What a fallback route's definition carries where a route's path
+     * pattern would be. A fallback has no path of its own, since it
+     * answers at every path no route matched, and this is what a
+     * warning or an error message names it by.
+     */
+    private static readonly FALLBACK_ROUTE_LABEL: string = "(fallback)";
+
     private readonly routeDefinitions: RouteDefinition[] = [];
+    // The application's fallback route, kept apart from the route
+    // definitions: it has no path to compile, no name and no URL, and
+    // answers only once every route has failed to match.
+    private fallbackRouteDefinition: RouteDefinition | null = null;
+    private fallbackRouteRecord: CompiledRouteRecord | null = null;
     private readonly routeGroupRegistrar: RouteGroupRegistrar<"">;
     // Built by `compile()` — middleware resolution is container-mediated, and the
     // container only exists at boot time, after the Router itself is constructed.
@@ -192,7 +206,8 @@ export class Router
     {
         this.routeGroupRegistrar = RouteGroupRegistrar.createRoot(
             this.registerRouteDefinition.bind(this),
-            this.ensureRoutesAreMutable.bind(this)
+            this.ensureRoutesAreMutable.bind(this),
+            this.registerFallbackRouteDefinition.bind(this)
         );
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
     }
@@ -260,6 +275,34 @@ export class Router
         return this.registerRootRoute(HttpMethod.OPTIONS, path, handler);
     }
 
+    /**
+     * Register the application's fallback route: the handler that
+     * answers a `GET` or `HEAD` request for a page (one whose `Accept`
+     * header asks for HTML) when no route matched its path. A request
+     * for anything else that matches no route, a script's `fetch()`, an
+     * image or an API client among them, is answered with the `404` as
+     * before, and a path that has routes for other methods keeps its
+     * `405`.
+     *
+     * Registered here, the fallback runs the global middleware and no
+     * group's. Register it in a group to give it that group's
+     * middleware, which is how a page with no route gets a session:
+     *
+     *     router.group({ middleware: [HttpGroup.Web] }, (group) =>
+     *     {
+     *         group.fallback(AppShellController.notFound);
+     *     });
+     *
+     * The status is the handler's own. The request it answers carries
+     * no matched route: `request.route` is `null` and `request.params`
+     * is empty. An application has one fallback: a second throws
+     * `DuplicateFallbackRouteError`.
+     */
+    public fallback(handler: RouteHandler<Record<string, never>>): void
+    {
+        this.routeGroupRegistrar.fallback(handler);
+    }
+
     public group<const Prefix extends string>(
         prefix: Prefix,
         registerRoutes: (group: RouteGroupRegistrar<JoinRoutePaths<"", Prefix>>) => void
@@ -306,6 +349,19 @@ export class Router
         this.expandAllRouteDefinitions(groupRegistry, aliasRegistry);
         this.freezeRouteDefinitions();
         const compiledRouterArtifacts = new RouteCompiler(this.routeDefinitions).compile();
+
+        // The fallback has no path, so nothing of it is compiled: its
+        // record exists to hand its definition to the dispatch that a
+        // matched route goes through.
+        if (this.fallbackRouteDefinition !== null)
+        {
+            this.fallbackRouteRecord = Object.freeze({
+                definition: this.fallbackRouteDefinition,
+                compiledPath: Router.FALLBACK_ROUTE_LABEL,
+                parameterNames: Object.freeze([]),
+                priorityVector: Object.freeze([]),
+            });
+        }
 
         this.staticRouteTable = compiledRouterArtifacts.staticRouteTable;
         this.dynamicRouteMatcher = compiledRouterArtifacts.dynamicRouteMatcher;
@@ -358,6 +414,10 @@ export class Router
         return staticRouteMatch !== null && resolveCompiledRouteRecord(staticRouteMatch.bucket, method) !== null;
     }
 
+    /**
+     * How many routes are registered. The fallback route is not one of
+     * them: it has no path, and answers only where no route did.
+     */
     public count(): number
     {
         if (this.compiled)
@@ -375,6 +435,17 @@ export class Router
             pathWithQueryString: context.request.normalisedPathWithQueryString,
             shouldRedirectTrailingSlash: context.request.shouldRedirectTrailingSlash,
         });
+
+        if (routeResolveResult.status === "not-found")
+        {
+            const answeringFallbackRecord = this.findAnsweringFallbackRecord(context);
+
+            // The request keeps no matched route: no route's path matched
+            // it, so it has no pattern, no parameters and no name.
+            return answeringFallbackRecord === null
+                ? routeResolveResult
+                : { status: "matched", handle: new MatchedRouteHandle(answeringFallbackRecord, true) };
+        }
 
         if (routeResolveResult.status !== "matched")
         {
@@ -487,7 +558,8 @@ export class Router
      * server reads this once at start to raise the `Bun.serve`
      * transport ceiling (`maxRequestBodySize`) above the global
      * `http.maxBodySize` when a route legitimately accepts more — the
-     * kernel still enforces each route's own effective limit.
+     * kernel still enforces each route's own effective limit. The
+     * fallback route is not read: it answers `GET` and `HEAD` only.
      */
     public maxConfiguredRouteBodySize(): number | null
     {
@@ -557,6 +629,49 @@ export class Router
         this.routeDefinitions.push(routeDefinition);
     }
 
+    private registerFallbackRouteDefinition(handler: RouteHandler, metadata: RouteDefinitionMetadata): void
+    {
+        if (this.compiled)
+        {
+            throw new Error("Cannot register a fallback route after the router has been compiled.");
+        }
+
+        if (this.fallbackRouteDefinition !== null)
+        {
+            throw new DuplicateFallbackRouteError();
+        }
+
+        this.assertHandlerIsValid(handler, HttpMethod.GET, Router.FALLBACK_ROUTE_LABEL);
+
+        this.fallbackRouteDefinition = Object.freeze({
+            method: HttpMethod.GET,
+            path: Router.FALLBACK_ROUTE_LABEL,
+            handler: handler,
+            metadata: metadata,
+        });
+    }
+
+    /**
+     * The fallback route's record when it answers a request no route
+     * matched, or `null` when it does not: the application registered
+     * none, or the request is not a `GET` or a `HEAD` that asks for an
+     * HTML page.
+     */
+    private findAnsweringFallbackRecord(context: Context): CompiledRouteRecord | null
+    {
+        const isPageRequest = (context.request.isGet() || context.request.isHead()) && context.request.wantsHtml();
+
+        return isPageRequest ? this.fallbackRouteRecord : null;
+    }
+
+    /** Every definition whose middleware is expanded and frozen at compile: the routes, then the fallback. */
+    private definitionsToCompile(): readonly RouteDefinition[]
+    {
+        return this.fallbackRouteDefinition === null
+            ? this.routeDefinitions
+            : [...this.routeDefinitions, this.fallbackRouteDefinition];
+    }
+
     private assertHandlerIsValid(handler: RouteHandler, method: HttpMethod, path: string): void
     {
         // A null or undefined handler almost always means a controller action reference
@@ -584,7 +699,7 @@ export class Router
         aliasRegistry: MiddlewareAliasRegistry
     ): void
     {
-        for (const routeDefinition of this.routeDefinitions)
+        for (const routeDefinition of this.definitionsToCompile())
         {
             const routeContext = `${routeDefinition.method} ${routeDefinition.path}`;
             const middleware = routeDefinition.metadata.middleware;
@@ -732,7 +847,7 @@ export class Router
 
     private freezeRouteDefinitions(): void
     {
-        for (const routeDefinition of this.routeDefinitions)
+        for (const routeDefinition of this.definitionsToCompile())
         {
             Object.freeze(routeDefinition.metadata.middleware.before);
             Object.freeze(routeDefinition.metadata.middleware.after);
@@ -812,7 +927,7 @@ export class Router
 
         return {
             status: "matched",
-            handle: new MatchedRouteHandle(compiledRouteRecord),
+            handle: new MatchedRouteHandle(compiledRouteRecord, false),
             compiledRouteMatch: compiledRouteMatch,
             compiledRouteRecord: compiledRouteRecord,
         };

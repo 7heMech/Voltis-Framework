@@ -13,6 +13,17 @@ import { ValidationException } from 'voltis/validation';
  * concerns. The framework default's render is skipped because `render()`
  * here returns a response.
  *
+ * One request is left to the framework: a form a browser submitted, which
+ * `render()` passes on by returning `null`. The framework's default
+ * handler then redirects the browser back to the form, with the messages
+ * and the input flashed for the form to show.
+ *
+ * The body keeps the messages under `errors`, by field, as the
+ * framework's own 422 does. That is the shape `voltis/client` reads a
+ * failed validation from, so the app's Vue pages get each field's
+ * messages; under another key the client would treat the answer as a
+ * plain failure.
+ *
  * Declared on the `exceptionHandlers` field of the userland `HttpKernel`
  * class in `bootstrap/HttpKernel.ts` (which extends `HttpKernelDefinition`).
  */
@@ -32,7 +43,13 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
 
     public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
-        if (error instanceof ValidationException)
+        // A form a browser submitted wants a page, not JSON: return null,
+        // and the framework's default handler redirects back to the form.
+        const isSubmittedForm = context.request.isGet() === false
+            && context.request.isHead() === false
+            && context.request.wantsHtml();
+
+        if (error instanceof ValidationException && isSubmittedForm === false)
         {
             // `ValidationException` is channel-agnostic and lives in
             // `voltis/validation` (not `voltis/http`), so the response
@@ -45,7 +62,7 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
                 {
                     code: 'validation_failed',
                     message: error.message,
-                    fields: error.errors,
+                    errors: error.errors,
                 },
                 HttpStatus.UNPROCESSABLE_ENTITY
             );

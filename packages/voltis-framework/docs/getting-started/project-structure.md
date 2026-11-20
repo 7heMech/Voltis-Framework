@@ -12,9 +12,13 @@ my-app/
   env.schema.ts         ← the environment variables the app reads, typed and validated
   modules/              ← one folder per feature
   shared/               ← the bases, wiring and tables the modules share
+  public/               ← files served as they are, such as a favicon
   storage/              ← files the app writes at run time, such as logs
+  vite.config.ts        ← the front end's build, for an app that has one
   package.json
-  tsconfig.json
+  tsconfig.json         ← the compiler options, and the two type-checks below, for editors
+  tsconfig.server.json  ← the server's type-check
+  tsconfig.resources.json ← the front end's type-check
   .env.example
 ```
 
@@ -33,6 +37,9 @@ my-app/
 | `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |
+| `public/` | The one folder whose files a browser can request: a file there is served at its path under the folder, so `public/favicon.ico` is `/favicon.ico`. A front-end build is written to `public/build/`, which the template's `.gitignore` ignores. |
+| `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. |
+| `vite.config.ts`, `tsconfig.resources.json` | The front end: the Vite config that builds the browser code in the `resources/` folders, and that code's own type-check, run with `bun run typecheck:resources`. An app with no front end deletes both, with the `resources/` folders, the shell view and its routes, and the line in `tsconfig.json` that names `tsconfig.resources.json`; `build` and `dev` then skip the front end and say so. |
 | `storage/` | Files the app writes while it runs. The shipped logging settings write `storage/logs/app.log`; the folder is created, and checked to be writable, when the app boots. Running the server also records the running instance under `storage/framework/`. The template's `.gitignore` ignores the folder's contents. |
 
 **Every file in `config/` is part of the app.** Each file is read at boot by the module that owns it, and a missing one fails the boot with that module's `*ConfigMissingError` rather than starting half-configured. Keep every file the template ships, even for a feature you do not use yet ([Config and env in production](../deployment/config-and-env-in-production.md)).
@@ -143,6 +150,8 @@ export class PostRepository extends TableRepository<typeof posts>
 - **`SharedModule.ts`** is a module like any other, discovered at boot. The template's registers the app-wide middleware groups; its `register()` is also where an app binds its app-wide contracts, and a `schedule()` hook added to it declares the scheduled jobs no one module owns, with their job classes in `shared/Application/Jobs/` ([Scheduling](../queue/scheduling.md)).
 - **`Interface/Middleware/`** holds middleware every module uses ([Middleware groups](../core-concepts/middleware-groups.md)).
 - **`Interface/Session/`** holds the session schemas several modules read, such as a notice any module can flash for the next page. A module's own schemas live in its `Interface/Session/` ([Session schemas](../session/schemas.md#where-schemas-live)).
+- **`Interface/Views/AppShellView.ts`**, with `Interface/Controllers/AppShellController.ts` and `Interface/Routes/shell.routes.ts`, is the Vue application's shell: the one HTML page every page address answers with, the controller that returns it, and the fallback route, which answers a page address no route has with the shell and a `404`.
+- **`resources/`** holds the browser code the modules share: the front end's entry (`main.ts`), its root component, the Vue router that gathers each module's pages, the client pages call the app through, and the not-found page. A module's own pages live in its `resources/` folder. Nothing under a `resources/` folder runs on the server.
 - **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
 - **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
 
@@ -166,25 +175,33 @@ modules/
       .gitkeep
     Interface/
       Controllers/WelcomeController.ts
+      Resources/WelcomeJson.ts      ← the type of the JSON the page reads
       Routes/welcome.routes.ts
+      Routes/welcome.pages.ts       ← the page's address, read by both routers
+    resources/
+      routes.ts                     ← the module's pages, for the Vue router
+      pages/Welcome.vue             ← the welcome page
+      assets/voltis-logo.png
 ```
 
-Its `boot()` registers one route, `GET /`, named `welcome`, and its `register()` binds nothing, since the controller has no dependencies. A new app does not boot without an `APP_KEY`, so its first run is:
+Its `boot()` registers two routes: `GET /`, named `welcome`, which answers with the shell the Vue application starts in, and `GET /data/welcome`, which answers with the JSON the welcome page shows. Its `register()` binds nothing, since the controller has no dependencies. A new app does not boot without an `APP_KEY`, so its first run is:
 
 ```bash
 bun install
 cp .env.example .env
 bun voltis key:generate     # writes APP_KEY into .env
-bun run dev                 # bun voltis dev: the server, started again on each change
+bun run dev                 # bun voltis dev: the server and Vite's development server
 ```
 
-Then `/` answers with a JSON body ([Key management](../console/key-management.md)):
+Then the address `bun run dev` prints shows the welcome page ([Key management](../console/key-management.md)). The page is a Vue component, and it reads the application's name from `/data/welcome`:
 
 ```
-{"message":"Welcome to Voltis."}
+{"applicationName":"my-app","environment":"development"}
 ```
 
-- **`Interface/`** holds the route and the controller: the only layer a module that answers one request needs.
+The starter needs no database. Its routes sit outside the web group, which starts a session, and sessions are stored in the database; `shared/Interface/Routes/shell.routes.ts` says when to move them in.
+
+- **`Interface/`** holds the routes and the controller, and **`resources/`** the page, written for the browser.
 - **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/` ([Jobs and Queues](../queue/index.md)).
 - **`Infrastructure/`** is empty, holding only a `.gitkeep`.
 

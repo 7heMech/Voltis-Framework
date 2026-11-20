@@ -10,8 +10,10 @@ import { fileURLToPath } from "node:url";
  * file a new app's classes extend — is kept byte-identical between the
  * two: the domain bases, the application bases, the two repository
  * bases and the console command base. The app's wiring under `shared/`
- * (`SharedModule.ts`, `Interface/Middleware/*`) may differ: the
- * example-app keeps its demos there.
+ * may differ, since the example-app keeps its demos there:
+ * `SharedModule.ts`, `Interface/Middleware/*`, the Vue application's
+ * shell with its controller and routes, and the front end's entry,
+ * client, router and page route type under `resources/`.
  *
  * The repository bases matter most: every concrete repository extends
  * one of them, never the framework directly, so a silent fork between
@@ -59,10 +61,17 @@ const SHARED_BASE_PATHS = [
 
 /** The template's shared files that are app wiring, which the example-app may extend with its demos. */
 const SHARED_WIRING_PATHS = [
+    "Interface/Controllers/AppShellController.ts",
     "Interface/Middleware/ApiMiddleware.ts",
     "Interface/Middleware/AuthMiddleware.ts",
     "Interface/Middleware/WebMiddleware.ts",
+    "Interface/Routes/shell.routes.ts",
+    "Interface/Views/AppShellView.ts",
     "SharedModule.ts",
+    "resources/PageRoute.ts",
+    "resources/client.ts",
+    "resources/main.ts",
+    "resources/router.ts",
 ] as const;
 
 const SHIPPED_SHARED_PATHS = [TEMPLATE_SHARED_PATH, EXAMPLE_APP_SHARED_PATH] as const;

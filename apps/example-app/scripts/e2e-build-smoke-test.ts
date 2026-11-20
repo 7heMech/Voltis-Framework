@@ -147,6 +147,24 @@
  *      route's delay was not honoured, and name the job. Workers, the lease
  *      thread and the scheduler need a database, so they are checked by
  *      hand against the built bundle instead.
+ *  20. Views and the front-end build survive minification. The build step
+ *      now runs Vite first, so the bundle is served beside a real
+ *      `public/build/`. `GET /` is a server-rendered view inside a layout,
+ *      whose <style> tag must carry the same nonce as the response's
+ *      content security policy. `GET /_diagnostics/shell` is the Vue
+ *      application's shell, whose asset tags are read from the build's
+ *      manifest: a hashed script and stylesheet, each with the nonce. The
+ *      script it names is then served from `public/build/` as a file
+ *      that may be cached for a year, and answers `304` to its own
+ *      `ETag`. `GET /error-404-demo` renders the view
+ *      `bootstrap/HttpKernel.ts` maps to `404`, a map keyed by status
+ *      whose values are classes. And three addresses must stay closed: a
+ *      missing `/data` route asked for as JSON gets the JSON `404` and
+ *      never the fallback route's shell, a path under `modules/` is not
+ *      served, and `public/robots.txt` is. The pages in the web group
+ *      (`/calendar`, the fallback route's shell, the subscribe form's
+ *      redirect back) write to the session, which needs a database, so
+ *      they are checked by hand against the built bundle instead.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -177,6 +195,12 @@
  *   - A job or queued listener failing to resolve by its class key once
  *     bundled, a job's injection breaking, or the job kernel's exception
  *     mapping lost to mangling (a dropped job failing instead).
+ *   - A view failing to render once bundled, the nonce missing from a
+ *     view's tags or differing from the policy's, the build's manifest
+ *     not found by the bundle (asset tags missing, or naming files that
+ *     are not there), a built file served without its cache header, the
+ *     app's error view lost to mangling (the built-in page shown instead),
+ *     or the fallback route answering a request that is not for a page.
  *   - The server:* control plane breaking once bundled — the launcher never
  *     confirming readiness, the instance lock / status heartbeat not written
  *     or not swept, restart leaving the old instance alive on the port, or
@@ -1316,6 +1340,173 @@ async function runJobCheck(port: number): Promise<boolean>
 }
 
 /**
+ * Views and the front-end build, through the minified bundle: a
+ * server-rendered page, the Vue application's shell and the files it
+ * names, the app's own error view, and the addresses that must not be
+ * answered with a page or a file. Every request here is one that reads
+ * no session, so the check behaves the same with no database.
+ *
+ * What a failure here means: a view did not render or lost its nonce,
+ * the bundle did not find the front-end build's manifest, a built file
+ * lost its cache header, the error view mapping did not survive
+ * identifier mangling, or the fallback route answered a request that
+ * was not for a page.
+ */
+async function runViewAndFrontEndBuildCheck(port: number): Promise<boolean>
+{
+    log("Step 3j — views and the front-end build (rendering, nonce, manifest, cached assets, error view, post-mangle)");
+
+    const pageRequest = { Accept: "text/html" };
+    const nonceInPolicy = (headers: Headers): string | null =>
+    {
+        return /'nonce-([^']+)'/.exec(headers.get("Content-Security-Policy") ?? "")?.[1] ?? null;
+    };
+
+    // A server-rendered view inside its layout.
+    const home = await httpRequest(port, "GET", "/", undefined, pageRequest);
+    const homeHtml = typeof home.body === "string" ? home.body : "";
+    const homeNonce = nonceInPolicy(home.headers);
+
+    if (home.status !== 200 || homeHtml.includes("<h1>Voltis example app</h1>") === false)
+    {
+        console.error(`  FAIL [home view]: expected the front page's view with status 200, got ${home.status}. Body: ${homeHtml.slice(0, 300)}`);
+        return false;
+    }
+
+    if (homeNonce === null || homeHtml.includes(`<style nonce="${homeNonce}">`) === false)
+    {
+        console.error(
+            "  FAIL [view nonce]: the layout's <style> tag must carry the nonce of the response's content security policy. " +
+            `Policy: ${home.headers.get("Content-Security-Policy")}`
+        );
+        return false;
+    }
+
+    log("  PASS — GET / renders the view in its layout, its <style> tag carrying the policy's nonce");
+
+    // The shell, with its asset tags read from the build's manifest.
+    const shell = await httpRequest(port, "GET", "/_diagnostics/shell", undefined, pageRequest);
+    const shellHtml = typeof shell.body === "string" ? shell.body : "";
+    const shellNonce = nonceInPolicy(shell.headers);
+    const scriptPath = /<script type="module" src="(\/build\/assets\/main-[A-Za-z0-9_-]+\.js)" nonce="([^"]+)"><\/script>/.exec(shellHtml);
+    const stylesheetPath = /<link rel="stylesheet" href="(\/build\/assets\/main-[A-Za-z0-9_-]+\.css)" nonce="([^"]+)">/.exec(shellHtml);
+
+    if (shell.status !== 200 || shellHtml.includes("<div id=\"app\"></div>") === false)
+    {
+        console.error(`  FAIL [shell]: expected the shell with status 200, got ${shell.status}. Body: ${shellHtml.slice(0, 300)}`);
+        return false;
+    }
+
+    if (scriptPath === null || stylesheetPath === null)
+    {
+        console.error(
+            "  FAIL [shell asset tags]: expected a hashed script and stylesheet under /build/assets/, read from the build's " +
+            `manifest. Body: ${shellHtml.slice(0, 600)}`
+        );
+        return false;
+    }
+
+    if (shellNonce === null || scriptPath[2] !== shellNonce || stylesheetPath[2] !== shellNonce)
+    {
+        console.error("  FAIL [shell nonce]: the shell's asset tags must carry the nonce of the response's content security policy.");
+        return false;
+    }
+
+    if (shellHtml.includes("csrf-token") || shell.headers.getSetCookie().length > 0)
+    {
+        console.error("  FAIL [shell session]: the shell outside the web group must write no CSRF token and set no cookie.");
+        return false;
+    }
+
+    log("  PASS — GET /_diagnostics/shell names the build's hashed script and stylesheet, each with the nonce, and reads no session");
+
+    // A built file: served from public/build, cacheable for a year, and
+    // answering 304 to the ETag it was sent with.
+    const builtScriptUrl = `http://127.0.0.1:${port}${scriptPath[1]}`;
+    const builtScript = await fetch(builtScriptUrl);
+    await builtScript.text();
+    const builtScriptTag = builtScript.headers.get("ETag");
+
+    if (
+        builtScript.status !== 200
+        || builtScript.headers.get("Cache-Control") !== "public, max-age=31536000, immutable"
+        || (builtScript.headers.get("Content-Type") ?? "").startsWith("text/javascript") === false
+        || builtScriptTag === null
+    )
+    {
+        console.error(
+            `  FAIL [built file]: expected ${scriptPath[1]} as JavaScript with a year's immutable caching and an ETag, got ` +
+            `${builtScript.status}. Headers: ${JSON.stringify(Object.fromEntries(builtScript.headers.entries()))}`
+        );
+        return false;
+    }
+
+    const revalidated = await fetch(builtScriptUrl, { headers: { "If-None-Match": builtScriptTag } });
+    await revalidated.text();
+
+    if (revalidated.status !== 304)
+    {
+        console.error(`  FAIL [built file revalidation]: expected 304 to the file's own ETag, got ${revalidated.status}.`);
+        return false;
+    }
+
+    log("  PASS — the built script is served with a year's immutable caching, and answers 304 to its own ETag");
+
+    // The app's own 404 view, mapped by status in bootstrap/HttpKernel.ts.
+    const errorPage = await httpRequest(port, "GET", "/error-404-demo", undefined, pageRequest);
+    const errorHtml = typeof errorPage.body === "string" ? errorPage.body : "";
+
+    if (
+        errorPage.status !== 404
+        // The page's own title, before the app's name, which APP_NAME sets.
+        || errorHtml.includes("<title>Not found · ") === false
+        || errorHtml.includes("<h1>Page not found</h1>") === false
+    )
+    {
+        console.error(
+            `  FAIL [error view]: expected the app's NotFoundView with status 404, got ${errorPage.status} — the built-in ` +
+            `page here means the errorViews mapping was lost. Body: ${errorHtml.slice(0, 300)}`
+        );
+        return false;
+    }
+
+    log("  PASS — GET /error-404-demo renders the app's own 404 view");
+
+    // What must not be answered with a page or a file.
+    const missingData = await httpRequest(port, "GET", "/data/no-such-route", undefined, { Accept: "application/json" });
+
+    if (missingData.status !== 404 || (missingData.body as { code?: unknown }).code !== "not_found")
+    {
+        console.error(
+            `  FAIL [missing data route]: expected the JSON 404, never the fallback route's shell, got ${missingData.status}. ` +
+            `Body: ${JSON.stringify(missingData.body).slice(0, 300)}`
+        );
+        return false;
+    }
+
+    const sourceFile = await httpRequest(port, "GET", "/modules/Calendar/CalendarModule.ts");
+    const sourceFileBody = typeof sourceFile.body === "string" ? sourceFile.body : JSON.stringify(sourceFile.body);
+
+    if (sourceFile.status !== 404 || sourceFileBody.includes("CalendarModule"))
+    {
+        console.error(`  FAIL [source file]: a path under modules/ must answer 404 and none of the file, got ${sourceFile.status}.`);
+        return false;
+    }
+
+    const robots = await httpRequest(port, "GET", "/robots.txt");
+
+    if (robots.status !== 200 || typeof robots.body !== "string" || robots.body.includes("User-agent: *") === false)
+    {
+        console.error(`  FAIL [public file]: expected public/robots.txt at /robots.txt, got ${robots.status}.`);
+        return false;
+    }
+
+    log("  PASS — a missing /data route gets the JSON 404, a path under modules/ is not served, and public/robots.txt is");
+
+    return true;
+}
+
+/**
  * Run a dedicated check function with escape containment: a thrown error
  * (a fetch rejection, an unexpected body shape) is reported as that
  * check's failure instead of escaping to top level — where it would end
@@ -1589,7 +1780,10 @@ const directSmokeTests: readonly SmokeTest[] = [
     // 422 with a per-field error map. If schema field iteration relied on
     // class names or constructor identities that the minifier collapsed,
     // either fewer fields would report errors or the exception would not be
-    // mapped to 422 at the HTTP boundary at all.
+    // mapped to 422 at the HTTP boundary at all. The map is read from
+    // `errors`, the key the framework's own 422 uses and the app's
+    // ValidationExceptionHandler keeps, since that is where voltis/client
+    // reads a failed validation's messages from.
     {
         description: "POST /api/calendar/ with invalid body returns 422 with field errors map",
         method: "POST",
@@ -1603,7 +1797,7 @@ const directSmokeTests: readonly SmokeTest[] = [
                 return false;
             }
             const record = body as Record<string, unknown>;
-            const fields = record["fields"];
+            const fields = record["errors"];
 
             if (typeof fields !== "object" || fields === null)
             {
@@ -1958,10 +2152,11 @@ const directSmokeTests: readonly SmokeTest[] = [
     // registration or threading has NO error path — the finalisation stamp
     // would just silently vanish — so asserting the headers on the wire is
     // the only way to catch it. The example-app's `securityHeaders` block
-    // configures only Permissions-Policy (owned by the next case), so the
-    // four families asserted here are the zero-config defaults; HSTS must
-    // stay ABSENT in direct mode over plain HTTP (`request.secure()` is
-    // false, and browsers ignore HSTS over HTTP anyway).
+    // configures Permissions-Policy (owned by the next case) and a content
+    // security policy (owned by the views check, Step 3j) on top of the
+    // defaults, so the four families asserted here carry their zero-config
+    // values; HSTS must stay ABSENT in direct mode over plain HTTP
+    // (`request.secure()` is false, and browsers ignore HSTS over HTTP anyway).
     {
         description: "GET /api/calendar/ carries the zero-config security-header defaults through the compiled bundle (no HSTS over plain HTTP)",
         method: "GET",
@@ -1989,12 +2184,12 @@ const directSmokeTests: readonly SmokeTest[] = [
     // defaults — crossed config -> DI registration -> SystemKernel resolve ->
     // kernel stamp through the minified bundle. The previous case cannot see
     // that leg: SystemKernel silently falls back to the DEFAULT policy when
-    // the container resolve comes up empty, and the fallback's output is
-    // byte-identical to a healthy zero-config boot. Permissions-Policy is the
-    // discriminator because it is OFF by default — the fallback can never
-    // emit it, so its exact configured value on the wire proves the resolve
-    // leg held. The expected string is pinned verbatim against
-    // config/http.ts's `securityHeaders.permissionsPolicy`.
+    // the container resolve comes up empty, and in the four headers that
+    // case reads the fallback's output is byte-identical to a healthy boot.
+    // Permissions-Policy is the discriminator because it is OFF by default —
+    // the fallback can never emit it, so its exact configured value on the
+    // wire proves the resolve leg held. The expected string is pinned
+    // verbatim against config/http.ts's `securityHeaders.permissionsPolicy`.
     {
         description: "GET /api/calendar/ carries the app's configured Permissions-Policy — a header the silent default-policy fallback can never emit",
         method: "GET",
@@ -2274,8 +2469,14 @@ const eventDispatchPassed = await runCheckSafely("event dispatch", () => runEven
 
 const jobPassed = await runCheckSafely("jobs", () => runJobCheck(directPort));
 
+const viewsPassed = await runCheckSafely(
+    "views and the front-end build",
+    () => runViewAndFrontEndBuildCheck(directPort)
+);
+
 const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed
-    && requestScopePassed && databaseWiringPassed && queryBuilderCompilePassed && eventDispatchPassed && jobPassed;
+    && requestScopePassed && databaseWiringPassed && queryBuilderCompilePassed && eventDispatchPassed && jobPassed
+    && viewsPassed;
 
 const directShutdownPassed = await stopBundleGracefully(
     "Stopping direct server — SIGTERM must complete a graceful, exit-0 shutdown",

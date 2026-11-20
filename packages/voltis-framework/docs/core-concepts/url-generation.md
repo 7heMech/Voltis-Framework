@@ -146,6 +146,8 @@ urls.route("users.show", { id: 1 });                     // https://app.example.
 urls.route("users.show", { id: 1 }, { absolute: false }); // /users/1
 ```
 
+A path-only URL is put under the path `app.url` holds, so an application served below a path links within it: with `app.url` set to `https://example.com/shop`, the second call above gives `/shop/users/1`. It stays on the application's own origin whatever that path holds.
+
 An unknown route name throws `UnknownRouteNameError`.
 
 ---

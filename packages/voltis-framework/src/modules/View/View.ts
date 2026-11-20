@@ -14,6 +14,7 @@ import { StackOutlet } from "@voltis/modules/View/StackOutlet";
 import type { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
+import type { LinkOptions } from "@voltis/modules/View/Types/LinkOptions";
 import type { LinkParameters } from "@voltis/modules/View/Types/LinkParameters";
 import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
 import type { ViewConstructorArguments } from "@voltis/modules/View/Types/ViewConstructorArguments";
@@ -240,36 +241,40 @@ export abstract class View<PropsType extends object = NoViewProps>
     }
 
     /**
-     * The URL of a named route, so a link follows the route when its
-     * path changes:
+     * A link to the route registered under `name`:
      *
      *   ```ts
      *   html`<a href="${ this.route("users.show", { id: user.id }) }">${ user.name }</a>`
      *   ```
      *
      * `parameters` fills the route's path, and any left over are put in
-     * the query string. The URL is built against the application's
-     * configured address, `app.url`.
+     * the query string. The link is a path, such as `/users/1`, so it works
+     * at whatever address the browser reached the application at. It is put
+     * under the path the application's address, `app.url`, holds, if any.
+     * Pass `{ absolute: true }` for a full URL built on `app.url`, for a
+     * link that is read away from the page, such as a canonical link or an
+     * `og:url` tag.
      */
-    protected route(name: string, parameters?: LinkParameters): string
+    protected route(name: string, parameters?: LinkParameters, options?: LinkOptions): string
     {
-        return this.urlBuilderOfRender("route").route(name, parameters);
+        return this.urlBuilderOfRender("route").route(name, parameters, { absolute: options?.absolute === true });
     }
 
     /**
-     * The URL of a path within the application, with `query` merged into
+     * A link to a path within the application, with `query` merged into
      * its query string:
      *
      *   ```ts
      *   html`<a href="${ this.url("/search", { page: 2 }) }">Next</a>`
      *   ```
      *
-     * The path always stays on the application's own address, `app.url`,
-     * whatever it holds.
+     * The link always stays on the application's own address, whatever
+     * `path` holds. It is a path, as {@link route}'s is, unless
+     * `{ absolute: true }` asks for a full URL built on `app.url`.
      */
-    protected url(path: string, query?: LinkParameters): string
+    protected url(path: string, query?: LinkParameters, options?: LinkOptions): string
     {
-        return this.urlBuilderOfRender("url").to(path, query);
+        return this.urlBuilderOfRender("url").to(path, query, { absolute: options?.absolute === true });
     }
 
     /**

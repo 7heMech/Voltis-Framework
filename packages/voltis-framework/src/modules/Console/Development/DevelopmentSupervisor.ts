@@ -23,6 +23,7 @@ import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/Serve
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
 import { BrowserReloadMarker } from "@voltis/modules/View/Assets/BrowserReloadMarker";
+import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
 
 /**
  * What `voltis dev` runs: the application's server, started again each
@@ -111,13 +112,6 @@ export class DevelopmentSupervisor
      * process has handled its own copy of the signal.
      */
     private static readonly EXIT_JUDGEMENT_DELAY_MS: number = 100;
-
-    /**
-     * The host names a server listening on every interface records in
-     * its address, for IPv4 and for IPv6. Neither is an address a
-     * browser can be sent to.
-     */
-    private static readonly EVERY_INTERFACE_HOST_NAMES: readonly string[] = ["0.0.0.0", "[::]"];
 
     /** How many changed paths a restart's line names before it counts the rest. */
     private static readonly MAXIMUM_NAMED_CHANGES: number = 3;
@@ -470,6 +464,16 @@ export class DevelopmentSupervisor
         if (supervisedProcess.label !== "server")
         {
             this.io.error(`${description}, so 'voltis dev' stops.`);
+
+            // Vite ending with a failure as it starts is most often a port
+            // another process holds, and Vite has said so above.
+            if (exit.code !== null && exit.code !== 0)
+            {
+                this.io.comment(
+                    "If it said its port is in use, start 'voltis dev' again with --vite-port=<another port>."
+                );
+            }
+
             void this.stop({ exitCode: ExitCode.Failure, sendsTerminationSignal: true });
 
             return;
@@ -587,26 +591,13 @@ export class DevelopmentSupervisor
 
     /**
      * The address to open the application at, sanitised for the
-     * terminal. A server listening on every interface records the
-     * address it bound, which names no host a browser can reach, so
-     * `localhost` stands in for it. An address that does not parse is
-     * shown as the status file holds it.
+     * terminal: the one the server records, with `127.0.0.1` in place of
+     * an every-address host (`ReachableServerUrl`). An address that does
+     * not parse is shown as the status file holds it.
      */
     private addressToOpen(snapshot: ServerStatusSnapshot): string
     {
-        if (URL.canParse(snapshot.url) === false)
-        {
-            return this.io.sanitise(snapshot.url);
-        }
-
-        const address = new URL(snapshot.url);
-
-        if (DevelopmentSupervisor.EVERY_INTERFACE_HOST_NAMES.includes(address.hostname))
-        {
-            address.hostname = "localhost";
-        }
-
-        return this.io.sanitise(address.href);
+        return this.io.sanitise(ReachableServerUrl.of(snapshot.url));
     }
 
     /**

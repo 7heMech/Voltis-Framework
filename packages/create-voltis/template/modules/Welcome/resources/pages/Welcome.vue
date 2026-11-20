@@ -1,0 +1,342 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import type { WelcomeJson } from '@modules/Welcome/Interface/Resources/WelcomeJson';
+import logoUrl from '@modules/Welcome/resources/assets/voltis-logo.png';
+import { client } from '@shared/resources/client';
+
+// What the server says about the application, read once the page is shown.
+const welcome = ref<WelcomeJson | null>(null);
+const couldNotLoad = ref(false);
+
+onMounted(async () =>
+{
+    try
+    {
+        welcome.value = await client.get<WelcomeJson>('/data/welcome');
+    }
+    catch (loadError)
+    {
+        couldNotLoad.value = true;
+        console.error('The welcome page could not read /data/welcome.', loadError);
+    }
+});
+</script>
+
+<template>
+    <main class="welcome">
+        <svg
+            class="welcome-curves"
+            viewBox="0 0 1200 600"
+            preserveAspectRatio="none"
+            stroke="url(#welcome-curve-gradient)"
+            aria-hidden="true"
+        >
+            <defs>
+                <linearGradient id="welcome-curve-gradient" gradientUnits="userSpaceOnUse" x1="380" y1="600" x2="1200" y2="120">
+                    <stop class="gradient-start" offset="0" />
+                    <stop class="gradient-end" offset="1" />
+                </linearGradient>
+                <linearGradient id="welcome-icon-gradient" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21">
+                    <stop class="gradient-start" offset="0" />
+                    <stop class="gradient-end" offset="1" />
+                </linearGradient>
+            </defs>
+            <path d="M380 600 C 640 420, 900 400, 1200 120" />
+            <path d="M460 600 C 700 460, 940 440, 1200 220" />
+            <path d="M560 600 C 780 500, 980 480, 1200 330" />
+            <path d="M700 600 C 860 540, 1020 520, 1200 440" />
+        </svg>
+
+        <div class="welcome-content">
+            <header class="brand">
+                <img class="brand-mark" :src="logoUrl" alt="" width="88" height="88">
+                <div>
+                    <p class="brand-name">Voltis</p>
+                    <p class="brand-tagline">The modern web framework</p>
+                </div>
+            </header>
+
+            <section class="hero">
+                <h1>Your application is running.</h1>
+                <p v-if="welcome" class="hero-lead">
+                    <strong>{{ welcome.applicationName }}</strong> is being served in
+                    <span class="hero-environment">{{ welcome.environment }}</span>, and this page was built by Vite.
+                </p>
+                <p v-else-if="couldNotLoad" class="hero-lead">
+                    This page is showing, but the server did not answer <code>/data/welcome</code>. Its terminal says why.
+                </p>
+                <p v-else class="hero-lead">
+                    Asking the server about the application…
+                </p>
+            </section>
+
+            <section class="cards">
+                <article class="card">
+                    <svg class="card-icon" viewBox="0 0 24 24" stroke="url(#welcome-icon-gradient)" aria-hidden="true">
+                        <path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" />
+                    </svg>
+                    <h2>This page</h2>
+                    <p>A Vue page. Change it while <code>bun run dev</code> runs and the browser shows the change at once.</p>
+                    <p class="card-path">modules/Welcome/resources/pages/Welcome.vue</p>
+                </article>
+
+                <article class="card">
+                    <svg class="card-icon" viewBox="0 0 24 24" stroke="url(#welcome-icon-gradient)" aria-hidden="true">
+                        <path d="M12 3 3 8l9 5 9-5-9-5Z" />
+                        <path d="m3 12.5 9 5 9-5" />
+                        <path d="m3 17 9 5 9-5" />
+                    </svg>
+                    <h2>Its routes</h2>
+                    <p>The server answers this address with the shell the Vue application starts in. Each module keeps its own routes.</p>
+                    <p class="card-path">modules/Welcome/Interface/Routes/welcome.routes.ts</p>
+                </article>
+
+                <article class="card">
+                    <svg class="card-icon" viewBox="0 0 24 24" stroke="url(#welcome-icon-gradient)" aria-hidden="true">
+                        <path d="M8.5 7 4 12l4.5 5" />
+                        <path d="M15.5 7 20 12l-4.5 5" />
+                        <path d="m13.5 5-3 14" />
+                    </svg>
+                    <h2>Its data</h2>
+                    <p>The name above came from the server, as JSON, read with the client every page shares.</p>
+                    <p class="card-path">GET /data/welcome</p>
+                </article>
+
+                <article class="card">
+                    <svg class="card-icon" viewBox="0 0 24 24" stroke="url(#welcome-icon-gradient)" aria-hidden="true">
+                        <path d="m5 7 5 5-5 5" />
+                        <path d="M12.5 17H19" />
+                    </svg>
+                    <h2>Your first module</h2>
+                    <p>Build it beside this one. The generators write the files a module is made of, each in its place.</p>
+                    <p class="card-path">bun voltis create:controller</p>
+                </article>
+            </section>
+
+            <footer class="welcome-footer">
+                When you are ready, delete <code>modules/Welcome</code> and its line in <code>shared/resources/router.ts</code>.
+            </footer>
+        </div>
+    </main>
+</template>
+
+<!--
+    The page is set in Inter, loaded from the typeface's own site. Until it
+    arrives, and when it cannot be reached, the page uses the system's font.
+-->
+<style>
+@import url('https://rsms.me/inter/inter.css');
+</style>
+
+<style scoped>
+/* Every colour the page uses is one of these, so restyling it starts here. */
+.welcome {
+    --welcome-primary: #3B82F6;
+    --welcome-accent: #8B5CF6;
+    --welcome-highlight: #06B6D4;
+    --welcome-soft: #EDE9FE;
+    --welcome-surface: #F8FAFC;
+    --welcome-card: #FFFFFF;
+    --welcome-text: #0F172A;
+    --welcome-muted: #5B6178;
+    --welcome-tagline: #6E6A93;
+    --welcome-font: 'InterVariable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+    position: relative;
+    min-height: 100vh;
+    overflow: hidden;
+    color: var(--welcome-text);
+    font-family: var(--welcome-font);
+    /* The page is light whatever the visitor's system prefers. */
+    color-scheme: light;
+    background:
+        radial-gradient(60rem 36rem at 8% -12%, color-mix(in srgb, var(--welcome-primary) 16%, transparent), transparent 62%),
+        radial-gradient(54rem 34rem at 100% 0%, color-mix(in srgb, var(--welcome-accent) 18%, transparent), transparent 60%),
+        radial-gradient(40rem 26rem at 70% 100%, color-mix(in srgb, var(--welcome-highlight) 8%, transparent), transparent 65%),
+        var(--welcome-surface);
+}
+
+.welcome-curves {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.welcome-curves path {
+    fill: none;
+    stroke-width: 1;
+    opacity: 0.22;
+    vector-effect: non-scaling-stroke;
+}
+
+.gradient-start {
+    stop-color: var(--welcome-primary);
+}
+
+.gradient-end {
+    stop-color: var(--welcome-accent);
+}
+
+.welcome-content {
+    position: relative;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: 4.5rem 1.5rem 4rem;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+}
+
+.brand-mark {
+    display: block;
+    width: 5.5rem;
+    height: 5.5rem;
+    filter: drop-shadow(0 0.75rem 1.5rem color-mix(in srgb, var(--welcome-accent) 28%, transparent));
+}
+
+.brand-name {
+    margin: 0;
+    font-size: 3.25rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.035em;
+}
+
+.brand-tagline {
+    margin: 0.6rem 0 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: var(--welcome-tagline);
+}
+
+.hero {
+    margin-top: 4rem;
+    max-width: 44rem;
+}
+
+.hero h1 {
+    margin: 0;
+    font-size: clamp(2rem, 5vw, 3rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+}
+
+.hero-lead {
+    margin: 1.25rem 0 0;
+    font-size: 1.125rem;
+    line-height: 1.6;
+    color: var(--welcome-muted);
+}
+
+.hero-lead strong {
+    font-weight: 600;
+    color: var(--welcome-text);
+}
+
+.hero-environment {
+    display: inline-block;
+    padding: 0.05rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--welcome-accent);
+    background: var(--welcome-soft);
+}
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    margin-top: 3.5rem;
+}
+
+.card {
+    padding: 1.75rem;
+    border: 1px solid color-mix(in srgb, var(--welcome-text) 8%, transparent);
+    border-radius: 1.5rem;
+    background: color-mix(in srgb, var(--welcome-card) 86%, transparent);
+    box-shadow:
+        0 1px 2px color-mix(in srgb, var(--welcome-text) 4%, transparent),
+        0 1rem 2.5rem color-mix(in srgb, var(--welcome-primary) 8%, transparent);
+    backdrop-filter: blur(12px);
+}
+
+.card-icon {
+    display: block;
+    width: 2rem;
+    height: 2rem;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.card h2 {
+    margin: 1.25rem 0 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.card p {
+    margin: 0.5rem 0 0;
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    color: var(--welcome-muted);
+}
+
+.card .card-path {
+    margin-top: 1.25rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8125rem;
+    color: var(--welcome-primary);
+    overflow-wrap: anywhere;
+}
+
+.welcome code {
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.375rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.875em;
+    white-space: nowrap;
+    color: var(--welcome-text);
+    background: color-mix(in srgb, var(--welcome-accent) 10%, transparent);
+}
+
+.welcome-footer {
+    margin-top: 3.5rem;
+    font-size: 0.9375rem;
+    color: var(--welcome-muted);
+}
+
+@media (max-width: 40rem) {
+    .welcome-content {
+        padding-top: 3rem;
+    }
+
+    .cards {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .brand-mark {
+        width: 4rem;
+        height: 4rem;
+    }
+
+    .brand-name {
+        font-size: 2.5rem;
+    }
+
+    .brand-tagline {
+        letter-spacing: 0.2em;
+    }
+}
+</style>

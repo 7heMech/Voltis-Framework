@@ -675,16 +675,71 @@ describe("UrlGenerator (non-signing generation)", () => {
             expect(resolverCallCount).toBe(0);
         });
 
-        test("does NOT invoke the app.url resolver for a relative ({ absolute: false }) URL", () => {
-            // A minimal app that only ever builds relative URLs never reads app.url.
-            // A throwing resolver that is never called proves the relative path
-            // bypasses base resolution entirely.
-            const urls = buildUrlGenerator(() => {
-                throw new Error("app.url resolver must not be called for a relative URL");
-            });
+        test("a relative ({ absolute: false }) URL reads app.url once, for the path it holds, and shares the cache with absolute URLs", () => {
+            // A path-only URL is put under the path app.url holds, so it reads
+            // app.url too; the read is cached like an absolute URL's, so one
+            // resolver call serves every URL that follows, of either form.
+            let resolverCallCount = 0;
+            const countingResolver = (): string => {
+                resolverCallCount += 1;
+                return APPLICATION_BASE_URL;
+            };
+
+            const urls = buildUrlGenerator(countingResolver);
 
             expect(urls.to("/docs", undefined, { absolute: false })).toBe("/docs");
             expect(urls.route("users.show", { id: 7 }, { absolute: false })).toBe("/users/7");
+            expect(urls.to("/docs")).toBe("https://app.test/docs");
+            expect(resolverCallCount).toBe(1);
+        });
+
+        test("a relative URL is put under the path app.url holds, so an app served below a path links within it", () => {
+            // With app.url at https://app.test/shop the absolute URL is
+            // https://app.test/shop/users/7, and the path-only one must be the
+            // same path, or a link written with it would leave the app.
+            const urls = buildUrlGenerator(() => "https://app.test/shop");
+
+            expect(urls.route("users.show", { id: 7 }, { absolute: false })).toBe("/shop/users/7");
+            expect(urls.to("/docs", { page: 2 }, { absolute: false })).toBe("/shop/docs?page=2");
+            expect(urls.route("users.show", { id: 7 })).toBe("https://app.test/shop/users/7");
+        });
+
+        test("a closing slash on app.url's path is not doubled in a relative URL, nor are two", () => {
+            // The base URL loses one closing slash as it is normalised; the
+            // path read from it loses the next, so neither form doubles one.
+            expect(buildUrlGenerator(() => "https://app.test/shop/").to("/docs", undefined, { absolute: false })).toBe("/shop/docs");
+            expect(buildUrlGenerator(() => "https://app.test/shop//").to("/docs", undefined, { absolute: false })).toBe("/shop/docs");
+        });
+
+        test("a relative URL stays on the application's origin whatever path app.url holds — a configured '//host' path cannot make it protocol-relative", () => {
+            // `new URL("https://app.test//evil.com").pathname` is "//evil.com":
+            // joined as it is, the link would be //evil.com/docs, which a
+            // browser reads as another host. The joined path is coerced again.
+            const urls = buildUrlGenerator(() => "https://app.test//evil.com");
+
+            const generated = urls.to("/docs", undefined, { absolute: false });
+
+            expect(generated).toBe("/evil.com/docs");
+            expect(generated.startsWith("//")).toBe(false);
+        });
+
+        test("a relative URL fails loud with InvalidApplicationUrlError when app.url cannot be parsed, naming the reason and keeping the cause", () => {
+            const urls = buildUrlGenerator(() => "not a url");
+
+            let caught: unknown = null;
+
+            try
+            {
+                urls.to("/docs", undefined, { absolute: false });
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(InvalidApplicationUrlError);
+            expect((caught as Error).message).toContain("the path it holds cannot be read");
+            expect((caught as Error).cause).toBeInstanceOf(TypeError);
         });
 
         test("invokes the app.url resolver exactly once on the first absolute URL, then serves cached value for subsequent ones", () => {
@@ -768,8 +823,9 @@ describe("UrlGenerator (non-signing generation)", () => {
         });
 
         test("a relative ({ absolute: false }) URL still works on the empty opt-out base — no throw", () => {
-            // The opt-out only blocks ABSOLUTE builds; relative URLs never resolve
-            // the base, so they stay available to an opted-out app.
+            // The opt-out only blocks ABSOLUTE builds; a relative URL on the
+            // empty base holds no path to go under, so it stays available to an
+            // opted-out app.
             const urls = buildUrlGenerator(() => "");
 
             expect(urls.to("/dashboard", undefined, { absolute: false })).toBe("/dashboard");

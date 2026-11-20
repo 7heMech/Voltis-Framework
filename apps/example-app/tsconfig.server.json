@@ -1,0 +1,12 @@
+{
+    "extends": "./tsconfig.json",
+    "include": ["**/*"],
+    "exclude": [
+        "modules/*/resources",
+        "shared/resources",
+        "vite.config.ts",
+        "public",
+        "dist",
+        "node_modules"
+    ]
+}

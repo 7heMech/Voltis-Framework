@@ -216,6 +216,13 @@ export { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/A
 export { DuplicateRouteNameError } from "@voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
 export { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
 
+// Fallback-route errors: thrown as routes are registered, for a second
+// fallback() and for one registered in a group with a prefix, a domain
+// or a subdomain.
+export { DuplicateFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
+export { ScopedFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
+export { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
+
 // Signed URLs — the `signed` route guard and the 403 it raises (render a custom
 // "link expired" page by registering a handler for InvalidSignatureException).
 export { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";

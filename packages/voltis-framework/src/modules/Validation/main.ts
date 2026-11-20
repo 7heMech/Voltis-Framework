@@ -65,6 +65,11 @@ export type {
     InferFieldOutput,
 } from "@voltis/modules/Validation/Types/InferSchema";
 
+// A compile-time check, opt in, that a type written by hand for the
+// browser, such as the input a page's form sends, names the fields a
+// request validates, each with a type the request accepts.
+export type { InputMatchesRequest } from "@voltis/modules/Validation/Types/InputMatchesRequest";
+
 // Type-inference helpers — error side (typed access to ErrorBag paths
 // for end-to-end TS validation, useful for frontend consumers and
 // cross-side type-sharing)

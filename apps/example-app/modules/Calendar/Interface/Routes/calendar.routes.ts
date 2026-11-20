@@ -5,6 +5,9 @@ import { RequestLoggingMiddleware } from 'voltis/logging';
 import { app } from 'voltis/system';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
+import { SubscriptionController } from '@modules/Calendar/Interface/Controllers/SubscriptionController';
+import { calendarPages } from '@modules/Calendar/Interface/Routes/calendar.pages';
+import { AppShellController } from '@shared/Interface/Controllers/AppShellController';
 import { Calendar, calendar } from '@modules/Calendar/Interface/Facades/Calendar';
 import { Visit, visit } from '@modules/Calendar/Interface/Facades/Visit';
 import { GetEventsQuery } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsQuery';
@@ -25,13 +28,15 @@ export function registerCalendarRoutes(router: Router): void
     }).withoutMiddleware(RequestLoggingMiddleware);
 
     // Error-page showcase: this handler always throws, so navigating here in a
-    // browser (Accept: text/html) renders the framework's built-in HTML error
-    // page via ErrorPageRenderer, while an API client (Accept: application/json)
-    // receives the JSON { code, message } envelope — the same exception, negotiated.
+    // browser (Accept: text/html) renders an HTML error page, while an API
+    // client (Accept: application/json) receives the JSON { code, message }
+    // envelope — the same exception, negotiated. The page is the app's own
+    // 404 view, which bootstrap/HttpKernel.ts maps to the status; with no
+    // view mapped it would be the framework's built-in page.
     router.get('/error-404-demo', () =>
     {
         throw new NotFoundException(
-            "There's nothing at this address — but this tidy error screen is Voltis's built-in HTML error page.",
+            "There's nothing at this address. This page is the app's own 404 view, shown with the exception's message.",
         );
     });
 
@@ -209,17 +214,39 @@ export function registerCalendarRoutes(router: Router): void
     // survives the MINIFIED bundle end-to-end.
     router.post('/_diagnostics/validate-form', CalendarController.echoValidatedEvent);
 
-    // Demonstrates consuming HttpGroup.Web (shared stack) and the CalendarAuth alias together
-    // via the group options object. Both keys are expanded to flat middleware at compile time.
+    // The calendar, a Vue application. Demonstrates consuming HttpGroup.Web
+    // (shared stack) and the CalendarAuth alias together via the group
+    // options object. Both keys are expanded to flat middleware at compile time.
     router.group({
-        prefix: '/calendar',
         middleware: [HttpGroup.Web, CalendarMiddlewareAlias.CalendarAuth],
     }, (group) =>
     {
-        group.get('/', CalendarController.index);
-        group.get('/:id', CalendarController.show);
-        group.post('/', CalendarController.store);
-        group.delete('/:id', CalendarController.destroy);
+        // Its pages. Each address answers with the shell the Vue application
+        // starts in, and the Vue router shows the page the address names. The
+        // addresses come from calendar.pages.ts, which the Vue router reads too.
+        // An address with no route here gets the same shell with a 404, from
+        // the fallback route in shared/Interface/Routes/site.routes.ts.
+        group.get(calendarPages.index, AppShellController.show).name('calendar.index');
+        group.get(calendarPages.show, CalendarController.showPage).name('calendar.show');
+
+        // What the pages read, under /data, and what they change, under
+        // /action: JSON routes the pages call through voltis/client. Keeping
+        // them apart from the pages' own addresses means no address has to
+        // answer both a page and JSON.
+        group.get('/data/calendar/events', CalendarController.index).name('calendar.events');
+        group.get('/data/calendar/events/:id', CalendarController.event).name('calendar.events.show');
+        group.post('/action/calendar/events', CalendarController.store).name('calendar.events.store');
+        group.delete('/action/calendar/events/:id', CalendarController.destroy).name('calendar.events.destroy');
+    });
+
+    // A server-rendered form beside the Vue application: the page and the
+    // route its form posts to share an address. They are in the web group
+    // because the form reads the session, for its CSRF token and for the
+    // messages and input a failed validation flashes.
+    router.group({ middleware: [HttpGroup.Web] }, (group) =>
+    {
+        group.get('/subscribe', SubscriptionController.show).name('calendar.subscribe');
+        group.post('/subscribe', SubscriptionController.store).name('calendar.subscribe.store');
     });
 }
 

@@ -177,6 +177,7 @@ async function run(): Promise<void>
     // the first-run steps, before the dev server ever starts.
     console.log('  bun voltis key:generate');
     console.log('  bun run dev\n');
+    console.log('Then open the address `bun run dev` prints, which shows the welcome page.\n');
 }
 
 run();

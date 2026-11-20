@@ -107,7 +107,7 @@ These rules hold:
 
 - **It applies wherever the default handler renders an HTML page:** an exception no handler of yours claimed, and a request that matched no route (`404`) or no method (`405`), which never reach your exception handlers at all. A client that wants JSON still gets the JSON envelope.
 - **An error view is shown no more than the built-in page shows.** Its props are the built-in page's own, so for a `500` the message is the generic one and never the error's.
-- **An error view has no session to read**, whichever route failed, so one view behaves the same for a path with no route, which never had a session, and for a route that did. `old()`, `errors()`, `csrfInputField()` and `csrfMetaTag()` throw in it. `route()` and `url()` work.
+- **An error view has no session to read**, whichever route failed, so one view behaves the same for a path with no route, which never had a session, and for a route that did. `old()`, `errors()`, `csrfInputField()` and `csrfMetaTag()` throw in it. `route()` and `url()` work, and write their links as paths, as they do in every view.
 - **A view that fails to render gives way to the built-in page.** The failure is logged on the `HTTP` channel the first time each view class fails, for the life of the server process, so a broken error view never costs a visitor the error page and never fills the log.
 - **Keys are checked at boot.** A key that is not `default` or a status from 400 to 599, a value that is not a view class, and a key mapped twice throw `InvalidErrorViewMappingError`.
 

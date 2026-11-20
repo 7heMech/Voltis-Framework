@@ -12,7 +12,7 @@ The structure follows Voltis's opinionated **MVC + DDD hybrid** architecture. Th
 ## Running the app
 
 ```bash
-bun voltis dev          # develop: the server, started again each time the source changes
+bun voltis dev          # develop: the server, started again on each change, with Vite's development server beside it
 bun voltis serve        # boot the app and start the HTTP server, with no restarts
 bun voltis list         # every available console command
 bun voltis calendar:sync --dry-run   # the showcase console command
@@ -32,14 +32,18 @@ bun voltis queue:stats               # what is waiting, running, failed and sche
 
 The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, and `bun run start` runs `main.ts`.
 
-The server starts on `http://localhost:80` by default. Test routes:
+The server listens on port 80 (`APP_PORT`). Run in the dev container, it is reached from the host at the port compose publishes, `HTTP_PORT` (`http://127.0.0.1:8080` by default; see [Running in the container or on the host](#running-in-the-container-or-on-the-host)). Its pages:
+
+- `GET /` — the front page, a server-rendered view
+- `GET /calendar` and `GET /calendar/:id` — the calendar, a Vue application (see [The front end](#the-front-end))
+- `GET /subscribe` and `POST /subscribe` — a server-rendered form, which a failed validation redirects back to
+
+Test routes:
 
 - `GET /health`
 - `GET /calendar-facade-demo`
-- `GET /calendar`
-- `GET /calendar/:id`
-- `POST /calendar`
-- `DELETE /calendar/:id`
+- `GET /data/calendar/events` and `GET /data/calendar/events/:id` — what the calendar's pages read
+- `POST /action/calendar/events` and `DELETE /action/calendar/events/:id` — what they change
 - `GET /api/calendar`
 - `POST /api/calendar`
 - `GET /api/calendar/:id`
@@ -77,6 +81,42 @@ Domain never knows about HTTP or the database. You can test your business rules 
 
 ---
 
+## The front end
+
+The app has two kinds of page. The front page and the subscribe form are **views**, rendered on the server. The calendar is a **Vue application**: its pages live in `modules/Calendar/resources/`, are built by Vite, and read and change data through `voltis/client`.
+
+```bash
+bun voltis dev                # the server and Vite's development server; open the address it prints
+bun voltis dev --vite-port=5183   # the same, with Vite on another port, for when 5173 is taken
+bun voltis build --minify     # builds the front end into public/build/, then the server's bundle
+bun run typecheck:resources   # type-checks the browser code and vite.config.ts
+```
+
+- **What `dev` does.** It restarts the server when a file under `modules/`, `shared/`, `config/`, `bootstrap/` or `public/` changes, and reloads the browser once the server is back. A change under a `resources/` folder is Vite's: the open page updates in place, and the server is left running.
+- **What `dev` does not do.** It starts and restarts no queue worker: after a change to a job, restart workers by hand, with `bun voltis queue:restart`, or `Ctrl+C` and `bun voltis queue:work` again. Vite's keyboard shortcuts are off under it. One `dev` runs per directory, and not beside a server started with `serve` or `server:start`.
+- **Each page has a route on both sides.** `modules/Calendar/Interface/Routes/calendar.pages.ts` holds the pages' addresses; the server's routes answer each with the shell (`shared/Interface/Views/AppShellView.ts`), and the Vue router shows the page. An address with no route gets the shell with a `404`, from the fallback route in `shared/Interface/Routes/site.routes.ts`.
+- **The pages in the web group need the database.** The shell writes the session's CSRF token for the client to send, which stores the session, so `/calendar` needs the sessions table (`bun voltis session:install-table`).
+- **A content security policy is on** (`config/http.ts`): scripts and styles load from the app's own address, and an inline one only from a tag that carries the response's nonce.
+
+### Installing, on the host and in the container
+
+The repository is mounted into the Linux dev container, so the host and the container share one `node_modules`. Vite ships a native package per platform, and an install fetches only its own platform's package. When the host runs another platform, such as macOS, install on both: `bun install` on the host, then `bun install` again inside the container, and both once more after a Vite upgrade. Without the Linux package, `vite build` in the container fails with "Cannot find native binding".
+
+### Running in the container or on the host
+
+The app runs either inside the dev container or directly on the host, and the browser reaches it at a different address each way:
+
+- **In the container**, the server listens on port 80 and Vite's development server on 5173. Compose publishes them on the host as `HTTP_PORT` and `VITE_PORT` (8080 and 5173 by default), so the app is at `http://127.0.0.1:8080`. `vite.config.ts` sets `server.host` so the published port reaches Vite.
+- **On the host**, the server is at its own `APP_PORT`. While the container runs, it holds the host's port 5173, so give Vite another one with `--vite-port`.
+
+`APP_URL` must be the address the browser uses, since a redirect, the subscribe form's among them, is a full URL built on it; the links on a page are paths and work at any address. Set it in `.env` for the way you usually run the app. To run it the other way, give it that address in the environment, which wins over `.env`, for example:
+
+```bash
+APP_URL=http://127.0.0.1:80 bun voltis dev --vite-port=5183
+```
+
+---
+
 ## Top-level structure
 
 ```
@@ -84,6 +124,10 @@ apps/example-app/
 │
 ├── main.ts                   Entry point — thin, just boots and runs the app
 ├── env.schema.ts             Typed env variables, validated and coerced at boot
+├── vite.config.ts            The front end's build: the voltis() plugin, naming the entry a view loads
+├── tsconfig.json             The compiler options and @ aliases; it names the two type-checks below, for editors
+├── tsconfig.server.json      The server's type-check, which leaves the browser code out
+├── tsconfig.resources.json   The front end's own type-check
 │
 ├── bootstrap/
 │   ├── App.ts                Constructs the App and wires the per-channel kernels
@@ -133,17 +177,38 @@ apps/example-app/
 │   │       ├── AggregateRepository.ts  App-level base for repositories that map rows to aggregate roots (toDomain / toRow)
 │   │       ├── TableRepository.ts      App-level base for repositories that hand back a table's rows as tracked objects
 │   │       └── Schema/                 Shared table() declarations, scanned by schema:validate like a module's
-│   └── Interface/
-│       ├── Commands/
-│       │   ├── ConsoleCommand.ts        Base class for CLI commands
-│       │   └── DemoConsoleCommand.ts    Showcase for the console output components (bun voltis demo:console)
-│       ├── Middleware/                  App-wide middleware shared across modules
-│       │   ├── ApiMiddleware.ts
-│       │   ├── AuthMiddleware.ts
-│       │   └── WebMiddleware.ts
-│       └── Exceptions/                  Global userland exception handlers (declared on HttpKernel)
-│           ├── ValidationExceptionHandler.ts
-│           └── AuditExceptionHandler.ts
+│   ├── Interface/
+│   │   ├── Commands/
+│   │   │   ├── ConsoleCommand.ts        Base class for CLI commands
+│   │   │   └── DemoConsoleCommand.ts    Showcase for the console output components (bun voltis demo:console)
+│   │   ├── Controllers/
+│   │   │   ├── AppShellController.ts    Returns the Vue application's shell, with 200 or with 404
+│   │   │   └── SiteController.ts        The front page
+│   │   ├── Middleware/                  App-wide middleware shared across modules
+│   │   │   ├── ApiMiddleware.ts
+│   │   │   ├── AuthMiddleware.ts
+│   │   │   └── WebMiddleware.ts
+│   │   ├── Routes/
+│   │   │   └── site.routes.ts           The front page, and the fallback route
+│   │   ├── Session/
+│   │   │   └── NoticeSession.ts         The notice a redirect flashes for the next page
+│   │   ├── Views/
+│   │   │   ├── AppShellView.ts          The one HTML page the Vue application starts in
+│   │   │   ├── HomeView.ts              The front page
+│   │   │   ├── Layouts/SiteLayout.ts    The frame every server-rendered page is shown in
+│   │   │   └── Errors/                  The app's own 404 and 500 pages, mapped in bootstrap/HttpKernel.ts
+│   │   └── Exceptions/                  Global userland exception handlers (declared on HttpKernel)
+│   │       ├── ValidationExceptionHandler.ts
+│   │       └── AuditExceptionHandler.ts
+│   └── resources/                       Browser code the modules share
+│       ├── main.ts                      The front end's entry, which vite.config.ts lists and the shell loads
+│       ├── App.vue                      The root component
+│       ├── router.ts                    The Vue router, gathering each module's pages
+│       ├── client.ts                    The client every page calls the app through
+│       ├── app.css                      The few styles every page shares
+│       └── pages/NotFound.vue           The page a 404 shows
+│
+├── public/                   Files served as they are: favicon.ico, robots.txt, and the front-end build under build/
 │
 ├── storage/
 │   └── logs/                 Log files written by the framework's logging module
@@ -235,30 +300,43 @@ modules/Calendar/
 │       ├── GoogleCalendarAdapter.ts    Implements CalendarSyncServiceInterface; a demo that calls no API and treats 'unavailable' as down
 │       └── IcsFileExporter.ts         Exports calendar data as ICS files
 │
-└── Interface/                HTTP and CLI surface — the MVC part of the hybrid.
-    ├── Controllers/
-    │   ├── CalendarController.ts                 Handles HTTP requests, delegates to Application layer
-    │   └── Exceptions/
-    │       └── CalendarControllerExceptionHandler.ts  Per-controller exception handler
-    ├── Commands/
-    │   └── SyncCalendarCommand.ts     CLI command that queues SyncCalendarJob
-    ├── Facades/
-    │   ├── Calendar.ts                A singleton facade over GetEventsHandler
-    │   └── Visit.ts                   A request-scoped facade over CalendarVisit
-    ├── Middleware/                    Module-level middleware, aliases, and groups for calendar routes
-    │   ├── CalendarAuthMiddleware.ts
-    │   ├── CalendarAdminMiddleware.ts
-    │   ├── CalendarPremiumMiddleware.ts
-    │   ├── CalendarThrottleMiddleware.ts
-    │   ├── CalendarMiddlewareAliases.ts
-    │   └── CalendarMiddlewareGroups.ts
-    ├── Routes/
-    │   ├── calendar.routes.ts         Web routes for this module
-    │   └── calendar-api.routes.ts     API routes for this module
-    ├── Requests/
-    │   └── CreateEventRequest.ts      Validates and parses incoming HTTP request data
-    └── Resources/
-        └── CalendarEventResource.ts   Shapes the API response — controls what gets exposed
+├── Interface/                HTTP and CLI surface — the MVC part of the hybrid.
+│   ├── Controllers/
+│   │   ├── CalendarController.ts                 Handles HTTP requests, delegates to Application layer
+│   │   ├── SubscriptionController.ts             The subscribe form: its page, and the route it posts to
+│   │   └── Exceptions/
+│   │       └── CalendarControllerExceptionHandler.ts  Per-controller exception handler
+│   ├── Commands/
+│   │   └── SyncCalendarCommand.ts     CLI command that queues SyncCalendarJob
+│   ├── Facades/
+│   │   ├── Calendar.ts                A singleton facade over GetEventsHandler
+│   │   └── Visit.ts                   A request-scoped facade over CalendarVisit
+│   ├── Middleware/                    Module-level middleware, aliases, and groups for calendar routes
+│   │   ├── CalendarAuthMiddleware.ts
+│   │   ├── CalendarAdminMiddleware.ts
+│   │   ├── CalendarPremiumMiddleware.ts
+│   │   ├── CalendarThrottleMiddleware.ts
+│   │   ├── CalendarMiddlewareAliases.ts
+│   │   └── CalendarMiddlewareGroups.ts
+│   ├── Routes/
+│   │   ├── calendar.routes.ts         Web routes for this module: its pages, and the /data and /action routes they call
+│   │   ├── calendar.pages.ts          The addresses of its pages, read by the server's routes and by the Vue router
+│   │   └── calendar-api.routes.ts     API routes for this module
+│   ├── Requests/
+│   │   ├── CreateEventRequest.ts      Validates and parses incoming HTTP request data
+│   │   ├── CreateEventInput.ts        What the browser sends to create an event: a plain type, checked against the request with InputMatchesRequest
+│   │   └── SubscribeRequest.ts        Validates the subscribe form
+│   ├── Resources/
+│   │   ├── CalendarEventResource.ts   Shapes the API response — controls what gets exposed
+│   │   └── CalendarEventJson.ts       The JSON it sends, as plain types the Vue pages read
+│   └── Views/
+│       └── SubscribeView.ts           The subscribe form, rendered on the server
+│
+└── resources/                The module's browser code, built by Vite. Nothing here runs on the server.
+    ├── routes.ts                      Its pages, for the Vue router
+    └── pages/
+        ├── CalendarIndex.vue          The events, and a form that creates one
+        └── CalendarEvent.vue          One event
 ```
 
 ---
