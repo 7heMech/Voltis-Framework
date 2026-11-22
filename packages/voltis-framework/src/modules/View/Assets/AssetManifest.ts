@@ -76,6 +76,16 @@ export class AssetManifest
     }
 
     /**
+     * Whether there is a manifest to read: `false` until the front end
+     * has been built. Throws `AssetManifestInvalidError` for a manifest
+     * that cannot be used, as `load()` does.
+     */
+    public isPresent(): boolean
+    {
+        return this.currentChunks() !== null;
+    }
+
+    /**
      * The chunk of `entry` and the chunks it imports as it loads.
      * `describedEntry` is the entry in a form that is safe to print,
      * for the error. Throws `AssetManifestMissingError` when there is

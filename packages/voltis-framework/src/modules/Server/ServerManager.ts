@@ -172,6 +172,7 @@ export class ServerManager
         // name the front-end build's files. A manifest that cannot be
         // used throws, and the server does not start.
         this.viewRenderer?.loadAssetManifest();
+        this.warnOfFrontEndBelowApplicationPath();
 
         this.httpServer.start(this.hostname, this.port);
 
@@ -210,6 +211,50 @@ export class ServerManager
             "A file in the public folder has the same path as a GET route. The file is served, and the route is " +
             "never reached by a GET or a HEAD. Remove or rename one of the two.",
             { paths: shadowedPaths }
+        );
+    }
+
+    /**
+     * An application served below a path, with an `app.url` such as
+     * `https://example.com/shop`, has its links and redirects under that
+     * path, but its front end does not follow it: the tags `assets()`
+     * writes, the paths the build writes into its own files, and the
+     * paths a page's own scripts use all start at the root of the
+     * address, so its pages load without their scripts and styles.
+     *
+     * This is a known gap: an application with a front end cannot be
+     * served below a path yet, and support for it will be considered in
+     * the future. Until then nothing refuses such an application, so the
+     * server says so as it starts whenever the application has a front
+     * end to load. With no build, in development, that is known only
+     * once the Vite development server has written its address: `dev`
+     * starts the two together, so a server that starts first says it
+     * only from its first restart.
+     *
+     * TODO(VOLT-893): support a front end below a path, and remove this
+     * warning.
+     */
+    private warnOfFrontEndBelowApplicationPath(): void
+    {
+        if (this.viewRenderer === undefined || this.urlGenerator === undefined || this.viewRenderer.hasFrontEnd() === false)
+        {
+            return;
+        }
+
+        const applicationBasePath = this.urlGenerator.applicationBasePath;
+
+        if (applicationBasePath === "")
+        {
+            return;
+        }
+
+        log().channel("Server").warn(
+            "'app.url' has a path, and the application has a front end. Its links and redirects go under that path, " +
+            "but its front end does not: the tags assets() writes, the paths in the built files, and the paths a " +
+            "page's own scripts use, such as the router's and the client's, all start at the root of the address, " +
+            "so its pages load without their scripts and styles. Serve an application with a front end at the root " +
+            "of its address.",
+            { applicationPath: applicationBasePath }
         );
     }
 

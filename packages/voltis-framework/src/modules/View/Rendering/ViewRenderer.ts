@@ -89,6 +89,21 @@ export class ViewRenderer
     }
 
     /**
+     * Whether pages have a front end to load: the build's manifest is
+     * there, or, in development, a Vite development server is running.
+     * The HTTP server reads it as it starts.
+     */
+    public hasFrontEnd(): boolean
+    {
+        if (this.assetTagRenderer === null)
+        {
+            return false;
+        }
+
+        return this.assetTagRenderer.hasBuiltFrontEnd() || this.assetTagRenderer.frontEndDevelopmentServerOrigin() !== null;
+    }
+
+    /**
      * The compiled form of a template, compiled now if this is the first
      * time its text has been rendered. A template the compiler refuses is
      * not kept, so it is refused again, with the same error, on its next

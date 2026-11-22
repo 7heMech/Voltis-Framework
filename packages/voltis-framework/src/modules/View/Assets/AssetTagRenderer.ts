@@ -104,6 +104,12 @@ export class AssetTagRenderer
         this.manifest.load();
     }
 
+    /** Whether the front end has been built: its manifest is there to read. */
+    public hasBuiltFrontEnd(): boolean
+    {
+        return this.manifest.isPresent();
+    }
+
     /**
      * The origin of the Vite development server pages are loading the
      * front end from, or `null` when they load the build: no server is

@@ -310,6 +310,18 @@ export class UrlGenerator
         return applicationBasePath === "" ? relativeUrl : SameOriginPath.coerce(`${applicationBasePath}${relativeUrl}`);
     }
 
+    /**
+     * The path `app.url` holds, with no closing `/`: `/shop` for an
+     * application served at `https://example.com/shop`, and `""` for one
+     * served at the root of its address, or with the empty opt-out.
+     * Throws `InvalidApplicationUrlError` when `app.url` is not a valid
+     * absolute URL, which the boot refuses before anything reads this.
+     */
+    public get applicationBasePath(): string
+    {
+        return this.resolveApplicationBasePath();
+    }
+
     /** The path `app.url` holds, with no closing `/`: `/shop`, or `""` for none. */
     private resolveApplicationBasePath(): string
     {
