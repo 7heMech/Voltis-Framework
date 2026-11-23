@@ -22,7 +22,7 @@ The feature is **secure by default and adjustable at three levels**:
 
 ## Quick start
 
-Doing nothing is a valid start: the defaults above stamp on every response. To adjust them, add the optional `securityHeaders` block to `config/http.ts` (the create-voltis template ships it with every default spelled out):
+Doing nothing is a valid start: the defaults above stamp on every response. To adjust them, add the optional `securityHeaders` block to `config/http.ts`. The create-voltis template ships it with every default spelled out, and with [a starter content security policy](#the-starter-policy) turned on. The framework's own defaults look like this:
 
 ```typescript
 // config/http.ts
@@ -144,6 +144,25 @@ Three behaviours are load-bearing once enabled:
 ### `Content-Security-Policy`
 
 Off by default — a CSP allowlists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted as written, with two exceptions, both described below: the `{csp-nonce}` placeholder, and, in development only, the address of a running Vite development server.
+
+#### The starter policy
+
+A new app from create-voltis starts with this policy turned on, and its `config/http.ts` explains it line by line:
+
+```typescript
+contentSecurityPolicy: {
+    policy: "default-src 'self'; "
+        + "script-src 'self' 'nonce-{csp-nonce}'; "
+        + "style-src 'self' 'nonce-{csp-nonce}' https://rsms.me; "
+        + "font-src 'self' https://rsms.me; "
+        + "img-src 'self' data:; "
+        + "object-src 'none'; "
+        + "base-uri 'self'; "
+        + "form-action 'self'",
+},
+```
+
+Everything loads from the app's own address, and a `<script>` or `<style>` runs only when its tag carries the response's nonce, which the tags your views and `assets()` write always do. `https://rsms.me` is there for the welcome page's typeface: take it out of `style-src` and `font-src` when you replace that page, and add any other site your pages load from to the directive for what they load.
 
 ```typescript
 // A starter policy for a JSON API or server-rendered app with no inline scripts:

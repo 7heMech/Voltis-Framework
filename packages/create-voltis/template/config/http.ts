@@ -147,11 +147,13 @@ export const httpConfig: HttpConfigShape = {
 
     // Default security response headers, stamped set-if-absent on EVERY response
     // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
-    // whole block and these same secure defaults apply; it is spelled out here so
-    // each option is discoverable. Set a key to false (or null) to disable that
-    // header, opt a route out entirely with .withoutSecurityHeaders(), and a
-    // header your own code sets always wins over the stamp. A malformed value
-    // fails the boot.
+    // whole block and the framework's secure defaults apply, EXCEPT the content
+    // security policy below, which this app turns on (the framework's default is
+    // off, so deleting the block would drop it from every response). It is
+    // spelled out here so each option is discoverable. Set a key to false (or
+    // null) to disable that header, opt a route out entirely with
+    // .withoutSecurityHeaders(), and a header your own code sets always wins
+    // over the stamp. A malformed value fails the boot.
     securityHeaders: {
         // Browsers must trust the declared Content-Type and never sniff a
         // response into a different type ('nosniff' is the header's only value).
@@ -188,14 +190,36 @@ export const httpConfig: HttpConfigShape = {
         // then: preload-list inclusion is effectively irreversible.
         hsts: false,
 
-        // Off until you write a policy — a CSP is app-specific. Start with
-        // { policy: "default-src 'self'", reportOnly: true } to trial one.
-        // To allow the scripts and styles your own views write, and no
-        // others, give the policy a nonce source, quotes included:
-        // "script-src 'self' 'nonce-{csp-nonce}'". Each response then carries a
-        // fresh nonce in place of {csp-nonce}, and the <script>, <style> and
-        // stylesheet <link> tags a view writes carry the same one.
-        contentSecurityPolicy: false,
+        // A starter content security policy, the browser's second line of
+        // defence if a script ever reaches a page some other way than your own
+        // views. Everything loads from the app's own address, and a <script>
+        // or <style> runs only when its tag carries the response's nonce:
+        // each response gets a fresh one in place of {csp-nonce}, and the
+        // <script>, <style> and stylesheet <link> tags a view writes carry
+        // the same one, as do the tags assets() writes for the front end. A
+        // page built by hand writes it itself, from context.cspNonce. A style
+        // attribute in HTML is never allowed, since a nonce belongs to a tag;
+        // Vue's style bindings are not attributes and still work.
+        //
+        // https://rsms.me is allowed for the welcome page's typeface: take it
+        // out of style-src and font-src when you replace that page. Add any
+        // other site your pages load from to the directive for what they load
+        // (img-src for images, connect-src for requests) as you need it.
+        //
+        // Under `bun run dev` the framework adds the Vite development
+        // server's address to the policy, in development only. To trial a
+        // change against real traffic before enforcing it, add
+        // reportOnly: true beside the policy.
+        contentSecurityPolicy: {
+            policy: "default-src 'self'; "
+                + "script-src 'self' 'nonce-{csp-nonce}'; "
+                + "style-src 'self' 'nonce-{csp-nonce}' https://rsms.me; "
+                + "font-src 'self' https://rsms.me; "
+                + "img-src 'self' data:; "
+                + "object-src 'none'; "
+                + "base-uri 'self'; "
+                + "form-action 'self'",
+        },
 
         // Off until you write a policy, e.g. 'camera=(), microphone=()'.
         permissionsPolicy: false,
