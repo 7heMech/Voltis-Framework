@@ -196,6 +196,29 @@ describe("VoltisClient", () =>
             expect({ ...failure?.fields }).toEqual({ "title": ["The title is required."], "tags.0": ["The tag is too long.", "The tag is taken."] });
         });
 
+        test("the 422 the framework's JSON envelope starts the message with is left out, and is the error's status", async () =>
+        {
+            const scripted = new ScriptedFetch().answerJson(422, { message: "422 The title is required.", errors: { title: ["The title is required."] } });
+            const result = await clientWith(scripted).post("/action/events", {});
+            const failure = result.ok ? null : result.error;
+
+            expect(failure?.message).toBe("The title is required.");
+            expect(failure?.status).toBe(422);
+        });
+
+        test.each([
+            ["digits that are not the status", "4220 tickets were asked for."],
+            ["the status with no space after it", "422The title is required."],
+            ["the status further in", "Refused with 422 because the title is missing."],
+            ["another status", "400 The title is required."],
+        ])("a message with %s is kept as the server sent it", async (_label, sentMessage) =>
+        {
+            const scripted = new ScriptedFetch().answerJson(422, { message: sentMessage, errors: { title: ["Required."] } });
+            const result = await clientWith(scripted).post("/action/events", {});
+
+            expect(result.ok ? null : result.error.message).toBe(sentMessage);
+        });
+
         test("with no message of its own is given a plain one", async () =>
         {
             const scripted = new ScriptedFetch().answerJson(422, { errors: { title: ["Required."] } });

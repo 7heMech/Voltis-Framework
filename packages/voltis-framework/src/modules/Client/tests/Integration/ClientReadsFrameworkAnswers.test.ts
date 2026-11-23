@@ -73,7 +73,7 @@ describe("the client reading the framework's own answers", () =>
         expect(await clientOver(harnessWithRoutes()).get<readonly { readonly id: number; readonly title: string }[]>("/data/events")).toEqual([{ id: 1, title: "Launch" }]);
     });
 
-    test("the default handler's 422 reads as a ValidationFailedError, with the message and each field's messages", async () =>
+    test("the default handler's 422 reads as a ValidationFailedError, with the message without its status, and each field's messages", async () =>
     {
         const result = await clientOver(harnessWithRoutes()).post("/action/events", { title: "" });
 
@@ -82,9 +82,11 @@ describe("the client reading the framework's own answers", () =>
         const failure = result.ok ? null : result.error;
 
         // The JSON envelope's message is the status followed by the
-        // message, and the client passes it on as the server sent it.
+        // message; the client leaves the status out of the message and
+        // keeps it as the error's status.
         expect(failure).toBeInstanceOf(ValidationFailedError);
-        expect(failure?.message).toBe("422 The title is required.");
+        expect(failure?.message).toBe("The title is required.");
+        expect(failure?.status).toBe(422);
         expect({ ...failure?.fields }).toEqual({ "title": ["The title is required."], "tags.0": ["The tag is too long."] });
     });
 

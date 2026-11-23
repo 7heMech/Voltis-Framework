@@ -46,7 +46,8 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *   checked. An answer with no body gives `undefined`.
  * - `post()`, `put()` and `patch()` return a `Result`. A `422` in the
  *   framework's validation shape gives one holding a
- *   `ValidationFailedError` with each field's messages: a form that
+ *   `ValidationFailedError` with the server's message, without the
+ *   `422 ` it starts with, and each field's messages: a form that
  *   needs correcting is an outcome to show, so it is returned and not
  *   thrown.
  * - Any other answer throws `RequestFailedError`, with the status and
@@ -334,9 +335,25 @@ export class VoltisClient
             fields[fieldPath] = Object.freeze([...(messages as string[])]);
         }
 
-        const message = typeof body["message"] === "string" ? body["message"] : "The input was not valid.";
+        const message = typeof body["message"] === "string"
+            ? VoltisClient.withoutStatusPrefix(body["message"])
+            : "The input was not valid.";
 
         return new ValidationFailedError<InputType>(message, Object.freeze(fields) as FieldErrors<InputType>);
+    }
+
+    /**
+     * The validation message as a page shows it. The framework's JSON
+     * envelope starts every message with its status, for logs and
+     * developer tools (`422 The title is required.`), so that `422 ` is
+     * left out. A message that does not start with it is kept as the
+     * server sent it.
+     */
+    private static withoutStatusPrefix(sentMessage: string): string
+    {
+        const statusPrefix = `${VoltisClient.UNPROCESSABLE_ENTITY_STATUS} `;
+
+        return sentMessage.startsWith(statusPrefix) ? sentMessage.slice(statusPrefix.length) : sentMessage;
     }
 
     private static isRecord(candidate: unknown): candidate is Record<string, unknown>
