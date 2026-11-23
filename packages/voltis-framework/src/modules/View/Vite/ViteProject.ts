@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname as dirnamePath, join as joinPath } from "node:path";
+import { dirname as dirnamePath, join as joinPath, resolve as resolvePath } from "node:path";
 
 /**
  * An application's front end as the console commands see it: whether
@@ -35,6 +35,9 @@ export class ViteProject
      */
     public static readonly NOT_INSTALLED_ADVICE: string =
         "but `vite` is not installed. Add it to the application's development dependencies and install them.";
+
+    /** The name Vite's package is installed under, in a `node_modules` folder. */
+    private static readonly PACKAGE_NAME: string = "vite";
 
     /** Vite's command-line script, from the folder its package is installed in. */
     private static readonly COMMAND_LINE_SCRIPT: string = "bin/vite.js";
@@ -121,39 +124,42 @@ export class ViteProject
 
     /**
      * The absolute path of the installed Vite's command-line script,
-     * found the way an import from the application's root would find
-     * the package, or `null` when the package is not installed.
+     * or `null` when the package is not installed.
+     *
+     * The package is looked for as an import from the application's
+     * root finds it: in that folder's `node_modules`, then in the
+     * `node_modules` of each folder above it, where a workspace hoists
+     * its packages, and the nearest one wins. A `node_modules/vite`
+     * folder with no `package.json` is not the package, and is passed
+     * over. It is never asked of Bun's resolver: for an application with
+     * no `node_modules` folder in its root or any folder above it, that
+     * resolver falls back to auto-install, which finds the package in
+     * Bun's global cache, or downloads a version of its own choosing.
      */
     private locateCommandLineScript(): string | null
     {
-        let packageManifestPath: string;
+        let searchedFolder = resolvePath(this.applicationRoot);
 
-        try
+        while (true)
         {
-            packageManifestPath = Bun.resolveSync("vite/package.json", this.applicationRoot);
-        }
-        catch (resolveError)
-        {
-            // Bun throws a ResolveMessage for a package it cannot find,
-            // and that is the one outcome named by `null`. Anything else
-            // is a fault to see.
-            if (ViteProject.isModuleNotFound(resolveError))
+            const packageFolder = joinPath(searchedFolder, "node_modules", ViteProject.PACKAGE_NAME);
+
+            if (existsSync(joinPath(packageFolder, "package.json")))
+            {
+                const commandLineScript = joinPath(packageFolder, ViteProject.COMMAND_LINE_SCRIPT);
+
+                return existsSync(commandLineScript) ? commandLineScript : null;
+            }
+
+            const parentFolder = dirnamePath(searchedFolder);
+
+            // The file system's root is its own parent.
+            if (parentFolder === searchedFolder)
             {
                 return null;
             }
 
-            throw resolveError;
+            searchedFolder = parentFolder;
         }
-
-        const commandLineScript = joinPath(dirnamePath(packageManifestPath), ViteProject.COMMAND_LINE_SCRIPT);
-
-        return existsSync(commandLineScript) ? commandLineScript : null;
-    }
-
-    private static isModuleNotFound(resolveError: unknown): boolean
-    {
-        return typeof resolveError === "object"
-            && resolveError !== null
-            && (resolveError as { code?: unknown }).code === "ERR_MODULE_NOT_FOUND";
     }
 }
