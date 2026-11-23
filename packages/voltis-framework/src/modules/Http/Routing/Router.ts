@@ -629,13 +629,14 @@ export class Router
         this.routeDefinitions.push(routeDefinition);
     }
 
+    /**
+     * Called only by the root group's registrar, and so by every group
+     * under it, after that registrar's mutation guard
+     * (`ensureRoutesAreMutable()`) has refused a registration made after
+     * `compile()`.
+     */
     private registerFallbackRouteDefinition(handler: RouteHandler, metadata: RouteDefinitionMetadata): void
     {
-        if (this.compiled)
-        {
-            throw new Error("Cannot register a fallback route after the router has been compiled.");
-        }
-
         if (this.fallbackRouteDefinition !== null)
         {
             throw new DuplicateFallbackRouteError();

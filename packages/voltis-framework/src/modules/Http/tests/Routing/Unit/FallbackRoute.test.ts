@@ -7,6 +7,7 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
 import { DuplicateFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
 import { ScopedFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
+import type { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -192,6 +193,21 @@ describe("the fallback route", () =>
             router.compile(createTestServiceContainer());
 
             expect(() => router.fallback(fallbackHandler)).toThrow("Cannot modify routes after the router has been compiled.");
+        });
+
+        test("a registration after compile() through a group kept from before it is refused too, and leaves no fallback", () =>
+        {
+            const router = new Router();
+            let keptGroup: RouteGroupRegistrar | null = null;
+
+            router.group({ middleware: [] }, (group) =>
+            {
+                keptGroup = group;
+            });
+            router.compile(createTestServiceContainer());
+
+            expect(() => keptGroup?.fallback(fallbackHandler)).toThrow("Cannot modify routes after the router has been compiled.");
+            expect(router.resolve(contextFor("GET", "/about/team", PAGE_ACCEPT)).status).toBe("not-found");
         });
 
         test("a middleware key no one registered, set by its group, fails the compile", () =>
