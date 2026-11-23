@@ -9,7 +9,8 @@ import type { RecordedFetchRequest } from "@voltis/modules/Testing/Internal/Clie
  *
  * An answer can be JSON, text, an empty body, the browser's answer to a
  * redirect it was told not to follow (`opaqueredirect`, which cannot be
- * built with `new Response()`), or a failure of the request itself.
+ * built with `new Response()`), a failure of the request itself, or no
+ * answer until the request's signal aborts.
  */
 export class ScriptedFetch
 {
@@ -18,7 +19,7 @@ export class ScriptedFetch
     /** Every request made, in order. */
     public readonly requests: RecordedFetchRequest[] = [];
 
-    private readonly answers: Array<() => Promise<Response>> = [];
+    private readonly answers: Array<(init: RequestInit) => Promise<Response>> = [];
 
     /** The function to give the client. */
     public get fetch(): (address: string, init: RequestInit) => Promise<Response>
@@ -85,6 +86,35 @@ export class ScriptedFetch
         return this;
     }
 
+    /**
+     * Leaves the next request unanswered until its signal aborts, then
+     * rejects with the signal's reason, as `fetch()` does. A signal that
+     * has already aborted rejects at once. A request sent with no signal
+     * rejects with an error saying so, since it could never be answered.
+     */
+    public holdUntilAborted(): this
+    {
+        this.answers.push((init) => new Promise<Response>((_resolve, reject) =>
+        {
+            const signal = init.signal ?? null;
+
+            if (signal === null)
+            {
+                reject(new Error("ScriptedFetch was told to hold a request until it is aborted, and the request was sent with no signal."));
+            }
+            else if (signal.aborted)
+            {
+                reject(signal.reason);
+            }
+            else
+            {
+                signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            }
+        }));
+
+        return this;
+    }
+
     /** Answers the next request with what `buildResponse` returns. */
     public answerWith(buildResponse: () => Response): this
     {
@@ -104,7 +134,7 @@ export class ScriptedFetch
             throw new Error(`ScriptedFetch has no answer scripted for ${init.method ?? "GET"} ${address}.`);
         }
 
-        return await nextAnswer();
+        return await nextAnswer(init);
     }
 
     private static record(address: string, init: RequestInit): RecordedFetchRequest
@@ -118,6 +148,7 @@ export class ScriptedFetch
             body: typeof init.body === "string" ? init.body : null,
             credentials: init.credentials ?? null,
             redirect: init.redirect ?? null,
+            signal: init.signal ?? null,
         };
     }
 }

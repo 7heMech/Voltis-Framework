@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
 import * as clientBarrel from "@voltis/modules/Client/main";
-import type { ClientPage, ClientResponse, ClientValidationFailure, FieldErrors, VoltisClientOptions } from "@voltis/modules/Client/main";
+import type {
+    ClientPage,
+    ClientRequestOptions,
+    ClientResponse,
+    ClientValidationFailure,
+    FieldErrors,
+    OffsetPageEnvelope,
+    PageEnvelope,
+    VoltisClientOptions,
+} from "@voltis/modules/Client/main";
 
 /**
  * `voltis/client`, the one framework path a page's scripts import: the
@@ -13,6 +22,13 @@ const options: VoltisClientOptions = {};
 const page: ClientPage = { location: { origin: "https://app.example.com" }, document: { querySelector: () => null } };
 const fields: FieldErrors<{ readonly title: string }> = { title: ["Required."] };
 const answer: ClientResponse<{ readonly id: number }> | ClientValidationFailure = { ok: true, status: 201, data: { id: 9 } };
+const requestOptions: ClientRequestOptions = { signal: AbortSignal.abort() };
+const keysetPage: ClientResponse<PageEnvelope<{ readonly id: number }>> = {
+    ok: true,
+    status: 200,
+    data: { data: [{ id: 9 }], meta: { size: 1, count: 1, hasNext: false, hasPrevious: false, nextCursor: null, previousCursor: null } },
+};
+const numberedPage: OffsetPageEnvelope<{ readonly id: number }>["meta"]["lastPage"] = null;
 
 describe("voltis/client export surface", () =>
 {
@@ -27,5 +43,6 @@ describe("voltis/client export surface", () =>
             "VoltisClient",
         ]);
         expect([typeof options, page.location.origin, fields.title, answer.status]).toEqual(["object", "https://app.example.com", ["Required."], 201]);
+        expect([requestOptions.signal?.aborted, keysetPage.data.data[0]?.id, numberedPage]).toEqual([true, 9, null]);
     });
 });

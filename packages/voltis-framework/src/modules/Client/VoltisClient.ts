@@ -4,6 +4,7 @@ import { RequestFailedError } from "./Errors/RequestFailedError";
 import { ValidationFailedError } from "./Errors/ValidationFailedError";
 import type { AnswerBody } from "./Types/AnswerBody";
 import type { ClientPage } from "./Types/ClientPage";
+import type { ClientRequestOptions } from "./Types/ClientRequestOptions";
 import type { ClientResponse } from "./Types/ClientResponse";
 import type { ClientValidationFailure } from "./Types/ClientValidationFailure";
 import type { FieldErrors } from "./Types/FieldErrors";
@@ -60,6 +61,11 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  * - Any other answer outside `2xx` throws `RequestFailedError`, with
  *   the status and the body, from every method.
  *
+ * A call can be given a `signal` as its last argument, to cancel it or
+ * to give it a time limit (`AbortSignal.timeout(5000)`). An aborted
+ * call rejects with the signal's reason, which is `fetch()`'s own
+ * error, as a request the browser could not send does.
+ *
  * It calls its own origin only. An address on another origin throws
  * `CrossOriginRequestError` before anything is sent, and a redirect is
  * not followed (`RedirectedRequestError`), so neither the cookie nor
@@ -96,44 +102,51 @@ export class VoltisClient
     }
 
     /** Read from the application. Any answer outside `2xx` throws. */
-    public async get<DataType = unknown>(path: string): Promise<ClientResponse<DataType>>
+    public async get<DataType = unknown>(path: string, options: ClientRequestOptions = {}): Promise<ClientResponse<DataType>>
     {
-        return await this.requestWithoutInput<DataType>("GET", path);
+        return await this.requestWithoutInput<DataType>("GET", path, options);
     }
 
     /** Remove something, with no input. Any answer outside `2xx` throws. */
-    public async delete<DataType = unknown>(path: string): Promise<ClientResponse<DataType>>
+    public async delete<DataType = unknown>(path: string, options: ClientRequestOptions = {}): Promise<ClientResponse<DataType>>
     {
-        return await this.requestWithoutInput<DataType>("DELETE", path);
+        return await this.requestWithoutInput<DataType>("DELETE", path, options);
     }
 
     public async post<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
-        input?: InputType
+        input?: InputType,
+        options: ClientRequestOptions = {}
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
-        return await this.requestWithInput<DataType, InputType>("POST", path, input);
+        return await this.requestWithInput<DataType, InputType>("POST", path, input, options);
     }
 
     public async put<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
-        input?: InputType
+        input?: InputType,
+        options: ClientRequestOptions = {}
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
-        return await this.requestWithInput<DataType, InputType>("PUT", path, input);
+        return await this.requestWithInput<DataType, InputType>("PUT", path, input, options);
     }
 
     public async patch<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
-        input?: InputType
+        input?: InputType,
+        options: ClientRequestOptions = {}
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
-        return await this.requestWithInput<DataType, InputType>("PATCH", path, input);
+        return await this.requestWithInput<DataType, InputType>("PATCH", path, input, options);
     }
 
-    private async requestWithoutInput<DataType>(method: string, path: string): Promise<ClientResponse<DataType>>
+    private async requestWithoutInput<DataType>(
+        method: string,
+        path: string,
+        options: ClientRequestOptions
+    ): Promise<ClientResponse<DataType>>
     {
-        const response = await this.send(method, path, undefined);
+        const response = await this.send(method, path, undefined, options);
         const body = await VoltisClient.readBody(response);
 
         if (response.ok === false)
@@ -147,10 +160,11 @@ export class VoltisClient
     private async requestWithInput<DataType, InputType extends object>(
         method: string,
         path: string,
-        input: InputType | undefined
+        input: InputType | undefined,
+        options: ClientRequestOptions
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
-        const response = await this.send(method, path, input);
+        const response = await this.send(method, path, input, options);
         const body = await VoltisClient.readBody(response);
 
         if (response.ok)
@@ -168,7 +182,7 @@ export class VoltisClient
         throw failure;
     }
 
-    private async send(method: string, path: string, input: object | undefined): Promise<Response>
+    private async send(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<Response>
     {
         const address = this.resolveOwnOriginAddress(path);
         const headers: Record<string, string> = { "Accept": VoltisClient.JSON_MEDIA_TYPE };
@@ -194,6 +208,11 @@ export class VoltisClient
         {
             headers["Content-Type"] = VoltisClient.JSON_MEDIA_TYPE;
             init.body = JSON.stringify(input);
+        }
+
+        if (options.signal !== undefined)
+        {
+            init.signal = options.signal;
         }
 
         const response = await this.sendRequest(address, init);

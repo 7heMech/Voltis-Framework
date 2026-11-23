@@ -11,9 +11,10 @@ import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/Fail
  */
 describe("ScriptedFetch", () =>
 {
-    test("each request is recorded with its address, method, headers by lower-cased name, body, credentials and redirect", async () =>
+    test("each request is recorded with its address, method, headers by lower-cased name, body, credentials, redirect and signal", async () =>
     {
         const scripted = new ScriptedFetch().answerJson(201, { id: 1 });
+        const signal = new AbortController().signal;
 
         await scripted.fetch("https://app.test/action/events", {
             method: "POST",
@@ -21,6 +22,7 @@ describe("ScriptedFetch", () =>
             body: "{\"a\":1}",
             credentials: "same-origin",
             redirect: "manual",
+            signal: signal,
         });
 
         expect(scripted.latest).toEqual({
@@ -30,7 +32,18 @@ describe("ScriptedFetch", () =>
             body: "{\"a\":1}",
             credentials: "same-origin",
             redirect: "manual",
+            signal: signal,
         });
+        expect(scripted.latest.signal).toBe(signal);
+    });
+
+    test("a request sent with no signal is recorded with a signal of null", async () =>
+    {
+        const scripted = new ScriptedFetch().answerEmpty(204);
+
+        await scripted.fetch("https://app.test/data/events", {});
+
+        expect(scripted.latest.signal).toBeNull();
     });
 
     test("answers come back in the order they were scripted: JSON, text and an empty body", async () =>
@@ -59,6 +72,40 @@ describe("ScriptedFetch", () =>
         const rejection = await FailureCapture.rejection(() => new ScriptedFetch().failWith(failure).fetch("/a", {}));
 
         expect(rejection).toBe(failure);
+    });
+
+    describe("holdUntilAborted()", () =>
+    {
+        test("leaves the request unanswered until its signal aborts, then rejects with the signal's reason", async () =>
+        {
+            const controller = new AbortController();
+            const held = new ScriptedFetch().holdUntilAborted().fetch("/a", { signal: controller.signal });
+            let hasSettled = false;
+
+            void held.then(() => { hasSettled = true; }, () => { hasSettled = true; });
+            await Promise.resolve();
+
+            expect(hasSettled).toBe(false);
+
+            controller.abort();
+
+            expect(await FailureCapture.rejection(() => held)).toBe(controller.signal.reason);
+        });
+
+        test("a signal that has already aborted rejects at once, with its reason", async () =>
+        {
+            const reason = new Error("no longer wanted");
+            const signal = AbortSignal.abort(reason);
+
+            expect(await FailureCapture.rejection(() => new ScriptedFetch().holdUntilAborted().fetch("/a", { signal: signal }))).toBe(reason);
+        });
+
+        test("a request sent with no signal rejects saying so, since nothing could ever answer it", async () =>
+        {
+            const rejection = await FailureCapture.rejection(() => new ScriptedFetch().holdUntilAborted().fetch("/a", {}));
+
+            expect((rejection as Error).message).toBe("ScriptedFetch was told to hold a request until it is aborted, and the request was sent with no signal.");
+        });
     });
 
     test("a request with no answer left rejects, naming its method and address, and is still recorded", async () =>

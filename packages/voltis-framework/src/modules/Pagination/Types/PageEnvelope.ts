@@ -1,6 +1,14 @@
 import type { KeysetPageLinks } from "@voltis/modules/Pagination/Links/Types/KeysetPageLinks";
 import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 
+/**
+ * The server's types of a keyset page, exported from
+ * `voltis/pagination`. The browser's code cannot import them: its copy,
+ * under the same names, is `Client/Types/PageEnvelope.ts`, and
+ * `Client/tests/Unit/PaginationEnvelopesAgree.test.ts` fails when the
+ * two differ, so a change here is made there too.
+ */
+
 /** The facts about a keyset page that travel beside its rows. */
 export type PageMeta = {
     readonly size: number;

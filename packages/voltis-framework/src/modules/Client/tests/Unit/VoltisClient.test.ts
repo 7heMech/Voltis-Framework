@@ -4,6 +4,7 @@ import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOrig
 import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
 import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
+import type { ClientRequestOptions } from "@voltis/modules/Client/Types/ClientRequestOptions";
 import type { ClientResponse } from "@voltis/modules/Client/Types/ClientResponse";
 import type { ClientValidationFailure } from "@voltis/modules/Client/Types/ClientValidationFailure";
 import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
@@ -19,7 +20,8 @@ import { ScriptedFetch } from "@voltis/modules/Testing/Internal/Client/ScriptedF
  * an outcome, handed back with `ok` false by the methods that send
  * input, and thrown with its fields' messages by the two that send
  * none; every other failure is thrown, with what the server sent; and a
- * redirect is never followed, so the token never goes anywhere else.
+ * redirect is never followed, so the token never goes anywhere else. A
+ * call given a signal is ended by it, with the signal's own reason.
  */
 
 const ORIGIN = "https://app.example.com";
@@ -43,6 +45,27 @@ async function callWithInput(client: VoltisClient, method: InputMethod, path: st
             return await client.put(path, input as Record<string, unknown> | undefined);
         case "patch":
             return await client.patch(path, input as Record<string, unknown> | undefined);
+    }
+}
+
+/** Calls `method` on `client` as a page's script does, with `signal` as its option when one is given. */
+function callWithSignal(client: VoltisClient, method: "get" | "delete" | InputMethod, signal: AbortSignal | null): Promise<unknown>
+{
+    const options: ClientRequestOptions | undefined = signal === null ? undefined : { signal: signal };
+
+    switch (method)
+    {
+        case "get":
+            return client.get("/data/events", options);
+        case "delete":
+            return client.delete("/action/events/7", options);
+        case "post":
+            return client.post("/action/events", { title: "Launch" }, options);
+        case "put":
+            return client.put("/action/events/7", { title: "Launch" }, options);
+        case "patch":
+            // With no input, so the options are still read as the last argument.
+            return client.patch("/action/events/7", undefined, options);
     }
 }
 
@@ -369,6 +392,59 @@ describe("VoltisClient", () =>
             const scripted = new ScriptedFetch().failWith(networkFailure);
 
             expect(await FailureCapture.rejection(async () => await clientWith(scripted).get("/data/events"))).toBe(networkFailure);
+        });
+    });
+
+    describe("a signal", () =>
+    {
+        const EVERY_METHOD: Array<"get" | "delete" | InputMethod> = ["get", "delete", "post", "put", "patch"];
+
+        test.each(EVERY_METHOD)("given to %s() is the one its request is sent with", async (method) =>
+        {
+            const scripted = new ScriptedFetch().answerEmpty(204);
+            const signal = new AbortController().signal;
+
+            await callWithSignal(clientWith(scripted), method, signal);
+
+            expect(scripted.latest.signal).toBe(signal);
+        });
+
+        test.each(EVERY_METHOD)("%s() given none sends its request with none", async (method) =>
+        {
+            const scripted = new ScriptedFetch().answerEmpty(204);
+
+            await callWithSignal(clientWith(scripted), method, null);
+
+            expect(scripted.latest.signal).toBeNull();
+        });
+
+        test.each(EVERY_METHOD)("aborting it ends %s() with the signal's reason, which is fetch()'s own error, passed on unchanged", async (method) =>
+        {
+            const controller = new AbortController();
+            const call = callWithSignal(clientWith(new ScriptedFetch().holdUntilAborted()), method, controller.signal);
+
+            controller.abort();
+
+            const rejection = await FailureCapture.rejection(() => call);
+
+            expect(rejection).toBe(controller.signal.reason);
+            expect((rejection as Error).name).toBe("AbortError");
+        });
+
+        test("a time limit ends the call with the limit's own error", async () =>
+        {
+            const client = clientWith(new ScriptedFetch().holdUntilAborted());
+            const rejection = await FailureCapture.rejection(async () => await client.get("/data/events", { signal: AbortSignal.timeout(5) }));
+
+            expect((rejection as Error).name).toBe("TimeoutError");
+        });
+
+        test("a signal that aborted before the call ends it at once, with its reason", async () =>
+        {
+            const reason = new Error("the page moved on");
+            const client = clientWith(new ScriptedFetch().holdUntilAborted());
+
+            expect(await FailureCapture.rejection(async () => await client.get("/data/events", { signal: AbortSignal.abort(reason) }))).toBe(reason);
         });
     });
 

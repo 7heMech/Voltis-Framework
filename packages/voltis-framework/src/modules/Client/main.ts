@@ -11,11 +11,17 @@
 // The client a page's scripts call the application with
 export { VoltisClient } from "./VoltisClient";
 export type { VoltisClientOptions } from "./Types/VoltisClientOptions";
+export type { ClientRequestOptions } from "./Types/ClientRequestOptions";
 export type { ClientPage } from "./Types/ClientPage";
 
 // What a call hands back: a successful answer, or a refused input
 export type { ClientResponse } from "./Types/ClientResponse";
 export type { ClientValidationFailure } from "./Types/ClientValidationFailure";
+
+// A page of rows as the server sends it, under the names voltis/pagination
+// gives the same shapes on the server, which the browser's code cannot import
+export type { PageMeta, KeysetPageLinks, PageEnvelope, LinkedPageEnvelope } from "./Types/PageEnvelope";
+export type { OffsetPageMeta, OffsetPageLinks, OffsetPageEnvelope, LinkedOffsetPageEnvelope } from "./Types/OffsetPageEnvelope";
 
 // What a failed validation gave, by field
 export type { FieldErrors } from "./Types/FieldErrors";

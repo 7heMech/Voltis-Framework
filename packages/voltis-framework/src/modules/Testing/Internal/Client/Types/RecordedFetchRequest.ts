@@ -11,4 +11,7 @@ export type RecordedFetchRequest = {
 
     readonly credentials: RequestInit["credentials"] | null;
     readonly redirect: RequestInit["redirect"] | null;
+
+    /** The signal the request was sent with, or `null` for none. */
+    readonly signal: AbortSignal | null;
 };
