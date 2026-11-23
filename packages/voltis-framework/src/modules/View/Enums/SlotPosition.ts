@@ -3,9 +3,12 @@
  * is written:
  *
  * - `Text`: between tags. Text is escaped; a template, a view, trusted
- *   HTML or an array of these is rendered in place.
- * - `PlainText`: inside a `<title>` or a `<textarea>`, where the browser
- *   reads no tags. Text and numbers only, escaped.
+ *   HTML or an array of these is rendered in place, a template compiled
+ *   for the place it sits in, and HTML from `sanitise()` refused inside
+ *   SVG or MathML.
+ * - `PlainText`: inside an HTML `<title>` or `<textarea>`, where the
+ *   browser reads no tags. Text and numbers only, escaped. Inside SVG a
+ *   `<title>` holds markup, so a value there is `Text`.
  * - `AttributeValue`: inside a quoted attribute value. Text and numbers
  *   only, escaped.
  * - `TagAttributes`: inside a tag, between its attributes. Takes a set

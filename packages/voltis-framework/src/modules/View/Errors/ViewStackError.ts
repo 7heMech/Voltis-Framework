@@ -55,6 +55,12 @@ export class ViewStackError extends ViewError
                 "between tags, such as inside <head> or at the end of <body>, never in an attribute, a <title> or a " +
                 "<textarea>.";
         }
+        else if (reason === ViewStackReason.PlacedInsideSvgMathOrNoscript)
+        {
+            return `The stack ${quotedName} is placed inside SVG, MathML or a <noscript>, in ${origin}. What is ` +
+                `pushed to a stack is rendered for a page's own level, so place ${outlet} there, such as inside ` +
+                "<head> or at the end of <body>.";
+        }
         else if (reason === ViewStackReason.PlacedInPushedContent)
         {
             return `The stack ${quotedName} is placed inside content that ${origin} pushed to a stack. Place a stack ` +

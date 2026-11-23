@@ -1,11 +1,15 @@
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
+import { TagContent } from "@voltis/modules/View/Enums/TagContent";
 import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
 import { TemplateScannerState } from "@voltis/modules/View/Enums/TemplateScannerState";
 import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { UnhandledTemplateStateError } from "@voltis/modules/View/Errors/UnhandledTemplateStateError";
 import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttributeNames";
 import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
+import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
+import { OpenElementTracker } from "@voltis/modules/View/Rendering/OpenElementTracker";
 import type { CompiledTemplate, TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttributeRecord";
 
 /**
@@ -13,9 +17,9 @@ import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttribute
  *
  * It walks the text a template wrote, character by character, keeping
  * track of where in the HTML it is: between tags, in a tag's name, in an
- * attribute's name or value, in a comment, in a `<script>` or `<style>`
- * block. Each `${…}` is met in one of those places, and the place
- * decides what happens to it:
+ * attribute's name or value, in a comment, in a `<script>`, a `<style>`
+ * or another element whose content is raw text. Each `${…}` is met in
+ * one of those places, and the place decides what happens to it:
  *
  * - between tags, in a `<title>` or a `<textarea>`, and in a quoted
  *   attribute value, it becomes a step that writes the value escaped;
@@ -26,19 +30,34 @@ import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttribute
  *   attributes;
  * - anywhere else it is refused with a `TemplatePositionError`: no
  *   escaping makes a value safe in an unquoted attribute, a script or
- *   style block, a comment, a name, or an attribute the browser runs
- *   or reads as HTML. The same goes for the address a `<script>`, a
- *   stylesheet or module `<link>` or a `<base>` loads from, and for a
- *   `<meta>` that instructs the browser: an allowed scheme does not
- *   make a visitor's address safe to load code from.
+ *   style block, raw text, a comment, a CDATA section, an end tag, a
+ *   name, or an attribute the browser runs or reads as HTML. The same
+ *   goes for the address a `<script>`, a stylesheet or module `<link>`
+ *   or a `<base>` loads from, and for a `<meta>` that instructs the
+ *   browser: an allowed scheme does not make a visitor's address safe
+ *   to load code from.
+ *
+ * Inside `<svg>` and `<math>` the browser reads tags by other rules, which
+ * `OpenElementTracker` follows for the walk. A template is compiled for
+ * the place it is written in, so one placed between the tags of another
+ * inside SVG or MathML is read as the browser reads it there.
+ *
+ * A `<noscript>` is read two ways at once. A browser with scripting off
+ * reads its content as markup, as the walk does, and one with scripting
+ * on reads it as raw text up to the first `</noscript`. A value placed
+ * inside one is written with its "<" escaped, and HTML from `sanitise()`
+ * never holds a `<noscript>`, so neither can end the element early;
+ * HTML from `raw()` is the application's own, as it is everywhere. A
+ * `</noscript` the template writes anywhere but as an end tag between
+ * tags is refused, since there the two readings part.
  *
  * It also marks where a `nonce` attribute belongs: just after the name
  * of every `<script>` and `<style>` tag, and of a `<link>` that loads a
  * stylesheet or preloads a module, unless the tag already carries one.
  *
- * It is not an HTML parser: it does not build a tree or check that tags
- * match. It follows enough of the tokeniser's rules to know what each
- * `${…}` would be written into. Where it cannot follow the browser
+ * It is not an HTML parser: it builds no tree, and outside SVG and
+ * MathML it does not check that tags match. It follows enough of the
+ * tokeniser's rules to know what each `${…}` would be written into. Where it cannot follow the browser
  * exactly it errs towards refusing: a `${…}` it places must be one the
  * browser reads in the same place. A tag's attributes are read as a
  * browser reads them: of an attribute written twice, the first counts.
@@ -67,11 +86,14 @@ export class TemplateCompiler
 
     private static readonly LETTER: RegExp = /^[a-zA-Z]$/;
 
-    // Tags whose content is read as text up to the matching end tag: no
-    // value is written inside the first pair, and a value inside the
-    // second is plain text.
-    private static readonly RAW_TEXT_TAGS: ReadonlySet<string> = new Set<string>(["script", "style"]);
-    private static readonly ESCAPABLE_TEXT_TAGS: ReadonlySet<string> = new Set<string>(["title", "textarea"]);
+    // Tags a content security policy governs, which get a nonce unless
+    // they carry one. A <link> gets one too when it loads a stylesheet or
+    // a module.
+    private static readonly NONCE_TAGS: ReadonlySet<string> = new Set<string>(["script", "style"]);
+
+    private static readonly CDATA_OPENING: string = "[CDATA[";
+    private static readonly CDATA_CLOSING: string = "]]>";
+    private static readonly NOSCRIPT_END_TAG_OPENING: string = "</noscript";
 
     // SVG elements that set an attribute of another element, a link's
     // address among them, from their own attributes.
@@ -108,6 +130,8 @@ export class TemplateCompiler
 
     private readonly origin: string;
     private readonly strings: readonly string[];
+    private readonly context: MarkupContext;
+    private readonly openElements: OpenElementTracker;
     private readonly operations: TemplateOperation[] = [];
     private state: TemplateScannerState = TemplateScannerState.Text;
 
@@ -120,6 +144,11 @@ export class TemplateCompiler
     private runStart: number = 0;
 
     private tagName: string = "";
+    // Whether the tag being read is an end tag, whose attributes a
+    // browser reads and then drops, and the name written in it.
+    private tagIsEndTag: boolean = false;
+    private nameInEndTag: string = "";
+    private startTagIsSelfClosing: boolean = false;
     private nonceOperationIndex: number | null = null;
     // The first attribute of each name in the tag being read.
     private tagAttributes: Map<string, TagAttributeRecord> = new Map();
@@ -132,6 +161,11 @@ export class TemplateCompiler
     private scriptTextIsEscaped: boolean = false;
     private scriptTextIsDoubleEscaped: boolean = false;
     private tagSlotAwaitsSeparator: boolean = false;
+    // Whether a browser with scripting on would be reading the text here
+    // as the raw content of a <noscript>, which it does from the
+    // <noscript> tag to the next "</noscript". The walk itself reads that
+    // content as markup, as a browser with scripting off does.
+    private scriptingReadsNoscriptContent: boolean;
 
     private attributeName: string = "";
     private attributeValueText: string = "";
@@ -146,20 +180,28 @@ export class TemplateCompiler
     private urlRunStart: number = 0;
     private urlValueNearbyText: string = "";
 
-    private constructor(origin: string, strings: readonly string[])
+    private constructor(origin: string, strings: readonly string[], context: MarkupContext)
     {
         this.origin = origin;
         this.strings = strings;
+        this.context = context;
+        this.openElements = new OpenElementTracker(context);
+        this.scriptingReadsNoscriptContent = context.insideNoscript;
     }
 
     /**
-     * Compile one template's text. `origin` names where the template is,
-     * for messages: `CartView.render`, or `a template` when no view is
-     * being rendered.
+     * Compile one template's text for the place it is written in, which
+     * is a page's own level unless `context` says otherwise. `origin`
+     * names where the template is, for messages: `CartView.render`, or
+     * `a template` when no view is being rendered.
      */
-    public static compile(strings: TemplateStringsArray, origin: string): CompiledTemplate
+    public static compile(
+        strings: TemplateStringsArray,
+        origin: string,
+        context: MarkupContext = MarkupContexts.PAGE
+    ): CompiledTemplate
     {
-        return new TemplateCompiler(origin, strings).compileStrings();
+        return new TemplateCompiler(origin, strings, context).compileStrings();
     }
 
     private compileStrings(): CompiledTemplate
@@ -202,6 +244,26 @@ export class TemplateCompiler
         {
             const index = this.cursor;
             const character = text[index] as string;
+
+            if (this.scriptingReadsNoscriptContent && character === "<" && TemplateCompiler.startsNoscriptEndTag(text, index))
+            {
+                this.endNoscriptRawText();
+            }
+
+            if (this.state === TemplateScannerState.CdataSection)
+            {
+                this.readInCdataSection(text, index);
+                continue;
+            }
+
+            if (this.opensCdataSection(text, index))
+            {
+                // The "[CDATA[" is kept whole, and the walk goes on after it.
+                this.cursor = index + TemplateCompiler.CDATA_OPENING.length - 1;
+                this.keep();
+                this.state = TemplateScannerState.CdataSection;
+                continue;
+            }
 
             if (this.state === TemplateScannerState.RawText || this.state === TemplateScannerState.EscapableText)
             {
@@ -294,6 +356,7 @@ export class TemplateCompiler
 
             case TemplateScannerState.RawText:
             case TemplateScannerState.EscapableText:
+            case TemplateScannerState.CdataSection:
                 // readText() keeps these characters itself and never sends
                 // one here.
                 this.keep();
@@ -302,6 +365,59 @@ export class TemplateCompiler
             default:
                 throw this.unhandledState(this.state);
         }
+    }
+
+    /**
+     * End the raw text of a `<noscript>`, at the `</noscript` the walk
+     * has just reached.
+     *
+     * A page may be loaded with scripting on or off, and a browser reads
+     * a `<noscript>` differently in each case:
+     *
+     * - with scripting off, its content is markup, which is how the walk
+     *   reads it;
+     * - with scripting on, its content is raw text that ends at the first
+     *   `</noscript`, which `scriptingReadsNoscriptContent` keeps track of.
+     *
+     * With scripting on, this `</noscript` always ends the element. With
+     * scripting off, it is an end tag too only when the walk is between
+     * tags, or just after a "<" that turned out to be text. Anywhere else,
+     * such as inside an attribute's value, a comment or a `<style>`, it
+     * is part of that with scripting off, yet with scripting on it ends
+     * the `<noscript>` and what follows is read as markup, where a later
+     * value could be read as script. The template is refused there, so it
+     * is read the same way whether scripting is on or off.
+     */
+    private endNoscriptRawText(): void
+    {
+        const scriptingOffReadsAnEndTagToo = this.state === TemplateScannerState.Text
+            || this.state === TemplateScannerState.TagOpen;
+
+        if (scriptingOffReadsAnEndTagToo === false)
+        {
+            throw this.refusal(TemplatePositionReason.NoscriptEndInMarkup);
+        }
+
+        this.scriptingReadsNoscriptContent = false;
+    }
+
+    /** Whether a `<![CDATA[` begins a CDATA section here, which happens only inside SVG and MathML. */
+    private opensCdataSection(text: string, index: number): boolean
+    {
+        return this.state === TemplateScannerState.MarkupDeclarationOpen
+            && text.startsWith(TemplateCompiler.CDATA_OPENING, index)
+            && this.openElements.allowsCdata();
+    }
+
+    private readInCdataSection(text: string, index: number): void
+    {
+        if (text.startsWith(TemplateCompiler.CDATA_CLOSING, index))
+        {
+            this.cursor = index + TemplateCompiler.CDATA_CLOSING.length - 1;
+            this.state = TemplateScannerState.Text;
+        }
+
+        this.keep();
     }
 
     private readInText(character: string): void
@@ -330,7 +446,7 @@ export class TemplateCompiler
         }
         else if (TemplateCompiler.LETTER.test(character))
         {
-            this.beginStartTag(character);
+            this.beginReadingStartTag(character);
         }
         else if (character === "<")
         {
@@ -350,18 +466,18 @@ export class TemplateCompiler
     {
         if (TemplateCompiler.WHITESPACE.has(character))
         {
-            this.endTagName();
+            this.reserveNoncePlace();
             this.state = TemplateScannerState.BeforeAttributeName;
         }
         else if (character === "/")
         {
-            this.endTagName();
+            this.reserveNoncePlace();
             this.state = TemplateScannerState.SelfClosingStartTag;
         }
         else if (character === ">")
         {
-            this.endTagName();
-            this.endStartTag();
+            this.reserveNoncePlace();
+            this.finishReadingTag();
         }
         else
         {
@@ -375,7 +491,7 @@ export class TemplateCompiler
     {
         if (TemplateCompiler.LETTER.test(character))
         {
-            this.state = TemplateScannerState.EndTagName;
+            this.beginReadingEndTag(character);
         }
         else if (character === ">")
         {
@@ -389,11 +505,29 @@ export class TemplateCompiler
         this.keep();
     }
 
+    /**
+     * An end tag's name, read as a start tag's is. A browser reads the
+     * attributes an end tag is written with, quotes and all, and then
+     * drops them, so what follows the name is read by the attribute
+     * states and the tag ends at the first ">" outside a quoted value.
+     */
     private readInEndTag(character: string): void
     {
-        if (character === ">")
+        if (TemplateCompiler.WHITESPACE.has(character))
         {
-            this.state = TemplateScannerState.Text;
+            this.state = TemplateScannerState.BeforeAttributeName;
+        }
+        else if (character === "/")
+        {
+            this.state = TemplateScannerState.SelfClosingStartTag;
+        }
+        else if (character === ">")
+        {
+            this.finishReadingTag();
+        }
+        else
+        {
+            this.nameInEndTag += character.toLowerCase();
         }
 
         this.keep();
@@ -410,7 +544,7 @@ export class TemplateCompiler
         }
         else if (character === ">")
         {
-            this.endStartTag();
+            this.finishReadingTag();
         }
         else if (TemplateCompiler.WHITESPACE.has(character) === false)
         {
@@ -438,7 +572,7 @@ export class TemplateCompiler
         else if (character === ">")
         {
             this.endAttribute();
-            this.endStartTag();
+            this.finishReadingTag();
         }
         else
         {
@@ -464,7 +598,7 @@ export class TemplateCompiler
         else if (character === ">")
         {
             this.endAttribute();
-            this.endStartTag();
+            this.finishReadingTag();
         }
         else if (TemplateCompiler.WHITESPACE.has(character) === false)
         {
@@ -490,7 +624,7 @@ export class TemplateCompiler
         else if (character === ">")
         {
             this.endAttribute();
-            this.endStartTag();
+            this.finishReadingTag();
             this.keep();
         }
         else
@@ -526,7 +660,7 @@ export class TemplateCompiler
         else if (character === ">")
         {
             this.endAttribute();
-            this.endStartTag();
+            this.finishReadingTag();
         }
         else
         {
@@ -536,23 +670,23 @@ export class TemplateCompiler
         this.keep();
     }
 
+    /**
+     * After a "/" in a tag: a ">" ends the tag, and any other character
+     * is read again as it would be between attributes, as a browser
+     * reads it. So a second "/" is another "/", and `<a //onclick="…">`
+     * has an `onclick` attribute, not one named "/onclick".
+     */
     private readInSelfClosingStartTag(character: string): void
     {
         if (character === ">")
         {
-            this.endStartTag();
-        }
-        else if (TemplateCompiler.WHITESPACE.has(character))
-        {
-            this.state = TemplateScannerState.BeforeAttributeName;
-        }
-        else
-        {
-            // The "/" was not the end of the tag; an attribute follows.
-            this.beginAttribute(character);
+            this.startTagIsSelfClosing = true;
+            this.finishReadingTag();
+            this.keep();
+            return;
         }
 
-        this.keep();
+        this.readBeforeAttributeName(character);
     }
 
     /**
@@ -654,23 +788,52 @@ export class TemplateCompiler
         return character === ">" ? TemplateScannerState.Text : TemplateScannerState.BogusComment;
     }
 
-    private beginStartTag(firstCharacter: string): void
+    /** A start tag's first letter has been read: begin reading its name and attributes. */
+    private beginReadingStartTag(firstCharacter: string): void
     {
         this.state = TemplateScannerState.TagName;
         this.tagName = firstCharacter.toLowerCase();
+        this.tagIsEndTag = false;
+        this.startTagIsSelfClosing = false;
         this.nonceOperationIndex = null;
         this.tagAttributes = new Map();
     }
 
-    /**
-     * The tag's name is complete and the character after it has not been
-     * kept yet, so this is the place a `nonce` attribute would go. A tag
-     * that may need one gets an empty step here, which `endStartTag()`
-     * turns into the nonce step once the whole tag has been read.
-     */
-    private endTagName(): void
+    /** An end tag's first letter has been read: begin reading the name it closes. */
+    private beginReadingEndTag(firstCharacter: string): void
     {
-        if (TemplateCompiler.RAW_TEXT_TAGS.has(this.tagName) || this.tagName === "link")
+        this.state = TemplateScannerState.EndTagName;
+        this.tagName = "";
+        this.nameInEndTag = firstCharacter.toLowerCase();
+        this.tagIsEndTag = true;
+        this.startTagIsSelfClosing = false;
+        this.nonceOperationIndex = null;
+        this.tagAttributes = new Map();
+    }
+
+    /** The ">" that closes the tag being read, a start tag or an end tag, has been reached. */
+    private finishReadingTag(): void
+    {
+        if (this.tagIsEndTag)
+        {
+            this.finishReadingEndTag();
+        }
+        else
+        {
+            this.finishReadingStartTag();
+        }
+    }
+
+    /**
+     * A start tag's name is complete and the character after it has not
+     * been kept yet, so this is the place a `nonce` attribute would go. A
+     * tag that may need one gets an empty step here, which
+     * `finishReadingStartTag()` turns into the nonce step once the whole
+     * tag has been read.
+     */
+    private reserveNoncePlace(): void
+    {
+        if (TemplateCompiler.NONCE_TAGS.has(this.tagName) || this.tagName === "link")
         {
             this.flushStaticText();
             this.nonceOperationIndex = this.operations.length;
@@ -678,7 +841,12 @@ export class TemplateCompiler
         }
     }
 
-    private endStartTag(): void
+    /**
+     * Act on a start tag the walk has read whole: refuse what its
+     * attributes forbid together, place its nonce, and set how the text
+     * after it is read.
+     */
+    private finishReadingStartTag(): void
     {
         this.refuseValuesTheWholeTagForbids();
 
@@ -689,14 +857,26 @@ export class TemplateCompiler
 
         this.nonceOperationIndex = null;
 
-        if (TemplateCompiler.RAW_TEXT_TAGS.has(this.tagName))
+        const startTagOutcome = this.openElements.startTag(this.tagName, this.tagAttributes, this.startTagIsSelfClosing);
+
+        if (startTagOutcome.outcome === "refused")
+        {
+            throw this.refusal(startTagOutcome.reason);
+        }
+
+        if (startTagOutcome.opensNoscript)
+        {
+            this.scriptingReadsNoscriptContent = true;
+        }
+
+        if (startTagOutcome.content === TagContent.RawText)
         {
             this.state = TemplateScannerState.RawText;
             this.closingTagName = this.tagName;
             this.scriptTextIsEscaped = false;
             this.scriptTextIsDoubleEscaped = false;
         }
-        else if (TemplateCompiler.ESCAPABLE_TEXT_TAGS.has(this.tagName))
+        else if (startTagOutcome.content === TagContent.EscapableText)
         {
             this.state = TemplateScannerState.EscapableText;
             this.closingTagName = this.tagName;
@@ -706,6 +886,19 @@ export class TemplateCompiler
         {
             this.state = TemplateScannerState.Text;
         }
+    }
+
+    /** Act on an end tag the walk has read whole: close what it closes, or refuse it. */
+    private finishReadingEndTag(): void
+    {
+        const endTagOutcome = this.openElements.endTag(this.nameInEndTag);
+
+        if (endTagOutcome.outcome === "refused")
+        {
+            throw this.refusal(endTagOutcome.reason);
+        }
+
+        this.state = TemplateScannerState.Text;
     }
 
     /**
@@ -863,10 +1056,15 @@ export class TemplateCompiler
 
     private placeSlot(slotIndex: number): void
     {
+        if (this.tagIsEndTag && TemplateCompiler.isInsideTagAfterName(this.state))
+        {
+            throw this.refusal(TemplatePositionReason.InsideEndTag);
+        }
+
         switch (this.state)
         {
             case TemplateScannerState.Text:
-                this.placeSlotOperation(slotIndex, SlotPosition.Text);
+                this.placeSlotBetweenTags(slotIndex);
                 break;
 
             case TemplateScannerState.EscapableText:
@@ -903,11 +1101,10 @@ export class TemplateCompiler
                 throw this.refusal(TemplatePositionReason.AttributeName);
 
             case TemplateScannerState.RawText:
-                throw this.refusal(
-                    this.closingTagName === "style"
-                        ? TemplatePositionReason.InsideStyle
-                        : TemplatePositionReason.InsideScript
-                );
+                throw this.refusal(this.reasonForValueInRawText());
+
+            case TemplateScannerState.CdataSection:
+                throw this.refusal(TemplatePositionReason.InsideCdata);
 
             case TemplateScannerState.MarkupDeclarationOpen:
             case TemplateScannerState.MarkupDeclarationDash:
@@ -923,6 +1120,57 @@ export class TemplateCompiler
             default:
                 throw this.unhandledState(this.state);
         }
+    }
+
+    /** Whether the walk is inside a tag, past its name, where an end tag's attributes are read. */
+    private static isInsideTagAfterName(state: TemplateScannerState): boolean
+    {
+        return state === TemplateScannerState.BeforeAttributeName
+            || state === TemplateScannerState.AttributeName
+            || state === TemplateScannerState.AfterAttributeName
+            || state === TemplateScannerState.BeforeAttributeValue
+            || state === TemplateScannerState.AttributeValueDoubleQuoted
+            || state === TemplateScannerState.AttributeValueSingleQuoted
+            || state === TemplateScannerState.AttributeValueUnquoted
+            || state === TemplateScannerState.SelfClosingStartTag;
+    }
+
+    private reasonForValueInRawText(): TemplatePositionReason
+    {
+        if (this.closingTagName === "script")
+        {
+            return TemplatePositionReason.InsideScript;
+        }
+
+        if (this.closingTagName === "style")
+        {
+            return TemplatePositionReason.InsideStyle;
+        }
+
+        return TemplatePositionReason.InsideRawTextElement;
+    }
+
+    /**
+     * A value between tags is written escaped, or rendered in place when
+     * it is a template, a view or trusted HTML. Inside an SVG or MathML
+     * `<script>` or `<style>`, whose content a browser reads as markup and
+     * then runs or applies, it is refused as it is in an HTML one.
+     */
+    private placeSlotBetweenTags(slotIndex: number): void
+    {
+        const scriptOrStyle = this.openElements.foreignScriptOrStyleAround();
+
+        if (scriptOrStyle === "script")
+        {
+            throw this.refusal(TemplatePositionReason.InsideScript);
+        }
+
+        if (scriptOrStyle === "style")
+        {
+            throw this.refusal(TemplatePositionReason.InsideStyle);
+        }
+
+        this.placeSlotOperation(slotIndex, SlotPosition.Text);
     }
 
     private placeSlotInQuotedAttributeValue(slotIndex: number): void
@@ -985,17 +1233,21 @@ export class TemplateCompiler
         {
             return TemplatePositionReason.MetaDirective;
         }
+        else if (this.tagName === "annotation-xml" && this.attributeName === "encoding")
+        {
+            // Inside MathML the encoding decides whether the element's
+            // content is read as HTML.
+            return TemplatePositionReason.AttributeDecidesHowContentIsRead;
+        }
 
         return null;
     }
 
     /**
      * A value inside a `<title>` or a `<textarea>` is text. One that
-     * follows a "<" written in the element is refused, for two reasons:
-     * the value could finish an end tag the template began, closing the
-     * element where the walk still takes itself to be inside it; and
-     * inside `<svg>` a `<title>` holds real tags, so what follows the "<"
-     * may be a tag whose attributes this walk is not reading.
+     * follows a "<" written in the element is refused: the value could
+     * finish an end tag the template began, closing the element where
+     * the walk still takes itself to be inside it.
      */
     private placeSlotInTextElement(slotIndex: number): void
     {
@@ -1014,6 +1266,11 @@ export class TemplateCompiler
             throw this.refusal(TemplatePositionReason.AttributeSetOnRestrictedTag);
         }
 
+        if (this.openElements.attributeSetDecidesReading(this.tagName))
+        {
+            throw this.refusal(TemplatePositionReason.AttributeDecidesHowContentIsRead);
+        }
+
         this.placeSlotOperation(slotIndex, SlotPosition.TagAttributes);
         this.tagSlotAwaitsSeparator = true;
     }
@@ -1025,6 +1282,7 @@ export class TemplateCompiler
             kind: "slot",
             slotIndex: slotIndex,
             position: position,
+            context: this.openElements.contextHere(this.scriptingReadsNoscriptContent),
             nearbyText: this.nearbyText(),
         });
     }
@@ -1054,6 +1312,17 @@ export class TemplateCompiler
         if (this.state !== TemplateScannerState.Text || this.urlValueParts !== null)
         {
             throw this.refusal(TemplatePositionReason.UnterminatedTemplate);
+        }
+
+        // A template that leaves an <svg>, a <math> or a <noscript> open
+        // would have the text written after it read inside one. One placed
+        // inside a <noscript> may close it, since both readings then agree
+        // that the element has ended.
+        const leavesNoscriptOpen = this.scriptingReadsNoscriptContent && this.context.insideNoscript === false;
+
+        if (this.openElements.hasClosedEveryElementOpened() === false || leavesNoscriptOpen)
+        {
+            throw this.refusal(TemplatePositionReason.UnclosedElement);
         }
 
         this.flushStaticText();
@@ -1114,6 +1383,29 @@ export class TemplateCompiler
         {
             this.scriptTextIsDoubleEscaped = true;
         }
+    }
+
+    /**
+     * Whether a `</noscript` that a browser with scripting on takes as
+     * the end of a `<noscript>` begins at `index`: the name, in either
+     * case, followed by whitespace, "/" or ">". The end of the text
+     * counts too, since a value written next may begin with one of them.
+     */
+    private static startsNoscriptEndTag(text: string, index: number): boolean
+    {
+        const nameEnd = index + TemplateCompiler.NOSCRIPT_END_TAG_OPENING.length;
+
+        if (text.slice(index, nameEnd).toLowerCase() !== TemplateCompiler.NOSCRIPT_END_TAG_OPENING)
+        {
+            return false;
+        }
+
+        const characterAfterName = text[nameEnd];
+
+        return characterAfterName === undefined
+            || TemplateCompiler.WHITESPACE.has(characterAfterName)
+            || characterAfterName === "/"
+            || characterAfterName === ">";
     }
 
     /**

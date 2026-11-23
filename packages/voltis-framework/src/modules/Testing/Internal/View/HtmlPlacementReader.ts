@@ -21,10 +21,28 @@ import type { MarkerPlacement } from "@voltis/modules/Testing/Internal/View/Type
  *   open elements itself, from each element's end tag, and joins the
  *   chunks a run of text arrives in before it reads them;
  * - comments apart from text.
+ *
+ * An HTML tag that a browser takes as leaving SVG or MathML, such as a
+ * `<p>`, closes the SVG and MathML elements around it, with no end tags.
+ * `HTMLRewriter` reports no end for them, but reports the `<p>`'s
+ * namespace as HTML. It reports an integration point's namespace as HTML
+ * too (an SVG `<title>`, `<desc>` or `<foreignObject>`, a MathML `<mi>`,
+ * `<mo>`, `<mn>`, `<ms>`, `<mtext>` or `<annotation-xml>`), so an
+ * HTML element opening directly inside an SVG or MathML one has left
+ * them unless it is one of those: the reader then closes the SVG and
+ * MathML elements at the top of its stack. An end tag that leaves them,
+ * a `</p>` or a `</br>`, opens no element, so text straight after one is
+ * still reported inside them.
  */
 export class HtmlPlacementReader
 {
     public static readonly displayName: string = "HtmlPlacementReader";
+
+    private static readonly HTML_NAMESPACE: string = "http://www.w3.org/1999/xhtml";
+
+    private static readonly INTEGRATION_POINT_NAMES: ReadonlySet<string> = new Set<string>([
+        "title", "desc", "foreignobject", "mi", "mo", "mn", "ms", "mtext", "annotation-xml",
+    ]);
 
     /** Everything the parser read: each text node, attribute and comment, in document order. */
     public static async read(html: string): Promise<HtmlReading>
@@ -39,15 +57,33 @@ export class HtmlPlacementReader
             attributeIndex: number;
         }[] = [];
         const comments: string[] = [];
-        const openElements: string[] = [];
+        const openElements: { readonly name: string; readonly isForeign: boolean }[] = [];
         let pendingText = "";
+
+        const ancestorNames = function (): readonly string[]
+        {
+            return openElements.map((openElement) => openElement.name);
+        };
 
         const flushPendingText = function (): void
         {
             if (pendingText !== "")
             {
-                textNodes.push({ text: pendingText, ancestors: [...openElements] });
+                textNodes.push({ text: pendingText, ancestors: ancestorNames() });
                 pendingText = "";
+            }
+        };
+
+        const closeForeignElementsLeftBy = function (tagName: string, isForeign: boolean): void
+        {
+            if (isForeign || HtmlPlacementReader.INTEGRATION_POINT_NAMES.has(tagName))
+            {
+                return;
+            }
+
+            while (openElements.at(-1)?.isForeign === true)
+            {
+                openElements.pop();
             }
         };
 
@@ -57,7 +93,11 @@ export class HtmlPlacementReader
                 {
                     flushPendingText();
 
+                    const isForeign = element.namespaceURI !== HtmlPlacementReader.HTML_NAMESPACE;
                     const tagName = element.tagName.toLowerCase();
+
+                    closeForeignElementsLeftBy(tagName, isForeign);
+
                     const elementAttributes = [...element.attributes].map(
                         ([attributeName, attributeValue]) => [attributeName.toLowerCase(), attributeValue] as const
                     );
@@ -66,7 +106,7 @@ export class HtmlPlacementReader
                     {
                         attributes.push({
                             element: tagName,
-                            ancestors: [...openElements],
+                            ancestors: ancestorNames(),
                             name: attributeName,
                             value: attributeValue,
                             elementAttributes: elementAttributes,
@@ -76,11 +116,21 @@ export class HtmlPlacementReader
 
                     if (element.canHaveContent && element.selfClosing === false)
                     {
-                        openElements.push(tagName);
+                        const openElement = { name: tagName, isForeign: isForeign };
+
+                        openElements.push(openElement);
                         element.onEndTag(function (): void
                         {
                             flushPendingText();
-                            openElements.pop();
+
+                            // An element closed already, by a tag that left
+                            // SVG or MathML, is no longer on the stack.
+                            const index = openElements.lastIndexOf(openElement);
+
+                            if (index !== -1)
+                            {
+                                openElements.length = index;
+                            }
                         });
                     }
                 },

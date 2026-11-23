@@ -1,4 +1,5 @@
 import sanitizeHtml from "sanitize-html";
+import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
 import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
 import { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
 import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
@@ -80,7 +81,7 @@ export class HtmlSanitiser
             );
         }
 
-        return new TrustedHtml(sanitizeHtml(untrustedHtml, this.libraryOptionsFor(policy)));
+        return new TrustedHtml(sanitizeHtml(untrustedHtml, this.libraryOptionsFor(policy)), TrustedHtmlSource.Sanitised);
     }
 
     private libraryOptionsFor(policy: SanitisationPolicy): sanitizeHtml.IOptions

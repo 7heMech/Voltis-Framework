@@ -246,6 +246,43 @@ describe("ViewStacks", () =>
             }
         );
 
+        test.each([
+            ["an svg", (outlet: unknown) => html`<svg><g>${ outlet }</g></svg>`],
+            ["a math", (outlet: unknown) => html`<math><mi>${ outlet }</mi></math>`],
+            ["an SVG foreignObject, whose content is HTML inside SVG", (outlet: unknown) => html`<svg><foreignObject><div>${ outlet }</div></foreignObject></svg>`],
+            ["a noscript", (outlet: unknown) => html`<noscript>${ outlet }</noscript>`],
+        ] as const)("a stack placed inside %s, since what is pushed is rendered for a page's own level", (_place, placeOutlet) =>
+        {
+            class OutletInSpecialContent extends View
+            {
+                public render(): Template
+                {
+                    return placeOutlet(this.stack("head"));
+                }
+            }
+
+            expect(stackRefusalOf(new OutletInSpecialContent()).reason).toBe(ViewStackReason.PlacedInsideSvgMathOrNoscript);
+        });
+
+        test("a stack placed inside SVG is named in the message, which says where to place it instead", () =>
+        {
+            class OutletInSvg extends View
+            {
+                public static readonly displayName: string = "OutletInSvg";
+
+                public render(): Template
+                {
+                    return html`<svg>${ this.stack("icons") }</svg>`;
+                }
+            }
+
+            expect(stackRefusalOf(new OutletInSvg()).message).toBe(
+                "The stack \"icons\" is placed inside SVG, MathML or a <noscript>, in OutletInSvg.render. What is pushed to a " +
+                "stack is rendered for a page's own level, so place ${ this.stack(\"icons\") } there, such as inside <head> " +
+                "or at the end of <body>."
+            );
+        });
+
         test("a stack placed inside content that is being pushed", () =>
         {
             class PlacingInPush extends View

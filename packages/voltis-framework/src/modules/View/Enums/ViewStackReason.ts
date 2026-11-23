@@ -14,6 +14,9 @@ export const ViewStackReason = {
     /** A stack was placed inside content that was itself pushed to a stack. */
     PlacedInPushedContent: "placed-in-pushed-content",
 
+    /** A stack was placed inside SVG, MathML or a `<noscript>`. */
+    PlacedInsideSvgMathOrNoscript: "placed-inside-svg-math-or-noscript",
+
     /** A stack's name was not text, or was empty. */
     InvalidName: "invalid-name",
 

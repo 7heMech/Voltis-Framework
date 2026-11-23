@@ -77,6 +77,27 @@ describe("HtmlPlacementReader", () =>
         ]);
     });
 
+    test("a tag that leaves SVG closes the SVG elements around it, a script among them, so text inside it is not the script's", async () =>
+    {
+        expect(await HtmlPlacementReader.placementsOf("<svg><g><script>--!<p>vmk9</p></script></g></svg>", "vmk9")).toEqual([
+            { kind: "text", element: "p", ancestors: ["p"] },
+        ]);
+    });
+
+    test("an HTML element inside a MathML text integration point stays inside it", async () =>
+    {
+        expect(await HtmlPlacementReader.placementsOf("<math><mi><b>vmk10</b></mi></math>", "vmk10")).toEqual([
+            { kind: "text", element: "b", ancestors: ["math", "mi", "b"] },
+        ]);
+    });
+
+    test("text straight after a </br> that leaves SVG is still reported inside the SVG, which HTMLRewriter gives no sign of having left", async () =>
+    {
+        expect(await HtmlPlacementReader.placementsOf("<svg><script></br>vmk11</script></svg>", "vmk11")).toEqual([
+            { kind: "text", element: "script", ancestors: ["svg", "script"] },
+        ]);
+    });
+
     test("isUnsafe() names a comment, an attribute name, and script and style text, and not ordinary text", () =>
     {
         expect(HtmlPlacementReader.isUnsafe({ kind: "comment" })).toBe(true);

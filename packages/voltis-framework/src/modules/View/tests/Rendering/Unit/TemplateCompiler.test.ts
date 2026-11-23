@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
+import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
 import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
 import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { html } from "@voltis/modules/View/Helpers/html";
+import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 import type { Template } from "@voltis/modules/View/Template";
 import type { TemplateOperation } from "@voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 import { View } from "@voltis/modules/View/View";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
@@ -27,14 +31,20 @@ function text(strings: TemplateStringsArray, ..._values: unknown[]): TemplateStr
     return strings;
 }
 
-function compile(strings: TemplateStringsArray): readonly TemplateOperation[]
+/** The place inside an SVG `<g>`, where a template placed between its tags is compiled for. */
+const INSIDE_SVG_GROUP: MarkupContext = {
+    enclosingElement: { name: "g", namespace: ElementNamespace.Svg, integrationPoint: IntegrationPoint.None },
+    insideNoscript: false,
+};
+
+function compile(strings: TemplateStringsArray, context: MarkupContext = MarkupContexts.PAGE): readonly TemplateOperation[]
 {
-    return TemplateCompiler.compile(strings, "ProbeView.render").operations;
+    return TemplateCompiler.compile(strings, "ProbeView.render", context).operations;
 }
 
-function refusalOf(strings: TemplateStringsArray): TemplatePositionError
+function refusalOf(strings: TemplateStringsArray, context: MarkupContext = MarkupContexts.PAGE): TemplatePositionError
 {
-    const failure = FailureCapture.thrown(() => compile(strings));
+    const failure = FailureCapture.thrown(() => compile(strings, context));
 
     if ((failure instanceof TemplatePositionError) === false)
     {
@@ -73,7 +83,15 @@ function stringsWithInvalidEscape(): TemplateStringsArray
  * reason added without a case here is a type error, and the guard test
  * below fails at run time too.
  */
-const REFUSALS: Record<TemplatePositionReason, readonly { readonly label: string; readonly strings: TemplateStringsArray }[]> = {
+type RefusalCase = {
+    readonly label: string;
+    readonly strings: TemplateStringsArray;
+    // The place the template is compiled for: a page's own level, unless
+    // the case is about a template placed inside another.
+    readonly context: MarkupContext;
+};
+
+const REFUSALS: Record<TemplatePositionReason, readonly Omit<RefusalCase, "context">[] | readonly RefusalCase[]> = {
     [TemplatePositionReason.UnquotedAttribute]: [
         { label: "an unquoted attribute value", strings: text`<p class=${0}>x</p>` },
         { label: "an unquoted value after other text", strings: text`<p class=a${0}>x</p>` },
@@ -82,9 +100,14 @@ const REFUSALS: Record<TemplatePositionReason, readonly { readonly label: string
         { label: "a script block", strings: text`<script>${0}</script>` },
         { label: "a script block in another case", strings: text`<SCRIPT>${0}</SCRIPT>` },
         { label: "a script after <!-- <script> </script>, which is still the script's text", strings: text`<script><!-- <script></script> ${0}</script>` },
+        { label: "an SVG script, whose content is markup that the browser runs", strings: text`<svg><script>${0}</script></svg>` },
+        { label: "an element inside an SVG script", strings: text`<svg><script><g>${0}</g></script></svg>` },
+        { label: "a script after an <xmp> that ended inside an attribute", strings: text`<xmp><p title="</xmp><script>">${0}</script>` },
     ],
     [TemplatePositionReason.InsideStyle]: [
         { label: "a style block", strings: text`<style>p { color: ${0}; }</style>` },
+        { label: "an SVG style, whose content is markup that the browser applies as CSS", strings: text`<svg><style>${0}</style></svg>` },
+        { label: "a MathML style", strings: text`<math><style>${0}</style></math>` },
     ],
     [TemplatePositionReason.InsideComment]: [
         { label: "a comment", strings: text`<!-- ${0} -->` },
@@ -154,6 +177,61 @@ const REFUSALS: Record<TemplatePositionReason, readonly { readonly label: string
         { label: "a value after a < in a title", strings: text`<title>a < ${0}</title>` },
         { label: "a value after a < in a textarea", strings: text`<textarea><${0}</textarea>` },
     ],
+    [TemplatePositionReason.InsideRawTextElement]: [
+        { label: "an xmp", strings: text`<xmp>${0}</xmp>` },
+        { label: "an iframe's content", strings: text`<iframe src="/frame">${0}</iframe>` },
+        { label: "a noembed", strings: text`<noembed>${0}</noembed>` },
+        { label: "a noframes", strings: text`<NOFRAMES>${0}</NOFRAMES>` },
+        { label: "what looks like an attribute inside an xmp", strings: text`<xmp><a href="${0}">x</a></xmp>` },
+        { label: "an xmp inside an SVG foreignObject, which is HTML", strings: text`<svg><foreignObject><xmp>${0}</xmp></foreignObject></svg>` },
+    ],
+    [TemplatePositionReason.PlaintextElement]: [
+        { label: "a plaintext element", strings: text`<plaintext>` },
+        { label: "a plaintext element in capitals, before a value", strings: text`<PLAINTEXT>${0}` },
+    ],
+    [TemplatePositionReason.InsideCdata]: [
+        { label: "a CDATA section inside SVG", strings: text`<svg><![CDATA[${0}]]></svg>` },
+        { label: "a CDATA section inside an SVG title, which is not HTML itself", strings: text`<svg><title><![CDATA[ a ${0} ]]></title></svg>` },
+    ],
+    [TemplatePositionReason.InsideEndTag]: [
+        { label: "between an end tag's attributes", strings: text`<p>x</p ${0}>` },
+        { label: "an end tag's quoted attribute", strings: text`<p>x</p title="${0}">` },
+        { label: "after a quoted value holding > in an end tag", strings: text`<p>x</p title=">" ${0}>` },
+    ],
+    [TemplatePositionReason.NoscriptEndInMarkup]: [
+        { label: "a </noscript> inside an attribute", strings: text`<noscript><p title="</noscript><script>">${0}</script>` },
+        { label: "a </noscript> inside a comment", strings: text`<noscript><!-- </noscript> --></noscript>` },
+        { label: "a </noscript> inside a style", strings: text`<noscript><style></NoScript ></style></noscript>` },
+        { label: "a </noscript at the end of an attribute's text, where the value could add a space", strings: text`<noscript><p title="</noscript${0}">x</p></noscript>` },
+    ],
+    [TemplatePositionReason.UnfollowableEndTag]: [
+        { label: "an end tag inside SVG for an element it never opened", strings: text`<svg><g></x></g></svg>` },
+        { label: "an HTML end tag inside SVG, which may close the SVG", strings: text`<div><svg></div>` },
+        { label: "an end tag that is not the last element opened inside a foreignObject", strings: text`<svg><foreignObject><div><span></div></foreignObject></svg>` },
+        { label: "a foreignObject's end tag while a div inside it is open", strings: text`<svg><foreignObject><div></foreignObject></svg>` },
+        { label: "a foreignObject's end tag while a paragraph inside it is open", strings: text`<svg><foreignObject><p>a</foreignObject></svg>` },
+    ],
+    [TemplatePositionReason.MisnestedSvgOrMath]: [
+        { label: "a math inside SVG", strings: text`<svg><math><mi>${0}</mi></math></svg>` },
+        { label: "an svg inside MathML, outside an annotation-xml or an integration point", strings: text`<math><svg></svg></math>` },
+        { label: "a self-closed math inside SVG", strings: text`<svg><g><math/></g></svg>` },
+    ],
+    [TemplatePositionReason.LeavesEnclosingForeignContent]: [
+        { label: "a paragraph in a template placed inside an SVG group", strings: text`<p>${0}</p>`, context: INSIDE_SVG_GROUP },
+        { label: "a </p> in a template placed inside an SVG group", strings: text`</p>`, context: INSIDE_SVG_GROUP },
+        { label: "a font with a colour in a template placed inside an SVG group", strings: text`<font color="red">${0}</font>`, context: INSIDE_SVG_GROUP },
+    ],
+    [TemplatePositionReason.AttributeDecidesHowContentIsRead]: [
+        { label: "an annotation-xml's encoding", strings: text`<math><annotation-xml encoding="${0}"></annotation-xml></math>` },
+        { label: "a set of attributes on an annotation-xml inside MathML", strings: text`<math><annotation-xml ${0}></annotation-xml></math>` },
+        { label: "a set of attributes on a font inside SVG", strings: text`<svg><font ${0}></font></svg>` },
+    ],
+    [TemplatePositionReason.UnclosedElement]: [
+        { label: "an svg left open", strings: text`<svg><g></g>` },
+        { label: "a math left open", strings: text`<math><mi>${0}</mi>` },
+        { label: "an element inside an svg left open", strings: text`<div><svg><g>${0}</svg></div><svg><text>` },
+        { label: "a noscript left open", strings: text`<noscript><p>${0}</p>` },
+    ],
     [TemplatePositionReason.TagSlotNotSeparated]: [
         { label: "a set of attributes followed straight by an attribute", strings: text`<p ${0}class="a">x</p>` },
         { label: "a set of attributes used as an attribute's name", strings: text`<p ${0}="1">x</p>` },
@@ -161,6 +239,9 @@ const REFUSALS: Record<TemplatePositionReason, readonly { readonly label: string
     [TemplatePositionReason.UnterminatedTemplate]: [
         { label: "text that ends inside an attribute value", strings: text`<p class="a` },
         { label: "text that ends inside a tag after a value", strings: text`<p ${0}` },
+        { label: "text that ends inside an xmp", strings: text`<xmp>a` },
+        { label: "text that ends inside a CDATA section", strings: text`<svg><![CDATA[ a` },
+        { label: "text that ends inside an end tag's attribute", strings: text`<p></p title="a` },
     ],
     [TemplatePositionReason.InvalidEscapeSequence]: [
         { label: "a piece of text JavaScript could not read", strings: stringsWithInvalidEscape() },
@@ -185,9 +266,21 @@ describe("TemplateCompiler", () =>
             ["in an icon link's href, which loads no code", text`<link rel="icon" href="${0}">`, ["static", "static", "url:href", "static"]],
             ["in a meta's content when it has no http-equiv", text`<meta name="description" content="${0}">`, ["static", "slot:attribute-value", "static"]],
             ["between tags after a script block has ended", text`<script>var a = 1;</script><p>${0}</p>`, ["static", "nonce", "static", "slot:text", "static"]],
-            // A browser reads an SVG title's content as markup; the compiler
-            // reads it as a title's text, which takes less and refuses more.
-            ["inside an SVG title, read as a title's text", text`<svg><title>${0}</title></svg>`, ["static", "slot:plain-text", "static"]],
+            // Inside SVG a title is an element like any other, whose content
+            // is read as markup.
+            ["inside an SVG title, read as markup between tags", text`<svg><title>${0}</title></svg>`, ["static", "slot:text", "static"]],
+            ["inside a title in a foreignObject, read as an HTML title's text", text`<svg><foreignObject><title>${0}</title></foreignObject></svg>`, ["static", "slot:plain-text", "static"]],
+            ["in a title after an svg has closed", text`<svg><g></g></svg><title>${0}</title>`, ["static", "slot:plain-text", "static"]],
+            ["between tags inside a noscript", text`<noscript><p>${0}</p></noscript>`, ["static", "slot:text", "static"]],
+            ["in an image's src inside a noscript", text`<noscript><img src="/pixel?id=${0}"></noscript>`, ["static", "url:src", "static"]],
+            ["after an xmp has ended", text`<xmp><b></xmp><p>${0}</p>`, ["static", "slot:text", "static"]],
+            ["after a CDATA section inside SVG", text`<svg><![CDATA[ <p title=" ]]><text>${0}</text></svg>`, ["static", "slot:text", "static"]],
+            // Outside SVG and MathML, "<![CDATA[" opens a comment that ends
+            // at the first ">".
+            ["after a CDATA-looking comment in HTML", text`<p><![CDATA[ > ${0} ]]></p>`, ["static", "slot:text", "static"]],
+            // An end tag's attributes are read and dropped, and a ">" inside
+            // a quoted one does not end the tag.
+            ["after an end tag whose quoted attribute holds >", text`<p>x</p title=">"><p>${0}</p>`, ["static", "slot:text", "static"]],
             // A browser closes an empty comment at once, and a comment at
             // "--!>" as at "-->", so the markup after them is read.
             ["after an empty comment written <!-->", text`<!--><p>${0}</p>`, ["static", "slot:text", "static"]],
@@ -222,9 +315,9 @@ describe("TemplateCompiler", () =>
 
             expect(operations).toEqual([
                 { kind: "static", text: "<p>" },
-                { kind: "slot", slotIndex: 0, position: SlotPosition.Text, nearbyText: "<p>" },
+                { kind: "slot", slotIndex: 0, position: SlotPosition.Text, context: MarkupContexts.PAGE, nearbyText: "<p>" },
                 { kind: "static", text: "</p><p class=\"" },
-                { kind: "slot", slotIndex: 1, position: SlotPosition.AttributeValue, nearbyText: "<p>${…}</p><p class=\"" },
+                { kind: "slot", slotIndex: 1, position: SlotPosition.AttributeValue, context: MarkupContexts.PAGE, nearbyText: "<p>${…}</p><p class=\"" },
                 { kind: "static", text: "\">x</p>" },
             ]);
         });
@@ -266,11 +359,15 @@ describe("TemplateCompiler", () =>
 
         for (const [reason, cases] of Object.entries(REFUSALS))
         {
-            test.each(cases.map((refusalCase) => [refusalCase.label, refusalCase.strings] as const))(
+            test.each(cases.map((refusalCase) => [
+                refusalCase.label,
+                refusalCase.strings,
+                "context" in refusalCase ? refusalCase.context : MarkupContexts.PAGE,
+            ] as const))(
                 `${reason}: %s`,
-                (_label, strings) =>
+                (_label, strings, context) =>
                 {
-                    const refusal = refusalOf(strings);
+                    const refusal = refusalOf(strings, context);
 
                     expect(refusal.reason).toBe(reason as TemplatePositionReason);
                     expect(refusal.code).toBe("view-template-position");

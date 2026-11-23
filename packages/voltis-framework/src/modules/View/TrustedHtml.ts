@@ -1,9 +1,13 @@
+import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
+
 /**
  * HTML the renderer writes as it is, without escaping. It is the only
  * value a view can hand over that is not escaped, so everything that
  * makes one says, by making it, that the HTML is safe to send: `raw()`
- * for HTML the application vouches for, and the framework's own helpers
- * for the markup they build.
+ * for HTML the application vouches for, the framework's own helpers for
+ * the markup they build, and `sanitise()` for a visitor's HTML it has
+ * cleaned. `source` says which, since HTML cleaned for a page's own
+ * level is not written inside SVG or MathML.
  *
  * Application code is given this as a type and never as a class, so the
  * only way to make one is through those calls.
@@ -20,9 +24,12 @@ export class TrustedHtml
 
     public readonly html: string;
 
-    public constructor(html: string)
+    public readonly source: TrustedHtmlSource;
+
+    public constructor(html: string, source: TrustedHtmlSource = TrustedHtmlSource.VouchedFor)
     {
         this.html = html;
+        this.source = source;
 
         Object.defineProperty(this, TrustedHtml.BRAND, { value: true });
         Object.freeze(this);

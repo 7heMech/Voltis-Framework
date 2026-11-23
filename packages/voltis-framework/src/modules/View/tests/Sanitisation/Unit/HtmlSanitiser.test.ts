@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
 import { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
 import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 import { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
@@ -26,6 +27,19 @@ const IMAGE_POLICY = SanitisationPolicy.standard().allowTags("img").allowAttribu
 
 describe("HtmlSanitiser", () =>
 {
+    test("what it returns is marked as sanitised, so the renderer keeps it out of SVG and MathML, which it was not cleaned for", () =>
+    {
+        expect(sanitiser.sanitise("<p>x</p>").source).toBe(TrustedHtmlSource.Sanitised);
+    });
+
+    test("it never keeps a <noscript>, so what it returns cannot end one early when written inside one", () =>
+    {
+        const cleaned = clean("<p title=\"</noscript><img src=x onerror=alert(1)>\">a</p></noscript><noscript>b</noscript>");
+
+        expect(cleaned.toLowerCase()).not.toContain("</noscript");
+        expect(cleaned.toLowerCase()).not.toContain("<noscript");
+    });
+
     describe("the standard policy", () =>
     {
         test("text formatting, headings, lists, quotes, code, tables and links are kept", () =>

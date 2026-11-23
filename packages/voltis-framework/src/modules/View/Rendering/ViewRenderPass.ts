@@ -14,8 +14,10 @@ import { UnrenderableValueError } from "@voltis/modules/View/Errors/Unrenderable
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
+import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
 import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
+import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { ViewStacks } from "@voltis/modules/View/Rendering/ViewStacks";
 import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
@@ -23,6 +25,7 @@ import { StackOutlet } from "@voltis/modules/View/StackOutlet";
 import { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 import type { UrlSchemeVerdict } from "@voltis/modules/View/Types/UrlSchemeVerdict";
 import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
 import { View } from "@voltis/modules/View/View";
@@ -39,9 +42,11 @@ import { View } from "@voltis/modules/View/View";
  * Values are written by these rules, and nothing else is written at all:
  *
  * - **Between tags:** text is escaped; a number is written as it is; a
- *   template or a view is rendered in place; trusted HTML is written
- *   unescaped; an array has each item written in turn; `null`,
- *   `undefined` and `false` write nothing.
+ *   template or a view is rendered in place, compiled for the place it
+ *   sits in; trusted HTML is written unescaped, except HTML from
+ *   `sanitise()` inside SVG or MathML, which is refused; an array has
+ *   each item written in turn; `null`, `undefined` and `false` write
+ *   nothing.
  * - **In a `<title>`, a `<textarea>` or a quoted attribute:** text and
  *   numbers only, escaped.
  * - **In a quoted URL attribute:** the whole value is put together first
@@ -123,7 +128,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
             throw new InvalidRenderableError(givenToRender);
         }
 
-        this.renderNested(renderable);
+        this.renderNested(renderable, MarkupContexts.PAGE);
         this.stacks.fill(this.writtenParts);
 
         return this.writtenParts.join("");
@@ -158,7 +163,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
             }
             else
             {
-                this.renderNested(content);
+                this.renderNested(content, MarkupContexts.PAGE);
             }
 
             this.stacks.add(name, this.writtenParts.join(""), origin);
@@ -191,7 +196,8 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         return this.assetTagRenderer.tagsFor(entry, this.binding.context.nonce, this.assetLinks);
     }
 
-    private renderNested(renderable: View<object> | Template): void
+    /** Render a view or a template, compiled for `context`, the place it is written in. */
+    private renderNested(renderable: View<object> | Template, context: MarkupContext): void
     {
         this.nestingDepth += 1;
 
@@ -202,17 +208,17 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
         if (View.isView(renderable))
         {
-            this.renderView(renderable);
+            this.renderView(renderable, context);
         }
         else
         {
-            this.renderTemplate(renderable);
+            this.renderTemplate(renderable, context);
         }
 
         this.nestingDepth -= 1;
     }
 
-    private renderView(view: View<object>): void
+    private renderView(view: View<object>, context: MarkupContext): void
     {
         const viewName = readConstructorName(view.constructor);
 
@@ -227,7 +233,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
             if (Template.isTemplate(renderResult) || View.isView(renderResult))
             {
-                this.renderNested(renderResult);
+                this.renderNested(renderResult, context);
             }
             else
             {
@@ -240,9 +246,9 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         }
     }
 
-    private renderTemplate(template: Template): void
+    private renderTemplate(template: Template, context: MarkupContext): void
     {
-        const compiledTemplate = this.renderer.compiledTemplateOf(template, this.describeOrigin());
+        const compiledTemplate = this.renderer.compiledTemplateOf(template, this.describeOrigin(), context);
 
         for (const operation of compiledTemplate.operations)
         {
@@ -266,7 +272,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         }
         else if (operation.position === SlotPosition.Text)
         {
-            this.writeTextValue(template.values[operation.slotIndex], operation.nearbyText);
+            this.writeTextValue(template.values[operation.slotIndex], operation.nearbyText, operation.context);
         }
         else if (operation.position === SlotPosition.PlainText)
         {
@@ -300,7 +306,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         }
     }
 
-    private writeTextValue(value: unknown, nearbyText: string, arrayDepth: number = 0): void
+    private writeTextValue(value: unknown, nearbyText: string, context: MarkupContext, arrayDepth: number = 0): void
     {
         if (value === null || value === undefined || value === false)
         {
@@ -326,20 +332,20 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
             for (const item of value)
             {
-                this.writeTextValue(item, nearbyText, arrayDepth + 1);
+                this.writeTextValue(item, nearbyText, context, arrayDepth + 1);
             }
         }
         else if (TrustedHtml.isTrustedHtml(value))
         {
-            this.writtenParts.push(value.html);
+            this.writeTrustedHtml(value, nearbyText, context);
         }
         else if (Template.isTemplate(value) || View.isView(value))
         {
-            this.renderNested(value);
+            this.renderNested(value, context);
         }
         else if (StackOutlet.isStackOutlet(value))
         {
-            this.placeStack(value);
+            this.placeStack(value, context);
         }
         else
         {
@@ -352,12 +358,36 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
     }
 
     /**
+     * Write trusted HTML as it is. HTML from `sanitise()` was cleaned as
+     * HTML at a page's own level, and inside SVG or MathML a browser
+     * reads tags by other rules: a `<p>` there closes the SVG around it,
+     * so the HTML could change how the rest of the template is read. It
+     * is refused there.
+     */
+    private writeTrustedHtml(trustedHtml: TrustedHtml, nearbyText: string, context: MarkupContext): void
+    {
+        if (trustedHtml.source === TrustedHtmlSource.Sanitised && MarkupContexts.isInsideForeignContent(context))
+        {
+            throw new UnrenderableValueError(
+                "Can't write HTML from sanitise() inside SVG or MathML",
+                "It was cleaned as HTML, and a browser reads tags there by other rules. Write it outside the <svg> " +
+                    "or <math>.",
+                this.describeOrigin(),
+                nearbyText
+            );
+        }
+
+        this.writtenParts.push(trustedHtml.html);
+    }
+
+    /**
      * Reserve the next part of the page's output for a stack, to be
      * filled when the page has rendered. A stack placed inside content
      * that is itself being pushed has no place in the page, so it is
-     * refused.
+     * refused, and so is one inside SVG, MathML or a `<noscript>`, since
+     * what is pushed is rendered for a page's own level.
      */
-    private placeStack(stackOutlet: StackOutlet): void
+    private placeStack(stackOutlet: StackOutlet, context: MarkupContext): void
     {
         const origin = this.describeOrigin();
         const name = ViewStacks.requireName(stackOutlet.name, origin);
@@ -365,6 +395,11 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         if (this.pushedContentDepth > 0)
         {
             throw new ViewStackError(ViewStackReason.PlacedInPushedContent, name, origin);
+        }
+
+        if (MarkupContexts.isPage(context) === false)
+        {
+            throw new ViewStackError(ViewStackReason.PlacedInsideSvgMathOrNoscript, name, origin);
         }
 
         this.stacks.place(name, this.writtenParts.length, origin);

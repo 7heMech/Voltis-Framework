@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { InvalidRawHtmlError } from "@voltis/modules/View/Errors/InvalidRawHtmlError";
+import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
 import { raw } from "@voltis/modules/View/Helpers/raw";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 
@@ -19,6 +20,11 @@ describe("raw()", () =>
 
         expect(TrustedHtml.isTrustedHtml(trusted)).toBe(true);
         expect(trusted.html).toBe("<b>x</b>");
+    });
+
+    test("its HTML is marked as vouched for by the application, so it may be written inside SVG too", () =>
+    {
+        expect(raw("<b>x</b>").source).toBe(TrustedHtmlSource.VouchedFor);
     });
 
     test.each([

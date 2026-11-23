@@ -29,6 +29,7 @@ export const TemplateScannerState = {
     CommentEnd: "comment-end",
     CommentEndBang: "comment-end-bang",
     BogusComment: "bogus-comment",
+    CdataSection: "cdata-section",
 } as const;
 
 export type TemplateScannerState = typeof TemplateScannerState[keyof typeof TemplateScannerState];

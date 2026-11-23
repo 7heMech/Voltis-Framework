@@ -1,11 +1,13 @@
 import type { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
+import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import { StandaloneViewRenderContext } from "@voltis/modules/View/Rendering/StandaloneViewRenderContext";
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
 import { ViewRenderPass } from "@voltis/modules/View/Rendering/ViewRenderPass";
 import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 import type { Template } from "@voltis/modules/View/Template";
 import type { CompiledTemplate } from "@voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 import type { View } from "@voltis/modules/View/View";
 
 /**
@@ -21,13 +23,15 @@ import type { View } from "@voltis/modules/View/View";
  * It keeps each template's compiled form, so the text of a template is
  * walked once, the first time it renders, and every later render follows
  * the compiled steps. A template is found again by the array of its text,
- * which JavaScript builds once for each place a template is written.
+ * which JavaScript builds once for each place a template is written, and
+ * is compiled once for each kind of place it is rendered in: a page's
+ * own level, or inside SVG, MathML or a `<noscript>`.
  */
 export class ViewRenderer
 {
     public static readonly displayName: string = "ViewRenderer";
 
-    private readonly compiledTemplates: WeakMap<TemplateStringsArray, CompiledTemplate> = new WeakMap();
+    private readonly compiledTemplates: WeakMap<TemplateStringsArray, Map<string, CompiledTemplate>> = new WeakMap();
 
     // What a view's sanitise() cleans through, whichever channel the
     // render is for.
@@ -104,23 +108,27 @@ export class ViewRenderer
     }
 
     /**
-     * The compiled form of a template, compiled now if this is the first
-     * time its text has been rendered. A template the compiler refuses is
-     * not kept, so it is refused again, with the same error, on its next
-     * render. `origin` names where the template is, for that error.
+     * The compiled form of a template for the place it is rendered in,
+     * compiled now if this is the first time its text has been rendered
+     * in that kind of place. A template the compiler refuses is not kept,
+     * so it is refused again, with the same error, on its next render.
+     * `origin` names where the template is, for that error.
      */
-    public compiledTemplateOf(template: Template, origin: string): CompiledTemplate
+    public compiledTemplateOf(template: Template, origin: string, context: MarkupContext = MarkupContexts.PAGE): CompiledTemplate
     {
-        const knownTemplate = this.compiledTemplates.get(template.strings);
+        const contextKey = MarkupContexts.keyOf(context);
+        const compiledByContext = this.compiledTemplates.get(template.strings) ?? new Map<string, CompiledTemplate>();
+        const knownTemplate = compiledByContext.get(contextKey);
 
         if (knownTemplate !== undefined)
         {
             return knownTemplate;
         }
 
-        const compiledTemplate = TemplateCompiler.compile(template.strings, origin);
+        const compiledTemplate = TemplateCompiler.compile(template.strings, origin, context);
 
-        this.compiledTemplates.set(template.strings, compiledTemplate);
+        compiledByContext.set(contextKey, compiledTemplate);
+        this.compiledTemplates.set(template.strings, compiledByContext);
 
         return compiledTemplate;
     }
