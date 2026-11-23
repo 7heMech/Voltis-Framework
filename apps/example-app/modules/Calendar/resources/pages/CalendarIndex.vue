@@ -25,7 +25,7 @@ onMounted(async () =>
 {
     try
     {
-        const eventList = await client.get<CalendarEventListJson>('/data/calendar/events');
+        const { data: eventList } = await client.get<CalendarEventListJson>('/data/calendar/events');
 
         events.value = eventList.data;
     }
@@ -67,7 +67,7 @@ async function createEvent(): Promise<void>
 
         if (result.ok)
         {
-            formNotice.value = `Event ${result.value.id} was created.`;
+            formNotice.value = `Event ${result.value.data.id} was created.`;
             form.title = '';
             form.startsAt = '';
             form.endsAt = '';

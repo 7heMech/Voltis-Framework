@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import * as clientBarrel from "@voltis/modules/Client/main";
-import type { ClientPage, FieldErrors, VoltisClientOptions } from "@voltis/modules/Client/main";
+import type { ClientPage, ClientResponse, FieldErrors, VoltisClientOptions } from "@voltis/modules/Client/main";
 
 /**
  * `voltis/client`, the one framework path a page's scripts import: the
@@ -12,6 +12,7 @@ import type { ClientPage, FieldErrors, VoltisClientOptions } from "@voltis/modul
 const options: VoltisClientOptions = {};
 const page: ClientPage = { location: { origin: "https://app.example.com" }, document: { querySelector: () => null } };
 const fields: FieldErrors<{ readonly title: string }> = { title: ["Required."] };
+const answer: ClientResponse<{ readonly id: number }> = { status: 201, data: { id: 9 } };
 
 describe("voltis/client export surface", () =>
 {
@@ -25,6 +26,6 @@ describe("voltis/client export surface", () =>
             "ValidationFailedError",
             "VoltisClient",
         ]);
-        expect([typeof options, page.location.origin, fields.title]).toEqual(["object", "https://app.example.com", ["Required."]]);
+        expect([typeof options, page.location.origin, fields.title, answer.status]).toEqual(["object", "https://app.example.com", ["Required."], 201]);
     });
 });

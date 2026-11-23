@@ -12,7 +12,9 @@ onMounted(async () =>
 {
     try
     {
-        welcome.value = await client.get<WelcomeJson>('/data/welcome');
+        const { data: loadedWelcome } = await client.get<WelcomeJson>('/data/welcome');
+
+        welcome.value = loadedWelcome;
     }
     catch (loadError)
     {

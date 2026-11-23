@@ -18,7 +18,9 @@ async function loadEvent(id: string): Promise<void>
 
     try
     {
-        event.value = await client.get<CalendarEventJson>(`/data/calendar/events/${encodeURIComponent(id)}`);
+        const { data: loadedEvent } = await client.get<CalendarEventJson>(`/data/calendar/events/${encodeURIComponent(id)}`);
+
+        event.value = loadedEvent;
         outcome.value = 'found';
     }
     catch (loadError)

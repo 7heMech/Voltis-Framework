@@ -4,6 +4,7 @@ import { RedirectedRequestError } from "./Errors/RedirectedRequestError";
 import { RequestFailedError } from "./Errors/RequestFailedError";
 import { ValidationFailedError } from "./Errors/ValidationFailedError";
 import type { ClientPage } from "./Types/ClientPage";
+import type { ClientResponse } from "./Types/ClientResponse";
 import type { FieldErrors } from "./Types/FieldErrors";
 import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
 
@@ -15,13 +16,13 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *   ```ts
  *   const client = new VoltisClient();
  *
- *   const events = await client.get<EventJson[]>("/data/calendar/events");
+ *   const { data: events } = await client.get<EventJson[]>("/data/calendar/events");
  *
  *   const result = await client.post<EventJson, CreateEventInput>("/action/calendar/events", input);
  *
  *   if (result.ok)
  *   {
- *       show(result.value);
+ *       show(result.value.data);
  *   }
  *   else
  *   {
@@ -41,10 +42,12 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *
  * What comes back:
  *
- * - A `2xx` answer gives its body, parsed, as the type the call names.
- *   The type is the caller's statement about the route and is not
- *   checked. An answer with no body gives `undefined`.
- * - `post()`, `put()` and `patch()` return a `Result`. A `422` in the
+ * - A `2xx` answer gives `{ status, data }`: its status, and its body,
+ *   parsed, as the type the call names. The type is the caller's
+ *   statement about the route and is not checked. An answer with no
+ *   body has `undefined` as its data.
+ * - `post()`, `put()` and `patch()` return a `Result`, which holds
+ *   `{ status, data }` for a `2xx` answer. A `422` in the
  *   framework's validation shape gives one holding a
  *   `ValidationFailedError` with the server's message, without the
  *   `422 ` it starts with, and each field's messages: a form that
@@ -90,42 +93,42 @@ export class VoltisClient
     }
 
     /** Read from the application. A failure of any kind throws. */
-    public async get<ResponseType = unknown>(path: string): Promise<ResponseType>
+    public async get<DataType = unknown>(path: string): Promise<ClientResponse<DataType>>
     {
-        return await this.requestWithoutInput<ResponseType>("GET", path);
+        return await this.requestWithoutInput<DataType>("GET", path);
     }
 
     /** Remove something, with no input. A failure of any kind throws. */
-    public async delete<ResponseType = unknown>(path: string): Promise<ResponseType>
+    public async delete<DataType = unknown>(path: string): Promise<ClientResponse<DataType>>
     {
-        return await this.requestWithoutInput<ResponseType>("DELETE", path);
+        return await this.requestWithoutInput<DataType>("DELETE", path);
     }
 
-    public async post<ResponseType = unknown, InputType extends object = Record<string, unknown>>(
+    public async post<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
         input?: InputType
-    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
     {
-        return await this.requestWithInput<ResponseType, InputType>("POST", path, input);
+        return await this.requestWithInput<DataType, InputType>("POST", path, input);
     }
 
-    public async put<ResponseType = unknown, InputType extends object = Record<string, unknown>>(
+    public async put<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
         input?: InputType
-    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
     {
-        return await this.requestWithInput<ResponseType, InputType>("PUT", path, input);
+        return await this.requestWithInput<DataType, InputType>("PUT", path, input);
     }
 
-    public async patch<ResponseType = unknown, InputType extends object = Record<string, unknown>>(
+    public async patch<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
         input?: InputType
-    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
     {
-        return await this.requestWithInput<ResponseType, InputType>("PATCH", path, input);
+        return await this.requestWithInput<DataType, InputType>("PATCH", path, input);
     }
 
-    private async requestWithoutInput<ResponseType>(method: string, path: string): Promise<ResponseType>
+    private async requestWithoutInput<DataType>(method: string, path: string): Promise<ClientResponse<DataType>>
     {
         const response = await this.send(method, path, undefined);
         const body = await VoltisClient.readBody(response);
@@ -135,21 +138,21 @@ export class VoltisClient
             throw VoltisClient.requestFailure(method, path, response.status, body.value);
         }
 
-        return VoltisClient.requireJson(method, path, response.status, body) as ResponseType;
+        return { status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType };
     }
 
-    private async requestWithInput<ResponseType, InputType extends object>(
+    private async requestWithInput<DataType, InputType extends object>(
         method: string,
         path: string,
         input: InputType | undefined
-    ): Promise<Result<ResponseType, ValidationFailedError<InputType>>>
+    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
     {
         const response = await this.send(method, path, input);
         const body = await VoltisClient.readBody(response);
 
         if (response.ok)
         {
-            return Result.ok(VoltisClient.requireJson(method, path, response.status, body) as ResponseType);
+            return Result.ok({ status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType });
         }
 
         const validationFailure = response.status === VoltisClient.UNPROCESSABLE_ENTITY_STATUS && body.isJson

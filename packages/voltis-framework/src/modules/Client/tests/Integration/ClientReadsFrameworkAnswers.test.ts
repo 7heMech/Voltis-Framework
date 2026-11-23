@@ -68,9 +68,12 @@ describe("the client reading the framework's own answers", () =>
         return harness;
     }
 
-    test("a 2xx answer's JSON is what the client gives back", async () =>
+    test("a 2xx answer's status and JSON are what the client gives back", async () =>
     {
-        expect(await clientOver(harnessWithRoutes()).get<readonly { readonly id: number; readonly title: string }[]>("/data/events")).toEqual([{ id: 1, title: "Launch" }]);
+        expect(await clientOver(harnessWithRoutes()).get<readonly { readonly id: number; readonly title: string }[]>("/data/events")).toEqual({
+            status: 200,
+            data: [{ id: 1, title: "Launch" }],
+        });
     });
 
     test("the default handler's 422 reads as a ValidationFailedError, with the message without its status, and each field's messages", async () =>

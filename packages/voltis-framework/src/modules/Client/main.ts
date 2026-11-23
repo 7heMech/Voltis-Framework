@@ -13,6 +13,9 @@ export { VoltisClient } from "./VoltisClient";
 export type { VoltisClientOptions } from "./Types/VoltisClientOptions";
 export type { ClientPage } from "./Types/ClientPage";
 
+// A successful answer: its status and its data
+export type { ClientResponse } from "./Types/ClientResponse";
+
 // What a failed validation gave, by field
 export type { FieldErrors } from "./Types/FieldErrors";
 

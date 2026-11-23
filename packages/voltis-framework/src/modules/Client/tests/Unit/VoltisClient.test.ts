@@ -137,29 +137,49 @@ describe("VoltisClient", () =>
 
     describe("a 2xx answer", () =>
     {
-        test("gives its body, parsed", async () =>
+        test("gives its status and its body, parsed, as status and data", async () =>
         {
             const scripted = new ScriptedFetch().answerJson(200, [{ id: 1, title: "Launch" }]);
 
-            expect(await clientWith(scripted).get<readonly { readonly id: number; readonly title: string }[]>("/data/events")).toEqual([{ id: 1, title: "Launch" }]);
+            expect(await clientWith(scripted).get<readonly { readonly id: number; readonly title: string }[]>("/data/events")).toEqual({
+                status: 200,
+                data: [{ id: 1, title: "Launch" }],
+            });
         });
 
-        test("with no body gives undefined, and a JSON null gives null", async () =>
+        test.each([
+            ["get", 203],
+            ["delete", 202],
+            ["delete", 200],
+        ] as const)("from %s() gives the answer's own status, %d", async (methodName, status) =>
+        {
+            const scripted = new ScriptedFetch().answerJson(status, { done: true });
+            const client = clientWith(scripted);
+            const answer = methodName === "get" ? await client.get("/data/events") : await client.delete("/action/events/7");
+
+            expect(answer).toEqual({ status: status, data: { done: true } });
+        });
+
+        test("with no body has undefined as its data, and a JSON null has null", async () =>
         {
             const scripted = new ScriptedFetch().answerEmpty(204).answerJson(200, null);
             const client = clientWith(scripted);
 
-            expect(await client.get("/data/nothing")).toBeUndefined();
-            expect(await client.get("/data/null")).toBeNull();
+            expect(await client.get("/data/nothing")).toEqual({ status: 204, data: undefined });
+            expect(await client.get("/data/null")).toEqual({ status: 200, data: null });
         });
 
-        test("from post() is an ok Result holding the parsed body", async () =>
+        test.each([
+            ["post", 201],
+            ["put", 200],
+            ["patch", 202],
+        ] as const)("from %s() is an ok Result holding the answer's status, %d, and its parsed body", async (method, status) =>
         {
-            const scripted = new ScriptedFetch().answerJson(201, { id: 9 });
-            const result = await clientWith(scripted).post<{ readonly id: number }>("/action/events", { title: "Launch" });
+            const scripted = new ScriptedFetch().answerJson(status, { id: 9 });
+            const result = await callWithInput(clientWith(scripted), method, "/action/events", { title: "Launch" }) as Awaited<ReturnType<VoltisClient["post"]>>;
 
             expect(result.ok).toBe(true);
-            expect(result.ok ? result.value : null).toEqual({ id: 9 });
+            expect(result.ok ? result.value : null).toEqual({ status: status, data: { id: 9 } });
         });
 
         test("with a body that is not JSON is thrown, naming the request, with the text as the body", async () =>
@@ -343,7 +363,7 @@ describe("VoltisClient", () =>
 
             fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ late: true })) as unknown as typeof fetch);
 
-            expect(await client.get<{ readonly late: boolean }>("/data/events")).toEqual({ late: true });
+            expect(await client.get<{ readonly late: boolean }>("/data/events")).toEqual({ status: 200, data: { late: true } });
             expect(fetchSpy.mock.calls[0]?.[0]).toBe(`${ORIGIN}/data/events`);
         });
     });
