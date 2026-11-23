@@ -23,6 +23,7 @@ import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
 import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
 import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
+import { UnusableDevelopmentServerAddressError } from "@voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
 
 /**
  * Every error the View module throws, as a catalogue: each extends
@@ -51,6 +52,7 @@ const CATALOGUE: readonly (readonly [fileName: string, error: ViewError & { read
     ["ViewStackError", new ViewStackError(ViewStackReason.PlacedTwice, "head", "o", { cause: CAUSE }), "view-stack", "ViewStackError"],
     ["InvalidVitePluginOptionsError", new InvalidVitePluginOptionsError("x", { cause: CAUSE }), "view-invalid-vite-plugin-options", "InvalidVitePluginOptionsError"],
     ["ServerImportInBrowserCodeError", new ServerImportInBrowserCodeError("m", "a.ts", "voltis/http", { cause: CAUSE }), "view-server-import-in-browser-code", "ServerImportInBrowserCodeError"],
+    ["UnusableDevelopmentServerAddressError", new UnusableDevelopmentServerAddressError("http://localhost:0", "x", { cause: CAUSE }), "view-unusable-development-server-address", "UnusableDevelopmentServerAddressError"],
 ];
 
 /** The error classes in a folder, by file name: every file but the base and the value-kind describer. */

@@ -9,6 +9,7 @@ import { RelativeAssetPath } from "@voltis/modules/View/Assets/RelativeAssetPath
 import { ValueKind } from "@voltis/modules/View/Errors/ValueKind";
 import { BrowserImportGuard } from "@voltis/modules/View/Vite/BrowserImportGuard";
 import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
+import { UnusableDevelopmentServerAddressError } from "@voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
 import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
 
 /**
@@ -30,7 +31,8 @@ import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/Vo
  *   by Voltis loads the front end from it, so files a stylesheet or a
  *   script refers to must be addressed there too, and the port may not
  *   move to the next free one: the address is written into the page
- *   and into its content security policy.
+ *   and into its content security policy. A config that names port 0,
+ *   which asks for any free port, is refused as the server starts.
  * - **The hot file** holds that address while the development server
  *   runs. It is written when the server starts listening and removed
  *   when it stops, and its presence is how the Voltis server knows to
@@ -151,13 +153,22 @@ export class VoltisVitePlugin
                 },
             },
             server: {
-                origin: this.developmentServerOriginFor(userConfig),
+                origin: this.developmentServerOriginFor(userConfig, environment),
                 strictPort: true,
             },
         };
     }
 
-    private developmentServerOriginFor(userConfig: UserConfig): string
+    /**
+     * The address pages load the front end from while the development
+     * server runs: the `devServerUrl` option, checked when the plugin
+     * was made, or localhost on the port the config or `--port` names.
+     * That port is checked here as an origin is checked wherever one is
+     * read, so a config that names port 0, which asks for any free port,
+     * fails before the development server starts. A build and a preview
+     * start no development server, so the port is not checked for them.
+     */
+    private developmentServerOriginFor(userConfig: UserConfig, environment: ConfigEnv): string
     {
         if (this.configuredDevelopmentServerOrigin !== null)
         {
@@ -166,8 +177,16 @@ export class VoltisVitePlugin
 
         const scheme = userConfig.server?.https === undefined ? "http" : "https";
         const port = userConfig.server?.port ?? VoltisVitePlugin.DEFAULT_DEVELOPMENT_SERVER_PORT;
+        const origin = `${scheme}://localhost:${port}`;
+        const startsDevelopmentServer = environment.command === "serve" && environment.isPreview !== true;
+        const problem = FrontEndDevelopmentServerOrigin.problemWith(origin);
 
-        return `${scheme}://localhost:${port}`;
+        if (startsDevelopmentServer && problem !== null)
+        {
+            throw new UnusableDevelopmentServerAddressError(origin, problem);
+        }
+
+        return origin;
     }
 
     /**

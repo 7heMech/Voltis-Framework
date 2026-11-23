@@ -5,7 +5,8 @@
  *
  * The origin is written into a page's tags and into its content security
  * policy, so text that holds a path, a query, a space or anything else
- * after the port is refused, whoever wrote it.
+ * after the port is refused, whoever wrote it, and so is port 0, which
+ * no server listens on.
  */
 export class FrontEndDevelopmentServerOrigin
 {
@@ -45,6 +46,14 @@ export class FrontEndDevelopmentServerOrigin
         if (url.protocol !== "http:" && url.protocol !== "https:")
         {
             return "does not start with http:// or https://";
+        }
+
+        // Port 0 asks the operating system for any free port when a
+        // server starts listening, so it is never the port a server is
+        // listening on, and a page pointed at it loads nothing.
+        if (url.port === "0")
+        {
+            return "names port 0, which asks for any free port and is never the port a server listens on";
         }
 
         // A URL's origin is its scheme, host and port in their plain
