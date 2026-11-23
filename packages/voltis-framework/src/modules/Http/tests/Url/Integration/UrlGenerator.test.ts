@@ -841,4 +841,32 @@ describe("UrlGenerator (non-signing generation)", () => {
             expect(() => urls.action(UrlGeneratorTestController.show, { id: 1 })).toThrow(InvalidApplicationUrlError);
         });
     });
+
+    describe("applicationBasePath — the path app.url holds", () => {
+        // The View module and the server's start-up warning read the path
+        // an application is served below: links go under it, and a front
+        // end below a path is warned about.
+        test.each([
+            ["a path", "https://example.test/shop", "/shop"],
+            ["a path with a closing slash", "https://example.test/shop/", "/shop"],
+            ["a nested path", "https://example.test/apps/shop", "/apps/shop"],
+            ["the root", "https://example.test", ""],
+            ["the root with a slash", "https://example.test/", ""],
+            ["the empty opt-out", "", ""],
+        ])("is read from an app.url with %s", (_label, applicationUrl, basePath) => {
+            expect(buildUrlGenerator(() => applicationUrl).applicationBasePath).toBe(basePath);
+        });
+
+        test("is read once and kept, as app.url itself is", () => {
+            let resolutions = 0;
+            const urls = buildUrlGenerator(() => {
+                resolutions += 1;
+
+                return "https://example.test/shop";
+            });
+
+            expect([urls.applicationBasePath, urls.applicationBasePath]).toEqual(["/shop", "/shop"]);
+            expect(resolutions).toBe(1);
+        });
+    });
 });

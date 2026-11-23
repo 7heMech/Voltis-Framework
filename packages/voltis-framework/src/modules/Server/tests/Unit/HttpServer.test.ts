@@ -1,5 +1,5 @@
 import type { Socket } from "bun";
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
@@ -25,6 +25,8 @@ import {
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 
 /**
  * The Bun transport ceiling derivation — `resolveBunBodySizeCeiling()`
@@ -49,7 +51,8 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 function buildServer(
     router: Router,
     globalMaxBodySize: number | null,
-    securityHeaderStamper: SecurityHeaderStamper = SecurityHeaderStamper.withDefaultPolicy()
+    securityHeaderStamper: SecurityHeaderStamper = SecurityHeaderStamper.withDefaultPolicy(),
+    viewRenderer?: ViewRenderer
 ): HttpServer
 {
     return new HttpServer({
@@ -62,7 +65,23 @@ function buildServer(
         securityHeaderStamper: securityHeaderStamper,
         globalMaxBodySize: globalMaxBodySize,
         inputExpander: defaultTestExpander,
+        viewRenderer: viewRenderer,
     });
+}
+
+/**
+ * A renderer that names a running Vite development server, as one does
+ * in development while that server runs. The server asks the renderer
+ * for it as it builds its own responses, so these responses are
+ * widened as the kernel's are.
+ */
+function rendererNamingDevelopmentServer(origin: string): ViewRenderer
+{
+    const renderer = new ViewRenderer(new HtmlSanitiser());
+
+    spyOn(renderer, "frontEndDevelopmentServerOrigin").mockReturnValue(origin);
+
+    return renderer;
 }
 
 /**
@@ -89,10 +108,11 @@ function createConfiguredStamper(): SecurityHeaderStamper
  */
 function startServerWithRoutes(
     router: Router,
-    securityHeaderStamper: SecurityHeaderStamper = SecurityHeaderStamper.withDefaultPolicy()
+    securityHeaderStamper: SecurityHeaderStamper = SecurityHeaderStamper.withDefaultPolicy(),
+    viewRenderer?: ViewRenderer
 ): HttpServer
 {
-    const server = buildServer(router.compile(createTestServiceContainer()), null, securityHeaderStamper);
+    const server = buildServer(router.compile(createTestServiceContainer()), null, securityHeaderStamper, viewRenderer);
     server.start("127.0.0.1", 0);
 
     return server;
@@ -354,9 +374,9 @@ describe("HttpServer shutdown drain", () => {
     const gatesToOpenOnTeardown: ManualGate[] = [];
     const openedConnections: KeepAliveConnection[] = [];
 
-    function startTrackedServer(router: Router, securityHeaderStamper?: SecurityHeaderStamper): HttpServer
+    function startTrackedServer(router: Router, securityHeaderStamper?: SecurityHeaderStamper, viewRenderer?: ViewRenderer): HttpServer
     {
-        const server = startServerWithRoutes(router, securityHeaderStamper);
+        const server = startServerWithRoutes(router, securityHeaderStamper, viewRenderer);
         startedServers.push(server);
 
         return server;
@@ -823,6 +843,26 @@ describe("HttpServer shutdown drain", () => {
 
             // Families the configured policy leaves alone still stamp.
             expect(refusedResponse.headerBlock).toContain("X-Content-Type-Options: nosniff");
+
+            await drain;
+        });
+
+        test("the drain-refusal 503 widens the policy to a running development server, as the kernel's responses are", async () => {
+            const router = new Router();
+            router.get("/ping", okHandler);
+
+            const server = startTrackedServer(router, createConfiguredStamper(), rendererNamingDevelopmentServer("http://localhost:5173"));
+            const connection = await openTrackedConnection(server.boundPort);
+
+            connection.sendGetRequest("/ping");
+            await connection.readNextResponse();
+
+            const { drain } = await startDrainMidRequest(server, connection, "/ping");
+            const refusedResponse = await connection.readNextResponse();
+
+            expect(refusedResponse.statusLine).toContain("503");
+            expect(refusedResponse.headerBlock).toContain("script-src http://localhost:5173");
+            expect(refusedResponse.headerBlock).toContain("connect-src http://localhost:5173 ws://localhost:5173");
 
             await drain;
         });
@@ -2070,9 +2110,9 @@ describe("HttpServer bind failures", () => {
 describe("HttpServer last-resort 500 security headers", () => {
     const startedServers: HttpServer[] = [];
 
-    function startTrackedServer(router: Router, securityHeaderStamper?: SecurityHeaderStamper): HttpServer
+    function startTrackedServer(router: Router, securityHeaderStamper?: SecurityHeaderStamper, viewRenderer?: ViewRenderer): HttpServer
     {
-        const server = startServerWithRoutes(router, securityHeaderStamper);
+        const server = startServerWithRoutes(router, securityHeaderStamper, viewRenderer);
         startedServers.push(server);
 
         return server;
@@ -2140,5 +2180,16 @@ describe("HttpServer last-resort 500 security headers", () => {
         expect(response.headers.get("X-Frame-Options")).toBe("DENY");
         expect(response.headers.get("Content-Security-Policy")).toBe("default-src 'none'");
         expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    });
+
+    test("the pre-kernel 500 widens the policy to a running development server, as the kernel's responses are", async () => {
+        const router = new Router();
+        router.get("/ping", okHandler);
+
+        const server = startTrackedServer(router, createConfiguredStamper(), rendererNamingDevelopmentServer("http://localhost:5173"));
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`, { method: "PROPFIND" });
+
+        expect(response.status).toBe(500);
+        expect(response.headers.get("Content-Security-Policy")).toContain("script-src http://localhost:5173");
     });
 });

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
@@ -18,6 +18,16 @@ import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { relative as relativePath } from "node:path";
 import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { mkdtempSync, rmSync } from "node:fs";
+import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
+import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
+import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
+import { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 
 /**
  * ServerManager is the thin orchestration layer SystemKernel drives: boot()
@@ -124,6 +134,39 @@ function buildRecordedManager(recorder: ServerInstanceRecorder): ServerManager
         inputExpander: defaultTestExpander,
         instanceRecorder: recorder,
     });
+}
+
+/**
+ * Lists the source files under `src/modules/`, outside every `tests`
+ * folder, whose text matches `pattern`, as paths from that folder.
+ */
+function sourceFilesMatching(pattern: RegExp): string[]
+{
+    const modulesRoot = new URL("../../../", import.meta.url).pathname.replace(/\/$/u, "");
+    const matchingFiles: string[] = [];
+
+    const visit = (directory: string): void => {
+        for (const entry of readdirSync(directory))
+        {
+            const fullPath = `${directory}/${entry}`;
+
+            if (statSync(fullPath).isDirectory())
+            {
+                if (entry !== "tests")
+                {
+                    visit(fullPath);
+                }
+            }
+            else if (entry.endsWith(".ts") && pattern.test(readFileSync(fullPath, "utf-8")))
+            {
+                matchingFiles.push(relativePath(modulesRoot, fullPath));
+            }
+        }
+    };
+
+    visit(modulesRoot);
+
+    return matchingFiles;
 }
 
 describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
@@ -555,30 +598,175 @@ describe("ServerManager and the public folder", () => {
     });
 
     test("build() is called by ServerManager.startAll() and by no other source file, so a command or a queue worker never walks the folder", () => {
-        const modulesRoot = new URL("../../../", import.meta.url).pathname;
-        const callers: string[] = [];
+        expect(sourceFilesMatching(/publicFileIndex\.build\(\)/u)).toEqual(["Server/ServerManager.ts"]);
+    });
+});
 
-        const visit = (directory: string): void => {
-            for (const entry of readdirSync(directory))
-            {
-                const fullPath = `${directory}/${entry}`;
+describe("ServerManager and the front end", () => {
+    // A server reads the front-end build's manifest as it starts, so a
+    // damaged build stops the server before it answers a request, and
+    // warns when an application with a front end is served below a
+    // path, which its front end does not follow yet.
+    const FRONT_END_BELOW_PATH = "'app.url' has a path, and the application has a front end.";
+    const startedManagers: ServerManager[] = [];
+    let applicationRoot: string;
+    let files: FrontEndBuildFiles;
 
-                if (statSync(fullPath).isDirectory())
-                {
-                    if (entry !== "tests")
-                    {
-                        visit(fullPath);
-                    }
-                }
-                else if (entry.endsWith(".ts") && /publicFileIndex\.build\(\)/u.test(readFileSync(fullPath, "utf-8")))
-                {
-                    callers.push(relativePath(modulesRoot, fullPath));
-                }
-            }
-        };
+    beforeEach(() => {
+        applicationRoot = mkdtempSync(joinPath(tmpdir(), "voltis-server-front-end-"));
+        files = new FrontEndBuildFiles(applicationRoot);
+    });
 
-        visit(modulesRoot.replace(/\/$/u, ""));
+    afterEach(async () => {
+        for (const manager of startedManagers)
+        {
+            await manager.stopAll();
+        }
 
-        expect(callers).toEqual(["Server/ServerManager.ts"]);
+        startedManagers.length = 0;
+        rmSync(applicationRoot, { recursive: true, force: true });
+    });
+
+    function urlGeneratorFor(applicationUrl: string): UrlGenerator
+    {
+        const router = new Router().compile(createTestServiceContainer());
+
+        return new UrlGenerator(
+            router.namedRouteRegistry(),
+            router.controllerActionRouteIndex(),
+            new RouteUrlMaterialiser(),
+            new UrlSigner(makeEncryptionManager()),
+            () => applicationUrl
+        );
+    }
+
+    function viewRendererFor(isDevelopment: boolean): ViewRenderer
+    {
+        return new ViewRenderer(
+            new HtmlSanitiser(),
+            AssetTagRenderer.forApplication({ applicationBasePath: applicationRoot, isDevelopment: isDevelopment })
+        );
+    }
+
+    function managerWith(options: { readonly viewRenderer?: ViewRenderer; readonly urlGenerator?: UrlGenerator }): ServerManager
+    {
+        const manager = new ServerManager({
+            router: new Router().compile(createTestServiceContainer()),
+            middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
+            corsRequestProcessor: null,
+            serviceContainer: createTestServiceContainer(),
+            trustedProxyResolver: ForwardedHeaderResolver.disabled(),
+            cookieManager: CookieManager.plaintext(),
+            securityHeaderStamper: SecurityHeaderStamper.withDefaultPolicy(),
+            hostname: "127.0.0.1",
+            port: 0,
+            inputExpander: defaultTestExpander,
+            viewRenderer: options.viewRenderer,
+            urlGenerator: options.urlGenerator,
+        });
+
+        startedManagers.push(manager);
+        manager.boot();
+
+        return manager;
+    }
+
+    /** The front-end warnings a start of `manager` logged. */
+    async function frontEndWarningsOfStarting(manager: ServerManager): Promise<readonly unknown[]>
+    {
+        const { transport, restore } = installCapturingLogger();
+
+        try
+        {
+            manager.startAll();
+
+            return (await warningsCapturedBy(transport))
+                .filter((warning) => warning.message.startsWith(FRONT_END_BELOW_PATH))
+                .map((warning) => warning.context);
+        }
+        finally
+        {
+            restore();
+        }
+    }
+
+    describe("the build's manifest", () => {
+        test("with no manifest the server starts, since an application with no front-end build is not an error", () => {
+            ensureTestLoggerBootstrapped();
+
+            const manager = managerWith({ viewRenderer: viewRendererFor(false) });
+
+            manager.startAll();
+
+            expect(manager.boundPort).toBeGreaterThan(0);
+        });
+
+        test("a manifest that cannot be used stops the start before the server is bound", () => {
+            ensureTestLoggerBootstrapped();
+            files.writeManifestText("{ not json");
+
+            const manager = managerWith({ viewRenderer: viewRendererFor(false) });
+
+            expect(() => manager.startAll()).toThrow(AssetManifestInvalidError);
+            expect(() => manager.boundPort).toThrow();
+        });
+
+        test("loadAssetManifest() is called by ServerManager.startAll() and by no other source file, so a command boot reads no manifest", () => {
+            expect(sourceFilesMatching(/\.loadAssetManifest\(\)/u)).toEqual(["Server/ServerManager.ts"]);
+        });
+    });
+
+    describe("an application with a front end served below a path", () => {
+        test("is warned about once, naming the path, for a build in production", async () => {
+            files.writeManifest({ "shared/resources/main.ts": { file: "assets/main.js", isEntry: true } });
+
+            const manager = managerWith({ viewRenderer: viewRendererFor(false), urlGenerator: urlGeneratorFor("https://example.test/shop") });
+
+            expect(await frontEndWarningsOfStarting(manager)).toEqual([{ applicationPath: "/shop" }]);
+        });
+
+        test("is warned about for a running development server with no build", async () => {
+            files.writeHotFile("http://localhost:5173");
+
+            const manager = managerWith({ viewRenderer: viewRendererFor(true), urlGenerator: urlGeneratorFor("https://example.test/apps/shop/") });
+
+            expect(await frontEndWarningsOfStarting(manager)).toEqual([{ applicationPath: "/apps/shop" }]);
+        });
+
+        test.each([
+            ["served at the root", "https://example.test"],
+            ["served at the root with a slash", "https://example.test/"],
+            ["with the empty opt-out", ""],
+        ])("is not warned about %s", async (_label, applicationUrl) => {
+            files.writeManifest({ "shared/resources/main.ts": { file: "assets/main.js", isEntry: true } });
+
+            const manager = managerWith({ viewRenderer: viewRendererFor(false), urlGenerator: urlGeneratorFor(applicationUrl) });
+
+            expect(await frontEndWarningsOfStarting(manager)).toEqual([]);
+        });
+
+        test("is not warned about with no build and no development server, since there is no front end", async () => {
+            const manager = managerWith({ viewRenderer: viewRendererFor(true), urlGenerator: urlGeneratorFor("https://example.test/shop") });
+
+            expect(await frontEndWarningsOfStarting(manager)).toEqual([]);
+        });
+
+        test("is not warned about for a hot file outside development, which is never read", async () => {
+            files.writeHotFile("http://localhost:5173");
+
+            const manager = managerWith({ viewRenderer: viewRendererFor(false), urlGenerator: urlGeneratorFor("https://example.test/shop") });
+
+            expect(await frontEndWarningsOfStarting(manager)).toEqual([]);
+        });
+
+        test("is not warned about with no URL generator, or with no renderer", async () => {
+            files.writeManifest({ "shared/resources/main.ts": { file: "assets/main.js", isEntry: true } });
+
+            const withoutUrls = managerWith({ viewRenderer: viewRendererFor(false) });
+            const withoutRenderer = managerWith({ urlGenerator: urlGeneratorFor("https://example.test/shop") });
+
+            expect(await frontEndWarningsOfStarting(withoutUrls)).toEqual([]);
+            expect(await frontEndWarningsOfStarting(withoutRenderer)).toEqual([]);
+        });
     });
 });

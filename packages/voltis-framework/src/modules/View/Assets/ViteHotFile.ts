@@ -127,9 +127,12 @@ export class ViteHotFile
     /**
      * Treat the file as absent, and say why in the log the first time
      * this problem is met. `problem` is a clause that names what is
-     * wrong, such as "its content is not a URL". What the file holds is
-     * left out of the record: it is not known to be an address, or text
-     * at all.
+     * wrong, such as "its content is not a URL". The file's text is
+     * left out of the record, since it is not known to be an address,
+     * or text at all. The one part of it a problem can name is the
+     * origin a URL was read as, when the text is that origin written
+     * another way, such as in capitals; an origin holds only the
+     * characters a scheme, a host and a port can hold.
      */
     private ignoreFile(problem: string): null
     {

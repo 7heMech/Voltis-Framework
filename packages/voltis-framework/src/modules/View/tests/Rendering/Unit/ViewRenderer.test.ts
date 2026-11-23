@@ -1,7 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
 import { ScriptedViewRenderContext } from "@voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
+import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
 import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
 import { html } from "@voltis/modules/View/Helpers/html";
 import { raw } from "@voltis/modules/View/Helpers/raw";
@@ -94,5 +99,63 @@ describe("ViewRenderer", () =>
 
             expect(renderInput(new HelloView({ name: "again" }))).toBe("<p>Hello, again</p>");
         });
+    });
+});
+
+/**
+ * The server asks the renderer, as it starts, whether pages have a
+ * front end to load: a build, or in development a running Vite
+ * development server. A renderer built with no front end has none, and
+ * its manifest reading does nothing.
+ */
+describe("ViewRenderer and the application's front end", () =>
+{
+    let applicationRoot: string;
+    let files: FrontEndBuildFiles;
+
+    beforeEach(() =>
+    {
+        applicationRoot = mkdtempSync(joinPath(tmpdir(), "voltis-renderer-front-end-"));
+        files = new FrontEndBuildFiles(applicationRoot);
+    });
+
+    afterEach(() =>
+    {
+        rmSync(applicationRoot, { recursive: true, force: true });
+    });
+
+    function rendererFor(isDevelopment: boolean): ViewRenderer
+    {
+        return new ViewRenderer(new HtmlSanitiser(), AssetTagRenderer.forApplication({ applicationBasePath: applicationRoot, isDevelopment: isDevelopment }));
+    }
+
+    test("a renderer built with no tag renderer has no front end, no development server, and reads no manifest", () =>
+    {
+        const renderer = new ViewRenderer(new HtmlSanitiser());
+
+        expect(renderer.hasFrontEnd()).toBe(false);
+        expect(renderer.frontEndDevelopmentServerOrigin()).toBeNull();
+        expect(() => renderer.loadAssetManifest()).not.toThrow();
+    });
+
+    test("with no build and no development server there is no front end", () =>
+    {
+        expect(rendererFor(true).hasFrontEnd()).toBe(false);
+    });
+
+    test("a build is a front end, in either environment", () =>
+    {
+        files.writeManifest({ "shared/resources/main.ts": { file: "assets/main.js", isEntry: true } });
+
+        expect([rendererFor(false).hasFrontEnd(), rendererFor(true).hasFrontEnd()]).toEqual([true, true]);
+    });
+
+    test("a running development server is a front end in development only", () =>
+    {
+        files.writeHotFile("http://localhost:5173");
+
+        expect(rendererFor(true).hasFrontEnd()).toBe(true);
+        expect(rendererFor(true).frontEndDevelopmentServerOrigin()).toBe("http://localhost:5173");
+        expect(rendererFor(false).hasFrontEnd()).toBe(false);
     });
 });
