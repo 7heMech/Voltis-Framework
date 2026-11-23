@@ -7,7 +7,7 @@ export class NotFoundException extends HttpException
 
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.NOT_FOUND, "not_found", message ?? "Not Found.", options);
+        super(HttpStatus.NOT_FOUND, "not_found", message ?? "Not Found", options);
         this.name = "NotFoundException";
     }
 }

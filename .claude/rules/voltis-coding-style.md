@@ -38,6 +38,7 @@
 - Fail clearly
 - Use meaningful error messages
 - Do not silently swallow framework-level failures
+- An error message that is only an HTTP status's name is written as HTTP writes it, with no full stop (`Not Found`, so a JSON body reads `404 Not Found`); a message that is a sentence keeps its full stop
 
 ## Object literals
 

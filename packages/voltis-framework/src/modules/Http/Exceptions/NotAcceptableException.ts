@@ -13,7 +13,7 @@ export class NotAcceptableException extends HttpException
 
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.NOT_ACCEPTABLE, "not_acceptable", message ?? "Not Acceptable.", options);
+        super(HttpStatus.NOT_ACCEPTABLE, "not_acceptable", message ?? "Not Acceptable", options);
         this.name = "NotAcceptableException";
     }
 }

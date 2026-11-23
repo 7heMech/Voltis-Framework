@@ -93,15 +93,18 @@ describe("the client reading the framework's own answers", () =>
         const failure = await FailureCapture.rejection(async () => await clientOver(harnessWithRoutes()).get("/data/events/42"), RequestFailedError);
 
         expect(failure.status).toBe(404);
-        expect(failure.body).toEqual({ code: "not_found", message: "404 Not Found." });
+        expect(failure.body).toEqual({ code: "not_found", message: "404 Not Found" });
     });
 
-    test("an unmatched path's 404 is thrown the same way", async () =>
+    test("an unmatched path's 404 is thrown the same way, with the envelope a thrown NotFoundException gets", async () =>
     {
-        const failure = await FailureCapture.rejection(async () => await clientOver(harnessWithRoutes()).get("/data/nothing-here"), RequestFailedError);
+        const client = clientOver(harnessWithRoutes());
+        const unmatched = await FailureCapture.rejection(async () => await client.get("/data/nothing-here"), RequestFailedError);
+        const thrown = await FailureCapture.rejection(async () => await client.get("/data/events/42"), RequestFailedError);
 
-        expect(failure.status).toBe(404);
-        expect(failure.body).toEqual({ code: "not_found", message: "404 Not Found" });
+        expect(unmatched.status).toBe(404);
+        expect(unmatched.body).toEqual({ code: "not_found", message: "404 Not Found" });
+        expect(unmatched.body).toEqual(thrown.body);
     });
 
     test("a 500 is thrown with the envelope, which holds none of the error's own detail", async () =>

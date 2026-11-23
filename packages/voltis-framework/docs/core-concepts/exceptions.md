@@ -21,7 +21,7 @@ public async show(context: Context): Promise<HttpResponse>
 
     if (post === null)
     {
-        return context.response.json({ code: 'not_found', message: '404 Not Found.' }, HttpStatus.NOT_FOUND);
+        return context.response.json({ code: 'not_found', message: '404 Not Found' }, HttpStatus.NOT_FOUND);
     }
 
     return context.response.json({ data: PostResource.make(post) });
@@ -47,15 +47,17 @@ All exception classes are imported from `voltis/http`.
 
 | Class | Status | Default message | Code |
 |---|---|---|---|
-| `BadRequestException` | 400 | `Bad Request.` | `bad_request` |
-| `UnauthorisedException` | 401 | `Unauthorized.` | `unauthorised` |
-| `ForbiddenException` | 403 | `Forbidden.` | `forbidden` |
-| `NotFoundException` | 404 | `Not Found.` | `not_found` |
-| `ConflictException` | 409 | `Conflict.` | `conflict` |
-| `GoneException` | 410 | `Gone.` | `gone` |
-| `TooManyRequestsException` | 429 | `Too Many Requests.` | `too_many_requests` |
-| `InternalServerErrorException` | 500 | `Internal Server Error.` | `internal_server_error` |
-| `ServiceUnavailableException` | 503 | `Service Unavailable.` | `service_unavailable` |
+| `BadRequestException` | 400 | `Bad Request` | `bad_request` |
+| `UnauthorisedException` | 401 | `Unauthorized` | `unauthorised` |
+| `ForbiddenException` | 403 | `Forbidden` | `forbidden` |
+| `NotFoundException` | 404 | `Not Found` | `not_found` |
+| `ConflictException` | 409 | `Conflict` | `conflict` |
+| `GoneException` | 410 | `Gone` | `gone` |
+| `TooManyRequestsException` | 429 | `Too Many Requests` | `too_many_requests` |
+| `InternalServerErrorException` | 500 | `Internal Server Error` | `internal_server_error` |
+| `ServiceUnavailableException` | 503 | `Service Unavailable` | `service_unavailable` |
+
+A default message is the status's name as HTTP writes it, with no full stop. A message you pass is used as you wrote it, so a sentence keeps its full stop: `throw new NotFoundException("That post does not exist.")` answers `404 That post does not exist.`.
 
 All of these extend `HttpException`, which in turn extends the native `Error` class.
 
@@ -366,7 +368,7 @@ For `ValidationException`, an additional `errors` key is included:
 { "code": "validation_failed", "message": "422 The given data was invalid.", "errors": { ... } }
 ```
 
-The `message` field is always prefixed with the HTTP status code: `"404 Not Found."`. This makes the message directly useful in logs and developer tools without a separate status lookup.
+The `message` field is always prefixed with the HTTP status code: `"404 Not Found"`. This makes the message directly useful in logs and developer tools without a separate status lookup.
 
 ---
 

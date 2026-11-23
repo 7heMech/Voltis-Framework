@@ -207,7 +207,7 @@ describe("a request's id through the HTTP kernel (integration)", () => {
         test.each([
             ["a handler that threw", "/explodes", "GET", { code: "internal_server_error", message: "500 Internal Server Error", requestId: REQUEST_ID }],
             ["a path with no route", "/nowhere", "GET", { code: "not_found", message: "404 Not Found", requestId: REQUEST_ID }],
-            ["a thrown 404", "/gone", "GET", { code: "not_found", message: "404 Not Found.", requestId: REQUEST_ID }],
+            ["a thrown 404", "/gone", "GET", { code: "not_found", message: "404 Not Found", requestId: REQUEST_ID }],
         ])("carries the id as requestId for %s, beside the code and message it always had", async (_, path, method, expectedBody) => {
             const observed = await send(buildKernel(), requestContext(path, REQUEST_ID, "application/json", method));
 

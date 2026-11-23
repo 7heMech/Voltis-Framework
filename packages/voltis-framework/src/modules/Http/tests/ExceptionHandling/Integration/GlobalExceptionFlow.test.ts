@@ -167,7 +167,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 }
             );
 
-            router.get("/missing", () => { throw new NotFoundException("Gone."); });
+            router.get("/missing", () => { throw new NotFoundException("Gone"); });
             router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/missing"));
@@ -176,7 +176,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             // Framework default produces the standard envelope — unchanged from before.
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
             expect(body.code).toBe("not_found");
-            expect(body.message).toBe("404 Gone.");
+            expect(body.message).toBe("404 Gone");
         });
 
         test("specific class beats base class regardless of registration order (broad mapping declared first)", async () => {

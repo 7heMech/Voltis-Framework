@@ -78,7 +78,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
                 expect(body.code).toBe("bad_request");
-                expect(body.message).toBe("400 Bad Request.");
+                expect(body.message).toBe("400 Bad Request");
             });
 
             test("UnauthorisedException renders 401 with code and prefixed message", async () => {
@@ -90,7 +90,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.UNAUTHORIZED);
                 expect(body.code).toBe("unauthorised");
-                expect(body.message).toBe("401 Unauthorized.");
+                expect(body.message).toBe("401 Unauthorized");
             });
 
             test("ForbiddenException renders 403 with code and prefixed message", async () => {
@@ -102,7 +102,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.FORBIDDEN);
                 expect(body.code).toBe("forbidden");
-                expect(body.message).toBe("403 Forbidden.");
+                expect(body.message).toBe("403 Forbidden");
             });
 
             test("NotFoundException renders 404 with code and prefixed message", async () => {
@@ -114,7 +114,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
                 expect(body.code).toBe("not_found");
-                expect(body.message).toBe("404 Not Found.");
+                expect(body.message).toBe("404 Not Found");
             });
 
             test("NotFoundException with custom message renders the custom message prefixed", async () => {
@@ -136,7 +136,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.CONFLICT);
                 expect(body.code).toBe("conflict");
-                expect(body.message).toBe("409 Conflict.");
+                expect(body.message).toBe("409 Conflict");
             });
 
             test("GoneException renders 410 with code and prefixed message", async () => {
@@ -148,7 +148,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.GONE);
                 expect(body.code).toBe("gone");
-                expect(body.message).toBe("410 Gone.");
+                expect(body.message).toBe("410 Gone");
             });
 
             test("InternalServerErrorException renders 500 with code and prefixed message", async () => {
@@ -160,7 +160,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(body.code).toBe("internal_server_error");
-                expect(body.message).toBe("500 Internal Server Error.");
+                expect(body.message).toBe("500 Internal Server Error");
             });
 
             test("plain HttpException with any status and code renders correctly", async () => {
@@ -312,7 +312,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
                 expect(body.code).toBe("too_many_requests");
-                expect(body.message).toBe("429 Too Many Requests.");
+                expect(body.message).toBe("429 Too Many Requests");
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("60");
             });
 
@@ -336,7 +336,7 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
                 expect(body.code).toBe("service_unavailable");
-                expect(body.message).toBe("503 Service Unavailable.");
+                expect(body.message).toBe("503 Service Unavailable");
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("300");
             });
 
@@ -1001,7 +1001,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
                 expect(html.startsWith("<!doctype html>")).toBe(true);
                 expect(html).toContain("<h1>400</h1>");
-                expect(html).toContain("<p>Bad Request.</p>");
+                expect(html).toContain("<p>Bad Request</p>");
             });
 
             test("a generic HttpException renders its status in the heading and its message, without the status, in the paragraph", async () => {
@@ -1028,7 +1028,7 @@ describe("DefaultExceptionHandler", () => {
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
                 expect(html).toContain("<h1>406</h1>");
-                expect(html).toContain("<p>Not Acceptable.</p>");
+                expect(html).toContain("<p>Not Acceptable</p>");
             });
         });
 
@@ -1084,7 +1084,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("60");
                 expect(html).toContain("<h1>429</h1>");
-                expect(html).toContain("<p>Too Many Requests.</p>");
+                expect(html).toContain("<p>Too Many Requests</p>");
             });
 
             test("Regression: ServiceUnavailableException sets Retry-After AND renders HTML — the header is present on the HTML path", async () => {
@@ -1097,7 +1097,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("300");
                 expect(html).toContain("<h1>503</h1>");
-                expect(html).toContain("<p>Service Unavailable.</p>");
+                expect(html).toContain("<p>Service Unavailable</p>");
             });
         });
 
@@ -1202,7 +1202,7 @@ describe("DefaultExceptionHandler", () => {
             const handler = new DefaultExceptionHandler();
             const context = createContext("/test");
 
-            await handler.render(new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Bad Request."), context);
+            await handler.render(new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Bad Request"), context);
 
             const body = await readResponseBody(context);
             expect(Object.keys(body).sort()).toEqual(["code", "message"]);

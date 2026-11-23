@@ -7,7 +7,7 @@ export class BadRequestException extends HttpException
 
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.BAD_REQUEST, "bad_request", message ?? "Bad Request.", options);
+        super(HttpStatus.BAD_REQUEST, "bad_request", message ?? "Bad Request", options);
         this.name = "BadRequestException";
     }
 }

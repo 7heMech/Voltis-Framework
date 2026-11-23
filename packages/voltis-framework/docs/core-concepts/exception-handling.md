@@ -136,7 +136,7 @@ An app that maps `ValidationException` to a handler of its own still wins, as wi
 For API and XHR clients, every exception becomes a JSON response with a `code`, a `message` and the request's id. The message is always prefixed with the HTTP status code:
 
 ```json
-{ "code": "not_found", "message": "404 Not Found.", "requestId": "5466fd4a-b6ff-4693-9c9d-d9c199eaecbb" }
+{ "code": "not_found", "message": "404 Not Found", "requestId": "5466fd4a-b6ff-4693-9c9d-d9c199eaecbb" }
 ```
 
 `requestId` is [the request's id](./http/request.md#the-requests-id), the same value the response's `X-Request-Id` header carries, so a client can report either and the request's log records can be found. It is left out, never sent empty, when [`http.requestId.errorResponses` or `http.requestId.enabled`](./http/request.md#request-id-settings) is off. The bodies shown in the rest of this page leave it out for brevity.
