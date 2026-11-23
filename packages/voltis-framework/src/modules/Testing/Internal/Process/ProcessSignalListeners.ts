@@ -1,10 +1,13 @@
-/** The signals a stop is asked for with, which the code under test binds listeners to. */
-export type TerminationSignalName = "SIGTERM" | "SIGINT";
+/**
+ * The signals a stop is asked for with, which the code under test binds
+ * listeners to: `SIGHUP` among them, which a closed terminal sends.
+ */
+export type TerminationSignalName = "SIGTERM" | "SIGINT" | "SIGHUP";
 
 /** A listener bound on the process with `process.on()`. */
 export type ProcessSignalListener = (...listenerArguments: unknown[]) => void;
 
-/** The SIGTERM and SIGINT listeners bound on the process at one moment, each list in binding order. */
+/** The SIGTERM, SIGINT and SIGHUP listeners bound on the process at one moment, each list in binding order. */
 export type SignalListenerSnapshot = Readonly<Record<TerminationSignalName, readonly ProcessSignalListener[]>>;
 
 /** What a binding call returned, with the listeners it bound. */
@@ -14,7 +17,7 @@ export type ListenerBinding<ResultType> = {
 };
 
 /**
- * Delivers SIGTERM and SIGINT to the listeners the code under test bound
+ * Delivers SIGTERM, SIGINT and SIGHUP to the listeners the code under test bound
  * on this process, without a real signal: a unit suite of code that
  * stops on a signal (an application's `onTerminationSignal()`, the queue
  * supervisor's `run()`) binds them, then has a signal delivered through
@@ -32,14 +35,15 @@ export class ProcessSignalListeners
 {
     public static readonly displayName: string = "ProcessSignalListeners";
 
-    private static readonly SIGNAL_NAMES: readonly TerminationSignalName[] = ["SIGTERM", "SIGINT"];
+    private static readonly SIGNAL_NAMES: readonly TerminationSignalName[] = ["SIGTERM", "SIGINT", "SIGHUP"];
 
-    /** The SIGTERM and SIGINT listeners bound on the process now. */
+    /** The SIGTERM, SIGINT and SIGHUP listeners bound on the process now. */
     public static current(): SignalListenerSnapshot
     {
         return {
             SIGTERM: process.listeners("SIGTERM") as ProcessSignalListener[],
             SIGINT: process.listeners("SIGINT") as ProcessSignalListener[],
+            SIGHUP: process.listeners("SIGHUP") as ProcessSignalListener[],
         };
     }
 
@@ -55,6 +59,7 @@ export class ProcessSignalListeners
             listeners: {
                 SIGTERM: after.SIGTERM.filter((listener) => before.SIGTERM.includes(listener) === false),
                 SIGINT: after.SIGINT.filter((listener) => before.SIGINT.includes(listener) === false),
+                SIGHUP: after.SIGHUP.filter((listener) => before.SIGHUP.includes(listener) === false),
             },
         };
     }
@@ -82,7 +87,7 @@ export class ProcessSignalListeners
     }
 
     /**
-     * Removes every SIGTERM and SIGINT listener bound since `baseline`
+     * Removes every SIGTERM, SIGINT and SIGHUP listener bound since `baseline`
      * was taken, leaving the ones it holds.
      */
     public static removeBoundSince(baseline: SignalListenerSnapshot): void

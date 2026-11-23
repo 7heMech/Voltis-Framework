@@ -171,3 +171,45 @@ describe("FatalBootErrorReporter", () => {
         });
     });
 });
+
+describe("FatalBootErrorReporter and the place an error points at", () => {
+    /** Everything the reporter printed, one call to a line. */
+    function printedBy(error: unknown): readonly string[] {
+        const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+        try
+        {
+            new FatalBootErrorReporter().report("application boot", error);
+
+            return consoleErrorSpy.mock.calls.map((args) => args.join(" "));
+        }
+        finally
+        {
+            consoleErrorSpy.mockRestore();
+        }
+    }
+
+    test("an error with a position is followed, below its message, by the file, line and column, and the line of code with its marker", () => {
+        const syntaxError = Object.assign(new Error("Unexpected ;"), {
+            position: { file: "/app/modules/Calendar/CalendarView.ts", line: 2, column: 19, lineText: "export const b = (;", length: 1 },
+        });
+        const printed = printedBy(syntaxError);
+        const messageAt = printed.indexOf("  Unexpected ;");
+
+        expect(printed.slice(messageAt, messageAt + 6)).toEqual([
+            "  Unexpected ;",
+            "",
+            "  at /app/modules/Calendar/CalendarView.ts:2:19",
+            "",
+            "  2 | export const b = (;",
+            `    | ${" ".repeat(18)}^`,
+        ]);
+    });
+
+    test("an error with no position has no frame, so the message is followed by the stack", () => {
+        const printed = printedBy(new Error("Boot failed"));
+
+        expect(printed.some((line) => line.includes(" | "))).toBe(false);
+        expect(printed.some((line) => line.startsWith("  at /"))).toBe(false);
+    });
+});

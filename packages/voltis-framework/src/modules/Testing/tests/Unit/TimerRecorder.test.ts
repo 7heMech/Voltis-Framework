@@ -97,6 +97,25 @@ describe("TimerRecorder.install()", () =>
         expect(clearedTimerFired).toBe(false);
     });
 
+    test("reports a timer fired once its callback has run, and not before or when it was cleared first", async () =>
+    {
+        const recorder = install();
+
+        setTimeout(() => undefined, 1);
+
+        const cleared = setTimeout(() => undefined, 1);
+
+        setTimeout(() => undefined, 60_000).unref();
+        clearTimeout(cleared);
+
+        expect(recorder.timersArmed().map((timer) => timer.hasFired())).toEqual([false, false, false]);
+
+        await Bun.sleep(15);
+
+        expect(recorder.timersArmed().map((timer) => timer.hasFired())).toEqual([true, false, false]);
+        clearTimeout(recorder.timersArmed()[2]?.handle);
+    });
+
     test("refuses a second recorder while one is installed, since restoring them out of order would leave a wrapper in place", () =>
     {
         install();
