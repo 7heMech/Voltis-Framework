@@ -7,7 +7,7 @@ import { Kernel } from "@voltis/modules/System/Kernel";
 And we should not do internal framework imports like:
 import { HttpKernel } from "../Http/HttpKernel";
 
-The one exception is the `Client` module (`voltis/client`), which runs in a browser. An application's bundler and its front-end type-check read that module's source directly, and neither knows the framework's `@voltis` alias, so every import inside `src/modules/Client` is relative, including its one import from outside itself (`../Utilities/Result/Result`). Nothing else imports relatively, and `Client` imports nothing that needs the server.
+The one exception is the `Client` module (`voltis/client`), which runs in a browser. An application's bundler and its front-end type-check read that module's source directly, and neither knows the framework's `@voltis` alias, so every import inside `src/modules/Client` is relative, and none reaches outside that folder. Nothing else imports relatively.
 
 # TypeScript generic naming
 

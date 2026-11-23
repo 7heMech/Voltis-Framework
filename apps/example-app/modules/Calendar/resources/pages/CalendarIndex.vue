@@ -63,11 +63,11 @@ async function createEvent(): Promise<void>
 
     try
     {
-        const result = await client.post<CreatedCalendarEventJson, CreateEventInput>('/action/calendar/events', input);
+        const response = await client.post<CreatedCalendarEventJson, CreateEventInput>('/action/calendar/events', input);
 
-        if (result.ok)
+        if (response.ok)
         {
-            formNotice.value = `Event ${result.value.data.id} was created.`;
+            formNotice.value = `Event ${response.data.id} was created.`;
             form.title = '';
             form.startsAt = '';
             form.endsAt = '';
@@ -76,7 +76,7 @@ async function createEvent(): Promise<void>
         {
             // A failed validation is returned, not thrown: the form shows
             // each field's messages beside the field.
-            fieldErrors.value = result.error.fields;
+            fieldErrors.value = response.error.fields;
         }
     }
     catch (saveError)

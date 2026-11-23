@@ -1,10 +1,11 @@
-import { Result } from "../Utilities/Result/Result";
 import { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
 import { RedirectedRequestError } from "./Errors/RedirectedRequestError";
 import { RequestFailedError } from "./Errors/RequestFailedError";
 import { ValidationFailedError } from "./Errors/ValidationFailedError";
+import type { AnswerBody } from "./Types/AnswerBody";
 import type { ClientPage } from "./Types/ClientPage";
 import type { ClientResponse } from "./Types/ClientResponse";
+import type { ClientValidationFailure } from "./Types/ClientValidationFailure";
 import type { FieldErrors } from "./Types/FieldErrors";
 import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
 
@@ -18,15 +19,15 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *
  *   const { data: events } = await client.get<EventJson[]>("/data/calendar/events");
  *
- *   const result = await client.post<EventJson, CreateEventInput>("/action/calendar/events", input);
+ *   const response = await client.post<EventJson, CreateEventInput>("/action/calendar/events", input);
  *
- *   if (result.ok)
+ *   if (response.ok)
  *   {
- *       show(result.value.data);
+ *       show(response.data);
  *   }
  *   else
  *   {
- *       showMessages(result.error.fields.title);
+ *       showMessages(response.error.fields.title);
  *   }
  *   ```
  *
@@ -42,20 +43,22 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *
  * What comes back:
  *
- * - A `2xx` answer gives `{ status, data }`: its status, and its body,
- *   parsed, as the type the call names. The type is the caller's
- *   statement about the route and is not checked. An answer with no
- *   body has `undefined` as its data.
- * - `post()`, `put()` and `patch()` return a `Result`, which holds
- *   `{ status, data }` for a `2xx` answer. A `422` in the
- *   framework's validation shape gives one holding a
- *   `ValidationFailedError` with the server's message, without the
- *   `422 ` it starts with, and each field's messages: a form that
- *   needs correcting is an outcome to show, so it is returned and not
- *   thrown.
- * - Any other answer throws `RequestFailedError`, with the status and
- *   the body, as every answer outside `2xx` does from `get()` and
- *   `delete()`, a `422` included.
+ * - A `2xx` answer gives `{ ok: true, status, data }`: its status, and
+ *   its body, parsed, as the type the call names. The type is the
+ *   caller's statement about the route and is not checked. An answer
+ *   with no body has `undefined` as its data.
+ * - From `post()`, `put()` and `patch()`, a `422` in the framework's
+ *   validation shape gives `{ ok: false, status: 422, error }`, the
+ *   error a `ValidationFailedError` with the server's message, without
+ *   the `422 ` it starts with, and each field's messages: a form that
+ *   needs correcting is an outcome to show, so it is handed back and
+ *   not thrown. `ok` tells it from a `2xx` answer.
+ * - `get()` and `delete()` send no input, so they hand back no
+ *   failure: a `422` in the validation shape, as a query the server
+ *   refused gets, throws that `ValidationFailedError`, with its
+ *   fields' messages.
+ * - Any other answer outside `2xx` throws `RequestFailedError`, with
+ *   the status and the body, from every method.
  *
  * It calls its own origin only. An address on another origin throws
  * `CrossOriginRequestError` before anything is sent, and a redirect is
@@ -76,7 +79,7 @@ export class VoltisClient
 
     private static readonly JSON_MEDIA_TYPE: string = "application/json";
 
-    private static readonly UNPROCESSABLE_ENTITY_STATUS: number = 422;
+    private static readonly UNPROCESSABLE_ENTITY_STATUS: 422 = 422;
 
     private readonly sendRequest: (address: string, init: RequestInit) => Promise<Response>;
     private readonly page: ClientPage;
@@ -92,13 +95,13 @@ export class VoltisClient
         this.sendRequest = options.fetch ?? ((address, init) => globalThis.fetch(address, init));
     }
 
-    /** Read from the application. A failure of any kind throws. */
+    /** Read from the application. Any answer outside `2xx` throws. */
     public async get<DataType = unknown>(path: string): Promise<ClientResponse<DataType>>
     {
         return await this.requestWithoutInput<DataType>("GET", path);
     }
 
-    /** Remove something, with no input. A failure of any kind throws. */
+    /** Remove something, with no input. Any answer outside `2xx` throws. */
     public async delete<DataType = unknown>(path: string): Promise<ClientResponse<DataType>>
     {
         return await this.requestWithoutInput<DataType>("DELETE", path);
@@ -107,7 +110,7 @@ export class VoltisClient
     public async post<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
         input?: InputType
-    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
+    ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
         return await this.requestWithInput<DataType, InputType>("POST", path, input);
     }
@@ -115,7 +118,7 @@ export class VoltisClient
     public async put<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
         input?: InputType
-    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
+    ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
         return await this.requestWithInput<DataType, InputType>("PUT", path, input);
     }
@@ -123,7 +126,7 @@ export class VoltisClient
     public async patch<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
         input?: InputType
-    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
+    ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
         return await this.requestWithInput<DataType, InputType>("PATCH", path, input);
     }
@@ -135,36 +138,34 @@ export class VoltisClient
 
         if (response.ok === false)
         {
-            throw VoltisClient.requestFailure(method, path, response.status, body.value);
+            throw VoltisClient.failureOf(method, path, response.status, body);
         }
 
-        return { status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType };
+        return { ok: true, status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType };
     }
 
     private async requestWithInput<DataType, InputType extends object>(
         method: string,
         path: string,
         input: InputType | undefined
-    ): Promise<Result<ClientResponse<DataType>, ValidationFailedError<InputType>>>
+    ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
         const response = await this.send(method, path, input);
         const body = await VoltisClient.readBody(response);
 
         if (response.ok)
         {
-            return Result.ok({ status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType });
+            return { ok: true, status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType };
         }
 
-        const validationFailure = response.status === VoltisClient.UNPROCESSABLE_ENTITY_STATUS && body.isJson
-            ? VoltisClient.readValidationFailure<InputType>(body.value)
-            : null;
+        const failure = VoltisClient.failureOf<InputType>(method, path, response.status, body);
 
-        if (validationFailure === null)
+        if (failure instanceof ValidationFailedError)
         {
-            throw VoltisClient.requestFailure(method, path, response.status, body.value);
+            return { ok: false, status: VoltisClient.UNPROCESSABLE_ENTITY_STATUS, error: failure };
         }
 
-        return Result.error(validationFailure);
+        throw failure;
     }
 
     private async send(method: string, path: string, input: object | undefined): Promise<Response>
@@ -255,7 +256,7 @@ export class VoltisClient
      * An answer's body: parsed when it is JSON, its text when it is
      * not, and `null` when it has none.
      */
-    private static async readBody(response: Response): Promise<{ readonly isJson: boolean; readonly value: unknown }>
+    private static async readBody(response: Response): Promise<AnswerBody>
     {
         const text = await response.text();
 
@@ -281,12 +282,7 @@ export class VoltisClient
      * failure, since the caller asked for a value and was sent a page
      * or plain text.
      */
-    private static requireJson(
-        method: string,
-        path: string,
-        status: number,
-        body: { readonly isJson: boolean; readonly value: unknown }
-    ): unknown
+    private static requireJson(method: string, path: string, status: number, body: AnswerBody): unknown
     {
         if (body.isJson)
         {
@@ -305,9 +301,24 @@ export class VoltisClient
         );
     }
 
-    private static requestFailure(method: string, path: string, status: number, body: unknown): RequestFailedError
+    /**
+     * An answer outside `2xx`, as the error it is: the validation
+     * failure a `422` in the framework's shape describes, with its
+     * fields' messages, or the request's failure, with the status and
+     * the body as sent.
+     */
+    private static failureOf<InputType>(
+        method: string,
+        path: string,
+        status: number,
+        body: AnswerBody
+    ): ValidationFailedError<InputType> | RequestFailedError
     {
-        return new RequestFailedError(`The server answered ${method} ${path} with ${status}.`, status, body);
+        const validationFailure = status === VoltisClient.UNPROCESSABLE_ENTITY_STATUS && body.isJson
+            ? VoltisClient.readValidationFailure<InputType>(body.value)
+            : null;
+
+        return validationFailure ?? new RequestFailedError(`The server answered ${method} ${path} with ${status}.`, status, body.value);
     }
 
     /**

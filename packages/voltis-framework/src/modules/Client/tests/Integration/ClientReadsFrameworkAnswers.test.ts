@@ -59,6 +59,10 @@ describe("the client reading the framework's own answers", () =>
         {
             throw new NotFoundException();
         });
+        harness.plainRoute("GET", "/data/search", () =>
+        {
+            throw new ValidationException({ from: ["The from date is not a date."] }, "The from date is not a date.");
+        });
         harness.plainRoute("GET", "/data/explodes", () =>
         {
             throw new Error("the database is down: secret detail");
@@ -71,6 +75,7 @@ describe("the client reading the framework's own answers", () =>
     test("a 2xx answer's status and JSON are what the client gives back", async () =>
     {
         expect(await clientOver(harnessWithRoutes()).get<readonly { readonly id: number; readonly title: string }[]>("/data/events")).toEqual({
+            ok: true,
             status: 200,
             data: [{ id: 1, title: "Launch" }],
         });
@@ -78,11 +83,11 @@ describe("the client reading the framework's own answers", () =>
 
     test("the default handler's 422 reads as a ValidationFailedError, with the message without its status, and each field's messages", async () =>
     {
-        const result = await clientOver(harnessWithRoutes()).post("/action/events", { title: "" });
+        const response = await clientOver(harnessWithRoutes()).post("/action/events", { title: "" });
 
-        expect(result.ok).toBe(false);
+        expect([response.ok, response.status]).toEqual([false, 422]);
 
-        const failure = result.ok ? null : result.error;
+        const failure = response.ok ? null : response.error;
 
         // The JSON envelope's message is the status followed by the
         // message; the client leaves the status out of the message and
@@ -91,6 +96,14 @@ describe("the client reading the framework's own answers", () =>
         expect(failure?.message).toBe("The title is required.");
         expect(failure?.status).toBe(422);
         expect({ ...failure?.fields }).toEqual({ "title": ["The title is required."], "tags.0": ["The tag is too long."] });
+    });
+
+    test("the default handler's 422 for a read is thrown as a ValidationFailedError, with the message without its status, and each field's messages", async () =>
+    {
+        const failure = await FailureCapture.rejection(async () => await clientOver(harnessWithRoutes()).get("/data/search?from=soon"), ValidationFailedError);
+
+        expect([failure.status, failure.message]).toEqual([422, "The from date is not a date."]);
+        expect({ ...failure.fields }).toEqual({ from: ["The from date is not a date."] });
     });
 
     test("a 404 in the framework's JSON envelope is thrown with its status and that envelope", async () =>

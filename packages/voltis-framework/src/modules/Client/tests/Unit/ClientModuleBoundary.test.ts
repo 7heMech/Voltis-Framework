@@ -7,14 +7,13 @@ import { dirname as dirnamePath, join as joinPath, relative as relativePath, res
  * source into its pages, and its front-end type-check reads it. Neither
  * knows the framework's `@voltis` alias, and no browser has Bun's or
  * Node's modules, so every file of the client imports relatively, and
- * from outside the module only `Result`, which imports nothing. The
- * runtime closure of `Client/main.ts`, what a page's bundle would hold,
- * is pinned to exactly those files.
+ * nothing from outside the module. The runtime closure of
+ * `Client/main.ts`, what a page's bundle would hold, is pinned to the
+ * client's own files.
  */
 
 const CLIENT_FOLDER = resolvePath(new URL("../../", import.meta.url).pathname);
 const MODULES_FOLDER = dirnamePath(CLIENT_FOLDER);
-const RESULT_FILE = joinPath(MODULES_FOLDER, "Utilities", "Result", "Result.ts");
 
 /** Every import specifier in `source`, type-only imports and re-exports included. */
 function specifiersIn(source: string): readonly string[]
@@ -83,7 +82,7 @@ describe("the client module's boundary", () =>
         expect(nonRelativeImports).toEqual([]);
     });
 
-    test("from outside the module, the client imports Result and nothing else", () =>
+    test("the client imports nothing from outside the module", () =>
     {
         const outsideImports = clientSourceFiles().flatMap((file) =>
             specifiersIn(readFileSync(file, "utf-8"))
@@ -92,10 +91,10 @@ describe("the client module's boundary", () =>
                 .map((importedPath) => `${relativePath(MODULES_FOLDER, importedPath)}.ts`)
         );
 
-        expect([...new Set(outsideImports)]).toEqual([relativePath(MODULES_FOLDER, RESULT_FILE)]);
+        expect(outsideImports).toEqual([]);
     });
 
-    test("the runtime closure of Client/main.ts holds the client's runtime files and Result, which imports nothing", () =>
+    test("the runtime closure of Client/main.ts holds only the client's runtime files", () =>
     {
         expect(runtimeClosureOf(joinPath(CLIENT_FOLDER, "main.ts"))).toEqual([
             "Client/Errors/ClientError.ts",
@@ -105,8 +104,6 @@ describe("the client module's boundary", () =>
             "Client/Errors/ValidationFailedError.ts",
             "Client/VoltisClient.ts",
             "Client/main.ts",
-            "Utilities/Result/Result.ts",
         ]);
-        expect(specifiersIn(readFileSync(RESULT_FILE, "utf-8"))).toEqual([]);
     });
 });

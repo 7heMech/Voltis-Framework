@@ -2,10 +2,11 @@ import type { FieldErrors } from "../Types/FieldErrors";
 import { ClientError } from "./ClientError";
 
 /**
- * What the `Result` of a `post()`, `put()` or `patch()` holds when the
- * server refused what was sent: a `422` answer in the framework's
- * validation shape. It is handed back, not thrown, since a form that
- * needs correcting is an outcome a page shows, not a fault.
+ * The server refused what was sent: a `422` answer in the framework's
+ * validation shape. A `post()`, `put()` or `patch()` hands it back as
+ * its `error`, not thrown, since a form that needs correcting is an
+ * outcome a page shows, not a fault. A `get()` or `delete()`, which
+ * sends no input and hands back no failure, throws it.
  *
  * `message` is the server's message without the `422 ` the framework's
  * JSON envelope starts it with, so a page can show it as it is. `fields`

@@ -4,6 +4,8 @@ import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOrig
 import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
 import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
+import type { ClientResponse } from "@voltis/modules/Client/Types/ClientResponse";
+import type { ClientValidationFailure } from "@voltis/modules/Client/Types/ClientValidationFailure";
 import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
@@ -14,9 +16,10 @@ import { ScriptedFetch } from "@voltis/modules/Testing/Internal/Client/ScriptedF
  * page's scripts call the application they were loaded from, with JSON
  * both ways, the session's cookie, and on every method but `GET` the
  * CSRF token from the page's meta tag. A form that needs correcting is
- * an outcome, returned as a `Result`; every other failure is thrown,
- * with what the server sent; and a redirect is never followed, so the
- * token never goes anywhere else.
+ * an outcome, handed back with `ok` false by the methods that send
+ * input, and thrown with its fields' messages by the two that send
+ * none; every other failure is thrown, with what the server sent; and a
+ * redirect is never followed, so the token never goes anywhere else.
  */
 
 const ORIGIN = "https://app.example.com";
@@ -30,7 +33,7 @@ function clientWith(scripted: ScriptedFetch, csrfToken: string | null = TOKEN): 
 }
 
 /** Calls `method` on `client` with `input`, as a page's script does. */
-async function callWithInput(client: VoltisClient, method: InputMethod, path: string, input?: object): Promise<unknown>
+async function callWithInput(client: VoltisClient, method: InputMethod, path: string, input?: object): Promise<ClientResponse<unknown> | ClientValidationFailure>
 {
     switch (method)
     {
@@ -137,11 +140,12 @@ describe("VoltisClient", () =>
 
     describe("a 2xx answer", () =>
     {
-        test("gives its status and its body, parsed, as status and data", async () =>
+        test("gives ok, its status and its body, parsed, as data", async () =>
         {
             const scripted = new ScriptedFetch().answerJson(200, [{ id: 1, title: "Launch" }]);
 
             expect(await clientWith(scripted).get<readonly { readonly id: number; readonly title: string }[]>("/data/events")).toEqual({
+                ok: true,
                 status: 200,
                 data: [{ id: 1, title: "Launch" }],
             });
@@ -157,7 +161,7 @@ describe("VoltisClient", () =>
             const client = clientWith(scripted);
             const answer = methodName === "get" ? await client.get("/data/events") : await client.delete("/action/events/7");
 
-            expect(answer).toEqual({ status: status, data: { done: true } });
+            expect(answer).toEqual({ ok: true, status: status, data: { done: true } });
         });
 
         test("with no body has undefined as its data, and a JSON null has null", async () =>
@@ -165,21 +169,19 @@ describe("VoltisClient", () =>
             const scripted = new ScriptedFetch().answerEmpty(204).answerJson(200, null);
             const client = clientWith(scripted);
 
-            expect(await client.get("/data/nothing")).toEqual({ status: 204, data: undefined });
-            expect(await client.get("/data/null")).toEqual({ status: 200, data: null });
+            expect(await client.get("/data/nothing")).toEqual({ ok: true, status: 204, data: undefined });
+            expect(await client.get("/data/null")).toEqual({ ok: true, status: 200, data: null });
         });
 
         test.each([
             ["post", 201],
             ["put", 200],
             ["patch", 202],
-        ] as const)("from %s() is an ok Result holding the answer's status, %d, and its parsed body", async (method, status) =>
+        ] as const)("from %s() gives ok, the answer's status, %d, and its parsed body", async (method, status) =>
         {
             const scripted = new ScriptedFetch().answerJson(status, { id: 9 });
-            const result = await callWithInput(clientWith(scripted), method, "/action/events", { title: "Launch" }) as Awaited<ReturnType<VoltisClient["post"]>>;
 
-            expect(result.ok).toBe(true);
-            expect(result.ok ? result.value : null).toEqual({ status: status, data: { id: 9 } });
+            expect(await callWithInput(clientWith(scripted), method, "/action/events", { title: "Launch" })).toEqual({ ok: true, status: status, data: { id: 9 } });
         });
 
         test("with a body that is not JSON is thrown, naming the request, with the text as the body", async () =>
@@ -198,17 +200,17 @@ describe("VoltisClient", () =>
 
     describe("a 422 in the framework's validation shape", () =>
     {
-        test.each(["post", "put", "patch"] as const)("%s() returns it as an error Result, with the server's message and each field's messages", async (method) =>
+        test.each(["post", "put", "patch"] as const)("%s() hands it back, not thrown, with ok false, status 422, the server's message and each field's messages", async (method) =>
         {
             const scripted = new ScriptedFetch().answerJson(422, {
                 message: "The title is required.",
                 errors: { "title": ["The title is required."], "tags.0": ["The tag is too long.", "The tag is taken."] },
             });
-            const result = await callWithInput(clientWith(scripted), method, "/action/events", {}) as Awaited<ReturnType<VoltisClient["post"]>>;
+            const response = await callWithInput(clientWith(scripted), method, "/action/events", {});
 
-            expect(result.ok).toBe(false);
+            expect([response.ok, response.status]).toEqual([false, 422]);
 
-            const failure = result.ok ? null : result.error;
+            const failure = response.ok ? null : response.error;
 
             expect(failure).toBeInstanceOf(ValidationFailedError);
             expect(failure?.message).toBe("The title is required.");
@@ -219,8 +221,8 @@ describe("VoltisClient", () =>
         test("the 422 the framework's JSON envelope starts the message with is left out, and is the error's status", async () =>
         {
             const scripted = new ScriptedFetch().answerJson(422, { message: "422 The title is required.", errors: { title: ["The title is required."] } });
-            const result = await clientWith(scripted).post("/action/events", {});
-            const failure = result.ok ? null : result.error;
+            const response = await clientWith(scripted).post("/action/events", {});
+            const failure = response.ok ? null : response.error;
 
             expect(failure?.message).toBe("The title is required.");
             expect(failure?.status).toBe(422);
@@ -234,17 +236,17 @@ describe("VoltisClient", () =>
         ])("a message with %s is kept as the server sent it", async (_label, sentMessage) =>
         {
             const scripted = new ScriptedFetch().answerJson(422, { message: sentMessage, errors: { title: ["Required."] } });
-            const result = await clientWith(scripted).post("/action/events", {});
+            const response = await clientWith(scripted).post("/action/events", {});
 
-            expect(result.ok ? null : result.error.message).toBe(sentMessage);
+            expect(response.ok ? null : response.error.message).toBe(sentMessage);
         });
 
         test("with no message of its own is given a plain one", async () =>
         {
             const scripted = new ScriptedFetch().answerJson(422, { errors: { title: ["Required."] } });
-            const result = await clientWith(scripted).post("/action/events", {});
+            const response = await clientWith(scripted).post("/action/events", {});
 
-            expect(result.ok ? null : result.error.message).toBe("The input was not valid.");
+            expect(response.ok ? null : response.error.message).toBe("The input was not valid.");
         });
 
         test("its fields are frozen, have no prototype, and a field named like a property every object has is only a field", async () =>
@@ -253,8 +255,8 @@ describe("VoltisClient", () =>
                 "{\"errors\":{\"__proto__\":[\"Bad.\"],\"constructor\":[\"Also bad.\"],\"title\":[\"Required.\"]}}",
                 { status: 422, headers: { "Content-Type": "application/json" } }
             ));
-            const result = await clientWith(scripted).post("/action/events", {});
-            const fields: Readonly<Record<string, readonly string[] | undefined>> = result.ok ? {} : result.error.fields;
+            const response = await clientWith(scripted).post("/action/events", {});
+            const fields: Readonly<Record<string, readonly string[] | undefined>> = response.ok ? {} : response.error.fields;
 
             expect(Object.getPrototypeOf(fields)).toBeNull();
             expect(Object.isFrozen(fields)).toBe(true);
@@ -287,12 +289,35 @@ describe("VoltisClient", () =>
             expect([failure.status, failure.body]).toEqual([422, "Unprocessable"]);
         });
 
-        test.each(["get", "delete"] as const)("is thrown from %s(), which has no input to correct", async (methodName) =>
+        test.each(["get", "delete"] as const)("from %s(), which sends no input and hands back no failure, is thrown with its status, its message and each field's messages", async (methodName) =>
         {
-            const scripted = new ScriptedFetch().answerJson(422, { errors: { id: ["Invalid."] } });
+            const scripted = new ScriptedFetch().answerJson(422, {
+                message: "422 The size must be a number.",
+                errors: { size: ["The size must be a number.", "The size must be at least 1."] },
+            });
+            const failure = await FailureCapture.rejection(async () => await clientWith(scripted)[methodName]("/data/events?size=many"), ValidationFailedError);
+
+            expect([failure.status, failure.message, failure.code]).toEqual([422, "The size must be a number.", "client-validation-failed"]);
+            expect({ ...failure.fields }).toEqual({ size: ["The size must be a number.", "The size must be at least 1."] });
+        });
+
+        test.each(["get", "delete"] as const)("from %s(), a 422 that is not in the validation shape is thrown as the request's failure, with its body", async (methodName) =>
+        {
+            const body = { message: "422 Unprocessable" };
+            const scripted = new ScriptedFetch().answerJson(422, body);
             const failure = await FailureCapture.rejection(async () => await clientWith(scripted)[methodName]("/data/events/x"), RequestFailedError);
 
-            expect(failure.status).toBe(422);
+            expect([failure.status, failure.body]).toEqual([422, body]);
+        });
+
+        test.each(["get", "delete", "post"] as const)("from %s(), another status whose body is in the validation shape is the request's failure: only a 422 is a validation failure", async (methodName) =>
+        {
+            const body = { message: "400 Bad Request", errors: { size: ["The size must be a number."] } };
+            const client = clientWith(new ScriptedFetch().answerJson(400, body));
+            const send = client[methodName].bind(client) as (path: string) => Promise<unknown>;
+            const failure = await FailureCapture.rejection(async () => await send("/data/events?size=many"), RequestFailedError);
+
+            expect([failure.status, failure.body]).toEqual([400, body]);
         });
     });
 
@@ -363,7 +388,7 @@ describe("VoltisClient", () =>
 
             fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ late: true })) as unknown as typeof fetch);
 
-            expect(await client.get<{ readonly late: boolean }>("/data/events")).toEqual({ status: 200, data: { late: true } });
+            expect(await client.get<{ readonly late: boolean }>("/data/events")).toEqual({ ok: true, status: 200, data: { late: true } });
             expect(fetchSpy.mock.calls[0]?.[0]).toBe(`${ORIGIN}/data/events`);
         });
     });

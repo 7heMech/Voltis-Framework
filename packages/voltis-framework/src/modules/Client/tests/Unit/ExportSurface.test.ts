@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import * as clientBarrel from "@voltis/modules/Client/main";
-import type { ClientPage, ClientResponse, FieldErrors, VoltisClientOptions } from "@voltis/modules/Client/main";
+import type { ClientPage, ClientResponse, ClientValidationFailure, FieldErrors, VoltisClientOptions } from "@voltis/modules/Client/main";
 
 /**
  * `voltis/client`, the one framework path a page's scripts import: the
@@ -12,7 +12,7 @@ import type { ClientPage, ClientResponse, FieldErrors, VoltisClientOptions } fro
 const options: VoltisClientOptions = {};
 const page: ClientPage = { location: { origin: "https://app.example.com" }, document: { querySelector: () => null } };
 const fields: FieldErrors<{ readonly title: string }> = { title: ["Required."] };
-const answer: ClientResponse<{ readonly id: number }> = { status: 201, data: { id: 9 } };
+const answer: ClientResponse<{ readonly id: number }> | ClientValidationFailure = { ok: true, status: 201, data: { id: 9 } };
 
 describe("voltis/client export surface", () =>
 {
