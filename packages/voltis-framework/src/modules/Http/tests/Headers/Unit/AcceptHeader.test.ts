@@ -727,4 +727,22 @@ describe("AcceptHeader", () =>
             expect(header.prefers(["application/json", "text/html"])).toBe("text/html");
         });
     });
+
+    describe("explicitlyAccepts() — a type named itself, with a quality above zero", () =>
+    {
+        test.each([
+            ["the type itself", "text/html", true],
+            ["the type in capitals", "TEXT/HTML", true],
+            ["the type among others", "application/json, text/html;q=0.1", true],
+            ["the type with a parameter", "text/html;charset=utf-8", true],
+            ["only a wildcard", "*/*", false],
+            ["only the type's family", "text/*", false],
+            ["the type refused with q=0", "text/html;q=0", false],
+            ["another type", "application/xhtml+xml", false],
+            ["no header", null, false],
+        ] as const)("%s: %p", (_label, headerValue, isExplicit) =>
+        {
+            expect(AcceptHeader.parse(headerValue).explicitlyAccepts(MediaType.Html)).toBe(isExplicit);
+        });
+    });
 });

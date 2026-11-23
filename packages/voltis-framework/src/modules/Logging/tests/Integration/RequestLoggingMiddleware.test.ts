@@ -498,4 +498,68 @@ describe("RequestLoggingMiddleware (integration)", () => {
             expect(records[0]?.message).toContain("GET /reports -> 503");
         });
     });
+
+    describe("the method that was sent", () => {
+        // A form's POST that the override handles as a PUT is logged as the
+        // PUT it ran, and names the POST that arrived, so the record can
+        // be matched to a proxy's log of the same request.
+
+        function requestLogRecords(): readonly LogRecord[]
+        {
+            return capturingTransport.records().filter((record) => record.channel === "HTTP" && record.message.includes(" -> "));
+        }
+
+        function spoofedPost(path: string): Context
+        {
+            return testContext(new Request(`https://voltis.test${path}`, { method: "POST", headers: { Accept: "application/json" } }), { allowMethodSpoofing: true });
+        }
+
+        test("a finished request handled as another method carries sentMethod beside its method", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.put("/posts/7", (context) => context.response.json({ ok: true }));
+            });
+
+            await kernel.handle(spoofedPost("/posts/7?_method=PUT"));
+            await flushTestLogger();
+
+            expect(requestLogRecords().map((record) => [record.message.replace(/ \(.*\)$/, ""), record.context["sentMethod"]]))
+                .toEqual([["PUT /posts/7 -> 200", "POST"]]);
+        });
+
+        test("the record of a handler that threw carries sentMethod too", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.delete("/posts/7", () => { throw new NotFoundException(); });
+            });
+
+            await kernel.handle(spoofedPost("/posts/7?_method=DELETE"));
+            await flushTestLogger();
+
+            expect(requestLogRecords().map((record) => record.context["sentMethod"])).toEqual(["POST"]);
+        });
+
+        test("a request handled as the method that was sent carries no sentMethod", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.post("/posts", (context) => context.response.json({ ok: true }));
+            });
+
+            await kernel.handle(spoofedPost("/posts?_method=TRACE"));
+            await flushTestLogger();
+
+            const records = requestLogRecords();
+
+            // `_method` may name only PUT, PATCH or DELETE, so this POST is
+            // handled as the POST it is.
+            expect(records.map((record) => record.message.replace(/ \(.*\)$/, ""))).toEqual(["POST /posts -> 200"]);
+            expect(Object.hasOwn(records[0]?.context ?? {}, "sentMethod")).toBe(false);
+        });
+    });
 });

@@ -616,6 +616,29 @@ describe("Redirector", () => {
             });
         }
 
+        test("a status that is no redirect at all is treated as one the browser sends again, so the request's own URL is refused", () => {
+            for (const status of [HttpStatus.OK, HttpStatus.NOT_FOUND])
+            {
+                const location = buildRedirectorFrom(new HttpResponse(), OWN_URL, { method: "POST" })
+                    .back({ fallback: "/cart", status: status })
+                    .headers.get("Location");
+
+                expect(location).toBe("http://app.test/cart");
+            }
+        });
+
+        test("a method the table does not list follows the Fetch rule: OPTIONS becomes a GET after a 303 and is sent again after a 302", () => {
+            const afterSeeOther = buildRedirectorFrom(new HttpResponse(), OWN_URL, { method: "OPTIONS" })
+                .back({ fallback: "/cart", status: HttpStatus.SEE_OTHER })
+                .headers.get("Location");
+            const afterFound = buildRedirectorFrom(new HttpResponse(), OWN_URL, { method: "OPTIONS" })
+                .back({ fallback: "/cart", status: HttpStatus.FOUND })
+                .headers.get("Location");
+
+            expect(afterSeeOther).toBe(OWN_URL);
+            expect(afterFound).toBe("http://app.test/cart");
+        });
+
         test("with no status given the redirect is a 302, so a form's POST to its own URL goes back to the form", () => {
             expect(backFrom(OWN_URL, { method: "POST" })).toBe(OWN_URL);
         });

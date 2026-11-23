@@ -823,3 +823,41 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
         });
     });
 });
+
+describe("the {csp-nonce} placeholder in a content security policy", () => {
+    const normaliser = new SecurityHeadersConfigurationNormaliser();
+
+    test("written as a nonce source with its quotes, it is accepted and marks the policy as using a nonce", () => {
+        const policy = normaliser.normalise({ contentSecurityPolicy: { policy: "script-src 'nonce-{csp-nonce}'; style-src 'nonce-{csp-nonce}'" } });
+
+        expect(policy.contentSecurityPolicyUsesNonce).toBe(true);
+    });
+
+    test("a policy with no placeholder does not use a nonce, and neither does one switched off", () => {
+        expect(normaliser.normalise({ contentSecurityPolicy: { policy: "default-src 'self'" } }).contentSecurityPolicyUsesNonce).toBe(false);
+        expect(normaliser.normalise({ contentSecurityPolicy: false }).contentSecurityPolicyUsesNonce).toBe(false);
+        expect(normaliser.normalise(undefined).contentSecurityPolicyUsesNonce).toBe(false);
+    });
+
+    test.each([
+        ["bare, as a source of its own", "script-src {csp-nonce}"],
+        ["inside a nonce source with no quotes", "script-src nonce-{csp-nonce}"],
+        ["inside a nonce source in double quotes", "script-src \"nonce-{csp-nonce}\""],
+        ["beside a correct nonce source", "script-src 'nonce-{csp-nonce}' {csp-nonce}"],
+        ["inside another source", "script-src 'sha256-{csp-nonce}'"],
+    ])("written %s, it fails the boot, since the browser would read the nonce as an unknown source", (_label, policy) => {
+        const failure = (() => {
+            try {
+                normaliser.normalise({ contentSecurityPolicy: { policy: policy } });
+            }
+            catch (normaliseError) {
+                return normaliseError;
+            }
+
+            return null;
+        })();
+
+        expect(failure).toBeInstanceOf(InvalidSecurityHeadersConfigError);
+        expect((failure as Error).message).toContain("may hold the {csp-nonce} placeholder only as a nonce source");
+    });
+});
