@@ -1,3 +1,5 @@
+import { readFileSync, statSync } from "node:fs";
+
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 
 /**
@@ -8,10 +10,24 @@ import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCha
  * Bun throws an error with a `position` when a file it loads cannot be
  * parsed or compiled, as with a syntax error or a name declared twice:
  * the `file`, its `line` counted from 1, its `column` counted from 1 in
- * UTF-16 code units of `lineText`, the line of code itself, and the
- * `length` of the code the error points at. An error with no
- * `position`, or one that is not that shape, has no frame.
+ * UTF-16 code units from the start of that line, and the `length` of
+ * the code the error points at. An error with no `position`, or one that
+ * is not that shape, has no frame.
  *
+ * - **The line of code is read from the file.** Bun's own `lineText` is
+ *   not used: when more than 80 bytes of a line follow the error, Bun
+ *   cuts it to about 120 bytes, from 40 bytes before the error, while
+ *   the column still counts from the start of the whole line, so the
+ *   two cannot be put together. The file is read only when
+ *   a frame is drawn, which is after a boot has already failed, and the
+ *   line is found the way Bun counts lines: a line ends at a line feed,
+ *   a carriage return, both together, or a line or paragraph separator,
+ *   and a byte order mark at the start of the file is not counted in
+ *   the column. The line is drawn as the file holds it when the frame is
+ *   drawn, so a file saved again since Bun read it shows its new line.
+ * - **What cannot be read is left out.** When the file is not a regular
+ *   file, cannot be read, or has no such line, the frame is the location
+ *   alone.
  * - **What is shown is sanitised.** The path and the line of code come
  *   from a file on disk, so every control character is removed before
  *   they reach the terminal.
@@ -37,11 +53,17 @@ export class SourcePositionFrame
 
     private static readonly MARKER: string = "^";
 
+    /** The line terminators JavaScript source is split on, which are the ones Bun counts lines by. */
+    private static readonly LINE_TERMINATOR: RegExp = /\r\n|[\n\r\u2028\u2029]/u;
+
+    private static readonly BYTE_ORDER_MARK: string = "\uFEFF";
+
     /**
      * The frame's lines, with no indent of their own, or `null` when the
      * error points at no place in a file. When the error names the file
      * and the line but not a usable column, the frame is the location
-     * line alone.
+     * line alone, and so it is, with the column, when the line of code
+     * cannot be read from the file.
      */
     public static linesFor(error: unknown): readonly string[] | null
     {
@@ -54,30 +76,36 @@ export class SourcePositionFrame
 
         const file = ControlCharacterSanitiser.sanitise(position.file);
 
-        if (position.column === null || position.lineText === null)
+        if (position.column === null)
         {
             return [`at ${file}:${position.line}`];
         }
 
+        const location = `at ${file}:${position.line}:${position.column}`;
+        const codeLine = SourcePositionFrame.readCodeLine(position.file, position.line);
+
+        if (codeLine === null)
+        {
+            return [location];
+        }
+
         return [
-            `at ${file}:${position.line}:${position.column}`,
+            location,
             "",
-            ...SourcePositionFrame.drawCodeLine(position.line, position.column, position.lineText, position.length),
+            ...SourcePositionFrame.drawCodeLine(position.line, position.column, codeLine, position.length),
         ];
     }
 
     /**
      * The error's `position`, rebuilt from the fields read, or `null`
      * when it has none or the file and the line are not usable. The
-     * column, the line of code and the length are each dropped on their
-     * own when they are not usable, since the location can still be
-     * shown without them.
+     * column and the length are each dropped on their own when they are
+     * not usable, since the location can still be shown without them.
      */
     private static readPosition(error: unknown): {
         readonly file: string;
         readonly line: number;
         readonly column: number | null;
-        readonly lineText: string | null;
         readonly length: number;
     } | null
     {
@@ -93,7 +121,7 @@ export class SourcePositionFrame
             return null;
         }
 
-        const { file, line, column, lineText, length } = position as Record<string, unknown>;
+        const { file, line, column, length } = position as Record<string, unknown>;
 
         if (typeof file !== "string" || file === "" || SourcePositionFrame.isWholeNumberFrom(line, 1) === false)
         {
@@ -104,23 +132,52 @@ export class SourcePositionFrame
             file: file,
             line: line as number,
             column: SourcePositionFrame.isWholeNumberFrom(column, 1) ? column as number : null,
-            lineText: typeof lineText === "string" ? lineText : null,
             length: SourcePositionFrame.isWholeNumberFrom(length, 1) ? length as number : 1,
         };
     }
 
     /**
-     * The line of code with its number in a gutter, and the marker line
-     * under it. A column past the end of the line, as for a file that
-     * ends too soon, puts the marker just after the line's last
-     * character.
+     * The line `line` of the file, counted from 1, or `null` when the
+     * path is not a regular file, the file cannot be read, or it has
+     * fewer lines. Anything but a regular file is refused before it is
+     * read, since reading a device or a named pipe may never finish.
      */
-    private static drawCodeLine(line: number, column: number, lineText: string, length: number): readonly string[]
+    private static readCodeLine(file: string, line: number): string | null
     {
-        const columnIndex = Math.min(column - 1, lineText.length);
-        const before = Array.from(lineText.slice(0, columnIndex));
-        const pointedAt = lineText.slice(columnIndex, columnIndex + length);
-        const after = Array.from(lineText.slice(columnIndex + pointedAt.length));
+        let source: string;
+
+        try
+        {
+            if (statSync(file).isFile() === false)
+            {
+                return null;
+            }
+
+            source = readFileSync(file, "utf-8");
+        }
+        catch
+        {
+            return null;
+        }
+
+        const sourceWithoutByteOrderMark = source.startsWith(SourcePositionFrame.BYTE_ORDER_MARK)
+            ? source.slice(SourcePositionFrame.BYTE_ORDER_MARK.length)
+            : source;
+
+        return sourceWithoutByteOrderMark.split(SourcePositionFrame.LINE_TERMINATOR, line)[line - 1] ?? null;
+    }
+
+    /**
+     * The line of code with its number in a gutter, and the marker line
+     * under it. A column past the end of the line puts the marker just
+     * after the line's last character.
+     */
+    private static drawCodeLine(line: number, column: number, codeLine: string, length: number): readonly string[]
+    {
+        const columnIndex = Math.min(column - 1, codeLine.length);
+        const before = Array.from(codeLine.slice(0, columnIndex));
+        const pointedAt = codeLine.slice(columnIndex, columnIndex + length);
+        const after = Array.from(codeLine.slice(columnIndex + pointedAt.length));
 
         const isCutBefore = before.length > SourcePositionFrame.MAXIMUM_CONTEXT_CHARACTERS;
         const isCutAfter = after.length > SourcePositionFrame.MAXIMUM_CONTEXT_CHARACTERS;
