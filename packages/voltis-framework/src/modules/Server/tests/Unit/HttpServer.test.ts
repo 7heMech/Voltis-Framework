@@ -784,6 +784,10 @@ describe("HttpServer shutdown drain", () => {
             // absence check must not be defeated by a casing change.
             expect(refusedResponse.headerBlock.toLowerCase()).not.toContain("strict-transport-security");
 
+            // The refusal is the server's own, made before any request was
+            // given an id, so it names none.
+            expect(refusedResponse.headerBlock.toLowerCase()).not.toContain("x-request-id");
+
             await drain;
         });
 
@@ -1667,6 +1671,9 @@ describe("HttpServer request tracking hygiene", () => {
 
         expect(response.status).toBe(500);
         expect(server.activeRequestCount).toBe(0);
+        // The last-resort answer is the server's own, built where no
+        // request reached the kernel, so it names no request id.
+        expect(response.headers.get("X-Request-Id")).toBeNull();
     });
 });
 

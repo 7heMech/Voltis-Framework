@@ -12,7 +12,11 @@ import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerA
 import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import type { LiveInstanceCounters, ServerBoundAddress } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ensureTestLoggerBootstrapped, installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { relative as relativePath } from "node:path";
 import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
@@ -452,5 +456,129 @@ describe("ServerManager instance recording (guard / record / release)", () => {
 
         await manager.stopAll();
         expect(() => manager.boundPort).toThrow(/before the HTTP server has started/);
+    });
+});
+
+describe("ServerManager and the public folder", () => {
+    // A server walks the public folder as it starts, and names each GET
+    // route a public file of the same path keeps requests from: the file
+    // is answered ahead of routing, so the route is never reached.
+    const startedManagers: ServerManager[] = [];
+
+    afterEach(async () => {
+        for (const manager of startedManagers)
+        {
+            await manager.stopAll();
+        }
+
+        startedManagers.length = 0;
+        PublicFolderBuilder.removeAll();
+    });
+
+    function startedWith(registerRoutes: (router: Router) => void, folder: PublicFolderBuilder): { manager: ServerManager; index: PublicFileIndex }
+    {
+        const router = new Router();
+        const index = new PublicFileIndex({ publicFolderPath: folder.publicFolder, refreshesOnMiss: false });
+
+        registerRoutes(router);
+
+        const manager = new ServerManager({
+            router: router.compile(createTestServiceContainer()),
+            middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
+            corsRequestProcessor: null,
+            serviceContainer: createTestServiceContainer(),
+            trustedProxyResolver: ForwardedHeaderResolver.disabled(),
+            cookieManager: CookieManager.plaintext(),
+            securityHeaderStamper: SecurityHeaderStamper.withDefaultPolicy(),
+            hostname: "127.0.0.1",
+            port: 0,
+            inputExpander: defaultTestExpander,
+            publicFileIndex: index,
+        });
+
+        startedManagers.push(manager);
+        manager.boot();
+        manager.startAll();
+
+        return { manager: manager, index: index };
+    }
+
+    test("startAll() walks the folder, which no earlier step has done", () => {
+        ensureTestLoggerBootstrapped();
+
+        const folder = PublicFolderBuilder.create().file("robots.txt", "User-agent: *");
+        const index = new PublicFileIndex({ publicFolderPath: folder.publicFolder, refreshesOnMiss: false });
+
+        expect(index.urlPaths()).toEqual([]);
+        expect(startedWith(() => undefined, folder).index.urlPaths()).toEqual(["/robots.txt"]);
+    });
+
+    test("warns once, naming each public file with the path of a static GET route, and no other", async () => {
+        const { transport, restore } = installCapturingLogger();
+
+        try
+        {
+            const folder = PublicFolderBuilder.create().file("robots.txt", "x").file("about.html", "x").file("feed.xml", "x");
+
+            startedWith((router) => {
+                router.get("/robots.txt", (context) => context.response.text("route"));
+                router.get("/:slug", (context) => context.response.text("slug"));
+                router.post("/feed.xml", (context) => context.response.text("post"));
+            }, folder);
+
+            const warnings = (await warningsCapturedBy(transport)).filter((warning) => warning.message.includes("same path as a GET route"));
+
+            expect(warnings.length).toBe(1);
+            expect(warnings[0]?.context).toEqual({ paths: ["/robots.txt"] });
+        }
+        finally
+        {
+            restore();
+        }
+    });
+
+    test("says nothing when no public file shares a static GET route's path", async () => {
+        const { transport, restore } = installCapturingLogger();
+
+        try
+        {
+            startedWith((router) => {
+                router.get("/home", (context) => context.response.text("home"));
+            }, PublicFolderBuilder.create().file("robots.txt", "x"));
+
+            expect((await warningsCapturedBy(transport)).filter((warning) => warning.message.includes("same path as a GET route"))).toEqual([]);
+        }
+        finally
+        {
+            restore();
+        }
+    });
+
+    test("build() is called by ServerManager.startAll() and by no other source file, so a command or a queue worker never walks the folder", () => {
+        const modulesRoot = new URL("../../../", import.meta.url).pathname;
+        const callers: string[] = [];
+
+        const visit = (directory: string): void => {
+            for (const entry of readdirSync(directory))
+            {
+                const fullPath = `${directory}/${entry}`;
+
+                if (statSync(fullPath).isDirectory())
+                {
+                    if (entry !== "tests")
+                    {
+                        visit(fullPath);
+                    }
+                }
+                else if (entry.endsWith(".ts") && /publicFileIndex\.build\(\)/u.test(readFileSync(fullPath, "utf-8")))
+                {
+                    callers.push(relativePath(modulesRoot, fullPath));
+                }
+            }
+        };
+
+        visit(modulesRoot.replace(/\/$/u, ""));
+
+        expect(callers).toEqual(["Server/ServerManager.ts"]);
     });
 });

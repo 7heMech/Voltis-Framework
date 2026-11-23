@@ -112,7 +112,8 @@ export class LocalFile
     /**
      * Whether the file's type is text, which is sent with a charset:
      * the types Bun itself declares one for, such as CSS, JavaScript,
-     * HTML, JSON and SVG.
+     * HTML, JSON and plain text. SVG is not among them: Bun gives it
+     * no charset, and a browser reads it as UTF-8 by XML's own rule.
      */
     public get isText(): boolean
     {

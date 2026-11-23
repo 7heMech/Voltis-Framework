@@ -16,6 +16,8 @@ import {
     type CapturingTransport,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
 
 /**
  * A request's id, followed through the HTTP kernel: where it is shown to
@@ -147,6 +149,57 @@ describe("a request's id through the HTTP kernel (integration)", () => {
             const observed = await send(buildKernel(), requestContext("/own-header", REQUEST_ID));
 
             expect(observed.requestIdHeader).toBe("the-applications-own");
+        });
+    });
+
+    describe("the X-Request-Id header on the responses the other cases leave out", () => {
+        afterEach(() => {
+            PublicFolderBuilder.removeAll();
+        });
+
+        function kernelWithEveryResponseShape(): ReturnType<typeof createTestHttpKernel>
+        {
+            const router = new Router();
+
+            router.get("/cached", (context) => {
+                context.response.etag("v1");
+
+                return context.response.isNotModified(context.request, { convertToNotModified: true })
+                    ? context.response
+                    : context.response.text("cached");
+            });
+            router.get("/moved", (context) => context.response.redirect("/elsewhere"));
+            router.get("/streamed", (context) => context.response.stream(async (stream) => {
+                await stream.write("chunk");
+            }));
+
+            const folder = PublicFolderBuilder.create().file("robots.txt", "User-agent: *");
+            const index = new PublicFileIndex({ publicFolderPath: folder.publicFolder, refreshesOnMiss: false });
+
+            index.build();
+
+            const serviceContainer = createTestServiceContainer();
+
+            return createTestHttpKernel(router.compile(serviceContainer), new MiddlewareGlobalRegistry(), null, {
+                serviceContainer: serviceContainer,
+                publicFileIndex: index,
+            });
+        }
+
+        test.each([
+            ["a 304 to a client that holds the response", "/cached", { "If-None-Match": "\"v1\"" }, HttpStatus.NOT_MODIFIED],
+            ["a public file", "/robots.txt", {}, HttpStatus.OK],
+            ["a redirect", "/moved", {}, HttpStatus.FOUND],
+            ["a streamed response", "/streamed", {}, HttpStatus.OK],
+        ])("is on %s", async (_label, path, headers, expectedStatus) => {
+            const context = testContext(new Request(`https://voltis.test${path}`, { headers: headers as Record<string, string> }), {
+                requestId: REQUEST_ID,
+            });
+            const response = await kernelWithEveryResponseShape().handle(context);
+
+            expect(response.status).toBe(expectedStatus);
+            expect(response.headers.get("X-Request-Id")).toBe(REQUEST_ID);
+            await response.text();
         });
     });
 

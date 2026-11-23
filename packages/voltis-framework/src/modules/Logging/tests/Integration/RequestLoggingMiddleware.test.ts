@@ -15,6 +15,11 @@ import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
+import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
+import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
+import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { RequestLoggingMiddleware } from "@voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
 import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
@@ -562,4 +567,130 @@ describe("RequestLoggingMiddleware (integration)", () => {
             expect(Object.hasOwn(records[0]?.context ?? {}, "sentMethod")).toBe(false);
         });
     });
+
+    describe("path exclusions through the kernel, the boot and finalisation", () => {
+        function requestLogRecords(): readonly LogRecord[]
+        {
+            return capturingTransport.records().filter((record) => record.channel === "HTTP" && record.message.includes(" -> "));
+        }
+
+        function requestTo(path: string, requestId: string | null = null): Context
+        {
+            return testContext(new Request(`https://voltis.test${path}`, { headers: { Accept: "application/json" } }), { requestId: requestId });
+        }
+
+        test("a skipped path writes no record, and keeps its X-Request-Id header", async () => {
+            installLogger();
+            const repository = new ConfigRepository();
+            repository.set("logging.requests.exclude", ["/health"]);
+            installTestConfigRepository(repository);
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/health", (context) => context.response.text("ok"));
+            });
+            const response = await kernel.handle(requestTo("/health", "req-health"));
+            await flushTestLogger();
+
+            expect(requestLogRecords()).toEqual([]);
+            expect(response.headers.get("X-Request-Id")).toBe("req-health");
+        });
+
+        test("a whole path is skipped with a query string beside it, since the path is matched without it", async () => {
+            installLogger();
+            const repository = new ConfigRepository();
+            repository.set("logging.requests.exclude", ["/health"]);
+            installTestConfigRepository(repository);
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/health", (context) => context.response.text("ok"));
+            });
+            await kernel.handle(requestTo("/health?probe=1"));
+            await flushTestLogger();
+
+            expect(requestLogRecords()).toEqual([]);
+        });
+
+        test("a list that changes is followed at the next request", async () => {
+            installLogger();
+            const repository = new ConfigRepository();
+            repository.set("logging.requests.exclude", ["/a"]);
+            installTestConfigRepository(repository);
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/a", (context) => context.response.text("a"));
+                router.get("/b", (context) => context.response.text("b"));
+            });
+
+            await kernel.handle(requestTo("/a"));
+            repository.set("logging.requests.exclude", ["/b"]);
+            await kernel.handle(requestTo("/a"));
+            await kernel.handle(requestTo("/b"));
+            await flushTestLogger();
+
+            expect(requestLogRecords().map((record) => record.message.replace(/ \(.*\)$/, ""))).toEqual(["GET /a -> 200"]);
+        });
+
+        test.each([
+            ["an entry it cannot read", ["health"], "which is not a request path"],
+            ["a value that is not a list", "/health", "must be a list of request paths"],
+        ])("the boot fails through the logger's configuration for %s", (_label, exclude, phrase) => {
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const logger = new Logger({ minimumLevel: LogLevel.INFO, defaultChannel: "Voltis", transports: [], processors: [], queueMaxSize: 100 });
+            const configShape = {
+                level: "info",
+                default: "app",
+                channels: [{ name: "app" }],
+                transports: [{ driver: "null" }],
+                requests: { exclude: exclude },
+            } as unknown as LoggingConfigShape;
+
+            expect(() => configurator.apply(logger, configShape)).toThrow(LoggerError);
+            expect(() => configurator.apply(logger, configShape)).toThrow(phrase);
+        });
+
+        test("a response replaced as it is finalised, because a cookie cannot be written, is logged at the 500 the client is sent", async () => {
+            installLogger();
+            installTestConfigRepository(new ConfigRepository());
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/theme", (context) => context.response.cookie(Cookie.create("__Host-theme", "dark").domain("example.test")).json({ ok: true }));
+            });
+            const response = await kernel.handle(requestTo("/theme"));
+            await flushTestLogger();
+
+            expect(response.status).toBe(500);
+            expect(requestLogRecords().map((record) => [record.message.replace(/ \(.*\)$/, ""), record.level])).toEqual([["GET /theme -> 500", LogLevel.ERROR]]);
+        });
+
+        test("a skipped path that throws writes no request-log record, and its exception is still reported", async () => {
+            installLogger();
+            const repository = new ConfigRepository();
+            repository.set("logging.requests.exclude", ["/explodes"]);
+            installTestConfigRepository(repository);
+
+            const kernel = kernelWithRequestLog((router) => {
+                router.get("/explodes", () => { throw new Error("the handler failed"); });
+            });
+            const response = await kernel.handle(requestTo("/explodes"));
+            await flushTestLogger();
+
+            expect(response.status).toBe(500);
+            expect(requestLogRecords()).toEqual([]);
+            expect(capturingTransport.records().some((record) => record.level === LogLevel.ERROR && JSON.stringify(record.context).includes("the handler failed"))).toBe(true);
+        });
+
+        test("with logging.requests.enabled off, no listener is registered for the request", async () => {
+            installLogger();
+            const repository = new ConfigRepository();
+            repository.set("logging.requests.enabled", false);
+            installTestConfigRepository(repository);
+
+            const context = makeContext("/anything");
+
+            await new RequestLoggingMiddleware().handle(context, emptyResponseFor(context, HttpStatus.OK));
+
+            expect(context.closeResponseFinalisedListeners()).toEqual([]);
+        });
+    });
 });
+

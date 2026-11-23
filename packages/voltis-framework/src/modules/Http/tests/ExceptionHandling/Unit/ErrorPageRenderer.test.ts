@@ -1,6 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
 import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ErrorViewDefinitions } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
+import type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
+import { errorsCapturedBy, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { html } from "@voltis/modules/View/Helpers/html";
+import type { Template } from "@voltis/modules/View/Template";
+import { View } from "@voltis/modules/View/View";
 import { StandaloneViewRenderContext } from "@voltis/modules/View/Rendering/StandaloneViewRenderContext";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
@@ -343,4 +350,186 @@ describe("ErrorPageRenderer", () =>
             expect(itemCount).toBe(50);
         });
     });
+
+    describe("the built-in page's own text", () =>
+    {
+        test("its style names no colour of its own, so it keeps following the browser's light or dark scheme", () =>
+        {
+            const page = renderBuiltInPage(404, "Not Found");
+            const style = page.slice(page.indexOf("<style"), page.indexOf("</style>"));
+
+            expect(style.length).toBeGreaterThan(0);
+            expect(style).not.toContain("#");
+            expect(style).not.toContain("rgb(");
+            expect(style).not.toContain("hsl(");
+        });
+
+        test("the request's id is escaped like any other value", () =>
+        {
+            const page = builtInPageRenderer.render(
+                { status: 500, message: "Internal Server Error", fieldErrors: {}, requestId: "<script>alert(1)</script>" },
+                new StandaloneViewRenderContext()
+            );
+
+            expect(page).not.toContain("<script>alert(1)</script>");
+            expect(page).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+        });
+    });
 });
+
+/** Shows the props an error view is given, so a case can read them off the page. */
+class PropsShowingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "PropsShowingErrorView";
+
+    public render(): Template
+    {
+        return html`<main data-status="${ this.props.status }" data-message="${ this.props.message }" data-id="${ this.props.requestId ?? "none" }">mapped</main>`;
+    }
+}
+
+class PropslessErrorView extends View
+{
+    public static readonly displayName: string = "PropslessErrorView";
+
+    public render(): Template
+    {
+        return html`<main>no props</main>`;
+    }
+}
+
+class ThrowingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "ThrowingErrorView";
+
+    public render(): Template
+    {
+        throw new Error("the view broke");
+    }
+}
+
+class ConstructorThrowingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "ConstructorThrowingErrorView";
+
+    public constructor(props: ErrorViewProps)
+    {
+        super(props);
+
+        throw new Error("the constructor broke");
+    }
+
+    public render(): Template
+    {
+        return html`<main>never</main>`;
+    }
+}
+
+class SessionReadingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "SessionReadingErrorView";
+
+    public render(): Template
+    {
+        return html`<input name="email" value="${ this.old("email") }">`;
+    }
+}
+
+class NullReturningErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "NullReturningErrorView";
+
+    public render(): Template
+    {
+        return null as unknown as Template;
+    }
+}
+
+class NotAView
+{
+    public static readonly displayName: string = "NotAView";
+}
+
+const PROPS: ErrorViewProps = { status: 404, message: "Not Found", fieldErrors: {}, requestId: "req-1" };
+
+function rendererMapping(definitions: Readonly<Record<string, unknown>>): ErrorPageRenderer
+{
+    return new ErrorPageRenderer(new ViewRenderer(new HtmlSanitiser()), ErrorViewMap.empty().with(definitions as ErrorViewDefinitions));
+}
+
+describe("ErrorPageRenderer with views the application mapped", () =>
+{
+    let transport: CapturingTransport;
+    let restoreLogger: () => void;
+
+    beforeEach(() =>
+    {
+        ({ transport, restore: restoreLogger } = installCapturingLogger());
+    });
+
+    afterEach(() =>
+    {
+        restoreLogger();
+    });
+
+    test("renders the view mapped to the status, given the status, the message without it, and the request's id", () =>
+    {
+        const page = rendererMapping({ 404: PropsShowingErrorView }).render(PROPS, new StandaloneViewRenderContext());
+
+        expect(page).toBe("<main data-status=\"404\" data-message=\"Not Found\" data-id=\"req-1\">mapped</main>");
+    });
+
+    test("renders a view that takes no props", () =>
+    {
+        expect(rendererMapping({ default: PropslessErrorView }).render(PROPS, new StandaloneViewRenderContext())).toBe("<main>no props</main>");
+    });
+
+    test.each([
+        ["a view whose render() throws", ThrowingErrorView],
+        ["a view whose constructor throws", ConstructorThrowingErrorView],
+        ["a view that reads the session, which an error page has none of", SessionReadingErrorView],
+        ["a view that returns null", NullReturningErrorView],
+        ["a class that is no view", NotAView],
+    ])("sends the built-in page, byte for byte, in place of %s", (_label, viewClass) =>
+    {
+        const builtIn = builtInPageRenderer.render(PROPS, new StandaloneViewRenderContext());
+
+        expect(rendererMapping({ 404: viewClass }).render(PROPS, new StandaloneViewRenderContext())).toBe(builtIn);
+    });
+
+    test("logs a failing view once across many renders, naming it, and again for another failing class", async () =>
+    {
+        const renderer = rendererMapping({ 404: ThrowingErrorView, 500: NullReturningErrorView });
+
+        for (let render = 0; render < 5; render += 1)
+        {
+            renderer.render(PROPS, new StandaloneViewRenderContext());
+            renderer.render({ ...PROPS, status: 500, message: "Internal Server Error" }, new StandaloneViewRenderContext());
+        }
+
+        const errors = await errorsCapturedBy(transport);
+
+        expect(errors.map((error) => (error.context as Readonly<Record<string, unknown>>)["view"])).toEqual(["ThrowingErrorView", "NullReturningErrorView"]);
+        expect(errors[0]?.message).toContain("An error view failed to render, so the framework's built-in error page was sent in its place.");
+        expect(errors[0]?.context).toMatchObject({ status: 404, error: "the view broke" });
+    });
+
+    test("a class mapped as a view that is no view is logged as one, naming the class", async () =>
+    {
+        rendererMapping({ 404: NotAView }).render(PROPS, new StandaloneViewRenderContext());
+
+        const errors = await errorsCapturedBy(transport);
+
+        expect(errors.map((error) => (error.context as Readonly<Record<string, unknown>>)["error"])).toEqual([
+            "The class mapped to this status does not extend View.",
+        ]);
+    });
+
+    test("a working view logs nothing", async () =>
+    {
+        rendererMapping({ 404: PropsShowingErrorView }).render(PROPS, new StandaloneViewRenderContext());
+
+        expect(await errorsCapturedBy(transport)).toEqual([]);
+    });
+});
+
