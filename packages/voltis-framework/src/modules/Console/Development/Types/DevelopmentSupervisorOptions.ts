@@ -1,6 +1,7 @@
 import type { DevelopmentPidFile } from "@voltis/modules/Console/Development/DevelopmentPidFile";
 import type { DevelopmentProcessSpawner } from "@voltis/modules/Console/Development/DevelopmentProcessSpawner";
 import type { SourceChangeWatcher } from "@voltis/modules/Console/Development/SourceChangeWatcher";
+import type { DevelopmentSupervisorTimings } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
 import type { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
@@ -29,4 +30,10 @@ export type DevelopmentSupervisorOptions = {
     readonly serverPidFile?: ServerPidFile;
     readonly serverStatusFile?: ServerStatusFile;
     readonly reloadMarker?: BrowserReloadMarker;
+
+    /**
+     * Shorter windows and waits, for a test. Each one left out keeps its
+     * default, and `dev` itself gives none.
+     */
+    readonly timings?: Partial<DevelopmentSupervisorTimings>;
 };

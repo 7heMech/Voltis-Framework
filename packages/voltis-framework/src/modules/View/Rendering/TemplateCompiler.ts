@@ -281,10 +281,13 @@ export class TemplateCompiler
                 break;
 
             case TemplateScannerState.MarkupDeclarationOpen:
+            case TemplateScannerState.MarkupDeclarationDash:
+            case TemplateScannerState.CommentStart:
             case TemplateScannerState.CommentStartDash:
             case TemplateScannerState.Comment:
             case TemplateScannerState.CommentEndDash:
             case TemplateScannerState.CommentEnd:
+            case TemplateScannerState.CommentEndBang:
             case TemplateScannerState.BogusComment:
                 this.readInCommentOrDeclaration(character);
                 break;
@@ -552,21 +555,38 @@ export class TemplateCompiler
         this.keep();
     }
 
+    /**
+     * The comment states follow the HTML standard's, so a comment ends
+     * where the browser ends it: at `-->`, and also at once for an empty
+     * comment written `<!-->` or `<!--->`, and at `--!>`. A comment the
+     * walk read as still open where the browser had closed it would hide
+     * the markup after it, and a value placed there could land somewhere
+     * the walk never saw, inside a script among others.
+     */
     private readInCommentOrDeclaration(character: string): void
     {
         if (this.state === TemplateScannerState.MarkupDeclarationOpen)
         {
-            // After "<!": a second "-" makes it a comment, and anything
-            // else, such as a doctype, runs to the next ">".
+            // After "<!": a "-" may begin a comment, and anything else,
+            // such as a doctype, runs to the next ">".
             this.state = character === "-"
-                ? TemplateScannerState.CommentStartDash
+                ? TemplateScannerState.MarkupDeclarationDash
                 : this.declarationStateAfter(character);
+        }
+        else if (this.state === TemplateScannerState.MarkupDeclarationDash)
+        {
+            // After "<!-": a second "-" begins a comment.
+            this.state = character === "-"
+                ? TemplateScannerState.CommentStart
+                : this.declarationStateAfter(character);
+        }
+        else if (this.state === TemplateScannerState.CommentStart)
+        {
+            this.state = this.commentStateAfterStart(character, TemplateScannerState.CommentStartDash);
         }
         else if (this.state === TemplateScannerState.CommentStartDash)
         {
-            this.state = character === "-"
-                ? TemplateScannerState.Comment
-                : this.declarationStateAfter(character);
+            this.state = this.commentStateAfterStart(character, TemplateScannerState.CommentEnd);
         }
         else if (this.state === TemplateScannerState.Comment)
         {
@@ -585,9 +605,25 @@ export class TemplateCompiler
             {
                 this.state = TemplateScannerState.Text;
             }
+            else if (character === "!")
+            {
+                this.state = TemplateScannerState.CommentEndBang;
+            }
             else if (character !== "-")
             {
                 this.state = TemplateScannerState.Comment;
+            }
+        }
+        else if (this.state === TemplateScannerState.CommentEndBang)
+        {
+            // After "--!": a ">" ends the comment, as "-->" does.
+            if (character === ">")
+            {
+                this.state = TemplateScannerState.Text;
+            }
+            else
+            {
+                this.state = character === "-" ? TemplateScannerState.CommentEndDash : TemplateScannerState.Comment;
             }
         }
         else if (character === ">")
@@ -596,6 +632,21 @@ export class TemplateCompiler
         }
 
         this.keep();
+    }
+
+    /**
+     * Where a comment that has only just begun goes next: a ">" ends it
+     * at once, as an empty comment, a "-" moves it on to `dashState`, and
+     * anything else is the comment's text.
+     */
+    private commentStateAfterStart(character: string, dashState: TemplateScannerState): TemplateScannerState
+    {
+        if (character === ">")
+        {
+            return TemplateScannerState.Text;
+        }
+
+        return character === "-" ? dashState : TemplateScannerState.Comment;
     }
 
     private declarationStateAfter(character: string): TemplateScannerState
@@ -859,10 +910,13 @@ export class TemplateCompiler
                 );
 
             case TemplateScannerState.MarkupDeclarationOpen:
+            case TemplateScannerState.MarkupDeclarationDash:
+            case TemplateScannerState.CommentStart:
             case TemplateScannerState.CommentStartDash:
             case TemplateScannerState.Comment:
             case TemplateScannerState.CommentEndDash:
             case TemplateScannerState.CommentEnd:
+            case TemplateScannerState.CommentEndBang:
             case TemplateScannerState.BogusComment:
                 throw this.refusal(TemplatePositionReason.InsideComment);
 

@@ -21,10 +21,13 @@ export const TemplateScannerState = {
     AttributeValueUnquoted: "attribute-value-unquoted",
     SelfClosingStartTag: "self-closing-start-tag",
     MarkupDeclarationOpen: "markup-declaration-open",
+    MarkupDeclarationDash: "markup-declaration-dash",
+    CommentStart: "comment-start",
     CommentStartDash: "comment-start-dash",
     Comment: "comment",
     CommentEndDash: "comment-end-dash",
     CommentEnd: "comment-end",
+    CommentEndBang: "comment-end-bang",
     BogusComment: "bogus-comment",
 } as const;
 

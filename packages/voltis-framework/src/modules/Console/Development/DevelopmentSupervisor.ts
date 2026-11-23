@@ -7,6 +7,7 @@ import type { DevelopmentEnding } from "@voltis/modules/Console/Development/Type
 import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
 import type { DevelopmentProcessStartOutcome } from "@voltis/modules/Console/Development/Types/DevelopmentProcessStartOutcome";
 import type { DevelopmentSupervisorOptions } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorOptions";
+import type { DevelopmentSupervisorTimings } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
 import type { SourceWatch } from "@voltis/modules/Console/Development/Types/SourceWatch";
 import type { SpawnedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
 import type { SupervisedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SupervisedDevelopmentProcess";
@@ -116,6 +117,23 @@ export class DevelopmentSupervisor
     /** How many changed paths a restart's line names before it counts the rest. */
     private static readonly MAXIMUM_NAMED_CHANGES: number = 3;
 
+    /**
+     * The windows and waits `dev` runs with. The last three are the ones
+     * `server:stop` keeps, so a server is given the same time to stop
+     * whichever command stops it.
+     */
+    public static readonly DEFAULT_TIMINGS: DevelopmentSupervisorTimings = Object.freeze({
+        changeSettlingWindowMs: DevelopmentSupervisor.CHANGE_SETTLING_WINDOW_MS,
+        listeningPollIntervalMs: DevelopmentSupervisor.LISTENING_POLL_INTERVAL_MS,
+        listeningWaitMs: DevelopmentSupervisor.LISTENING_WAIT_MS,
+        viteStopWaitMs: DevelopmentSupervisor.VITE_STOP_WAIT_MS,
+        duplicateSignalWindowMs: DevelopmentSupervisor.DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS,
+        exitJudgementDelayMs: DevelopmentSupervisor.EXIT_JUDGEMENT_DELAY_MS,
+        serverFallbackStopWaitMs: DetachedServerStopper.FALLBACK_WAIT_MS,
+        serverStopAllowanceMs: DetachedServerStopper.SHUTDOWN_BUDGET_BUFFER_MS,
+        forcedKillWaitMs: ProcessTerminator.FORCED_KILL_WAIT_MS,
+    });
+
     private readonly io: ConsoleIo;
     private readonly spawner: DevelopmentProcessSpawner;
     private readonly watcher: SourceChangeWatcher;
@@ -124,6 +142,7 @@ export class DevelopmentSupervisor
     private readonly serverPidFile: ServerPidFile;
     private readonly serverStatusFile: ServerStatusFile;
     private readonly reloadMarker: BrowserReloadMarker;
+    private readonly timings: DevelopmentSupervisorTimings;
 
     /** The file Vite's plugin writes its address to once Vite is listening. */
     private readonly hotFilePath: string;
@@ -161,6 +180,7 @@ export class DevelopmentSupervisor
         this.serverPidFile = options.serverPidFile ?? new ServerPidFile(options.basePath);
         this.serverStatusFile = options.serverStatusFile ?? new ServerStatusFile(options.basePath);
         this.reloadMarker = options.reloadMarker ?? new BrowserReloadMarker(options.basePath);
+        this.timings = { ...DevelopmentSupervisor.DEFAULT_TIMINGS, ...options.timings };
         this.hotFilePath = new AssetPaths(options.basePath).hotFile;
     }
 
@@ -452,7 +472,7 @@ export class DevelopmentSupervisor
         exit: DevelopmentProcessExit
     ): Promise<void>
     {
-        await this.pause(DevelopmentSupervisor.EXIT_JUDGEMENT_DELAY_MS);
+        await this.pause(this.timings.exitJudgementDelayMs);
 
         if (this.ending !== null)
         {
@@ -516,7 +536,7 @@ export class DevelopmentSupervisor
                 return;
             }
 
-            if (elapsedMs >= DevelopmentSupervisor.LISTENING_WAIT_MS)
+            if (elapsedMs >= this.timings.listeningWaitMs)
             {
                 this.io.warn(
                     `The server (pid ${server.process.pid}) and the front end were not both ready ${elapsedMs} ms ` +
@@ -527,7 +547,7 @@ export class DevelopmentSupervisor
                 return;
             }
 
-            await this.pause(DevelopmentSupervisor.LISTENING_POLL_INTERVAL_MS);
+            await this.pause(this.timings.listeningPollIntervalMs);
         }
     }
 
@@ -638,7 +658,7 @@ export class DevelopmentSupervisor
         this.clearChangeTimer();
         this.changeTimer = setTimeout(
             () => this.restartForPendingChanges(),
-            DevelopmentSupervisor.CHANGE_SETTLING_WINDOW_MS
+            this.timings.changeSettlingWindowMs
         );
         this.changeTimer.unref();
     }
@@ -785,7 +805,7 @@ export class DevelopmentSupervisor
         );
         this.sendSignal(supervisedProcess, "SIGKILL");
 
-        if (await PromiseSettlement.settledWithin(spawnedProcess.exited, ProcessTerminator.FORCED_KILL_WAIT_MS))
+        if (await PromiseSettlement.settledWithin(spawnedProcess.exited, this.timings.forcedKillWaitMs))
         {
             return true;
         }
@@ -809,18 +829,18 @@ export class DevelopmentSupervisor
     {
         if (supervisedProcess.label !== "server")
         {
-            return DevelopmentSupervisor.VITE_STOP_WAIT_MS;
+            return this.timings.viteStopWaitMs;
         }
 
         const snapshot = this.readServerStatus();
 
         if (snapshot === null || snapshot.pid !== supervisedProcess.process.pid)
         {
-            return DetachedServerStopper.FALLBACK_WAIT_MS;
+            return this.timings.serverFallbackStopWaitMs;
         }
 
         return Math.min(
-            snapshot.resolvedShutdownTimeoutMs + DetachedServerStopper.SHUTDOWN_BUDGET_BUFFER_MS,
+            snapshot.resolvedShutdownTimeoutMs + this.timings.serverStopAllowanceMs,
             PromiseSettlement.MAX_WINDOW_MS
         );
     }
@@ -944,7 +964,7 @@ export class DevelopmentSupervisor
 
         if (
             lastSignalAtMs !== null
-            && nowMs - lastSignalAtMs < DevelopmentSupervisor.DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS
+            && nowMs - lastSignalAtMs < this.timings.duplicateSignalWindowMs
         )
         {
             return;

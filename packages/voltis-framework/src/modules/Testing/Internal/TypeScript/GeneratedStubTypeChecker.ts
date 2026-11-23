@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,21 @@ export type StubTypeCheckResult =
  *     of ambient dependencies are not what a stub check verifies, and
  *     checking them roughly doubles the run.
  *
+ * Two more kinds of check use the same project:
+ *
+ *   - `check(files, { compilerOptions })` lays the given options over the
+ *     template's, for a stub whose behaviour depends on one (a type that
+ *     must hold with `exactOptionalPropertyTypes` both off and on).
+ *   - `checkFrontEnd(files)` checks the files as an app's front-end
+ *     type-check does, under the template's `tsconfig.resources.json`:
+ *     its DOM library, Vite's client types, and its `voltis` and
+ *     `voltis/*` paths, which send every framework import but the ones a
+ *     browser may make to a file that is not a module. Its paths under
+ *     `./node_modules/voltis/` are rewritten to the framework's own root,
+ *     and the project is given the framework's `node_modules`, where
+ *     Vite's types are. `.vue` files are not checked: tsc cannot read
+ *     them.
+ *
  * A run invokes `tsc --noEmit` once over ALL provided stubs, so a suite
  * checking several stub families pays for a single compiler start-up.
  * Real-compiler wall clock puts any consuming case behind the
@@ -61,14 +76,39 @@ export class GeneratedStubTypeChecker
      * project is removed before returning, pass or fail — the
      * diagnostics text carries everything a failure needs.
      */
-    public async check(stubFilesByRelativePath: Record<string, string>): Promise<StubTypeCheckResult>
+    public async check(
+        stubFilesByRelativePath: Record<string, string>,
+        options: { readonly compilerOptions?: Readonly<Record<string, unknown>> } = {}
+    ): Promise<StubTypeCheckResult>
     {
         const projectPath = await mkdtemp(joinPath(tmpdir(), "voltis-stub-typecheck-"));
 
         try
         {
             await this.writeStubFiles(projectPath, stubFilesByRelativePath);
-            await this.writeProjectTsconfig(projectPath);
+            await this.writeProjectTsconfig(projectPath, options.compilerOptions ?? {});
+
+            return await this.runTypeScriptCompiler(projectPath);
+        }
+        finally
+        {
+            await rm(projectPath, { recursive: true, force: true });
+        }
+    }
+
+    /**
+     * Type-check the given files, keyed by app-relative path, as an app's
+     * front-end type-check does: only files under a `resources/` folder,
+     * and `vite.config.ts`, are in that program.
+     */
+    public async checkFrontEnd(stubFilesByRelativePath: Record<string, string>): Promise<StubTypeCheckResult>
+    {
+        const projectPath = await mkdtemp(joinPath(tmpdir(), "voltis-front-end-typecheck-"));
+
+        try
+        {
+            await this.writeStubFiles(projectPath, stubFilesByRelativePath);
+            await this.writeFrontEndTsconfig(projectPath);
 
             return await this.runTypeScriptCompiler(projectPath);
         }
@@ -92,7 +132,10 @@ export class GeneratedStubTypeChecker
         }
     }
 
-    private async writeProjectTsconfig(projectPath: string): Promise<void>
+    private async writeProjectTsconfig(
+        projectPath: string,
+        compilerOptionOverrides: Readonly<Record<string, unknown>>
+    ): Promise<void>
     {
         const frameworkRootPath = this.resolveFrameworkRootPath();
 
@@ -120,6 +163,7 @@ export class GeneratedStubTypeChecker
                     "@voltis/*": [joinPath(frameworkRootPath, "src", "*")],
                     ...await this.readTemplateAliasPaths(frameworkRootPath),
                 },
+                ...compilerOptionOverrides,
             },
             include: ["**/*.ts"],
         };
@@ -127,6 +171,43 @@ export class GeneratedStubTypeChecker
         await writeFile(
             joinPath(projectPath, "tsconfig.json"),
             JSON.stringify(projectTsconfig, null, 4),
+            "utf-8"
+        );
+    }
+
+    /**
+     * The template's `tsconfig.resources.json`, with each path under
+     * `./node_modules/voltis/` pointed at the framework's own root, and a
+     * link to the framework's `node_modules` beside it, where Vite's
+     * client types are found.
+     */
+    private async writeFrontEndTsconfig(projectPath: string): Promise<void>
+    {
+        const frameworkRootPath = this.resolveFrameworkRootPath();
+        const templateResourcesTsconfigPath = joinPath(
+            frameworkRootPath, "..", "create-voltis", "template", "tsconfig.resources.json"
+        );
+        const templateResourcesTsconfig = await Bun.file(templateResourcesTsconfigPath).json() as {
+            readonly compilerOptions: Record<string, unknown> & { readonly paths: Record<string, string[]> };
+            readonly include: readonly string[];
+        };
+        const installedFrameworkPrefix = "./node_modules/voltis/";
+        const rewrittenPaths: Record<string, string[]> = {};
+
+        for (const [alias, targets] of Object.entries(templateResourcesTsconfig.compilerOptions.paths))
+        {
+            rewrittenPaths[alias] = targets.map((target) => target.startsWith(installedFrameworkPrefix)
+                ? joinPath(frameworkRootPath, target.slice(installedFrameworkPrefix.length))
+                : target);
+        }
+
+        await symlink(joinPath(frameworkRootPath, "node_modules"), joinPath(projectPath, "node_modules"), "dir");
+        await writeFile(
+            joinPath(projectPath, "tsconfig.json"),
+            JSON.stringify({
+                compilerOptions: { ...templateResourcesTsconfig.compilerOptions, paths: rewrittenPaths },
+                include: templateResourcesTsconfig.include,
+            }, null, 4),
             "utf-8"
         );
     }
