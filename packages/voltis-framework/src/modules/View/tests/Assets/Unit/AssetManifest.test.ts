@@ -152,6 +152,7 @@ describe("AssetManifest", () =>
 
         test.each([
             ["no file", {}],
+            ["null", { file: null }],
             ["a number", { file: 5 }],
             ["an empty path", { file: "" }],
             ["an absolute path", { file: "/etc/passwd" }],
@@ -170,6 +171,7 @@ describe("AssetManifest", () =>
         });
 
         test.each([
+            ["null", { file: "a.js", css: null }],
             ["text and not a list", { file: "a.js", css: "a.css" }],
             ["a list holding a path to the folder above", { file: "a.js", css: ["assets/a.css", "../a.css"] }],
             ["a list holding a number", { file: "a.js", css: [5] }],
@@ -180,6 +182,7 @@ describe("AssetManifest", () =>
         });
 
         test.each([
+            ["null", { file: "a.js", imports: null }],
             ["text and not a list", { file: "a.js", imports: "b" }],
             ["a list holding a number", { file: "a.js", imports: [5] }],
             ["a list holding an empty name", { file: "a.js", imports: [""] }],
@@ -196,6 +199,7 @@ describe("AssetManifest", () =>
         });
 
         test.each([
+            ["null", null],
             ["text", "yes"],
             ["a number", 1],
         ])("a chunk whose 'isEntry' is %s is refused", (_label, isEntry) =>
@@ -204,15 +208,34 @@ describe("AssetManifest", () =>
                 .toBe("the chunk \"a\" has an 'isEntry' that is not true or false");
         });
 
-        test("a chunk whose 'css', 'imports' or 'isEntry' is null is read as having none of them, which loads nothing more", () =>
+        test("a field set on Object.prototype elsewhere in the process is never read as a chunk's own", () =>
         {
-            // Vite never writes null, and null can only take something
-            // away: no stylesheets, no imports, and not an entry.
-            files.writeManifestText(JSON.stringify({ a: { file: "assets/a.js", css: null, imports: null, isEntry: null } }));
+            // Fields a polluted prototype could give every chunk: an entry
+            // flag, a stylesheet to load, and a built file for a chunk
+            // that names none.
+            const pollutedPrototype = Object.prototype as unknown as Record<string, unknown>;
 
-            const refusal = FailureCapture.thrown(() => productionManifest().resolveEntry("a", "\"a\""), AssetEntryNotFoundError);
+            files.writeManifest({ [MAIN_ENTRY]: chunkEntry("assets/main.js"), "_a.js": { file: "assets/a.js" } });
+            pollutedPrototype["isEntry"] = true;
+            pollutedPrototype["css"] = ["assets/injected.css"];
+            pollutedPrototype["file"] = "assets/injected.js";
 
-            expect(refusal.message).toContain("but not as an entry");
+            try
+            {
+                const manifest = productionManifest();
+
+                expect(manifest.resolveEntry(MAIN_ENTRY, MAIN_ENTRY).entryChunk.stylesheets).toEqual([]);
+                expect(FailureCapture.thrown(() => manifest.resolveEntry("_a.js", "\"_a.js\""), AssetEntryNotFoundError).message)
+                    .toContain("but not as an entry");
+                expect(reasonOf(refusalOf(JSON.stringify({ b: {} }))))
+                    .toBe("the chunk \"b\" has a 'file' that is not the path of a file in the build folder");
+            }
+            finally
+            {
+                delete pollutedPrototype["isEntry"];
+                delete pollutedPrototype["css"];
+                delete pollutedPrototype["file"];
+            }
         });
 
         test.each([

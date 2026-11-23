@@ -26,8 +26,10 @@ import type { ResolvedAssetEntry } from "@voltis/modules/View/Types/ResolvedAsse
  * parsed with the keys that could reach an object's prototype refused,
  * every chunk is checked to its shape, and what is kept is built again
  * from the checked fields, so a key the server does not read never
- * leaves this class. A built file's path is kept only when it stays
- * inside the build folder.
+ * leaves this class. Only a chunk's own fields are read: one Vite
+ * leaves out reads as none, and one that is there in any other shape,
+ * `null` included, is refused. A built file's path is kept only when it
+ * stays inside the build folder.
  */
 export class AssetManifest
 {
@@ -298,10 +300,10 @@ export class AssetManifest
             throw this.invalid(`the chunk ${describedKey} is not a JSON object`);
         }
 
-        const file = chunkFields["file"];
-        const stylesheets = chunkFields["css"] ?? [];
-        const imports = chunkFields["imports"] ?? [];
-        const isEntry = chunkFields["isEntry"] ?? false;
+        const file = AssetManifest.ownFieldOf(chunkFields, "file", undefined);
+        const stylesheets = AssetManifest.ownFieldOf(chunkFields, "css", []);
+        const imports = AssetManifest.ownFieldOf(chunkFields, "imports", []);
+        const isEntry = AssetManifest.ownFieldOf(chunkFields, "isEntry", false);
 
         if (RelativeAssetPath.isValid(file) === false)
         {
@@ -331,6 +333,19 @@ export class AssetManifest
             stylesheets: [...stylesheets],
             imports: [...imports],
         };
+    }
+
+    /**
+     * The chunk's own field named `fieldName`, or `absentValue` when the
+     * chunk has no such field, as Vite leaves out a field with nothing
+     * in it. Only the chunk's own fields are read, so a key added to
+     * `Object.prototype` elsewhere in the process is never taken for
+     * one. A field that is there is returned as it is, `null` included,
+     * for the checks that follow to refuse what is not its shape.
+     */
+    private static ownFieldOf(chunkFields: Readonly<Record<string, unknown>>, fieldName: string, absentValue: unknown): unknown
+    {
+        return Object.hasOwn(chunkFields, fieldName) ? chunkFields[fieldName] : absentValue;
     }
 
     private static isChunkKey(candidate: unknown): candidate is string
