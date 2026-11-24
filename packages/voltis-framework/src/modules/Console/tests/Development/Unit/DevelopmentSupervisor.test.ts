@@ -38,7 +38,8 @@ import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
  * never a second, which would stop the server at once and abandon its
  * shutdown; the browser reloads only once the new server is listening;
  * and nothing the supervisor opened, a signal listener, the watch or a
- * timer, outlives its run.
+ * timer, outlives its run. A run whose lock is lost stops, since the
+ * files in `storage/framework` it works through went with it.
  */
 
 const TIMINGS: DevelopmentSupervisorTimings = {
@@ -48,6 +49,7 @@ const TIMINGS: DevelopmentSupervisorTimings = {
     viteStopWaitMs: 157,
     duplicateSignalWindowMs: 83,
     exitJudgementDelayMs: 23,
+    lockCheckIntervalMs: 211,
     serverFallbackStopWaitMs: 151,
     serverStopAllowanceMs: 41,
     forcedKillWaitMs: 63,
@@ -99,6 +101,9 @@ class SupervisorScenario
 
     private running: Promise<number> | null = null;
 
+    /** Whether the run has ended, with an exit code or by failing. */
+    private hasSettled: boolean = false;
+
     public constructor(options: { readonly withVite?: boolean; readonly timings?: Partial<DevelopmentSupervisorTimings>; readonly applicationRoot?: string } = {})
     {
         this.applicationRoot = options.applicationRoot ?? realpathSync(mkdtempSync(joinPath(tmpdir(), "voltis-dev-supervisor-")));
@@ -142,7 +147,11 @@ class SupervisorScenario
         this.running.then((exitCode) =>
         {
             this.exitCode = exitCode;
-        }, () => undefined);
+            this.hasSettled = true;
+        }, () =>
+        {
+            this.hasSettled = true;
+        });
 
         return this;
     }
@@ -235,7 +244,7 @@ class SupervisorScenario
     /** Ends a run a case left going: a signal, and every process it started ended. */
     public async endIfRunning(): Promise<void>
     {
-        if (this.running === null || this.exitCode !== null)
+        if (this.running === null || this.hasSettled)
         {
             return;
         }
@@ -879,6 +888,159 @@ describe("DevelopmentSupervisor's rules", () =>
         });
     });
 
+    describe("a lost lock", () =>
+    {
+        /** What the error says after its first sentence, whatever was lost. */
+        const WHY_AND_WHAT_TO_DO =
+            " The folder storage/framework holds the files this run works through: its lock, the server's process id " +
+            "and status, and the address pages load the front end from. 'voltis dev' cannot carry on without them, " +
+            "so it stops, and stops the server and Vite with it. Start 'voltis dev' again, which writes the files " +
+            "afresh. While it runs, leave storage/framework as it is: stop 'voltis dev' first to clear anything there.";
+
+        /** A run with Vite whose server is listening, checking its lock every few milliseconds. */
+        async function runningWithFrequentLockChecks(): Promise<SupervisorScenario>
+        {
+            return await runningAndListening({ withVite: true, timings: { lockCheckIntervalMs: 7 } });
+        }
+
+        test("storage/framework removed while dev runs ends it with exit code 1, the server and Vite each sent one SIGTERM, and a line saying what happened and what to do", async () =>
+        {
+            timers = TimerRecorder.install();
+
+            const run = await runningWithFrequentLockChecks();
+            const frameworkFolder = dirnamePath(run.pidFile.path);
+
+            rmSync(frameworkFolder, { recursive: true, force: true });
+
+            expect(await run.finished()).toBe(1);
+            expect(run.captured.stderr()).toContain(`The folder '${frameworkFolder}' was removed while 'voltis dev' was running.${WHY_AND_WHAT_TO_DO}`);
+            expect(run.server(0).signalsReceived).toEqual(["SIGTERM"]);
+            expect(run.vite.signalsReceived).toEqual(["SIGTERM"]);
+            expect(run.servers.length).toBe(1);
+
+            // Each was signalled as the run began to stop, not after a wait for an interrupt that never came.
+            expect(run.output()).not.toContain("is still running");
+
+            // The run's own release writes nothing back into the folder that went.
+            expect(existsSync(frameworkFolder)).toBe(false);
+            expect(ProcessSignalListeners.current()).toEqual(listenersBeforeCase);
+            expect(run.watcher.closeCount).toBeGreaterThan(0);
+
+            await Bun.sleep(30);
+
+            expect(timers.timersArmedFor(7).every((timer) => timer.hasFired() || timer.isCleared())).toBe(true);
+        });
+
+        test("the folder's files removed and the folder left ends it the same way, naming the lock", async () =>
+        {
+            const run = await runningWithFrequentLockChecks();
+
+            rmSync(run.pidFile.path);
+            rmSync(run.paths.hotFile);
+            rmSync(run.statusFile.path);
+
+            expect(await run.finished()).toBe(1);
+            expect(run.captured.stderr()).toContain(
+                `The lock of this 'voltis dev' at '${run.pidFile.path}' was removed while 'voltis dev' was running.${WHY_AND_WHAT_TO_DO}`
+            );
+            expect(run.server(0).signalsReceived).toEqual(["SIGTERM"]);
+            expect(run.vite.signalsReceived).toEqual(["SIGTERM"]);
+        });
+
+        test("a lock another process wrote ends it, naming both pids, and leaves that lock and the hot file where they are", async () =>
+        {
+            const run = await runningWithFrequentLockChecks();
+
+            run.pidFile.write(999_807);
+
+            expect(await run.finished()).toBe(1);
+            expect(run.captured.stderr()).toContain(
+                `The lock of this 'voltis dev' (pid ${process.pid}) at '${run.pidFile.path}' now names pid 999807, ` +
+                `so it was written again while 'voltis dev' was running.${WHY_AND_WHAT_TO_DO}`
+            );
+            expect(run.pidFile.read()).toBe(999_807);
+            expect(existsSync(run.paths.hotFile)).toBe(true);
+        });
+
+        test("a lock that can no longer be read ends it, with the reason", async () =>
+        {
+            const run = await runningWithFrequentLockChecks();
+
+            // A folder where the lock's file was: reading it fails with something other than absence.
+            rmSync(run.pidFile.path);
+            mkdirSync(run.pidFile.path);
+
+            expect(await run.finished()).toBe(1);
+            expect(run.captured.stderr()).toMatch(/The lock of this 'voltis dev' at '[^']+dev\.pid' can no longer be read \(EISDIR[^)]*\)\. The folder storage\/framework holds/u);
+
+            // The run's release cannot read it either: it says so, and leaves the files beside it.
+            expect(run.output()).toMatch(/The lock at '[^']+dev\.pid' could not be read as 'voltis dev' ended \(EISDIR[^)]*\), so the files beside it are left where they are\./u);
+            expect(existsSync(run.paths.hotFile)).toBe(true);
+        });
+
+        test("while the lock still names this dev it is checked again and again, and nothing is stopped or said", async () =>
+        {
+            timers = TimerRecorder.install();
+
+            const run = await runningWithFrequentLockChecks();
+
+            await eventually(() => (timers?.timersArmedFor(7).length ?? 0) >= 5);
+
+            expect(run.exitCode).toBeNull();
+            expect(run.server(0).signalsReceived).toEqual([]);
+            expect(run.vite.signalsReceived).toEqual([]);
+            expect(run.captured.stderr()).toBe("");
+            expect(timers.timersArmedFor(7).every((timer) => timer.handle.hasRef() === false)).toBe(true);
+        });
+
+        test("the lock is not checked once dev is stopping, so removing it then changes nothing", async () =>
+        {
+            const run = await runningWithFrequentLockChecks();
+
+            // The server takes a while to stop, and the lock goes in that while.
+            run.server(0).onSignal = () => undefined;
+            run.deliver("SIGTERM");
+            rmSync(dirnamePath(run.pidFile.path), { recursive: true, force: true });
+            await Bun.sleep(40);
+            run.server(0).exitWith(0);
+
+            expect(await run.finished()).toBe(0);
+            expect(run.output()).not.toContain("was removed while 'voltis dev' was running");
+        });
+
+        test("the folder's path and the read failure are printed with their control characters removed", async () =>
+        {
+            const hostileRoot = joinPath(realpathSync(mkdtempSync(joinPath(tmpdir(), "voltis-dev-supervisor-"))), "shop\u001b[2J");
+
+            mkdirSync(hostileRoot, { recursive: true });
+
+            const removedFolderRun = new SupervisorScenario({ applicationRoot: hostileRoot, timings: { lockCheckIntervalMs: 7 } });
+
+            scenario = removedFolderRun;
+            removedFolderRun.start();
+            rmSync(dirnamePath(removedFolderRun.pidFile.path), { recursive: true, force: true });
+
+            expect(await removedFolderRun.finished()).toBe(1);
+            expect(removedFolderRun.captured.stderr()).toContain("shop[2J/storage/framework' was removed while 'voltis dev' was running.");
+
+            // A run with no Vite names the server alone as what it stops.
+            expect(removedFolderRun.captured.stderr()).toContain("so it stops, and stops the server with it. Start 'voltis dev' again");
+            expect(removedFolderRun.output()).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u);
+
+            const unreadableLockRun = new SupervisorScenario({ applicationRoot: hostileRoot, timings: { lockCheckIntervalMs: 7 } });
+
+            scenario = unreadableLockRun;
+            unreadableLockRun.start();
+            rmSync(unreadableLockRun.pidFile.path);
+            mkdirSync(unreadableLockRun.pidFile.path);
+
+            expect(await unreadableLockRun.finished()).toBe(1);
+            expect(unreadableLockRun.captured.stderr()).toContain("shop[2J/storage/framework/dev.pid' can no longer be read (EISDIR");
+            expect(unreadableLockRun.output()).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u);
+            rmSync(dirnamePath(hostileRoot), { recursive: true, force: true });
+        });
+    });
+
     describe("the files a server leaves", () =>
     {
         test("a server's lock and status file are removed when the server that left them exits", async () =>
@@ -997,6 +1159,32 @@ describe("DevelopmentSupervisor's rules", () =>
 
             expect(pendingWaits.length).toBe(1);
             expect(pendingWaits.every((timer) => timer.handle.hasRef() === false)).toBe(true);
+        });
+
+        test("after a run that fails as it starts, its check of the lock is cleared with its listeners and its lock", async () =>
+        {
+            timers = TimerRecorder.install();
+
+            const run = new SupervisorScenario();
+
+            scenario = run;
+            run.watcher.watch = () =>
+            {
+                throw new Error("the watch was refused");
+            };
+            run.start();
+
+            const failure = await run.finished().then(() => null, (thrown: unknown) => thrown);
+
+            expect(failure).toBeInstanceOf(Error);
+            expect((failure as Error).message).toBe("the watch was refused");
+
+            const lockChecks = timers.timersArmedFor(TIMINGS.lockCheckIntervalMs);
+
+            expect(lockChecks.length).toBe(1);
+            expect(lockChecks.every((timer) => timer.isCleared())).toBe(true);
+            expect(ProcessSignalListeners.current()).toEqual(listenersBeforeCase);
+            expect(existsSync(run.pidFile.path)).toBe(false);
         });
 
         test("a run cannot be started twice", async () =>
@@ -1130,6 +1318,7 @@ describe("DevelopmentSupervisor's default timings", () =>
             viteStopWaitMs: 5_000,
             duplicateSignalWindowMs: 500,
             exitJudgementDelayMs: 100,
+            lockCheckIntervalMs: 1_000,
             serverFallbackStopWaitMs: DetachedServerStopper.FALLBACK_WAIT_MS,
             serverStopAllowanceMs: DetachedServerStopper.SHUTDOWN_BUDGET_BUFFER_MS,
             forcedKillWaitMs: ProcessTerminator.FORCED_KILL_WAIT_MS,

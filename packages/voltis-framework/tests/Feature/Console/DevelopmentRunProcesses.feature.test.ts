@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
@@ -16,8 +16,9 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * as a terminal sends `Ctrl+C`, and as it sends `SIGHUP` when it is
  * closed. A restart must answer the request in flight, and stopping
  * must leave no process running and none of `dev`'s or the server's
- * files behind. Real processes take real time, so every case is
- * slow-gated.
+ * files behind. A run whose `storage/framework` is removed under it
+ * stops, with its server, and says why. Real processes take real time,
+ * so every case is slow-gated.
  */
 const slowTest = test.skipIf(slowTestsEnabled() === false);
 
@@ -136,6 +137,28 @@ describe("voltis dev, as a terminal runs it", () =>
         expect(exit).toEqual({ exitCode: 0, signalCode: null });
         expect(isRunning(serverPid)).toBe(false);
 
+        for (const leftFile of ["storage/framework/dev.pid", "storage/framework/server.pid", "storage/framework/server.status.json"])
+        {
+            expect(existsSync(joinPath(applicationRoot, leftFile))).toBe(false);
+        }
+    }, 60_000);
+
+    slowTest("storage/framework removed while dev runs stops dev with exit code 1 and its server with it, saying what happened and what to do", async () =>
+    {
+        const applicationRoot = await composeDevApp();
+        const dev = await startDev(applicationRoot);
+        const serverPid = serverPidOf(applicationRoot);
+
+        rmSync(joinPath(applicationRoot, "storage/framework"), { recursive: true, force: true });
+
+        const exit = await dev.waitForExit(30_000);
+
+        expect(exit).toEqual({ exitCode: 1, signalCode: null });
+        expect(isRunning(serverPid)).toBe(false);
+        expect(dev.standardError).toContain("storage/framework' was removed while 'voltis dev' was running.");
+        expect(dev.standardError).toContain("Start 'voltis dev' again, which writes the files afresh.");
+
+        // Nothing the run or its server wrote on the way out names a process that is gone.
         for (const leftFile of ["storage/framework/dev.pid", "storage/framework/server.pid", "storage/framework/server.status.json"])
         {
             expect(existsSync(joinPath(applicationRoot, leftFile))).toBe(false);

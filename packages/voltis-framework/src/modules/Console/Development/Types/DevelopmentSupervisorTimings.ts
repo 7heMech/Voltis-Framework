@@ -34,4 +34,7 @@ export type DevelopmentSupervisorTimings = {
 
     /** How long the supervisor waits before it judges that a process ended by itself. */
     readonly exitJudgementDelayMs: number;
+
+    /** How long the supervisor waits between two checks that its lock still names it. */
+    readonly lockCheckIntervalMs: number;
 };

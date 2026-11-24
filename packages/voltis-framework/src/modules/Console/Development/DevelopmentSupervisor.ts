@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
+import { dirname as dirnamePath } from "node:path";
 
 import { DevelopmentPidFile } from "@voltis/modules/Console/Development/DevelopmentPidFile";
 import { DevelopmentProcessSpawner } from "@voltis/modules/Console/Development/DevelopmentProcessSpawner";
@@ -72,6 +73,13 @@ import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/Reacha
  * One `dev` runs per application directory: it holds the lock at
  * `storage/framework/dev.pid`, and refuses to start while another holds
  * it or while a server started some other way runs from the directory.
+ *
+ * A run that loses its lock stops. The lock is checked every
+ * {@link LOCK_CHECK_INTERVAL_MS}, and a lock that is gone, or names
+ * another process, means the files in `storage/framework` this run
+ * works through were removed or replaced while it ran. The server and
+ * Vite are stopped as any other ending stops them, with a line saying
+ * what was lost and how to start again.
  */
 export class DevelopmentSupervisor
 {
@@ -114,6 +122,15 @@ export class DevelopmentSupervisor
      */
     private static readonly EXIT_JUDGEMENT_DELAY_MS: number = 100;
 
+    /**
+     * How long the supervisor waits between two checks that its lock
+     * still names it. The lock's file is read, not watched: a watch on
+     * `storage/framework` ends without an event when the folder itself
+     * is removed, and a watch on `storage` reports nothing when the
+     * folder's files are removed and the folder is left.
+     */
+    private static readonly LOCK_CHECK_INTERVAL_MS: number = 1_000;
+
     /** How many changed paths a restart's line names before it counts the rest. */
     private static readonly MAXIMUM_NAMED_CHANGES: number = 3;
 
@@ -129,6 +146,7 @@ export class DevelopmentSupervisor
         viteStopWaitMs: DevelopmentSupervisor.VITE_STOP_WAIT_MS,
         duplicateSignalWindowMs: DevelopmentSupervisor.DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS,
         exitJudgementDelayMs: DevelopmentSupervisor.EXIT_JUDGEMENT_DELAY_MS,
+        lockCheckIntervalMs: DevelopmentSupervisor.LOCK_CHECK_INTERVAL_MS,
         serverFallbackStopWaitMs: DetachedServerStopper.FALLBACK_WAIT_MS,
         serverStopAllowanceMs: DetachedServerStopper.SHUTDOWN_BUDGET_BUFFER_MS,
         forcedKillWaitMs: ProcessTerminator.FORCED_KILL_WAIT_MS,
@@ -159,6 +177,7 @@ export class DevelopmentSupervisor
     private vite: SupervisedDevelopmentProcess | null = null;
     private sourceWatch: SourceWatch | null = null;
     private changeTimer: ReturnType<typeof setTimeout> | null = null;
+    private lockCheckTimer: ReturnType<typeof setTimeout> | null = null;
     private isRestartRunning: boolean = false;
     private isRestartQueued: boolean = false;
     private hasReportedUnreadableStatus: boolean = false;
@@ -192,18 +211,18 @@ export class DevelopmentSupervisor
      * - claims the lock, and removes a hot file a Vite server that was
      *   killed left behind, which would point pages at a server that is
      *   gone;
-     * - binds the signals, starts the watch, then Vite, then the server.
-     *   The open watch is what keeps this process running while it waits
-     *   for a change, with or without a process running;
+     * - binds the signals, starts the checks of its lock and the watch,
+     *   then Vite, then the server. The open watch is what keeps this
+     *   process running while it waits for a change, with or without a
+     *   process running;
      * - restarts the server on each change until it is stopped;
-     * - once both processes have gone, closes the watch and the change
-     *   timer, unbinds the signals and removes its files, the hot file
-     *   among them: Vite removes it as it stops, but not when it was
-     *   killed.
+     * - once both processes have gone, closes the watch and its timers,
+     *   unbinds the signals and removes its files, the hot file among
+     *   them: Vite removes it as it stops, but not when it was killed.
      *
      * Resolves with the exit code: 0 once it was asked to stop and both
      * processes have gone, 1 when it could not start, Vite ended by
-     * itself, or a process could not be stopped.
+     * itself, its lock was lost, or a process could not be stopped.
      */
     public async run(): Promise<number>
     {
@@ -226,6 +245,7 @@ export class DevelopmentSupervisor
             rmSync(this.hotFilePath, { force: true });
 
             this.bindSignalListeners();
+            this.scheduleLockCheck();
             this.sourceWatch = this.watcher.watch({
                 applicationRoot: this.options.basePath,
                 onChange: (relativePath) => this.hearChange(relativePath),
@@ -890,6 +910,7 @@ export class DevelopmentSupervisor
 
         this.ending = ending;
         this.clearChangeTimer();
+        this.clearLockCheckTimer();
         this.sourceWatch?.close();
 
         const runningProcesses = [this.server, this.vite].filter(
@@ -1024,6 +1045,92 @@ export class DevelopmentSupervisor
         );
     }
 
+    /** Arms the next check of the lock, on a timer that never keeps this process running by itself. */
+    private scheduleLockCheck(): void
+    {
+        this.lockCheckTimer = setTimeout(() =>
+        {
+            this.lockCheckTimer = null;
+            this.stopWhenLockIsLost();
+        }, this.timings.lockCheckIntervalMs);
+        this.lockCheckTimer.unref();
+    }
+
+    /**
+     * Ends `dev` when its lock no longer names this process, and arms
+     * the next check when it does. No check runs once the supervisor is
+     * ending, since {@link stop} clears the timer: the lock is then the
+     * supervisor's own to remove.
+     */
+    private stopWhenLockIsLost(): void
+    {
+        const whatWasLost = this.describeLostLock();
+
+        if (whatWasLost === null)
+        {
+            this.scheduleLockCheck();
+
+            return;
+        }
+
+        const whatIsStopped = this.vite === null ? "the server" : "the server and Vite";
+
+        this.io.error(
+            `${whatWasLost} The folder storage/framework holds the files this run works through: its lock, the ` +
+            "server's process id and status, and the address pages load the front end from. 'voltis dev' cannot " +
+            `carry on without them, so it stops, and stops ${whatIsStopped} with it. Start 'voltis dev' again, ` +
+            "which writes the files afresh. While it runs, leave storage/framework as it is: stop 'voltis dev' " +
+            "first to clear anything there."
+        );
+        
+        void this.stop({ exitCode: ExitCode.Failure, sendsTerminationSignal: true });
+    }
+
+    /**
+     * What happened to the lock, as the sentence the error starts with,
+     * or `null` while the lock still names this process: its folder was
+     * removed, the file alone was, another process wrote it, or it
+     * cannot be read.
+     */
+    private describeLostLock(): string | null
+    {
+        const lockPath = this.io.sanitise(this.pidFile.path);
+        const lockFolder = this.io.sanitise(dirnamePath(this.pidFile.path));
+        let recordedPid: number | null;
+
+        try
+        {
+            recordedPid = this.pidFile.read();
+        }
+        catch (readError)
+        {
+            return (
+                `The lock of this 'voltis dev' at '${lockPath}' can no longer be read ` +
+                `(${this.describeFailure(readError)}).`
+            );
+        }
+
+        if (recordedPid === process.pid)
+        {
+            return null;
+        }
+
+        if (recordedPid !== null)
+        {
+            return (
+                `The lock of this 'voltis dev' (pid ${process.pid}) at '${lockPath}' now names pid ${recordedPid}, ` +
+                "so it was written again while 'voltis dev' was running."
+            );
+        }
+
+        if (existsSync(dirnamePath(this.pidFile.path)) === false)
+        {
+            return `The folder '${lockFolder}' was removed while 'voltis dev' was running.`;
+        }
+
+        return `The lock of this 'voltis dev' at '${lockPath}' was removed while 'voltis dev' was running.`;
+    }
+
     /**
      * Reports a fault in the supervisor's own work and ends it, stopping
      * both processes. Without this an error thrown in work nothing
@@ -1057,23 +1164,56 @@ export class DevelopmentSupervisor
         }
     }
 
+    private clearLockCheckTimer(): void
+    {
+        if (this.lockCheckTimer !== null)
+        {
+            clearTimeout(this.lockCheckTimer);
+            this.lockCheckTimer = null;
+        }
+    }
+
     /**
      * Closes everything the supervisor opened, on every way out of
      * {@link run}. Its files are removed only when the lock still names
-     * this process: a lock another `dev` took over is left to it.
+     * this process: a lock another `dev` took over is left to it, and
+     * so are the files beside a lock that cannot be read.
      */
     private releaseEverything(): void
     {
         this.clearChangeTimer();
+        this.clearLockCheckTimer();
         this.sourceWatch?.close();
         this.sourceWatch = null;
         this.detachSignalListeners();
 
-        if (this.pidFile.read() === process.pid)
+        if (this.lockNamesThisProcessAtTheEnd())
         {
             rmSync(this.hotFilePath, { force: true });
             this.reloadMarker.remove();
             this.pidFile.remove();
+        }
+    }
+
+    /**
+     * Whether the lock names this process as the run ends. A lock that
+     * cannot be read is reported and counts as not this process's, so
+     * the run still ends with its exit code and removes nothing.
+     */
+    private lockNamesThisProcessAtTheEnd(): boolean
+    {
+        try
+        {
+            return this.pidFile.read() === process.pid;
+        }
+        catch (readError)
+        {
+            this.io.warn(
+                `The lock at '${this.io.sanitise(this.pidFile.path)}' could not be read as 'voltis dev' ended ` +
+                `(${this.describeFailure(readError)}), so the files beside it are left where they are.`
+            );
+
+            return false;
         }
     }
 }
