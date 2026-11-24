@@ -1,6 +1,6 @@
 # Module structure
 
-A module keeps its code in layers, one folder each: `Domain/` for the business rules, `Application/` for the use cases, `Infrastructure/` for the technology, and `Interface/` for the ways in — HTTP and the console. Dependencies point inward, toward the domain: a controller calls a handler, a handler changes domain objects and stages them through a contract, and the infrastructure implements that contract. The structure is an MVC and DDD hybrid: the domain model is the M, controllers and routes the C, and the V is what a controller returns: a view rendered to HTML on the server (`voltis/view`; its pages are *Coming soon*), or a JSON response shaped by a resource.
+A module keeps its code in layers, one folder each: `Domain/` for the business rules, `Application/` for the use cases, `Infrastructure/` for the technology, and `Interface/` for the ways in — HTTP and the console. Dependencies point inward, toward the domain: a controller calls a handler, a handler changes domain objects and stages them through a contract, and the infrastructure implements that contract. The structure is an MVC and DDD hybrid: the domain model is the M, controllers and routes the C, and the V is what a controller returns: a [view](../views/index.md) rendered to HTML on the server, or a JSON response shaped by a resource, which a [Vue front end](../frontend/index.md) reads.
 
 Not every module fills every layer. Voltis offers two ways to persist data, and a module picks one per table: a **table repository** (tier 1) hands out the table's rows themselves, for a controller to read and write directly, and an **aggregate repository** (tier 2) maps rows to domain objects behind a contract ([ORM](../database/orm/index.md)). Tier 1 is the default; a module moves to tier 2 when its rules earn the extra layers. Both are first-class: tier 2 adds structure where rules need it, not correctness that tier 1 lacks.
 
@@ -53,14 +53,24 @@ modules/Orders/
   Interface/
     Controllers/OrderController.ts      ← calls the handlers
     Requests/PlaceOrderRequest.ts       ← validates the body
-    Routes/orders.routes.ts
+    Routes/
+      orders.routes.ts
+      orders.pages.ts                   ← the pages' addresses, read by both sides
     Resources/                          ← shape API responses
     Commands/                           ← console commands
     Middleware/
     Facades/
     Session/                            ← the values the module keeps in the session
     Exceptions/                         ← module-scoped exception handlers
+    Views/                              ← server-rendered pages and their components
+  resources/                            ← the module's browser code: Vue pages and components
+    routes.ts                           ← its pages, for the Vue router
+    pages/
+    components/                         ← Vue components its pages share
+    assets/                             ← files its pages import, which Vite builds
 ```
+
+**`resources/` is everything the browser runs; `Interface/Views/` is everything the server renders.** A module can have either, or both: a module of a Vue app has `resources/` and often no `Interface/Views/`, and a module of a server-rendered app may have no `.vue` file. Nothing under a `resources/` folder is scanned for the server's classes, bundled into the server or served by its path; it reaches the browser only through Vite's build. `resources/` is not `Interface/Resources/`, which holds the API resources that shape JSON. The files the browser reads from `Interface/` too, a page's address and a plain JSON or input type, import nothing ([What browser code may import](../frontend/browser-and-server-code.md)).
 
 A tier-1 module needs far less. The Blog module persists its tables through a table repository, injected straight into its controller, so it has no domain classes, contracts or provider:
 
@@ -429,6 +439,8 @@ Generators for the other files — actions and queries with their handlers, cont
 
 - [Project structure](../getting-started/project-structure.md) — the app around the modules: `bootstrap/`, `config/`, `shared/` and what a new app starts with.
 - [Modules](../core-concepts/modules.md) — the `Module` class, its `register()` / `boot()` hooks, discovery and service providers.
+- [Views](../views/index.md) — the server-rendered pages under a module's `Interface/Views/`.
+- [The front end](../frontend/index.md) — the browser code under a module's `resources/` folder.
 - [The domain model](../core-concepts/domain-model.md) — the classes the Domain layer is written with.
 - [The application layer](../core-concepts/application-layer.md) — handlers, application services and the commit methods.
 - [Events](../events/index.md) — application and domain events, listeners, and how modules react to each other.

@@ -145,6 +145,8 @@ Both live under the app's `storage/framework/` and exist only while an instance 
 | `server.pid` | The instance's pid, plain text — `kill $(cat server.pid)` works | After a successful bind | When the HTTP server stops, at the end of the shutdown's drain step |
 | `server.status.json` | pid, started-at, heartbeat timestamp, bound host/port/url, app name and environment, requests served, active requests, the resolved shutdown budget, the entry, the log file paths | After a successful bind, refreshed every 30s | When the HTTP server stops, at the end of the shutdown's drain step |
 
+[`voltis dev`](./dev.md) keeps files of its own beside these while it runs: its lock, `dev.pid`, and the marker it writes to reload the open pages, `vite.reload`, beside `vite.hot`, the address the Vite development server's plugin writes. It removes them as it stops, and refuses to start while a server started another way runs from the same directory, as a second server would be refused.
+
 The first status write doubles as `server:start`'s readiness signal — it only happens after the listener has genuinely bound. Both files are written by the *server process itself*, whichever way it was started; the commands only ever read them (and sweep them when stale). A force exit, a `SIGKILL` or a crash before the drain completes leaves the files behind by design — that leftover is exactly what `server:status` reads as the unclean-exit state, and stale detection reclaims it on the next start.
 
 ## The single-instance guard
@@ -190,6 +192,7 @@ Nothing else changes: the graceful-shutdown machinery, the request pipeline, and
 
 ## Related
 
+- [`voltis dev`](./dev.md) — the command to develop with, which runs its own server and refuses to start beside one `server:start` began.
 - [Serve and production](./serve-and-production.md) — the foreground `voltis serve`, the bootless vs application dispatch tiers, and running commands from a compiled bundle.
 - [Graceful shutdown](../system/shutdown.md) — the full teardown sequence `server:stop`'s SIGTERM triggers, and the `app.shutdown.*` settings its default wait is derived from.
 - [Production builds](../deployment/production-builds.md) — `voltis build` and the `dist/main.compiled.js` bundle that `--dist` spawns.

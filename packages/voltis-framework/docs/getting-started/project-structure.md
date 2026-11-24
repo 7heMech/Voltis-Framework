@@ -55,14 +55,51 @@ A module is a folder under `modules/` holding exactly one `*Module.ts`, named af
 ```
 modules/
   Blog/
-    BlogModule.ts       ← discovered at boot
-    …
+    BlogModule.ts                         ← discovered at boot
+    …                                     ← a tier-1 module uses only the folders it needs
   Orders/
-    OrdersModule.ts     ← discovered at boot
+    OrdersModule.ts                       ← discovered at boot
+    config/                               ← the module's config defaults
     Domain/
+      Entities/                           ← aggregate roots and the entities they own
+      ValueObjects/                       ← immutable values that validate themselves
+      Events/                             ← domain events the roots record
+      Exceptions/                         ← business-rule violations
+      Services/                           ← domain logic that fits no single entity
     Application/
+      Actions/PlaceOrder/                 ← PlaceOrderAction.ts and PlaceOrderHandler.ts
+      Queries/GetCustomerOrders/          ← GetCustomerOrdersQuery.ts and its handler
+      Contracts/                          ← the interfaces the use cases depend on
+      DTOs/                               ← readonly data shapes, with no behaviour
+      Events/                             ← application events, and the module's publisher
+      Listeners/                          ← listeners and subscribers
+      Services/                           ← application services
+      Exceptions/                         ← application-layer failures
+      Jobs/                               ← queued work, with its exception handlers in Exceptions/
     Infrastructure/
+      Persistence/
+        Schema/                           ← the module's table() declarations
+        OrderRepository.ts                ← implements a contract from Application/Contracts/
+      Services/                           ← adapters, clients and exporters
+      Providers/OrdersServiceProvider.ts  ← binds each contract to its implementation
     Interface/
+      Controllers/                        ← controllers, with their exception handlers in Exceptions/
+      Routes/
+        orders.routes.ts                  ← the server's routes
+        orders.pages.ts                   ← the pages' addresses, read by both sides
+      Requests/                           ← validate what a request sends
+      Resources/                          ← shape API responses
+      Views/                              ← server-rendered pages, layouts and components
+      Commands/                           ← console commands
+      Middleware/
+      Facades/
+      Session/                            ← the values the module keeps in the session
+      Exceptions/                         ← module-scoped exception handlers
+    resources/                            ← the module's browser code, which Vite builds
+      routes.ts                           ← the module's pages, for the Vue router
+      pages/                              ← Vue pages
+      components/                         ← Vue components its pages share
+      assets/                             ← images, fonts and other files its pages import
 ```
 
 The framework discovers every module at boot and calls its `register()` hook, then every module's `boot()` hook, where a module registers its routes. [Modules](../core-concepts/modules.md) covers the class, its hooks and the discovery rules.
@@ -72,7 +109,10 @@ Inside, a module keeps its code in layer folders:
 - **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events and domain exceptions ([The domain model](../core-concepts/domain-model.md)).
 - **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)), and the jobs the queue runs, in `Application/Jobs/`, with a job's own exception handlers in `Application/Jobs/Exceptions/` ([Jobs](../queue/jobs.md)).
 - **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, and the service provider that binds the module's contracts.
-- **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades, and the module's session schemas, in `Interface/Session/` ([Session schemas](../session/schemas.md)).
+- **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades, the module's session schemas, in `Interface/Session/` ([Session schemas](../session/schemas.md)), and its server-rendered pages, in `Interface/Views/` ([Views](../views/index.md)).
+- **`resources/`**, lowercase, beside the layers — the module's browser code: its Vue pages and components, and the files they import, which Vite builds ([The front end](../frontend/index.md)).
+
+**`resources/` is everything the browser runs; `Interface/Views/` is everything the server renders.** A module can have either, or both. `resources/` is not `Interface/Resources/`, which holds the server's API resources.
 
 A module uses only the folders it needs. A module that reads and writes a few tables can do without domain classes altogether, as the Blog module does; one with real business rules, such as Orders, fills every layer. What goes where, and the rules between the layers, are on [Module structure](../architecture/module-structure.md).
 
@@ -107,6 +147,12 @@ shared/
     Commands/ConsoleCommand.ts
     Middleware/                   ← app-wide middleware: WebMiddleware, ApiMiddleware, AuthMiddleware
     Session/                      ← session schemas several modules read
+    Views/AppShellView.ts         ← the shell the Vue application starts in
+    Controllers/AppShellController.ts
+    Routes/shell.routes.ts        ← the fallback route
+  resources/                      ← the browser code the modules share
+    main.ts  App.vue  router.ts  client.ts  PageRoute.ts  app.css
+    pages/NotFound.vue
 ```
 
 ### The shared bases
@@ -234,7 +280,9 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 
 - **`modules/Calendar/`** fills every layer: an aggregate root with value objects, an action and a query with their handlers, contracts with their read model and service provider, a console command, middleware, facades and resources. Its writes go through an aggregate repository.
 - **`modules/DatabaseDemo/`** reads and writes through a table repository injected straight into its controller, with a relation and resources.
-- **`shared/`** carries the same bases as a new app, with app-wide exception handlers in `shared/Interface/Exceptions/`.
+- **`modules/Calendar/resources/`** is a Vue application's pages beside the module's server routes, and `modules/Calendar/Interface/Views/SubscribeView.ts` a server-rendered form beside them.
+- **`modules/Streaming/`** is a server-rendered page with a front-end script of its own, loaded with `assets()`.
+- **`shared/`** carries the same bases as a new app, with app-wide exception handlers in `shared/Interface/Exceptions/`, the site's layout and its error views in `shared/Interface/Views/`.
 
 ---
 
@@ -249,6 +297,10 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 
 ## Related
 
+- [Quick start](./quick-start.md) — the first run, and a first page of your own.
+- [Running your app](./running-your-app.md) — developing with `bun run dev`, building, and removing the front end.
+- [The front end](../frontend/index.md) — the browser code under the `resources/` folders.
+- [Views](../views/index.md) — the server-rendered pages under `Interface/Views/`.
 - [Module structure](../architecture/module-structure.md) — the layers inside a module, which may import which, and where contracts live and are bound.
 - [Modules](../core-concepts/modules.md) — the `Module` class, its hooks, discovery and service providers.
 - [Configuration](../config/index.md) — `env.schema.ts`, the `config/*.ts` files, `env()` and `config()`.

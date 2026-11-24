@@ -255,7 +255,8 @@ Every response method on `context.response` returns the response itself, so pair
 return context.response.json({ data: [] });            // JSON response (200)
 return context.response.json({ error: "not found" }, 404); // JSON with status code
 return context.response.text("Hello, world!");          // Plain text
-return context.response.html("<h1>Hello</h1>");         // HTML
+return context.response.view(HomeView);                 // A server-rendered view, escaped
+return context.response.html("<h1>Hello</h1>");         // HTML from a string, sent as it is
 return context.response.empty();                         // 204 No Content
 return context.response.redirect("/login");              // 302 redirect
 ```

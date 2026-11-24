@@ -566,7 +566,7 @@ The request is then handled as a `PUT`: routing matches the `PUT` route, and `re
 - **Decide what a request may do from `method`.** [CORS](./cors.md#preflight-requests) does: the allowed methods are judged against the method the request is handled as.
 - **Read `sentMethod` for what the client does next, or for a record of what arrived.** [`back()`](../redirects.md#a-request-sent-back-to-its-own-url) reads it to know whether a browser repeats the request after a redirect, and the [request log](../../logging/request-logging.md#what-gets-logged) records it beside `method` when the two differ.
 
-TODO: A full example of a form that updates and deletes a record is planned for the views documentation.
+A worked form that updates and deletes a record, with the CSRF field and the method in its `action`, is on [Views — Forms](../../views/forms.md#a-form-that-updates-or-deletes).
 
 ---
 
@@ -579,6 +579,7 @@ The request also reads the client's `Accept` header, so a handler can decide whi
 | `request.wantsJson()` | `boolean` | "JSON or HTML?" — the single decision method |
 | `request.accepts(type)` | `boolean` | "Will the client take this media type?" |
 | `request.prefers(offered)` | `string \| null` | "Of the types I can produce, which does the client prefer?" |
+| `request.wantsHtml()` | `boolean` | "Is this a browser asking for a page?" — `text/html` named in `Accept`, and JSON not wanted |
 | `request.acceptsJson()` / `acceptsHtml()` / `acceptsXml()` | `boolean` | Family predicates for the common types |
 | `request.isXmlHttpRequest()` | `boolean` | Whether this is a scripted `XMLHttpRequest` / `fetch` call |
 | `request.acceptHeader()` | `AcceptHeader` | The parsed `Accept` engine (quality factors, ordering) |
@@ -640,6 +641,8 @@ It is how a response a visitor reports is matched to what the server logged:
 - **Every log record carries it** as `requestId`, for whatever is logged while the request is handled, an unhandled exception included ([Processors](../../logging/processors.md#requestidprocessor)). The [request log](../../logging/request-logging.md) names it too.
 
 The id is the server's own. An `X-Request-Id` header a client or a proxy sends is not read. A response your own code gave an `X-Request-Id` header keeps that value.
+
+A response a shared cache or a CDN serves again carries the `X-Request-Id` of the request that filled the cache, not of the request it is answering, so an id read from such a response leads to the first request's records.
 
 Two responses carry no id, because the server answers them before a request is handed to the application: the `503` a server that is shutting down gives a new request, and the bare `500` for a request it could not read.
 

@@ -127,12 +127,13 @@ A page that renders HTML reads the same three values to show the notice, mark ea
 
 The redirect in `send()` above is written out to show the pieces. An action that calls `await context.request.validate(...)` and lets the `ValidationException` leave it gets the same redirect from the framework, when the form was submitted by a browser: [the default handler sends the visitor back](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) with the errors and the input flashed, and answers a script with the `422`.
 
-TODO: An example of the form itself — a template that shows the notice, marks each field's errors, fills each field with its old input and carries the CSRF token — is planned for when the view layer and the CSRF middleware land.
+The form itself, a view that shows the notice, marks each field's errors with `this.errors()`, fills each field with `this.old()` and carries the CSRF token with `this.csrfInputField()`, is on [Views — Forms](../views/forms.md).
 
 ---
 
 ## Related
 
+- [Views — Forms](../views/forms.md) — the form a redirect back returns to, written as a view with `old()`, `errors()` and the CSRF field.
 - [Redirects](../core-concepts/redirects.md) — `back()`, `to()`, `route()` and the rest of `context.redirect`.
 - [Using the session](./using-the-session.md) — reading and writing values, and what a value may hold.
 - [Session schemas](./schemas.md) — declaring the keys `with()` and `flash()` take.

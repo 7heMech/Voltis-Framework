@@ -31,9 +31,11 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 
 ### Structure
 
-- `docs/getting-started/` — project structure (the userland tree, and what a new app starts with); installation is coming soon
+- `docs/getting-started/` — a quick start, running your app in development and production, and project structure (the userland tree, and what a new app starts with); installation is coming soon
+- `docs/frontend/` — the front end, a Vue 3 single-page application in TypeScript (pages and routing, data and forms, the browser client, what browser code may import, assets and Vite, building with Vue, what is not here yet)
+- `docs/views/` — server-rendered views (templates, layouts and components, escaping, sanitising HTML, security and the content security policy, forms, links and redirects, error pages, errors)
 - `docs/architecture/` — framework architecture, conventions, module structure (a module's layers and which may import which), request lifecycle, dependency injection and framework-module internals
-- `docs/core-concepts/` — core framework features (routing, advanced routing, named routes, url generation, signed urls, redirects, middleware, controllers, requests, the domain model, the application layer, facades & helpers, http: request/response/resources/response streaming/server-sent events/request body streaming/input transforms/input expansion/cookies/context/headers/security headers/caching and the private default/cors/vary)
+- `docs/core-concepts/` — core framework features (routing, advanced routing, named routes, url generation, signed urls, redirects, middleware, controllers, requests, the domain model, the application layer, facades & helpers, http: request/response/resources/response streaming/server-sent events/request body streaming/input transforms/input expansion/cookies/context/headers/security headers and the content security policy nonce/static files/caching and the private default/cors/vary)
 - `docs/database/` — database module (configuration, running direct SQL, `table()` declarations with their own `schema/` pages — column types, keys and relations, constraints and indexes, schema files, `schema:validate` — the typed query builder with its own `query-builder/` pages — reading, writing, upserts and merge, locking, streaming and pagination, the soft-delete read filter, encrypted columns — the ORM with its own `orm/` pages — a guided walkthrough building a module, table and aggregate repositories, relations, the unit of work, soft deletes, timestamps and optimistic locking, upserts, working at scale, where state lives, safety — transactions, batch statements, tagged templates, values and types, connections, read/write splitting, pooling, monitoring, TLS, errors)
 - `docs/events/` — events module (application, domain and framework events, listeners and subscribers, the `events()` hook, dispatching, publishing between modules, events after a commit, where deliveries run, testing, errors)
 - `docs/session/` — sessions (using the session, typed schemas, flash data and redirects, users and devices, managing sessions, storage and saving, concurrency and the lock, security, session events, configuration, commands and pruning, testing, errors)
@@ -45,7 +47,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/hashing/` — password hashing and general-purpose hashing (`Hash`, `Hasher`)
 - `docs/encryption/` — symmetric encryption (`Lockbox`), signing, key rotation, AAD, per-purpose keys, drivers
 - `docs/datetime/` — datetime module
-- `docs/console/` — the command-line channel (commands, signatures, IO, prompts, generators, key management, serve, detached server management)
+- `docs/console/` — the command-line channel (commands, signatures, IO, prompts, generators, key management, `voltis dev`, serve, detached server management)
 - `docs/utilities/` — userland value primitives (`Result`, `ByteSize`, `StringLeafWalker`, `BracketKeyExpander`, `PromiseSettlement`, `PrototypeSafeJson`, `PlainDataCodec`)
 - `docs/security/` — security (coming soon)
 - `docs/servers/` — server module (HTTP runtime)

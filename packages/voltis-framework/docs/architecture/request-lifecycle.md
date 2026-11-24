@@ -44,6 +44,9 @@ carries the per-request [state map](../core-concepts/http/context.md). One
 1. **Open a per-request scope.** A fresh request-scoped instance store is
    created. Request-scoped services resolve into this store and nothing leaks
    between requests — see [Dependency injection](./dependency-injection.md).
+   The request runs inside the logger's request-id scope too, error handling
+   and finalisation included, so every record logged for it carries its
+   [id](../core-concepts/http/request.md#the-requests-id).
 2. **Forwarded-header firewall.** When a trusted-proxy policy requires eager
    validation, conflicting `Forwarded` + `X-Forwarded-*` headers raise
    `ConflictingForwardedHeadersException` (400) and an untrusted `Host` raises
@@ -79,7 +82,10 @@ carries the per-request [state map](../core-concepts/http/context.md). One
      the container, with the per-request scope) or a plain closure handler.
    - For a **non-matched** route, apply the resolver's outcome instead: a
      redirect, a 404, a 405 (with an accurate `Allow` header), or the automatic
-     `204` courtesy answer to a bare `OPTIONS`.
+     `204` courtesy answer to a bare `OPTIONS`. A `GET` or `HEAD` that asks for
+     an HTML page and matched no route's path is answered by the
+     [fallback route](../core-concepts/routing.md#the-fallback-route), when the
+     application has one, as a matched route is, with `Vary: Accept` added.
 9. **Finalise the response.** On every path, an error render included:
    - the request's session, if its route started one, is saved, its cookie
      queued and its events dispatched — see
@@ -88,16 +94,26 @@ carries the per-request [state map](../core-concepts/http/context.md). One
      headers;
    - the `Date` header is stamped from `Clock.now()` (unless the handler
      already set one);
+   - the `X-Request-Id` header is stamped with the request's id, unless the
+     application set one or `http.requestId.responseHeader` is off;
    - the cache headers are settled: a response with no `Cache-Control` gets
      `private, no-cache`, and one that sets a cookie or used the session is
      made unstorable by shared caches — see
      [Caching](../core-concepts/http/caching.md#a-response-for-one-visitor-is-never-shared);
    - the [security headers](../core-concepts/http/security-headers.md) are
-     stamped;
+     stamped, the content security policy with the request's nonce in place of
+     `{csp-nonce}`, and in development widened for a running Vite development
+     server;
+   - the listeners registered with
+     [`context.onResponseFinalised()`](../core-concepts/http/context.md#when-the-response-is-finalised)
+     are called, in order, with the response the client is sent and how the
+     request ended; the [request log](../logging/request-logging.md) is
+     written from one;
    - a `HEAD` request returns the status and headers with the body stripped;
      otherwise the response is converted to a Bun `Response`.
-9. **On a throw — the exception pipeline** (next section).
-10. **Always — settle the per-request scope.** A `finally` ends the scope on
+10. **On a throw — the exception pipeline** (next section). The error response
+    it renders is finalised by the same step above.
+11. **Always — settle the per-request scope.** A `finally` ends the scope on
     every path, including errors. Buffered responses dispose the request-scoped
     instance store immediately; a response leaving with a pending
     [streamed body](../core-concepts/http/streaming.md) hands disposal to the

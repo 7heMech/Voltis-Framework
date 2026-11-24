@@ -24,6 +24,8 @@ The worker runs in the foreground, with its log lines on the terminal, until it 
 
 A `sync` connection has no worker: `queue:work` on one is refused with `QueueDriverNotWorkableError`, naming the connections that would do. An option outside its domain is refused before the worker starts, with exit code `2`.
 
+A worker keeps the code it loaded until it is restarted. [`voltis dev`](../console/dev.md#queue-workers) restarts the server on a change, and no worker, so restart a worker by hand after changing a job, or run jobs on the `sync` connection while developing, where they run inside the server.
+
 `queue:start` also passes `--detached` to the workers it starts. That option is the supervisor's own: it takes the worker's log lines off the terminal, which nobody reads under a supervisor.
 
 ---

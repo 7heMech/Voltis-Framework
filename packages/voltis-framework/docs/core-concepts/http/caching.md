@@ -122,7 +122,7 @@ return context.response;
 
 ## Cache-Control — `response.cacheControl()`
 
-`Cache-Control` (RFC 9111) is the modern way to state caching policy. **Every response your code builds is private by default:** one that sets no `Cache-Control` leaves with `private, no-cache`, so a shared cache (a CDN, a proxy) stores a response only when your code says it may. The one response that is public without your code saying so is a file of the application's `public/` folder, which the framework serves itself: `public, no-cache`, or `public, max-age=31536000, immutable` for a file under `/build/`, whose name carries a hash of its content.
+`Cache-Control` (RFC 9111) is the modern way to state caching policy. **Every response your code builds is private by default:** one that sets no `Cache-Control` leaves with `private, no-cache`, so a shared cache (a CDN, a proxy) stores a response only when your code says it may. The one response that is public without your code saying so is a file of the application's `public/` folder, which the framework serves itself: `public, no-cache`, or `public, max-age=31536000, immutable` for a file under `/build/`, whose name carries a hash of its content ([Static files](./static-files.md#the-headers-a-file-is-sent-with)).
 
 To say so, build a directive set with the immutable `CacheControl` builder and pass it to `response.cacheControl(...)`:
 
@@ -261,6 +261,7 @@ These are programmer errors — they signal a bad value passed at the call site 
 
 ## Related
 
+- [Static files](./static-files.md) — the cache headers a file of `public/` is sent with, and why `/build/` may be kept for a year.
 - [Headers](./headers.md) — `response.lastModified()` / `expires()` / `date()`, the auto-stamped `Date` header, and `request.tryDateHeader()` for reading conditional request headers.
 - [Response](./response.md) — the full `context.response` builder these methods live on.
 - [The Vary header](./vary.md) — why a `304` must carry `Vary`, the accumulating `response.vary()` API, and the `Accept` / `Origin` values content negotiation and CORS set automatically.

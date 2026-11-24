@@ -581,6 +581,51 @@ Allow: GET, HEAD, POST, OPTIONS
 
 ---
 
+## The Fallback Route
+
+A fallback route answers a browser's request for a page when no route matched its path. A Vue single-page application uses it to answer every page address with its shell, so Vue can show the page, or its own not-found page:
+
+```typescript
+import { HttpGroup } from 'voltis/http';
+
+router.group({ middleware: [HttpGroup.Web] }, (group) =>
+{
+    group.fallback(AppShellController.showNotFound);
+});
+```
+
+```typescript
+// shared/Interface/Controllers/AppShellController.ts — the handler
+public async showNotFound(context: Context): Promise<HttpResponse>
+{
+    return context.response.view(AppShellView, { hasSession: context.hasSession() }, HttpStatus.NOT_FOUND);
+}
+```
+
+The fallback answers a request only when all of these hold:
+
+- no route's path matched it;
+- its method is `GET` or `HEAD`;
+- it asks for an HTML page: [`request.wantsHtml()`](./http/content-negotiation.md) is true, as it is for a browser opening an address.
+
+Every other unmatched request is answered as it would be without a fallback. A script's `fetch()`, an image, a stylesheet and an API client get the `404`, as JSON when they ask for it. A path that has routes for other methods keeps its [`405`](#method-not-allowed), so the fallback never hides one.
+
+**Where to register it.** `router.fallback(handler)` registers it with the global middleware alone. `group.fallback(handler)` gives it that group's middleware, which is how a page with no route of its own gets a session, so the shell can write the CSRF meta tag. The group may set middleware only: one with a prefix, a domain or a subdomain throws `ScopedFallbackRouteError`, since the fallback answers a page at any path and the group could not narrow it.
+
+**What it is, and is not:**
+
+- **One per application.** A second `fallback()` call, on the router or a group, throws `DuplicateFallbackRouteError`.
+- **Not a route.** It has no path, no name and no URL to build, nothing to chain on (`fallback()` returns nothing), and it is left out of the route count the boot logs.
+- **No matched route.** The request it answers has `request.route` set to `null` and no parameters.
+- **Its status is the handler's own.** Answer `404` for an address that is not a page, so crawlers and monitoring read it as missing.
+- **Its response carries `Vary: Accept`,** since the same URL answers a page request with the fallback and any other request with the `404`.
+
+A [public file](./http/static-files.md) is answered before routing, so the fallback never answers a path that names a file in `public/`. In development a request the fallback answered may have the public folder looked at again for a file added since the server started, as an unmatched request does.
+
+How a Vue app uses it, beside a server route for each of its pages, is on [Pages and routing](../frontend/pages-and-routing.md).
+
+---
+
 ## Automatic OPTIONS Responses
 
 Every routed path answers `OPTIONS` out of the box. When an `OPTIONS` request arrives for a path that has routes registered for other methods — and no explicit `OPTIONS` route of its own — Voltis responds with **204 No Content** and an `Allow` header listing the path's supported methods. No route registration or configuration is needed:
@@ -732,4 +777,6 @@ app.run();
 - [Redirects](./redirects.md) — `context.redirect.route(...)` redirects to a named route.
 - [Middleware](./middleware.md) — `.middleware(...)` on routes and groups, ordering, and exclusions.
 - [Controllers](./controllers.md) — controller action references as route handlers, and the action-based URL generation they enable.
+- [Static files](./http/static-files.md) — `public/`, answered before routing, so a file wins over a route of the same path.
+- [Pages and routing](../frontend/pages-and-routing.md) — how a Vue application uses a route for each page and the fallback route for every other address.
 - [Workers](../queue/workers.md) — the entry file a queue worker's lease thread starts from, which an entry written by hand must allow for.

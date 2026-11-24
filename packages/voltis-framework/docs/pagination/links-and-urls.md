@@ -85,7 +85,7 @@ page.urlRange(start, end);   // never wider than 7 pages, however large the tabl
 
 The width there is the developer's, so a client can only ever narrow it. When a route genuinely wants every page — an export index, a sitemap — say so where it can be seen: `paginateByOffset(context.request, { maxLinkWindow: null })` lifts the ceiling for that page alone, and a number there sets a different ceiling for it. The setting is never `null`: an app-wide opt-out would remove the guard from every route at once.
 
-TODO: A rendered page control — a window around the current page with "…" elision, `rel` and `aria-current` — is a view-layer concern and is not yet implemented; `urlRange()` is the data it will be built from, under the same ceiling.
+TODO: A rendered page control — a window around the current page with "…" elision, `rel` and `aria-current` — is not yet implemented. Until it is, a [view](../views/index.md) or a Vue page draws one from `urlRange()`, under the same ceiling.
 
 ---
 

@@ -105,7 +105,7 @@ An error view is an ordinary view, a class extending `View` from `voltis/view`, 
 
 These rules hold:
 
-- **It applies wherever the default handler renders an HTML page:** an exception no handler of yours claimed, and a request that matched no route (`404`) or no method (`405`), which never reach your exception handlers at all. A client that wants JSON still gets the JSON envelope.
+- **It applies wherever the default handler renders an HTML page:** an exception no handler of yours claimed, and a request that matched no route (`404`) or no method (`405`), which never reach your exception handlers at all. A client that wants JSON still gets the JSON envelope. A browser's page request that matched no route is answered by the [fallback route](./routing.md#the-fallback-route) instead, when the app has one.
 - **An error view is shown no more than the built-in page shows.** Its props are the built-in page's own, so for a `500` the message is the generic one and never the error's.
 - **An error view has no session to read**, whichever route failed, so one view behaves the same for a path with no route, which never had a session, and for a route that did. `old()`, `errors()`, `csrfInputField()` and `csrfMetaTag()` throw in it. `route()` and `url()` work, and write their links as paths, as they do in every view.
 - **A view that fails to render gives way to the built-in page.** The failure is logged on the `HTTP` channel the first time each view class fails, for the life of the server process, so a broken error view never costs a visitor the error page and never fills the log.
@@ -113,7 +113,7 @@ These rules hold:
 
 The built-in page is a card with the status, the message, each field's messages for a failed validation, and the request's id. It names no colour of its own: it is drawn in the browser's background and text colours, light or dark as the visitor's device is set. When the configured content security policy uses a nonce, its own `<style>` block carries it, as a view's does.
 
-TODO: A worked `NotFoundView`, with its layout, is planned for the views documentation.
+A worked `NotFoundView` over the app's own layout, and what a shared layout must avoid since an error view has no session, are on [Views — Error pages](../views/error-pages.md).
 
 ### A failed form validation is redirected back
 
@@ -154,6 +154,8 @@ For API and XHR clients, every exception becomes a JSON response with a `code`, 
     }
 }
 ```
+
+The browser client, [`voltis/client`](../frontend/client.md), reads this shape: a `422` whose body has an `errors` object, each field's messages a list of text. A `ValidationException` handler of your own that renames `errors`, or sends the messages in another shape, makes the client treat the `422` as a plain failure, thrown as `RequestFailedError`, rather than handing back each field's messages.
 
 ### Retry-After header
 
@@ -546,7 +548,7 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
                 {
                     code: "validation_failed",
                     message: error.message,
-                    fields: error.errors,
+                    errors: error.errors,   // the key voltis/client reads a 422's messages from
                 },
                 HttpStatus.UNPROCESSABLE_ENTITY
             );
@@ -1162,7 +1164,7 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
                 {
                     code: 'calendar_validation_failed',
                     message: error.message,
-                    fields: error.errors,
+                    errors: error.errors,   // the key voltis/client reads a 422's messages from
                 },
                 HttpStatus.UNPROCESSABLE_ENTITY
             );

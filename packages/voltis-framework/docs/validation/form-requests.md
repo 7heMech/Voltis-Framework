@@ -577,9 +577,47 @@ type Errors  = InferRequestErrors<CreateEventRequest>;
 // }
 ```
 
-Single source of truth: the request class. The same `CreateEventRequest` drives the server runtime, and a frontend hook (when the frontend module lands) will read `InferRequestErrors<typeof CreateEventRequest>` to type its error state — zero duplication, autocomplete on every possible error path, compile-time catch when the schema gains or loses a field.
+Single source of truth: the request class. The same `CreateEventRequest` drives the server runtime, and server code that reads the bag gets autocomplete on every possible error path and a compile error when the schema gains or loses a field.
 
 `SchemaErrorPath<Shape>` is also exported if you want the path union as a standalone type for narrowing helpers.
+
+### Checking a browser's input type against the request
+
+Browser code cannot import a request class, since the class imports the framework, which the browser's build refuses ([What browser code may import](../frontend/browser-and-server-code.md)). So a page is written against a plain type of what it sends, kept beside the request, which imports nothing:
+
+```typescript
+// modules/Calendar/Interface/Requests/CreateEventInput.ts — read by the server and the browser,
+// for a request whose schema validates these four fields
+export type CreateEventInput = {
+    readonly title: string;
+    readonly location?: string;
+    readonly startsAt: string;
+    readonly endsAt: string;
+};
+```
+
+`InputMatchesRequest` holds the two together at compile time. Write it once, under the request:
+
+```typescript
+// modules/Calendar/Interface/Requests/CreateEventRequest.ts, below the class
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { CreateEventInput } from '@modules/Calendar/Interface/Requests/CreateEventInput';
+
+export type CreateEventInputMatchesRequest = InputMatchesRequest<CreateEventInput, CreateEventRequest>;
+```
+
+It builds nothing and runs nothing. When the two drift apart, that line fails to compile, with one sentence for each mismatch, naming the field by its path:
+
+- **`<field> is missing from the input type`:** the request validates a field the input type does not have.
+- **`<field> is not validated by the request`:** the input type has a field the request does not validate.
+- **`<field> has a type the request does not accept`:** a number for a date, `null` for a field that is not nullable, or a value an enum does not list. A narrower type, some of an enum's values say, is accepted.
+
+What is compared, and what is not:
+
+- **Every field, nested ones included** (`attendees.*.email`), as JSON carries it: a date, a time or a duration is its text, and a file, which JSON cannot carry, accepts anything.
+- **Whether a field is required is not compared.** A field with a default is optional to send, and is present once validated, so the two types cannot be held to the same answer.
+
+It is opt in: a request and its input type compile without it. How a page uses the input type is on [Data and forms](../frontend/data-and-forms.md).
 
 ---
 
@@ -633,3 +671,5 @@ Use Form Requests when the schema is reused, when you want custom messages/attri
 - [Immutable request input](../core-concepts/http/immutable-input.md) — why validating into a typed object is the sanctioned way to "modify" input.
 - [Table repositories — mass assignment](../database/orm/table-repositories.md#mass-assignment) — what a row built from validated input writes, and the columns it may not set.
 - [Validation](./index.md) — the full `v.*` field vocabulary the schemas are built from.
+- [Data and forms](../frontend/data-and-forms.md) — a Vue page sending a request's input type, and reading its `422` field errors.
+- [Views — Forms](../views/forms.md) — a server-rendered form, and the redirect back with its input and errors after a failed validation.

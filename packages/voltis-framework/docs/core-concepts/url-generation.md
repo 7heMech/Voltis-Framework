@@ -238,6 +238,7 @@ import { RouteUrlGenerationError, UnknownRouteNameError } from "voltis/http";
 
 ## Related
 
+- [Views — Links and redirects](../views/links-and-redirects.md) — `this.route()` and `this.url()` in a view, which write paths, and `{ absolute: true }` for a full URL.
 - [Named routes](./routing.md#named-routes) — giving routes the names `route(...)` looks up, group name prefixes, and `request.routeIs(...)` introspection.
 - [Signed URLs](./signed-urls.md) — `signedRoute` / `temporarySignedRoute` for tamper-proof links, built on the generator above.
 - [Redirects](./redirects.md) — `context.redirect.route(...)` issues a redirect to a named route using this same generator.

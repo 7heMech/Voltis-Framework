@@ -83,11 +83,12 @@ Every handler **returns `context.response`** — the same instance it was handed
 
 ## The lifecycle of a request
 
-1. The server accepts the connection and builds a `Context` for the request (`Context.create(...)`), wiring up the `HttpRequest` and a blank `HttpResponse`.
-2. The matched route's middleware run in order, each receiving the `Context` and calling `next()` to pass control inward.
-3. The route handler — a controller action or an inline closure — reads from `context.request` and returns `context.response`.
-4. Middleware decorate the returned response on the way back out; the framework stamps the `Date` header and applies CORS.
-5. The response is written to the socket and the `Context` is discarded.
+1. The server accepts the connection and builds a `Context` for the request (`Context.create(...)`), wiring up the `HttpRequest` and a blank `HttpResponse`, and gives the request its id.
+2. A `GET` or `HEAD` for a file of `public/` is answered with the file, as the last step of the global middleware. Every other request goes on to routing.
+3. The matched route's middleware run in order, each receiving the `Context` and calling `next()` to pass control inward. A browser's page request that matched no route is answered by the fallback route, when the app has one.
+4. The route handler — a controller action or an inline closure — reads from `context.request` and returns `context.response`.
+5. Middleware decorate the returned response on the way back out. The framework then finalises it: saves the session, writes the cookies, stamps the `Date`, `X-Request-Id` and security headers, applies CORS, and calls the `context.onResponseFinalised()` listeners.
+6. The response is written to the socket and the `Context` is discarded.
 
 For the complete walkthrough — including the per-request DI scope and the three-layer exception pipeline that turns a thrown error into a response — see [Request lifecycle](../../architecture/request-lifecycle.md).
 
@@ -100,7 +101,7 @@ For the complete walkthrough — including the per-request DI scope and the thre
 - [Context](./context.md) — the per-request object threading the request, response, and a per-request state map through the pipeline.
 - [Request](./request.md) — the read side: typed query / body / route-parameter accessors, body parsers, method predicates, and content-negotiation reads.
 - [Immutable request input](./immutable-input.md) — the stance: request input is a read-only, frozen record; the sanctioned ways to normalise it (input transforms) and to carry computed data (the `context` state map), and how it differs from Express / Laravel.
-- [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, what `json()` refuses, status, headers, redirects, and empty responses.
+- [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, `view()` for a server-rendered page, why `html()` sends its string unescaped, what `json()` refuses, status, headers, redirects, and empty responses.
 - [Resources](./resources.md) — `Resource` from `voltis/http`: why API output goes through one, writing `toJson()`, `make()` / `collection()` / `page()`, nesting, typing a resource to a load so a forgotten one fails to compile, the resource errors, and `create:resource`.
 - [Response streaming](./streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, the `request.signal` client-disconnect signal, and mid-stream failure semantics.
 - [Server-sent events](./server-sent-events.md) — `response.eventStream()`: live event push to `EventSource` clients, event ids and `Last-Event-ID` reconnection, heartbeats, and proxy-safe defaults.
@@ -118,11 +119,12 @@ For the complete walkthrough — including the per-request DI scope and the thre
 
 - [Content Negotiation](./content-negotiation.md) — serving JSON / HTML / XML from one endpoint: the `accepts` / `prefers` / `wantsJson` predicates, the declarative `respondTo` responder, and `.produces(...)` route gating.
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML.
+- [Static files](./static-files.md) — `public/`, the one folder a browser can request files from: what is served and never served, the headers, and what runs around a file.
 
 ### Headers, caching, and cache correctness
 
 - [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, the bearer-token helper, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`.
-- [Security response headers](./security-headers.md) — the secure-by-default hardening set stamped on every response: the `http.securityHeaders` config block, per-route `.withoutSecurityHeaders()`, and the HSTS deployment walkthrough.
+- [Security response headers](./security-headers.md) — the secure-by-default hardening set stamped on every response: the `http.securityHeaders` config block, the content security policy and its per-request nonce, per-route `.withoutSecurityHeaders()`, and the HSTS deployment walkthrough.
 - [Caching and conditional requests](./caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, and the `CacheControl` directive builder.
 - [The Vary header](./vary.md) — the accumulating `response.vary()` / `getVary()`, the values content negotiation and CORS set automatically, and the response-cache correctness it protects.
 

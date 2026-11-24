@@ -200,7 +200,17 @@ contentSecurityPolicy: {
 },
 ```
 
-The same nonce is written on every `<script>`, `<style>` and stylesheet or module-preload `<link>` tag a view's own templates emit, so those run and a tag an attacker managed to inject does not. Read `context.cspNonce` to write the nonce on a tag in HTML you build by hand. The placeholder anywhere but inside a nonce source fails the boot.
+The same nonce is written on every `<script>`, `<style>` and stylesheet or module-preload `<link>` tag a [view](../../views/index.md)'s own templates emit, so those run and a tag an attacker managed to inject does not. The placeholder anywhere but inside a nonce source fails the boot.
+
+- **What carries it:** a `<script>`, a `<style>`, and a `<link>` whose `rel` is `stylesheet` or `modulepreload`, written in a view's template or pushed to a [stack](../../views/layouts-and-components.md#stacks); the tags [`assets()`](../../frontend/assets-and-vite.md) writes; and the styles and lazily loaded stylesheets Vite's own code adds in the browser, which read it from the `csp-nonce` meta tag `assets()` writes. A tag that already has a `nonce` attribute is left as written.
+- **What does not:** HTML handed to `raw()`, a JSON data block (the browser does not run it, so it needs none), a static `.html` file in `public/`, and HTML a handler builds itself. For that last, read [`context.cspNonce`](./context.md#the-content-security-policy-nonce) and write `nonce="…"` on the tag yourself.
+- **No placeholder, no nonce.** When the policy does not hold `{csp-nonce}`, or no policy is set, no tag carries a nonce and none is made.
+- **One per request,** made the first time something reads it, so the header and every tag agree. It is never logged.
+- **A page with a nonce must not be served again from a shared cache,** since a cached copy would carry an old nonce. The framework's own default for a response, `private, no-cache`, already keeps it out of one; a handler that makes such a page public opts back in.
+- **A policy a handler writes itself wins,** as every security header does, and its `{csp-nonce}` is not filled in.
+- **Report-only works the same way:** `reportOnly: true` sends the same policy, the nonce filled in, as `Content-Security-Policy-Report-Only`.
+
+Which directives a Voltis app needs for what it loads (a bucket's images, an embedded player, a call to another site) is listed on [Views — Security](../../views/security.md#what-a-policy-blocks).
 
 **The Vite development server, in development.** A page of an app with a front end loads it from the Vite development server while that server runs, and a policy written for production does not name that server. So while `app.environment` is `development` and the development server is running, the policy that is sent has the server's address added to `script-src`, `style-src`, `connect-src` (with its `ws:` address, for hot reload), `img-src` and `font-src`, and `blob:` added to `worker-src`, which Vite's reconnection after a restart needs. A directive the policy lacks is started from the one a browser reads in its place, `default-src` for most, so nothing the policy allowed is dropped, and a directive with no such fallback is left out, since the policy does not limit it. The configured policy itself is not changed, no other environment is affected, and a policy a handler writes on the response itself is sent as written.
 
@@ -291,3 +301,5 @@ TODO: COOP and CORP support is planned but not yet implemented.
 - [Cookies](./cookies.md) — the other secure-by-default subsystem configured through `config/http.ts` (`Secure`, `HttpOnly`, `SameSite=Lax`).
 - [Request size limits](./request-size-limits.md) — the request-body cap sharing `config/http.ts` and the same fail-loud boot posture.
 - [Config and env in production](../../deployment/config-and-env-in-production.md) — the deployment checklist, including the `TRUSTED_PROXIES`-or-no-HSTS item.
+- [Views — Security](../../views/security.md) — the content security policy for a page with views and a front end: the starter policy, what it blocks until the app allows it, and the places where escaping is the app's own job.
+- [Context — The content security policy nonce](./context.md#the-content-security-policy-nonce) — `context.cspNonce`, for HTML a handler builds by hand.

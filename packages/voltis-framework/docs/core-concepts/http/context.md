@@ -66,6 +66,30 @@ const coupon = context.session.get(CartSession.coupon);   // string | undefined
 
 It works on every route the session middleware runs on, which in a new app is every route in `HttpGroup.Web`. Anywhere else it throws `SessionNotStartedError`, as it does when sessions are turned off. The session closes as the response is finalised, so a stream's producer reads what it needs from it before the stream starts. See [Using the session](../../session/using-the-session.md).
 
+`context.hasSession()` says whether `session` can be read, without reading it, so asking changes nothing about the response's caching. Code that runs both with and without the session middleware asks first, as the starter's shell view does before it writes the CSRF meta tag:
+
+```typescript
+return context.response.view(AppShellView, { hasSession: context.hasSession() });
+```
+
+`context.canRedirect()` says whether `context.redirect` can be used. It is true on every `Context` the server builds for a request, and false only on one a test built with no URL generator, where reading `redirect` throws.
+
+---
+
+## The content security policy nonce
+
+`context.cspNonce` is this request's [content security policy nonce](./security-headers.md#content-security-policy): a random value, made the first time it is read and the same for the rest of the request. When the configured policy holds `'nonce-{csp-nonce}'`, the policy header carries it, and so does every `<script>`, `<style>` and stylesheet or module-preload `<link>` a [view](../../views/index.md) writes, so a view never needs it.
+
+Read it only for HTML you build by hand, to write `nonce="…"` on a tag of those kinds yourself:
+
+```typescript
+const nonce = context.cspNonce;
+
+return context.response.html(`<!doctype html><script nonce="${nonce}">startClock();</script>`);
+```
+
+Never put it where a visitor's input could be reflected, and never log it.
+
 ---
 
 ## The request's id
@@ -212,3 +236,5 @@ You never call `Context.create(...)` directly in application code — the framew
 - [Middleware Parameters](../middleware-params.md) — typed per-registration parameters and constructor injection, the other way middleware receives data alongside the `Context`.
 - [Headers](./headers.md) — reading request headers and the date-header parser, all accessed via `context.request`.
 - [Sessions](../../session/index.md) — `context.session`: the values a request keeps for the visitor's later requests.
+- [Security headers — Content-Security-Policy](./security-headers.md#content-security-policy) — the policy whose `{csp-nonce}` placeholder `context.cspNonce` fills.
+- [Views](../../views/index.md) — HTML rendered on the server, whose tags carry the nonce with no code of yours.

@@ -2,23 +2,25 @@
 
 Voltis ships two CLI commands — `voltis compile` and `voltis build` — that prepare a userland app for production deployment. This page explains what each command does, how the production runtime differs from development, and what artefacts you need on your server.
 
+A bundle is the recommended way to run an app in production. When a build does not suit a deploy, a production server can also run the app from its source by hand, with `bun main.ts`, building only the front end ([Running your app — Running the source instead](../getting-started/running-your-app.md#running-the-source-instead)).
+
 ---
 
-## Two environments: dev vs prod
+## Two ways to run: from source and from a bundle
 
-### Development (`bun run main.ts`)
+### From source (`bun voltis dev`, `bun main.ts`)
 
-In development, Voltis boots in **dynamic mode**:
+Run from its source, in development through [`voltis dev`](../console/dev.md), which starts `main.ts serve` and starts it again on each change, or with `bun main.ts` directly, in development or in production, Voltis boots in **dynamic mode**:
 
 - The framework scans `modules/` and `shared/` with `Bun.Glob` to discover your module files.
 - It reads each module's source file with a dynamic `import(absolutePath)` call.
 - The service container resolves class metadata via `Function.prototype.name` lookups in an index built from the AST scan.
 
-This keeps the dev workflow completely zero-config — you add a file, reboot, it works.
+This keeps the dev workflow completely zero-config — you add a file, and `dev` restarts the server with it.
 
-### Production (`dist/main.compiled.js`)
+### From a bundle (`dist/main.compiled.js`)
 
-In production, dynamic file scanning and `Function.prototype.name` lookups are unsafe:
+In a bundle, dynamic file scanning and `Function.prototype.name` lookups are unsafe:
 
 - Bundlers inline all source into one file. The original paths no longer exist.
 - Minifiers mangle class names, so `.name` lookups silently return wrong or empty strings.
@@ -245,7 +247,7 @@ Job classes, queued listeners, the events a queued listener hears and scheduled 
 
 ## Dev vs prod comparison
 
-| Aspect | Dev (`bun run main.ts`) | Prod (`dist/main.compiled.js`) |
+| Aspect | From source (`bun main.ts`) | From a bundle (`dist/main.compiled.js`) |
 |---|---|---|
 | Module discovery | `Bun.Glob` scan of `modules/` and `shared/` | `moduleEntries` from compiled registry |
 | Class loading | `await import(absolutePath)` | Registry `byClassKey` map |
@@ -272,20 +274,24 @@ This uses Bun's single-file executable feature. It is experimental in Voltis's c
 
 ## Recommended npm scripts
 
-Add these to your `package.json`:
+A new app's `package.json` has these:
 
 ```json
 {
   "scripts": {
-    "dev": "bun main.ts",
+    "dev": "bun voltis dev",
     "start": "bun main.ts",
     "build": "bun voltis build --minify",
-    "start:prod": "bun dist/main.compiled.js"
+    "start:prod": "bun dist/main.compiled.js",
+    "typecheck:resources": "bun --bun vue-tsc --noEmit -p tsconfig.resources.json"
   }
 }
 ```
 
-`dev` mirrors `start` on purpose: Bun’s `--watch` mode is not validated for Voltis apps yet. When watch mode is tested and supported, you can switch `dev` to `bun --watch main.ts` (or another watcher) without changing the rest of the workflow.
+- **`dev`** runs [`voltis dev`](../console/dev.md): the server, restarted on each change, and the Vite development server beside it. It is how to develop, with or without a front end.
+- **`start`** runs the app from its source, once, with no restarts: a check of the server without `dev`'s restarts, or the manual way to run it in production.
+- **`build`** builds the front end and the bundle, minified.
+- **`typecheck:resources`** checks the browser's code, which a build does not.
 
 `start:prod` runs the bundle in the **foreground** — the right shape under a process supervisor (systemd, Docker, Kubernetes). On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle **detached** with a managed lifecycle — pid/status files, `server:status` stats, graceful `server:stop`. See [Detached server management](../console/detached-server.md).
 
@@ -293,6 +299,9 @@ Add these to your `package.json`:
 
 ## Related
 
+- [Running your app](../getting-started/running-your-app.md) — which command to run in development and which in production.
+- [Assets and Vite](../frontend/assets-and-vite.md) — the front end `voltis build` builds first, and the manifest the server reads.
+- [Static files](../core-concepts/http/static-files.md) — `public/`, which the bundle does not hold and the server reads from disk.
 - [Detached server management](../console/detached-server.md) — running the built bundle as a managed background process via `server:start --dist`.
 - [Config and env in production](./config-and-env-in-production.md) — where `config/*.ts` and `.env` files must live for a production deployment.
 - [Controllers](../core-concepts/controllers.md) — export requirements for controller definition classes.
