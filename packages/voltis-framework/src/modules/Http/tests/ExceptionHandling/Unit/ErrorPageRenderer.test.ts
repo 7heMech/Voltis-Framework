@@ -25,6 +25,86 @@ function renderBuiltInPage(status: number, message: string, errors?: Readonly<Re
     );
 }
 
+/** Shows the props an error view is given, so a case can read them off the page. */
+class PropsShowingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "PropsShowingErrorView";
+
+    public render(): Template
+    {
+        return html`<main data-status="${ this.props.status }" data-message="${ this.props.message }" data-id="${ this.props.requestId ?? "none" }">mapped</main>`;
+    }
+}
+
+class PropslessErrorView extends View
+{
+    public static readonly displayName: string = "PropslessErrorView";
+
+    public render(): Template
+    {
+        return html`<main>no props</main>`;
+    }
+}
+
+class ThrowingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "ThrowingErrorView";
+
+    public render(): Template
+    {
+        throw new Error("the view broke");
+    }
+}
+
+class ConstructorThrowingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "ConstructorThrowingErrorView";
+
+    public constructor(props: ErrorViewProps)
+    {
+        super(props);
+
+        throw new Error("the constructor broke");
+    }
+
+    public render(): Template
+    {
+        return html`<main>never</main>`;
+    }
+}
+
+class SessionReadingErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "SessionReadingErrorView";
+
+    public render(): Template
+    {
+        return html`<input name="email" value="${ this.old("email") }">`;
+    }
+}
+
+class NullReturningErrorView extends View<ErrorViewProps>
+{
+    public static readonly displayName: string = "NullReturningErrorView";
+
+    public render(): Template
+    {
+        return null as unknown as Template;
+    }
+}
+
+class NotAView
+{
+    public static readonly displayName: string = "NotAView";
+}
+
+const PROPS: ErrorViewProps = { status: 404, message: "Not Found", fieldErrors: {}, requestId: "req-1" };
+
+function rendererMapping(definitions: Readonly<Record<string, unknown>>): ErrorPageRenderer
+{
+    return new ErrorPageRenderer(new ViewRenderer(new HtmlSanitiser()), ErrorViewMap.empty().with(definitions as ErrorViewDefinitions));
+}
+
 /**
  * `renderBuiltInPage(props, renderContext)`, with no error view
  * mapped, produces the framework's built-in HTML error page — the
@@ -376,86 +456,6 @@ describe("ErrorPageRenderer", () =>
         });
     });
 });
-
-/** Shows the props an error view is given, so a case can read them off the page. */
-class PropsShowingErrorView extends View<ErrorViewProps>
-{
-    public static readonly displayName: string = "PropsShowingErrorView";
-
-    public render(): Template
-    {
-        return html`<main data-status="${ this.props.status }" data-message="${ this.props.message }" data-id="${ this.props.requestId ?? "none" }">mapped</main>`;
-    }
-}
-
-class PropslessErrorView extends View
-{
-    public static readonly displayName: string = "PropslessErrorView";
-
-    public render(): Template
-    {
-        return html`<main>no props</main>`;
-    }
-}
-
-class ThrowingErrorView extends View<ErrorViewProps>
-{
-    public static readonly displayName: string = "ThrowingErrorView";
-
-    public render(): Template
-    {
-        throw new Error("the view broke");
-    }
-}
-
-class ConstructorThrowingErrorView extends View<ErrorViewProps>
-{
-    public static readonly displayName: string = "ConstructorThrowingErrorView";
-
-    public constructor(props: ErrorViewProps)
-    {
-        super(props);
-
-        throw new Error("the constructor broke");
-    }
-
-    public render(): Template
-    {
-        return html`<main>never</main>`;
-    }
-}
-
-class SessionReadingErrorView extends View<ErrorViewProps>
-{
-    public static readonly displayName: string = "SessionReadingErrorView";
-
-    public render(): Template
-    {
-        return html`<input name="email" value="${ this.old("email") }">`;
-    }
-}
-
-class NullReturningErrorView extends View<ErrorViewProps>
-{
-    public static readonly displayName: string = "NullReturningErrorView";
-
-    public render(): Template
-    {
-        return null as unknown as Template;
-    }
-}
-
-class NotAView
-{
-    public static readonly displayName: string = "NotAView";
-}
-
-const PROPS: ErrorViewProps = { status: 404, message: "Not Found", fieldErrors: {}, requestId: "req-1" };
-
-function rendererMapping(definitions: Readonly<Record<string, unknown>>): ErrorPageRenderer
-{
-    return new ErrorPageRenderer(new ViewRenderer(new HtmlSanitiser()), ErrorViewMap.empty().with(definitions as ErrorViewDefinitions));
-}
 
 describe("ErrorPageRenderer with views the application mapped", () =>
 {

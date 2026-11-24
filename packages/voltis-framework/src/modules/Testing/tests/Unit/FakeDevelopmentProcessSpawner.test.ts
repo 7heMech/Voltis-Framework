@@ -48,6 +48,18 @@ describe("FakeDevelopmentProcessSpawner", () =>
         expect(spawner.spawned[0]?.exited).toBe(true);
     });
 
+    test("failExitWith() makes the exit fail with the fault given, which a real process's never does, and marks it ended", async () =>
+    {
+        const spawner = new FakeDevelopmentProcessSpawner();
+        const handle = spawner.spawn(["serve"], "/app");
+        const fault = new Error("the exit could not be read");
+
+        spawner.latest.failExitWith(fault);
+
+        expect(await handle.exited.then(() => "settled", (rejection: unknown) => rejection)).toBe(fault);
+        expect(spawner.latest.exited).toBe(true);
+    });
+
     test("every signal sent is recorded in order, and onSignal lets a test end the process on one", async () =>
     {
         const spawner = new FakeDevelopmentProcessSpawner();

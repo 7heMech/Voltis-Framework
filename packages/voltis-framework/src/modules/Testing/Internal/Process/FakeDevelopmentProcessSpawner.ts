@@ -60,6 +60,18 @@ export class FakeDevelopmentProcess
         this.settle({ code: null, signal: signalName });
     }
 
+    /**
+     * Makes the process's exit fail with `fault` in place of settling it,
+     * which no real process does: Bun's exit never rejects. It is for the
+     * supervisor's guard against a fault in work nothing awaits, which
+     * reports the fault and ends the run.
+     */
+    public failExitWith(fault: Error): void
+    {
+        this.hasExited = true;
+        this.exit.reject(fault);
+    }
+
     private settle(processExit: DevelopmentProcessExit): void
     {
         this.hasExited = true;

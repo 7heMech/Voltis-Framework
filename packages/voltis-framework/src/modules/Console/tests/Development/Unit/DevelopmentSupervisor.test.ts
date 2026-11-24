@@ -611,6 +611,21 @@ describe("DevelopmentSupervisor's rules", () =>
         });
     });
 
+    describe("a fault in its own work", () =>
+    {
+        test("a fault in work nothing awaits is reported, and ends the run with exit code 1, stopping Vite, never leaving it running unsupervised", async () =>
+        {
+            const run = await runningAndListening({ withVite: true });
+
+            run.server(0).failExitWith(new Error("the exit could not be read"));
+
+            expect(await run.finished()).toBe(1);
+            expect(run.output()).toContain("'voltis dev' failed, and stops: ");
+            expect(run.output()).toContain("the exit could not be read");
+            expect(run.vite.signalsReceived).toEqual(["SIGTERM"]);
+        });
+    });
+
     describe("the server's stop wait", () =>
     {
         test("is the shutdown time the status file records, plus the allowance, when the file names the server", async () =>

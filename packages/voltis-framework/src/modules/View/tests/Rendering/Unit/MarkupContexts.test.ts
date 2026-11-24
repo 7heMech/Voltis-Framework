@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
 import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
 import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
 import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
@@ -13,10 +14,7 @@ import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
  * compiled for the other.
  */
 
-function enclosedBy(name: string, namespace: ElementNamespace, integrationPoint: IntegrationPoint, insideNoscript: boolean = false): MarkupContext
-{
-    return { enclosingElement: { name: name, namespace: namespace, integrationPoint: integrationPoint }, insideNoscript: insideNoscript };
-}
+const enclosedBy = TemplateCompilation.enclosedBy;
 
 describe("MarkupContexts", () =>
 {

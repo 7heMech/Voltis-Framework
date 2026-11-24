@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
 import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
 import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
 import { TagContent } from "@voltis/modules/View/Enums/TagContent";
 import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
 import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import { OpenElementTracker } from "@voltis/modules/View/Rendering/OpenElementTracker";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttributeRecord";
 
 /**
@@ -34,10 +34,7 @@ function insideSvg(): OpenElementTracker
     return tracker;
 }
 
-function enclosedBy(name: string, namespace: ElementNamespace, integrationPoint: IntegrationPoint): MarkupContext
-{
-    return { enclosingElement: { name: name, namespace: namespace, integrationPoint: integrationPoint }, insideNoscript: false };
-}
+const enclosedBy = TemplateCompilation.enclosedBy;
 
 const HTML_TAGS_LEAVING_FOREIGN_CONTENT = [
     "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed",

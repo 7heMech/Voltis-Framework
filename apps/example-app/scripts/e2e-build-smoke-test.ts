@@ -161,7 +161,12 @@
  *      whose values are classes. And three addresses must stay closed: a
  *      missing `/data` route asked for as JSON gets the JSON `404` and
  *      never the fallback route's shell, a path under `modules/` is not
- *      served, and `public/robots.txt` is. The pages in the web group
+ *      served, and `public/robots.txt` is. `GET /streaming` is the
+ *      streaming demo's view, which loads an entry of its own from the
+ *      manifest, with the nonce. And a sentence from a Vue page, and one
+ *      from a class under a `resources/` folder, must each be in the
+ *      browser's build and nowhere in the server's bundle. The
+ *      other pages in the web group
  *      (`/calendar`, the fallback route's shell, the subscribe form's
  *      redirect back) write to the session, which needs a database, so
  *      they are checked by hand against the built bundle instead.
@@ -1502,6 +1507,65 @@ async function runViewAndFrontEndBuildCheck(port: number): Promise<boolean>
     }
 
     log("  PASS — a missing /data route gets the JSON 404, a path under modules/ is not served, and public/robots.txt is");
+
+    // The streaming demo: a view of this app's own that loads an entry of
+    // its own, so this is the one check of either.
+    const streamingPage = await httpRequest(port, "GET", "/streaming", undefined, pageRequest);
+    const streamingHtml = typeof streamingPage.body === "string" ? streamingPage.body : "";
+    const streamingNonce = nonceInPolicy(streamingPage.headers);
+    const streamingScript = /<script type="module" src="(\/build\/assets\/streaming-demo-[A-Za-z0-9_-]+\.js)" nonce="([^"]+)"><\/script>/.exec(streamingHtml);
+
+    if (streamingPage.status !== 200 || streamingHtml.includes("<h1>Streaming</h1>") === false)
+    {
+        console.error(`  FAIL [streaming view]: expected the streaming demo's view with status 200, got ${streamingPage.status}. Body: ${streamingHtml.slice(0, 300)}`);
+        return false;
+    }
+
+    if (streamingScript === null || streamingNonce === null || streamingScript[2] !== streamingNonce)
+    {
+        console.error(
+            "  FAIL [streaming entry]: expected the streaming demo's hashed script under /build/assets/, read from the build's " +
+            `manifest and carrying the response's nonce. Body: ${streamingHtml.slice(0, 600)}`
+        );
+        return false;
+    }
+
+    log("  PASS — GET /streaming renders its view and loads its own entry from the build's manifest, with the nonce");
+
+    // No browser code in the server's bundle: a sentence from a Vue page,
+    // and one from a class under a resources/ folder, which the class scan
+    // would carry into the bundle if it read that folder, are each in
+    // their source and in the browser's build, and nowhere in
+    // dist/main.compiled.js.
+    const browserOnlySentences: readonly (readonly [sourceFile: string, sentence: string])[] = [
+        ["modules/Calendar/resources/pages/CalendarIndex.vue", "The events could not be loaded."],
+        ["modules/Streaming/resources/StreamingDemoPage.ts", "The page has no csrf-token meta tag, so a POST would be sent without the CSRF token."],
+    ];
+    const builtBrowserFiles = [...new Bun.Glob("assets/*.js").scanSync(resolvePath(exampleAppBasePath, "public/build"))];
+    const builtBrowserText = builtBrowserFiles
+        .map((relativePath) => readFileSync(resolvePath(exampleAppBasePath, "public/build", relativePath), "utf-8"))
+        .join("\n");
+    const serverBundleText = await Bun.file(bundlePath).text();
+
+    for (const [sourceFile, sentence] of browserOnlySentences)
+    {
+        if (readFileSync(resolvePath(exampleAppBasePath, sourceFile), "utf-8").includes(sentence) === false || builtBrowserText.includes(sentence) === false)
+        {
+            console.error(
+                `  FAIL [browser build marker]: the sentence '${sentence}' must be in ${sourceFile} and in the browser's ` +
+                "build for this check to mean anything; pick another sentence only that file holds."
+            );
+            return false;
+        }
+
+        if (serverBundleText.includes(sentence))
+        {
+            console.error(`  FAIL [server bundle]: dist/main.compiled.js holds '${sentence}', a sentence from ${sourceFile}.`);
+            return false;
+        }
+    }
+
+    log("  PASS — a sentence from a Vue page and one from a browser class are in the browser's build and not in the server's bundle");
 
     return true;
 }

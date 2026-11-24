@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
 import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
 import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
 import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
 import type { TemplateOperation } from "@voltis/modules/View/Types/CompiledTemplate";
@@ -32,21 +32,7 @@ function compile(strings: TemplateStringsArray, context: MarkupContext = MarkupC
 
 function reasonRefused(strings: TemplateStringsArray, context: MarkupContext = MarkupContexts.PAGE): TemplatePositionReason | "accepted"
 {
-    try
-    {
-        compile(strings, context);
-    }
-    catch (compileError)
-    {
-        if (compileError instanceof TemplatePositionError)
-        {
-            return compileError.reason;
-        }
-
-        throw compileError;
-    }
-
-    return "accepted";
+    return TemplateCompilation.refusalReasonOf(strings, "ForeignView.render", context);
 }
 
 /** The first slot's position and context, which is what a value there is written by. */
@@ -62,10 +48,7 @@ function firstSlotOf(strings: TemplateStringsArray, context: MarkupContext = Mar
     return { position: slot.position, context: slot.context };
 }
 
-function enclosedBy(name: string, namespace: ElementNamespace, integrationPoint: IntegrationPoint): MarkupContext
-{
-    return { enclosingElement: { name: name, namespace: namespace, integrationPoint: integrationPoint }, insideNoscript: false };
-}
+const enclosedBy = TemplateCompilation.enclosedBy;
 
 const IN_SVG_GROUP = enclosedBy("g", ElementNamespace.Svg, IntegrationPoint.None);
 const IN_SVG_TITLE = enclosedBy("title", ElementNamespace.Svg, IntegrationPoint.Html);

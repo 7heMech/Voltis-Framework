@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
 import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
 import type { TemplateOperation } from "@voltis/modules/View/Types/CompiledTemplate";
@@ -32,21 +32,7 @@ function compile(strings: TemplateStringsArray, context: MarkupContext = MarkupC
 
 function reasonRefused(strings: TemplateStringsArray, context: MarkupContext = MarkupContexts.PAGE): TemplatePositionReason | "accepted"
 {
-    try
-    {
-        compile(strings, context);
-    }
-    catch (compileError)
-    {
-        if (compileError instanceof TemplatePositionError)
-        {
-            return compileError.reason;
-        }
-
-        throw compileError;
-    }
-
-    return "accepted";
+    return TemplateCompilation.refusalReasonOf(strings, "NoscriptView.render", context);
 }
 
 /** Each slot's position, and whether it sits inside a noscript as a browser with scripting on reads it. */
