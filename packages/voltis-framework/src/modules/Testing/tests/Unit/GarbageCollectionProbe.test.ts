@@ -12,7 +12,9 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
  * as the runtime holds a recently used one, is found gone once the hold
  * ends; and work repeated through `earlierRunsStillHeld()` is asked
  * about in every run but the last, whose objects the runtime may still
- * hold.
+ * hold. An object only a finished compilation holds is found gone at
+ * once, since the probe has the runtime install such compilations
+ * before each collection.
  */
 
 const slowTest = test.skipIf(slowTestsEnabled() === false);
@@ -23,16 +25,60 @@ function unreferencedTarget(): WeakRef<object>
     return new WeakRef({ payload: new Array(1_000).fill("unreferenced") });
 }
 
+/** What the loop of {@link objectSeenByAnUninstalledCompilation} reads from its object on every turn. */
+function payloadLengthOf(subject: { readonly payload: readonly string[] }): number
+{
+    return subject.payload.length;
+}
+
+/**
+ * Runs a loop once over a new object, in a function made for this call
+ * and never called again, and gives a weak reference to the object.
+ * The loop runs long enough for JSC to start compiling the function
+ * and ends before that compilation is installed, which leaves the
+ * compilation holding the object: for six seconds, measured on macOS
+ * and on Linux, when nothing has JSC install it.
+ */
+function objectSeenByAnUninstalledCompilation(): WeakRef<object>
+{
+    const subject = { payload: new Array<string>(1_000).fill("seen by a compilation") };
+    const runLoopOnce = new Function(
+        "read",
+        "subject",
+        "let total = 0; for (let turn = 0; turn < 1200; turn += 1) { total += read(subject); } return total;"
+    );
+
+    runLoopOnce(payloadLengthOf, subject);
+
+    return new WeakRef(subject);
+}
+
 const restorableSpies: { mockRestore(): void }[] = [];
 
 /** Counts the full collections forced for the rest of the case, while still forcing them. */
-function countForcedCollections(): { readonly calls: () => number }
+function countForcedCollections(): { readonly calls: () => number; readonly callOrder: () => readonly number[] }
 {
     const collectionSpy = spyOn(Bun, "gc");
 
     restorableSpies.push(collectionSpy);
 
-    return { calls: () => collectionSpy.mock.calls.filter((callArguments) => callArguments[0] === true).length };
+    return {
+        calls: () => collectionSpy.mock.calls.filter((callArguments) => callArguments[0] === true).length,
+        callOrder: () => collectionSpy.mock.invocationCallOrder,
+    };
+}
+
+/** Records the source of every function made from text for the rest of the case, while still making them. */
+function recordFunctionsMadeFromText(): { readonly sources: () => readonly string[]; readonly callOrder: () => readonly number[] }
+{
+    const functionSpy = spyOn(globalThis, "Function");
+
+    restorableSpies.push(functionSpy);
+
+    return {
+        sources: () => functionSpy.mock.calls.map((callArguments) => String(callArguments.at(-1))),
+        callOrder: () => functionSpy.mock.invocationCallOrder,
+    };
 }
 
 /** The waits the probe makes before its attempts, in order: doubling from five milliseconds to a quarter of a second, then a quarter of a second each. */
@@ -143,6 +189,50 @@ describe("GarbageCollectionProbe.stillHeld()", () => {
         holder.target = null;
 
         expect(await GarbageCollectionProbe.stillHeld([reference])).toEqual([]);
+    }, 15_000);
+
+    test("before each collection, runs a loop in a function of new source, made for that attempt", async () => {
+        const heldTarget = { payload: new Array(1_000).fill("held") };
+        const functionsMade = recordFunctionsMadeFromText();
+        const forcedCollections = countForcedCollections();
+
+        expect(await GarbageCollectionProbe.stillHeld([new WeakRef(heldTarget)], { withinMs: 100 })).toEqual([0]);
+
+        const sources = functionsMade.sources();
+
+        expect(forcedCollections.calls()).toBeGreaterThanOrEqual(2);
+        expect(sources).toHaveLength(forcedCollections.calls());
+        expect(new Set(sources).size).toBe(sources.length);
+
+        for (const source of sources)
+        {
+            expect(source).toMatch(/for \(let turn = 0; turn < 2000; turn \+= 1\)/u);
+        }
+
+        // Each function is made, and run, before the collection of its attempt.
+        const collectionOrder = forcedCollections.callOrder();
+
+        for (const [attempt, madeAt] of functionsMade.callOrder().entries())
+        {
+            expect(madeAt).toBeLessThan(collectionOrder[attempt] ?? -1);
+        }
+
+        expect(heldTarget.payload).toHaveLength(1_000);
+    });
+
+    // Without the probe's request for a new compilation before each
+    // collection, these objects stay held for about six seconds, past
+    // the window here, whenever the probe's own code is compiled
+    // already, as it is late in a run of the whole suite.
+    test("finds objects only a finished compilation holds gone at once, though its function is never called again", async () => {
+        const startedAt = performance.now();
+        const references = [0, 1, 2, 3].map(() => objectSeenByAnUninstalledCompilation());
+
+        // One more run, whose object the runtime may hold as its most recent work's.
+        objectSeenByAnUninstalledCompilation();
+
+        expect(await GarbageCollectionProbe.stillHeld(references, { withinMs: 3_000 })).toEqual([]);
+        expect(performance.now() - startedAt).toBeLessThan(1_000);
     }, 15_000);
 
     test.each([
