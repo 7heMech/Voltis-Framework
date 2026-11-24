@@ -26,7 +26,7 @@ When an exception escapes a controller action (or any code called from it):
 
 1. **Per-controller handler** — if the controller declares one, the framework calls **both** `handler.report(error, context)` (writing a log entry) and `handler.render(error, context)` (shaping the response). Render and report are independent: report **always runs** when the handler matches, regardless of whether render produces a response. If render returns an `HttpResponse`, that response is used and the flow stops; if it returns `null`, the exception bubbles to the next layer with the already-reported flag set.
 2. **Global handlers** — the framework walks the thrown exception's prototype chain looking for the closest registered ancestor across all mappings. Specific classes automatically beat their base classes; registration order does not matter. The matched handler is resolved through DI; both `report()` (subject to the single-log rule) and `render()` run, in that order. If `render()` returns a response it is used; if it returns `null` the flow falls through to the framework default for rendering.
-3. **Framework default handler** (`DefaultExceptionHandler`) — catches everything no userland handler claimed. Renders the error response, negotiated as JSON or an HTML page ([Negotiated rendering](#negotiated-rendering-json-vs-html)), logs 5xx errors to the HTTP channel (skipped if already reported by an upstream layer), and sets any required headers (`Retry-After`, `Allow`). It also gives channel-agnostic errors from other modules their HTTP status: `ValidationException` 422, a malformed date header's `InvalidHttpDateError` 400, and the database module's `RecordNotFoundError` 404 and `StaleEntityError` 409, each with a generic body ([Database errors — 404 and 409](#database-errors--404-and-409)). Any other error that is not an `HttpException` is answered with a generic 500.
+3. **Framework default handler** (`DefaultExceptionHandler`) — catches everything no userland handler claimed. Renders the error response, negotiated as JSON or an HTML page ([Negotiated rendering](#negotiated-rendering-json-vs-html)), logs 5xx errors to the HTTP channel (skipped if already reported by an upstream layer), and sets any required headers (`Retry-After`, `Allow`). It also gives channel-agnostic errors from other modules their HTTP status: `ValidationException` 422 (or, for a form a browser submitted, [a redirect back to the form](#a-failed-form-validation-is-redirected-back)), a malformed date header's `InvalidHttpDateError` 400, and the database module's `RecordNotFoundError` 404 and `StaleEntityError` 409, each with a generic body ([Database errors — 404 and 409](#database-errors--404-and-409)). Any other error that is not an `HttpException` is answered with a generic 500.
 4. **Safety net** — if a handler itself throws (a bug in your handler code) or returns a misshapen response, the framework handles it gracefully without hanging the request. The behaviour depends on which layer crashed:
    - A **per-controller handler crash** is logged at ERROR on the `HTTP` channel and the **original exception escalates** to the global handlers and the framework default. The request still gets the response the original exception would have produced — a buggy controller-scoped handler does not break the request lifecycle.
    - A **global handler crash** falls back to a generic `500 Internal Server Error`, negotiated like every other error response, with the crash logged at ERROR. The global layer is the last escalation point, so there is no further layer to absorb the failure.
@@ -73,19 +73,73 @@ You do not need to configure anything. `DefaultExceptionHandler` is built into t
 The default handler does not blindly emit JSON — it negotiates the error format the same way the rest of the framework does, using [`request.wantsJson()`](./http/content-negotiation.md#wantsjson-the-json-or-html-decision):
 
 - **API and XHR clients** (`wantsJson()` is `true`) receive the JSON envelope documented below.
-- **Browsers** receive a minimal, self-contained **HTML error page** — the status, the message, and (for validation failures) the list of invalid fields. It carries no stack traces and no internal detail, and every value is HTML-escaped.
+- **Browsers** receive an **HTML error page**: [a view of your own](#your-own-error-pages) when you mapped one to the status, and otherwise the framework's built-in page, which is minimal and self-contained — the status, the message, (for validation failures) the list of invalid fields, and [the request's id](./http/request.md#the-requests-id). It carries no stack traces and no internal detail, and every value is HTML-escaped.
 
-The decision is automatic and applies to every error the default handler renders: thrown exceptions, `ValidationException` (422), the database module's `RecordNotFoundError` (404) and `StaleEntityError` (409), the `404` / `405` routing outcomes, and the `406 Not Acceptable` raised by [`respondTo`](./http/content-negotiation.md#responding-in-multiple-formats-respondto) and [`.produces()`](./routing.md#producible-media-types-and-the-406-gate). Because the same URL can answer in either format, each of these responses carries `Vary: Accept`.
+The decision is automatic and applies to every error the default handler renders: thrown exceptions, `ValidationException` (422, unless it is [redirected back to its form](#a-failed-form-validation-is-redirected-back)), the database module's `RecordNotFoundError` (404) and `StaleEntityError` (409), the `404` / `405` routing outcomes, and the `406 Not Acceptable` raised by [`respondTo`](./http/content-negotiation.md#responding-in-multiple-formats-respondto) and [`.produces()`](./routing.md#producible-media-types-and-the-406-gate). Because the same URL can answer in either format, each of these responses carries `Vary: Accept`.
 
 This negotiation belongs to the **framework default's** fallback rendering only. A userland handler whose `render()` returns an `HttpResponse` still wins outright and is never second-guessed; if you want your own handler to negotiate, branch on `context.request.wantsJson()` inside its `render()`.
 
+### Your own error pages
+
+The built-in HTML error page can be replaced, for one status or for all of them, with views of your own. Declare them as `errorViews` on the HTTP kernel in `bootstrap/HttpKernel.ts`: a view class for a status from 400 to 599, and one under `default` for every status with none of its own.
+
+```typescript
+// Illustrative — NotFoundView and ErrorView are views of your own.
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly errorViews = {
+        404: NotFoundView,
+        default: ErrorView,
+    };
+}
+```
+
+An error view is an ordinary view, a class extending `View` from `voltis/view`, that takes `ErrorViewProps` from `voltis/http`, or no props at all:
+
+| Prop | Type | Holds |
+| --- | --- | --- |
+| `status` | `number` | The response's status |
+| `message` | `string` | What went wrong, without the status: `Not Found`, `Internal Server Error`, or the thrown exception's own message when the client may see it |
+| `fieldErrors` | `Readonly<Record<string, readonly string[]>>` | Each field's messages for a failed validation, and empty for every other error |
+| `requestId` | `string \| null` | [The request's id](./http/request.md#the-requests-id), for a visitor to quote when reporting the failure; `null` when [`http.requestId.errorResponses` or `http.requestId.enabled`](./http/request.md#request-id-settings) is off |
+
+These rules hold:
+
+- **It applies wherever the default handler renders an HTML page:** an exception no handler of yours claimed, and a request that matched no route (`404`) or no method (`405`), which never reach your exception handlers at all. A client that wants JSON still gets the JSON envelope. A browser's page request that matched no route is answered by the [fallback route](./routing.md#the-fallback-route) instead, when the app has one.
+- **An error view is shown no more than the built-in page shows.** Its props are the built-in page's own, so for a `500` the message is the generic one and never the error's.
+- **An error view has no session to read**, whichever route failed, so one view behaves the same for a path with no route, which never had a session, and for a route that did. `old()`, `errors()`, `csrfInputField()` and `csrfMetaTag()` throw in it. `route()` and `url()` work, and write their links as paths, as they do in every view.
+- **A view that fails to render gives way to the built-in page.** The failure is logged on the `HTTP` channel the first time each view class fails, for the life of the server process, so a broken error view never costs a visitor the error page and never fills the log.
+- **Keys are checked at boot.** A key that is not `default` or a status from 400 to 599, a value that is not a view class, and a key mapped twice throw `InvalidErrorViewMappingError`.
+
+The built-in page is a card with the status, the message, each field's messages for a failed validation, and the request's id. It names no colour of its own: it is drawn in the browser's background and text colours, light or dark as the visitor's device is set. When the configured content security policy uses a nonce, its own `<style>` block carries it, as a view's does.
+
+A worked `NotFoundView` over the app's own layout, and what a shared layout must avoid since an error view has no session, are on [Views — Error pages](../views/error-pages.md).
+
+### A failed form validation is redirected back
+
+A `ValidationException` is not always a `422`. When a browser submits a form and its validation fails, the default handler sends the browser back to the page the form is on, with the errors and the submitted input flashed to the session, so that page can show the errors and fill the form in again. It does this when all of these hold:
+
+- the request's method is not `GET` or `HEAD`;
+- the request asks for an HTML page: `request.wantsHtml()` is true, which needs an `Accept` header that names `text/html`, as a browser's form submission sends;
+- the request has a session (its route runs the session middleware).
+
+Every other request gets the `422`: a script that asks for JSON, a `fetch()` that states no preference, a `GET` whose query string fails validation, and any route with no session.
+
+The redirect is a `303 See Other`, so the browser fetches the form's page with a `GET` whatever method the form was submitted with. It goes where [`context.redirect.back()`](./redirects.md#going-back) goes: to the page the `Referer` header names when that page is the application's own, and to `/` otherwise. A [`referrerPolicy`](./redirects.md#when-the-browser-does-not-say-which-page) that hides the path between your own pages therefore sends every one of these redirects to `/`. The response carries `Vary: Accept`, since the same URL answers a JSON client with the `422`.
+
+The input is flashed under the session's usual rule, so [password fields and uploaded files are left out](../session/flash-data-and-redirects.md). At most 64 KiB of input is flashed, measured as UTF-8 JSON; a larger submission, and input the session cannot hold, is sent back with its errors alone. A request whose body cannot be read is answered with the `422`.
+
+An app that maps `ValidationException` to a handler of its own still wins, as with every other exception.
+
 ### JSON response envelope
 
-For API and XHR clients, every exception becomes a JSON response with a `code` and a `message`. The message is always prefixed with the HTTP status code:
+For API and XHR clients, every exception becomes a JSON response with a `code`, a `message` and the request's id. The message is always prefixed with the HTTP status code:
 
 ```json
-{ "code": "not_found", "message": "404 Not Found." }
+{ "code": "not_found", "message": "404 Not Found", "requestId": "5466fd4a-b6ff-4693-9c9d-d9c199eaecbb" }
 ```
+
+`requestId` is [the request's id](./http/request.md#the-requests-id), the same value the response's `X-Request-Id` header carries, so a client can report either and the request's log records can be found. It is left out, never sent empty, when [`http.requestId.errorResponses` or `http.requestId.enabled`](./http/request.md#request-id-settings) is off. The bodies shown in the rest of this page leave it out for brevity.
 
 ### ValidationException — errors payload
 
@@ -100,6 +154,8 @@ For API and XHR clients, every exception becomes a JSON response with a `code` a
     }
 }
 ```
+
+The browser client, [`voltis/client`](../frontend/client.md), reads this shape: a `422` whose body has an `errors` object, each field's messages a list of text. A `ValidationException` handler of your own that renames `errors`, or sends the messages in another shape, makes the client treat the `422` as a plain failure, thrown as `RequestFailedError`, rather than handing back each field's messages.
 
 ### Retry-After header
 
@@ -492,7 +548,7 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
                 {
                     code: "validation_failed",
                     message: error.message,
-                    fields: error.errors,
+                    errors: error.errors,   // the key voltis/client reads a 422's messages from
                 },
                 HttpStatus.UNPROCESSABLE_ENTITY
             );
@@ -1108,7 +1164,7 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
                 {
                     code: 'calendar_validation_failed',
                     message: error.message,
-                    fields: error.errors,
+                    errors: error.errors,   // the key voltis/client reads a 422's messages from
                 },
                 HttpStatus.UNPROCESSABLE_ENTITY
             );
@@ -1186,6 +1242,9 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 - [Exceptions](./exceptions.md) — the full list of throwable exception classes and controller helper methods.
 - [Pagination — Errors](../pagination/errors.md#invalidcursorexception) — `InvalidCursorException`, the one framework-raised `HttpException` that lives outside `voltis/http`, and how the default handler renders it.
 - [Controllers](./controllers.md) — controller actions, DI, and the response contract.
+- [Redirects — Going back](./redirects.md#going-back) — where the redirect after a failed form validation goes, and the rules `back()` follows.
+- [Flash data and redirects](../session/flash-data-and-redirects.md) — the errors and old input that redirect flashes, and how the next request reads them.
+- [Content negotiation — `wantsHtml()`](./http/content-negotiation.md#wantshtml-did-the-client-ask-for-a-page) — the check that tells a browser's form from a script.
 - [Middleware](./middleware.md) — throwing from middleware.
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — where `HttpKernel.exceptionHandlers` sits in the request lifecycle, and the per-layer crash semantics in full.
 - [Request lifecycle](../architecture/request-lifecycle.md) — the full request pipeline the three-layer exception dispatch unwinds into.

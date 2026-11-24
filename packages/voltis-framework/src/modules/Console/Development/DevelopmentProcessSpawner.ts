@@ -1,0 +1,43 @@
+import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
+import type { SpawnedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
+
+/**
+ * Thin injectable seam over `Bun.spawn` for the two processes the `dev`
+ * command runs. Each writes straight to the terminal `dev` was started
+ * in, inherits its environment, and stays in its process group, so a
+ * `Ctrl+C` in that terminal reaches it as it reaches `dev`. Neither
+ * reads the terminal: with two processes sharing it, `Ctrl+C` is the
+ * one control. Tests fake this class; nothing else in the supervisor
+ * touches the real spawn API.
+ */
+export class DevelopmentProcessSpawner
+{
+    public static readonly displayName: string = "DevelopmentProcessSpawner";
+
+    /**
+     * The returned `exited` settles from the exit callback, which is
+     * where Bun reports the signal that ended a process.
+     */
+    public spawn(argumentVector: readonly string[], workingDirectory: string): SpawnedDevelopmentProcess
+    {
+        const exit = Promise.withResolvers<DevelopmentProcessExit>();
+        const subprocess = Bun.spawn([...argumentVector], {
+            cwd: workingDirectory,
+            stdin: "ignore",
+            stdout: "inherit",
+            stderr: "inherit",
+            onExit: (exitedSubprocess, exitCode) =>
+            {
+                const signalName = exitedSubprocess.signalCode;
+
+                exit.resolve({ code: signalName === null ? exitCode : null, signal: signalName });
+            },
+        });
+
+        return {
+            pid: subprocess.pid,
+            exited: exit.promise,
+            signal: (signalName) => subprocess.kill(signalName),
+        };
+    }
+}

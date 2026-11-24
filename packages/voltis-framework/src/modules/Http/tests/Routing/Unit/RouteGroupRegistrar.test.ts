@@ -121,6 +121,19 @@ describe("RouteGroupRegistrar", () => {
         });
     });
 
+    describe("a fallback route with no router to hold it", () => {
+        test("a root group built without a router refuses fallback(), naming where a fallback is registered", () => {
+            const { registrar, registrations } = createTrackingRegistrar();
+            const groupRegistrar = RouteGroupRegistrar.createRoot(registrar);
+
+            expect(() => groupRegistrar.fallback(noopHandler)).toThrow(
+                "This route group registrar was created without a router to hold a fallback route. "
+                + "Register the fallback through Router.fallback() or a group of a Router."
+            );
+            expect(registrations).toEqual([]);
+        });
+    });
+
     describe("prefix resolution", () => {
         test("joins the group prefix with the route path for every registered route", () => {
             const { registrar, registrations } = createTrackingRegistrar();

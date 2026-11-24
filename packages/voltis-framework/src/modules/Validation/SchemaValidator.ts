@@ -57,6 +57,9 @@ export class SchemaValidator<
     IsNullable extends boolean = false
 > extends FieldValidator<InferSchema<Shape>, IsOptional, IsNullable>
 {
+    /** The default message for a top-level schema given no object payload. */
+    private static readonly MISSING_PAYLOAD_MESSAGE: string = "Expected an object payload.";
+
     private readonly fields: Shape;
     private readonly schemaCustomMessages: Readonly<Record<string, string>>;
     private readonly schemaAttributeOverrides: Readonly<Record<string, string>>;
@@ -349,8 +352,9 @@ export class SchemaValidator<
             // means nested schemas and top-level schemas no longer
             // share a footgun: nested `null` on a non-nullable schema
             // produces a clean validation error instead of being
-            // silently dropped.
-            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "null", "This :attribute must not be null."));
+            // silently dropped. Its words depend on whether the schema
+            // must be sent: see resolveNullRejectionMessage().
+            errors.add(context.fieldPath, this.resolveNullRejectionMessage(context, this.requiredMessageFor(context)));
             return { kind: "error" };
         }
 
@@ -366,10 +370,7 @@ export class SchemaValidator<
             }
             else
             {
-                const fallback = context.fieldPath === ""
-                    ? "Expected an object payload."
-                    : "The :attribute field is required.";
-                errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "required", fallback));
+                errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "required", this.requiredMessageFor(context)));
                 return { kind: "error" };
             }
         }
@@ -379,7 +380,7 @@ export class SchemaValidator<
         if (typeError !== null)
         {
             const fallback = context.fieldPath === ""
-                ? "Expected an object payload."
+                ? SchemaValidator.MISSING_PAYLOAD_MESSAGE
                 : typeError;
             errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "type", fallback));
             return { kind: "error" };
@@ -534,6 +535,16 @@ export class SchemaValidator<
      * current mount path. When the schema is mounted at the root
      * (mountPath is the empty string), the map is returned as-is.
      */
+    /**
+     * The default message for a schema the input must carry and does not
+     * carry: the whole payload, at the top level, or a nested schema's
+     * field by its name.
+     */
+    private requiredMessageFor(context: ValidationContext): string
+    {
+        return context.fieldPath === "" ? SchemaValidator.MISSING_PAYLOAD_MESSAGE : FieldValidator.REQUIRED_MESSAGE;
+    }
+
     private prefixOwnKeys(map: Readonly<Record<string, string>>, prefix: string): Record<string, string>
     {
         if (prefix === "")

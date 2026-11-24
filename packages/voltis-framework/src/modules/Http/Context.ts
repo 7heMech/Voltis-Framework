@@ -2,28 +2,41 @@ import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { Redirector } from "@voltis/modules/Http/Redirector";
+import type { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
+import type { ResponseFinalisedListener } from "@voltis/modules/Http/Types/ResponseFinalisedListener";
 import { SessionUnavailableError } from "@voltis/modules/Http/Session/Errors/SessionUnavailableError";
+import { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { RequestViewRendering } from "@voltis/modules/Http/View/RequestViewRendering";
 import type { RequestSession } from "@voltis/modules/Session/RequestSession";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 
 /**
  * Options for {@link Context.create}: the request-connection facts threaded into
  * request construction, plus the optional {@link UrlGenerator} the server resolves
  * once and threads in so the per-request {@link Redirector} (`context.redirect`)
  * can build URLs synchronously, the resolved streaming settings the response's
- * `eventStream()` helper reads its heartbeat default from, and the session
- * binding `context.session` reads the request's session through. Omitted in
- * tests and headless boots.
+ * `eventStream()` helper reads its heartbeat default from, the session
+ * binding `context.session` reads the request's session through, the view
+ * renderer the response's `view()` renders through, and whether the
+ * configured content security policy uses a nonce, which decides whether a
+ * rendered view's tags carry the request's, and what the application's own
+ * referrer policy lets `context.redirect.back()` learn of the page a request
+ * came from. Omitted in tests and headless boots.
  */
 export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    readonly viewRenderer?: ViewRenderer | undefined;
+    readonly contentSecurityPolicyUsesNonce?: boolean | undefined;
+    readonly referringPagePolicy?: ReferringPagePolicy | undefined;
 };
 
 /**
@@ -59,13 +72,21 @@ export class Context
     private readonly stateMap: Map<string, unknown>;
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly contentSecurityPolicyNonce: ContentSecurityPolicyNonce;
+    private readonly referringPagePolicy: ReferringPagePolicy | undefined;
     private redirectorInstance: Redirector | null = null;
+    private readonly responseFinalisedListeners: ResponseFinalisedListener[] = [];
+    // Flipped by the kernel as it finalises the response, after which no
+    // listener can be registered.
+    private responseFinalised: boolean = false;
 
     private constructor(
         request: HttpRequest,
         response: HttpResponse,
         urlGenerator: UrlGenerator | undefined,
-        sessionBinding: RequestSessionBinding | undefined
+        sessionBinding: RequestSessionBinding | undefined,
+        contentSecurityPolicyNonce: ContentSecurityPolicyNonce,
+        referringPagePolicy: ReferringPagePolicy | undefined
     )
     {
         this.requestInstance = request;
@@ -73,6 +94,8 @@ export class Context
         this.stateMap = new Map<string, unknown>();
         this.urlGenerator = urlGenerator;
         this.sessionBinding = sessionBinding;
+        this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
+        this.referringPagePolicy = referringPagePolicy;
     }
 
     /**
@@ -95,9 +118,33 @@ export class Context
         const abortBroker = options.abortBroker ?? RequestAbortBroker.standalone();
 
         const request = HttpRequest.fromBunRequest(bunRequest, { ...options, abortBroker: abortBroker });
+        // One nonce per request, shared by the context, which the security
+        // header stamp reads it from, and by the view rendering, which
+        // writes it on tags only when the configured policy uses one.
+        const contentSecurityPolicyNonce = new ContentSecurityPolicyNonce();
         const response = new HttpResponse(abortBroker, options.streamingConfig);
+        const context = new Context(
+            request,
+            response,
+            options.urlGenerator,
+            options.sessionBinding,
+            contentSecurityPolicyNonce,
+            options.referringPagePolicy
+        );
 
-        return new Context(request, response, options.urlGenerator, options.sessionBinding);
+        // Attached once the context exists, because a rendered view reads
+        // the request's session through it.
+        if (options.viewRenderer !== undefined)
+        {
+            response.attachViewRendering(new RequestViewRendering(
+                options.viewRenderer,
+                context,
+                options.urlGenerator ?? null,
+                options.contentSecurityPolicyUsesNonce === true ? contentSecurityPolicyNonce : null
+            ));
+        }
+
+        return context;
     }
 
     /**
@@ -152,11 +199,22 @@ export class Context
                 this.responseInstance,
                 this.urlGenerator,
                 this.requestInstance,
-                () => this.session
+                () => this.session,
+                this.referringPagePolicy
             );
         }
 
         return this.redirectorInstance;
+    }
+
+    /**
+     * Whether `redirect` can be used: true on every Context the server
+     * builds for a request, and false on one built with no `UrlGenerator`,
+     * where reading `redirect` throws.
+     */
+    public canRedirect(): boolean
+    {
+        return this.urlGenerator !== undefined;
     }
 
     /**
@@ -178,6 +236,94 @@ export class Context
         }
 
         return this.sessionBinding.sessionFor(this);
+    }
+
+    /**
+     * Whether this request has a session, so `session` can be read: true
+     * on a route the session middleware runs on, once it has run. It
+     * reads nothing from the session, so asking leaves the response's
+     * caching as it was.
+     */
+    public hasSession(): boolean
+    {
+        return this.sessionBinding !== undefined && this.sessionBinding.hasSession(this);
+    }
+
+    /**
+     * This request's content security policy nonce: a random value, made
+     * the first time it is read and the same for the rest of the request.
+     *
+     * When the configured policy holds the `{csp-nonce}` placeholder, the
+     * response's policy header carries this value, and so does every
+     * `<script>`, `<style>` and stylesheet or module `<link>` tag a view's
+     * templates write. Read it here only for HTML built by hand, to write
+     * `nonce="…"` on a tag of that kind yourself. Never put it anywhere a
+     * visitor's input could be reflected, and never log it.
+     */
+    public get cspNonce(): string
+    {
+        return this.contentSecurityPolicyNonce.value;
+    }
+
+    /**
+     * Have `listener` called once the kernel has finalised this request's
+     * response: after the session is saved, the cookies are written and
+     * every header is stamped, and before the response is sent. It is
+     * given the response the client is sent and how the request ended.
+     *
+     * This is how middleware learns what a request really came to. A
+     * handler that throws unwinds through every middleware before its
+     * exception is turned into a response, so code after `await next()`
+     * never sees that response; a listener registered here does, with the
+     * final status. The request log is written this way.
+     *
+     * Listeners are called in the order they were registered, each once.
+     * They are for reading: the response has been finalised, so a change
+     * made to it here may not reach the client. One that throws is logged
+     * and does not stop the others or the response.
+     *
+     * Write a listener as a short, synchronous function, never an async
+     * one: the kernel does not wait for an async listener, so what it does
+     * after its first `await` runs once the request's scope has ended. Its
+     * rejection is still logged, as a safety net. See
+     * {@link ResponseFinalisedListener}.
+     *
+     * @throws ResponseAlreadyFinalisedError when the response has already
+     * been finalised, so the listener could never be called.
+     */
+    public onResponseFinalised(listener: ResponseFinalisedListener): void
+    {
+        if (this.responseFinalised === true)
+        {
+            throw new ResponseAlreadyFinalisedError();
+        }
+
+        this.responseFinalisedListeners.push(listener);
+    }
+
+    /**
+     * Framework wiring for the kernel, which calls it once as it finalises
+     * the response: ends registration and hands back the listeners to
+     * call, in the order they were registered. A second call hands back
+     * none, so no listener is ever called twice.
+     */
+    public closeResponseFinalisedListeners(): readonly ResponseFinalisedListener[]
+    {
+        this.responseFinalised = true;
+
+        return this.responseFinalisedListeners.splice(0);
+    }
+
+    /**
+     * This request's id: `request.id`, read from the context. A random
+     * UUID the server gave the request, which the response carries as its
+     * `X-Request-Id` header and every record logged for the request
+     * carries as `requestId`. `null` when `http.requestId.enabled` is off,
+     * and on a context built by hand with no id.
+     */
+    public get requestId(): string | null
+    {
+        return this.requestInstance.id;
     }
 
     /**

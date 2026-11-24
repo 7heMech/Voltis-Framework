@@ -143,6 +143,11 @@ export class SessionLifecycle implements RequestSessionBinding
         return startedSession.session;
     }
 
+    public hasSession(context: Context): boolean
+    {
+        return this.startedSessions.has(context);
+    }
+
     public async finalise(context: Context, requestEnding: RequestEnding): Promise<void>
     {
         const startedSession = this.startedSessions.get(context);

@@ -3,13 +3,15 @@ import { ConvertEmptyStringsToNull, HttpKernelDefinition, TrimStrings } from 'vo
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { ValidationException } from 'voltis/validation';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
+import { NotFoundView } from '@shared/Interface/Views/Errors/NotFoundView';
+import { ServerErrorView } from '@shared/Interface/Views/Errors/ServerErrorView';
 
 export class HttpKernel extends HttpKernelDefinition
 {
     protected override readonly globalBeforeMiddleware: readonly MiddlewareReference[] = [
         // RequestLoggingMiddleware emits one log record per request on the HTTP
-        // channel and threads a request id through async context. Remove if you
-        // prefer a different request log format or none at all.
+        // channel, naming the request's id. Remove if you prefer a different
+        // request log format or none at all.
         RequestLoggingMiddleware,
     ];
 
@@ -80,4 +82,16 @@ export class HttpKernel extends HttpKernelDefinition
         //     handler: AuditExceptionHandler,
         // },
     ];
+
+    /**
+     * The app's own pages for the errors a browser is shown, by status.
+     * A status with no view here, and a view that fails to render, get
+     * the framework's built-in page; `default` would name one view for
+     * every status with none of its own. A client that asks for JSON is
+     * unaffected: it still gets the JSON error body.
+     */
+    protected override readonly errorViews = {
+        404: NotFoundView,
+        500: ServerErrorView,
+    };
 }

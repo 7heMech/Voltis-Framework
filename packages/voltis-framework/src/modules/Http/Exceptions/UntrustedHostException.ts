@@ -21,7 +21,7 @@ export class UntrustedHostException extends HttpException
 
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.BAD_REQUEST, "untrusted_host", message ?? "Untrusted Host.", options);
+        super(HttpStatus.BAD_REQUEST, "untrusted_host", message ?? "Untrusted Host", options);
         this.name = "UntrustedHostException";
     }
 }

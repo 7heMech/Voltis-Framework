@@ -15,6 +15,7 @@ import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagE
 import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { SourcePositionFrame } from "@voltis/modules/System/SourcePositionFrame";
 import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 
 export type ConsoleBootstrapOptions = {
@@ -190,11 +191,17 @@ export class ConsoleBootstrap
         catch (importError)
         {
             const io = this.createIo(flags);
-
-            io.error(ControlCharacterSanitiser.sanitiseMultiline(
+            const failure = ControlCharacterSanitiser.sanitiseMultiline(
                 `Failed to load '${appBootstrapPath}': ` +
                 (ThrownValueDescriber.messageOf(importError))
-            ));
+            );
+
+            // A file Bun could not parse or compile names no file in its
+            // message, so the place it points at follows, already
+            // sanitised for the terminal.
+            const sourceFrameLines = SourcePositionFrame.linesFor(importError);
+
+            io.error(sourceFrameLines === null ? failure : [failure, "", ...sourceFrameLines].join("\n"));
 
             return ExitCode.Failure;
         }

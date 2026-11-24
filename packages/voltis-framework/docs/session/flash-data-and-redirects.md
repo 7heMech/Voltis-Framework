@@ -125,15 +125,19 @@ export const ContactController = bindController(ContactControllerDefinition);
 
 A page that renders HTML reads the same three values to show the notice, mark each field's errors, and fill each field with `oldInput()`. A route that answers JSON to a script usually has no use for any of this: a failed validation there is a `422` with the errors in its body, which `request.validate(...)` gives you ([Validation](../validation/index.md)).
 
-TODO: An example of the form itself — a template that shows the notice, marks each field's errors, fills each field with its old input and carries the CSRF token — is planned for when the view layer and the CSRF middleware land.
+The redirect in `send()` above is written out to show the pieces. An action that calls `await context.request.validate(...)` and lets the `ValidationException` leave it gets the same redirect from the framework, when the form was submitted by a browser: [the default handler sends the visitor back](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) with the errors and the input flashed, and answers a script with the `422`.
+
+The form itself, a view that shows the notice, marks each field's errors with `this.errors()`, fills each field with `this.old()` and carries the CSRF token with `this.csrfInputField()`, is on [Views — Forms](../views/forms.md).
 
 ---
 
 ## Related
 
+- [Views — Forms](../views/forms.md) — the form a redirect back returns to, written as a view with `old()`, `errors()` and the CSRF field.
 - [Redirects](../core-concepts/redirects.md) — `back()`, `to()`, `route()` and the rest of `context.redirect`.
 - [Using the session](./using-the-session.md) — reading and writing values, and what a value may hold.
 - [Session schemas](./schemas.md) — declaring the keys `with()` and `flash()` take.
 - [Messages and errors](../validation/messages-and-errors.md#the-errorbag) — the `ErrorBag` `withErrors()` takes.
 - [Configuration](./configuration.md#flashed-input) — `session.input.neverFlash`.
 - [Security](./security.md#flashed-input) — why flashed input never holds a password or a file.
+- [Exception handling — A failed form validation is redirected back](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) — the redirect, with errors and input flashed, that the framework makes for a browser's form.

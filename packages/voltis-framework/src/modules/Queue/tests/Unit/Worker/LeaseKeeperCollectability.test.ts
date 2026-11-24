@@ -26,14 +26,6 @@ import { InProcessLeaseThreads } from "@voltis/modules/Testing/Internal/Queue/In
  * about: a real thread is sent copies.
  */
 
-/**
- * How long the probe waits for the earlier runs' objects to go. In the
- * whole slow suite a JIT compilation has held the most recent work's
- * objects for thirteen seconds though nothing leaked, so the window is
- * more than twice that; a leak still fails, once the window closes.
- */
-const COLLECTION_WINDOW_MS = 30_000;
-
 /** Longer than the probe's window, so a leak fails on its assertion rather than the runner's timeout. */
 const LEAK_CASE_TIMEOUT_MS = 40_000;
 
@@ -171,7 +163,7 @@ describe("what keepWhile() leaves behind", () =>
         // Each lease was renewed once on the thread while its work ran, and nothing went wrong.
         expect(threads.renewer.renewals).toHaveLength(RUNS);
         expect(reports.lines).toEqual([]);
-        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: COLLECTION_WINDOW_MS })).toEqual([]);
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs)).toEqual([]);
         // Read after the probe, so every collection ran with the keeper and its thread held.
         expect(keeper.hasLostThread).toBe(false);
         expect(threads.latest().instructionsOf("stop")).toHaveLength(RUNS);

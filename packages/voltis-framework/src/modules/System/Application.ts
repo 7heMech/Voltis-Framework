@@ -9,6 +9,8 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { Router } from "@voltis/modules/Http/main";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ErrorViewDefinitions } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
 import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
@@ -96,6 +98,7 @@ export class Application
     private readonly logger: Logger;
     private readonly loggerConfigurator: LoggerConfigurator;
     private readonly registeredExceptionHandlers: ExceptionHandlerMapping[] = [];
+    private registeredErrorViews: ErrorViewMap = ErrorViewMap.empty();
     private readonly registeredKernels: KernelDefinition[] = [];
     private readonly registeredConsoleCommands: CommandClass[] = [];
     private readonly registeredConsoleExceptionHandlers: ConsoleExceptionHandlerMapping[] = [];
@@ -384,6 +387,32 @@ export class Application
         }
 
         this.registeredExceptionHandlers.push(...mappings);
+
+        return this;
+    }
+
+    /**
+     * Register the views HTML error pages are rendered with: a view class
+     * for a status from 400 to 599, and one under `default` for every
+     * status with none of its own. An application declares them as
+     * `errorViews` on its HTTP kernel, which calls this.
+     *
+     * They apply wherever the framework's default handler renders an
+     * HTML error page: an exception no handler of the application's
+     * claimed, and a request that matched no route. A status with no
+     * view, and a view that fails to render, get the built-in page. A
+     * key that is not `default` or such a status, a value that is not a
+     * class, and a key mapped twice throw `InvalidErrorViewMappingError`
+     * here, at boot.
+     */
+    public errorViews(definitions: ErrorViewDefinitions): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register error views after the application has booted.");
+        }
+
+        this.registeredErrorViews = this.registeredErrorViews.with(definitions);
 
         return this;
     }
@@ -934,6 +963,7 @@ export class Application
                 port: port,
                 frameworkModules: frameworkModules,
                 exceptionHandlers: this.registeredExceptionHandlers,
+                errorViews: this.registeredErrorViews,
                 instanceRecorder: instanceRecorder,
             });
 

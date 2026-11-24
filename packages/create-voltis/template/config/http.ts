@@ -48,6 +48,44 @@ export const httpConfig: HttpConfigShape = {
     // hops are considered, ignoring excess client-side padding (DoS guard).
     maxForwardedForHops: env<number>('TRUSTED_PROXY_MAX_HOPS', 0),
 
+    // Off (default) => a request is always handled as the method it was sent
+    // with. true lets an HTML form, which can send only GET and POST, reach a
+    // PUT, PATCH or DELETE route by posting to a URL that names the method:
+    //
+    //     <form method="post" action="/articles/1?_method=PUT">
+    //
+    // Only a real POST is changed, and only to those three methods. Leave it
+    // off until every route that changes something checks a CSRF token: a
+    // form on another site can post here without the browser asking first,
+    // and with this on it reaches those routes too. The same in every
+    // environment, so it has no env var.
+    allowMethodSpoofing: false,
+
+    // Request ids. OPTIONAL — omit this whole block and these same defaults
+    // apply. Every request is given an id, a random UUID read as request.id
+    // or context.requestId, so that a response a visitor reports can be
+    // matched to what the server logged. The same in every environment, so
+    // the block has no env vars.
+    requestId: {
+        // false => no request has an id, so nothing below is sent and no
+        // log record of a request carries one. Turn it off when something
+        // in front of the app already identifies each request.
+        enabled: true,
+
+        // Send the id on every response, as the X-Request-Id header. A
+        // value your own code set on a response is left alone.
+        responseHeader: true,
+
+        // Show the id on error responses: on the HTML error page, and as
+        // requestId in the JSON error body.
+        errorResponses: true,
+
+        // Whether LOG RECORDS carry the id is the logger's own setting,
+        // processors.requestId in config/logging.ts. Keep that on while
+        // either setting above is on, or an id a visitor quotes cannot be
+        // found in the logs: the boot warns when the two disagree.
+    },
+
     // Cookie subsystem. OPTIONAL — omit this whole block and secure defaults
     // apply (cookies encrypted, HttpOnly, SameSite=Lax, Secure in production).
     // Encrypted cookies are read back with request.cookie(name); signed
@@ -109,11 +147,13 @@ export const httpConfig: HttpConfigShape = {
 
     // Default security response headers, stamped set-if-absent on EVERY response
     // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
-    // whole block and these same secure defaults apply; it is spelled out here so
-    // each option is discoverable. Set a key to false (or null) to disable that
-    // header, opt a route out entirely with .withoutSecurityHeaders(), and a
-    // header your own code sets always wins over the stamp. A malformed value
-    // fails the boot.
+    // whole block and the framework's secure defaults apply, EXCEPT the content
+    // security policy below, which this app turns on (the framework's default is
+    // off, so deleting the block would drop it from every response). It is
+    // spelled out here so each option is discoverable. Set a key to false (or
+    // null) to disable that header, opt a route out entirely with
+    // .withoutSecurityHeaders(), and a header your own code sets always wins
+    // over the stamp. A malformed value fails the boot.
     securityHeaders: {
         // Browsers must trust the declared Content-Type and never sniff a
         // response into a different type ('nosniff' is the header's only value).
@@ -150,9 +190,36 @@ export const httpConfig: HttpConfigShape = {
         // then: preload-list inclusion is effectively irreversible.
         hsts: false,
 
-        // Off until you write a policy — a CSP is app-specific. Start with
-        // { policy: "default-src 'self'", reportOnly: true } to trial one.
-        contentSecurityPolicy: false,
+        // A starter content security policy, the browser's second line of
+        // defence if a script ever reaches a page some other way than your own
+        // views. Everything loads from the app's own address, and a <script>
+        // or <style> runs only when its tag carries the response's nonce:
+        // each response gets a fresh one in place of {csp-nonce}, and the
+        // <script>, <style> and stylesheet <link> tags a view writes carry
+        // the same one, as do the tags assets() writes for the front end. A
+        // page built by hand writes it itself, from context.cspNonce. A style
+        // attribute in HTML is never allowed, since a nonce belongs to a tag;
+        // Vue's style bindings are not attributes and still work.
+        //
+        // https://rsms.me is allowed for the welcome page's typeface: take it
+        // out of style-src and font-src when you replace that page. Add any
+        // other site your pages load from to the directive for what they load
+        // (img-src for images, connect-src for requests) as you need it.
+        //
+        // Under `bun run dev` the framework adds the Vite development
+        // server's address to the policy, in development only. To trial a
+        // change against real traffic before enforcing it, add
+        // reportOnly: true beside the policy.
+        contentSecurityPolicy: {
+            policy: "default-src 'self'; "
+                + "script-src 'self' 'nonce-{csp-nonce}'; "
+                + "style-src 'self' 'nonce-{csp-nonce}' https://rsms.me; "
+                + "font-src 'self' https://rsms.me; "
+                + "img-src 'self' data:; "
+                + "object-src 'none'; "
+                + "base-uri 'self'; "
+                + "form-action 'self'",
+        },
 
         // Off until you write a policy, e.g. 'camera=(), microphone=()'.
         permissionsPolicy: false,

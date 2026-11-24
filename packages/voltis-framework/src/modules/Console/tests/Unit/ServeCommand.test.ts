@@ -288,6 +288,15 @@ describe("ServeCommand — the startup box and --detached", () => {
         expect(probe.stdout()).toContain("http://127.0.0.1:3000/");
     });
 
+    test("a server listening on every address is shown in the Local row at 127.0.0.1, which a browser can open", async () => {
+        const probe = createServeCommandProbe({ serverUrl: "http://0.0.0.0:3000/" });
+
+        await runServeUntilItParks(probe, { detached: false });
+
+        expect(probe.stdout()).toContain("http://127.0.0.1:3000/");
+        expect(probe.stdout()).not.toContain("0.0.0.0");
+    });
+
     test("the Local and Env rows sanitise their externally-sourced values — control bytes reach the terminal stripped, remainder intact", async () => {
         // serverUrl derives from APP_HOSTNAME and environment from
         // APP_ENV — user-writable state outside the process, exactly

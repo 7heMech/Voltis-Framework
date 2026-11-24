@@ -35,7 +35,7 @@ export class PayloadTooLargeException extends HttpException
         super(
             HttpStatus.PAYLOAD_TOO_LARGE,
             "payload_too_large",
-            message ?? "Payload Too Large.",
+            message ?? "Payload Too Large",
             options
         );
         this.name = "PayloadTooLargeException";

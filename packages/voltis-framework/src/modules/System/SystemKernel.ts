@@ -35,6 +35,11 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type SystemKernelOptions = {
     readonly basePath: string;
@@ -72,6 +77,12 @@ export type SystemKernelOptions = {
      */
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
     /**
+     * The views the application mapped to error statuses, declared as
+     * `errorViews` on its HTTP kernel. Threaded down into the HTTP
+     * kernel's default exception handler, as the mappings above are.
+     */
+    readonly errorViews?: ErrorViewMap;
+    /**
      * The single-instance guard + status recorder, built by the
      * Application (which holds the config, logger paths, and shutdown
      * timings the record needs) and threaded down to the ServerManager.
@@ -96,6 +107,7 @@ export class SystemKernel
     private readonly port: number;
     private readonly frameworkModules: readonly FrameworkModule[];
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
+    private readonly errorViews: ErrorViewMap | undefined;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
@@ -118,6 +130,7 @@ export class SystemKernel
         this.port = options.port;
         this.frameworkModules = options.frameworkModules ?? [];
         this.exceptionHandlers = options.exceptionHandlers ?? [];
+        this.errorViews = options.errorViews;
         this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
@@ -279,6 +292,41 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(sessionLifecycleConstructor)
             : undefined;
 
+        // The view renderer, registered by ViewFrameworkModule and threaded
+        // into the server so each request's response can render a view
+        // without touching the container. A kernel without the View module
+        // has none, and `response.view()` then throws if used.
+        const viewRenderer = this.serviceContainer.has(ViewRenderer)
+            ? await this.serviceContainer.resolve(ViewRenderer)
+            : undefined;
+
+        // Whether a form may name the method its request is handled as
+        // (`http.allowMethodSpoofing`). HttpFrameworkModule already failed
+        // the boot on a value that is not a boolean; a kernel with no
+        // `config/http.ts` leaves it off.
+        const allowMethodSpoofing = this.configRepository.has("http.allowMethodSpoofing")
+            ? this.configRepository.getOrFail<boolean>("http.allowMethodSpoofing") === true
+            : FormMethodOverride.ALLOWED_BY_DEFAULT;
+
+        // The request id policy, registered by HttpFrameworkModule from the
+        // (optional) `http.requestId` block: whether the server gives each
+        // request an id, and where the id is shown. A minimal kernel with no
+        // HttpFrameworkModule falls back to the standard policy, as the
+        // security-header stamper above does.
+        const requestIdPolicyConstructor = RequestIdPolicy as unknown as ServiceConstructor<RequestIdPolicy>;
+        const requestIdPolicy = this.serviceContainer.has(requestIdPolicyConstructor)
+            ? await this.serviceContainer.resolve(requestIdPolicyConstructor)
+            : RequestIdPolicy.standard();
+
+        // The application's public folder, which the server walks as it
+        // starts. In development the walk is repeated for a request that
+        // finds neither a file nor a route, so a file added while the server
+        // runs is served without a restart.
+        const publicFileIndex = new PublicFileIndex({
+            publicFolderPath: `${this.basePath}/${PublicFileIndex.FOLDER_NAME}`,
+            refreshesOnMiss: this.configRepository.get<string>("app.environment", "development") === "development",
+        });
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
@@ -292,10 +340,15 @@ export class SystemKernel
             hostname: this.hostname,
             port: this.port,
             exceptionHandlers: this.exceptionHandlers,
+            errorViews: this.errorViews,
             globalMaxBodySize: globalMaxBodySize,
             inputExpander: inputExpander,
             streamingConfig: streamingConfig,
             sessionBinding: sessionBinding,
+            viewRenderer: viewRenderer,
+            allowMethodSpoofing: allowMethodSpoofing,
+            requestIdPolicy: requestIdPolicy,
+            publicFileIndex: publicFileIndex,
             ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });
         this.serverManager.boot();

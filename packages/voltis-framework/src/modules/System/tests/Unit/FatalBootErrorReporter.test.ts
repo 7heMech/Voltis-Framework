@@ -1,4 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
+
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 
 describe("FatalBootErrorReporter", () => {
@@ -169,5 +173,59 @@ describe("FatalBootErrorReporter", () => {
                 consoleErrorSpy.mockRestore();
             }
         });
+    });
+});
+
+describe("FatalBootErrorReporter and the place an error points at", () => {
+    /** Everything the reporter printed, one call to a line. */
+    function printedBy(error: unknown): readonly string[] {
+        const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+        try
+        {
+            new FatalBootErrorReporter().report("application boot", error);
+
+            return consoleErrorSpy.mock.calls.map((args) => args.join(" "));
+        }
+        finally
+        {
+            consoleErrorSpy.mockRestore();
+        }
+    }
+
+    test("an error with a position is followed, below its message, by the file, line and column, and the line of code with its marker", () => {
+        const sourceFolder = realpathSync(mkdtempSync(joinPath(tmpdir(), "voltis-boot-reporter-")));
+        const sourceFile = joinPath(sourceFolder, "CalendarView.ts");
+
+        try
+        {
+            writeFileSync(sourceFile, "export const a = 1;\nexport const b = (;\n", "utf-8");
+
+            const syntaxError = Object.assign(new Error("Unexpected ;"), {
+                position: { file: sourceFile, line: 2, column: 19, lineText: "export const b = (;", length: 1 },
+            });
+            const printed = printedBy(syntaxError);
+            const messageAt = printed.indexOf("  Unexpected ;");
+
+            expect(printed.slice(messageAt, messageAt + 6)).toEqual([
+                "  Unexpected ;",
+                "",
+                `  at ${sourceFile}:2:19`,
+                "",
+                "  2 | export const b = (;",
+                `    | ${" ".repeat(18)}^`,
+            ]);
+        }
+        finally
+        {
+            rmSync(sourceFolder, { recursive: true, force: true });
+        }
+    });
+
+    test("an error with no position has no frame, so the message is followed by the stack", () => {
+        const printed = printedBy(new Error("Boot failed"));
+
+        expect(printed.some((line) => line.includes(" | "))).toBe(false);
+        expect(printed.some((line) => line.startsWith("  at /"))).toBe(false);
     });
 });

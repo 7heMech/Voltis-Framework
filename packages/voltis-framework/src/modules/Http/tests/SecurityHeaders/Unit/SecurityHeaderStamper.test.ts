@@ -310,3 +310,19 @@ describe("SecurityHeaderStamper", () => {
         });
     });
 });
+
+describe("SecurityHeaderStamper.referrerPolicy", () => {
+    // context.redirect.back() reads the application's own referrer
+    // policy through this getter, to know whether a browser sends the
+    // path of the page a request came from.
+    test.each([
+        ["the default policy", undefined, "strict-origin-when-cross-origin"],
+        ["a configured value", { referrerPolicy: "no-referrer" }, "no-referrer"],
+        ["the header switched off with false", { referrerPolicy: false }, null],
+        ["the header switched off with null", { referrerPolicy: null }, null],
+    ] as const)("%s gives %p", (_label, securityHeadersConfig, referrerPolicy) => {
+        const stamper = new SecurityHeaderStamper(new SecurityHeadersConfigurationNormaliser().normalise(securityHeadersConfig as never));
+
+        expect(stamper.referrerPolicy).toBe(referrerPolicy);
+    });
+});

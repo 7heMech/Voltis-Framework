@@ -11,6 +11,9 @@ export type RecordedTimer = {
 
     /** Whether `clearTimeout()` has been called with this timer's handle. */
     readonly isCleared: () => boolean;
+
+    /** Whether the timer's callback has run. */
+    readonly hasFired: () => boolean;
 };
 
 /** How a recorder arms the timers it records. */
@@ -27,7 +30,7 @@ export type TimerRecorderOptions = {
  * Records every timer armed through the global `setTimeout`, and every
  * `clearTimeout()`, from `install()` until `restore()`, so a suite can
  * see how many timers code arms, with what delay, whether it lets go of
- * them (`unref()`), and whether it clears them. Each timer is armed for
+ * them (`unref()`), whether it clears them, and whether they fired. Each timer is armed for
  * real, with the delay asked for unless the recorder was told to arm it
  * with a shorter one, so the code under test behaves as it would.
  *
@@ -117,7 +120,15 @@ export class TimerRecorder
     {
         const requestedDelayMs = delayMs ?? 0;
         const armedDelayMs = this.shortenedDelays.get(requestedDelayMs) ?? requestedDelayMs;
-        const handle = this.originalSetTimeout(callback, armedDelayMs, ...callbackArguments);
+        let hasFired = false;
+
+        const runCallback = (...firedArguments: unknown[]): void =>
+        {
+            hasFired = true;
+            callback(...firedArguments);
+        };
+
+        const handle = this.originalSetTimeout(runCallback, armedDelayMs, ...callbackArguments);
         const clearedHandles = this.clearedHandles;
 
         this.recordedTimers.push({
@@ -125,6 +136,7 @@ export class TimerRecorder
             armedDelayMs: armedDelayMs,
             handle: handle,
             isCleared: () => clearedHandles.has(handle),
+            hasFired: () => hasFired,
         });
 
         return handle;

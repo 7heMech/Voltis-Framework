@@ -30,6 +30,7 @@
   "exports": {
     ".": "./src/main.ts",
     "./application": "./src/modules/Application/main.ts",
+    "./client": "./src/modules/Client/main.ts",
     "./config": "./src/modules/Config/main.ts",
     "./console": "./src/modules/Console/main.ts",
     "./container": "./src/modules/Container/main.ts",
@@ -52,7 +53,9 @@
     "./storage": "./src/modules/Storage/main.ts",
     "./system": "./src/modules/System/main.ts",
     "./utilities": "./src/modules/Utilities/main.ts",
-    "./validation": "./src/modules/Validation/main.ts"
+    "./validation": "./src/modules/Validation/main.ts",
+    "./view": "./src/modules/View/main.ts",
+    "./vite": "./src/modules/View/Vite/main.ts"
   },
   "scripts": {
     "build": "bun build ./src/main.ts --outdir=dist",
@@ -72,6 +75,9 @@
     "test:hashing:slow": "VOLTIS_TEST_SLOW=true bun test src/modules/Hashing/tests/",
     "test:encryption": "bun test src/modules/Encryption/tests/",
     "test:events": "bun test src/modules/Events/tests/",
+    "test:view": "bun test src/modules/View/tests/",
+    "test:client": "bun test src/modules/Client/tests/",
+    "test:storage": "bun test src/modules/Storage/tests/",
     "test:database": "bun test src/modules/Database/tests/",
     "test:database:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Database/tests/Live/",
     "test:database:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Database/tests/Live/",
@@ -105,6 +111,7 @@
     "ora": "^9.4.1",
     "pg": "^8.23.0",
     "pg-cursor": "^2.22.0",
+    "sanitize-html": "^2.18.2",
     "typescript": "^6.0.0"
   },
   "devDependencies": {
@@ -113,7 +120,16 @@
     "@types/figlet": "^1.7.0",
     "@types/luxon": "^3.7.1",
     "@types/pg": "^8.23.1",
-    "@types/pg-cursor": "^2.7.2"
+    "@types/pg-cursor": "^2.7.2",
+    "@types/sanitize-html": "^2.16.2",
+    "vite": "^8.3.8"
   },
-  "peerDependencies": {}
+  "peerDependencies": {
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  }
 }

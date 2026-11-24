@@ -27,7 +27,8 @@ Each helper sets the body, the matching `Content-Type`, and (optionally) the sta
 | Method | `Content-Type` | Notes |
 | --- | --- | --- |
 | `json(data, status?)` | `application/json; charset=utf-8` | Serialises `data` with `JSON.stringify`, and refuses a value with no JSON form (see [What `json()` refuses](#what-json-refuses)) |
-| `html(content, status?)` | `text/html; charset=utf-8` | `content` is a string |
+| `view(ViewClass, props?, status?)` | `text/html; charset=utf-8` | Renders a [view](../../views/index.md), escaping every value by where it sits |
+| `html(content, status?)` | `text/html; charset=utf-8` | `content` is a string, sent exactly as given (see [HTML from a string](#html-from-a-string)) |
 | `text(content, status?)` | `text/plain; charset=utf-8` | `content` is a string |
 | `xml(data, status?)` | `application/xml; charset=utf-8` | Object → serialised; string → raw passthrough (see [XML](./xml.md)) |
 | `empty(status?)` | — | No body; defaults to `204 No Content` |
@@ -46,6 +47,31 @@ return context.response.empty(200);                      // 200 with no body
 The status argument defaults to `200 OK` for the content helpers (and `204` for `empty()`); pass an `HttpStatus` value for anything else. All four content helpers attach `; charset=utf-8` to the `Content-Type` — the wire payload is always UTF-8.
 
 > **`empty()` vs `noContent()`** — both produce a `204`. `empty()` is the canonical name; `noContent()` reads more clearly when the semantic intent is "this resource genuinely has no body" (e.g. a `DELETE`). See [Routing → Responses With No Body](../routing.md#responses-with-no-body).
+
+### HTML from a view
+
+`view()` renders a [server-rendered view](../../views/index.md) and sends it. The class and its props are given together, so a missing or misspelt prop is a compile error at the call; a view that takes no props is given alone, and either form takes a status last:
+
+```typescript
+return context.response.view(CartView, { cart });
+return context.response.view(MaintenanceView, HttpStatus.SERVICE_UNAVAILABLE);
+```
+
+The view is rendered at the call, not when the response is sent, so an error in a template is thrown inside the handler. A `Context` built by hand in a test has no renderer unless it is given one, and `view()` then throws `ViewRenderingUnavailableError`.
+
+### HTML from a string
+
+`html()` sends its string exactly as given, with nothing escaped. It is the one way to send HTML the view engine has not escaped, so a page built with a plain template literal sends a visitor's value as markup:
+
+```typescript
+// ❌ A name of <script>…</script> runs in the visitor's browser
+return context.response.html(`<p>Hello, ${name}</p>`);
+
+// ✅ The view escapes the name
+return context.response.view(GreetingView, { name });
+```
+
+Build pages with a view. Reach for `html()` for HTML that holds no value from outside the application, or escape every such value yourself, and clean a visitor's HTML with the [sanitiser](../../views/sanitising-html.md), before handing the string over. [Views — Security](../../views/security.md) lists it beside `raw()` and Vue's `v-html` as the places where escaping is the app's own job.
 
 ### XML responses
 
@@ -188,7 +214,7 @@ The response carries a standard WHATWG `Headers` object, with chainable mutators
 ```typescript
 return context.response
     .setHeaders({
-        "X-Request-Id": requestId,
+        "X-Robots-Tag": "noindex",
         "Cache-Control": "no-store",
     })
     .json(payload);

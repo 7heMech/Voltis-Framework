@@ -135,6 +135,18 @@ The practical upshot:
 
 > **`curl` and HTTP clients should send `Accept: application/json`** to opt into JSON. With no `Accept` and no XHR signal, Voltis defaults to the browser-friendly choice (HTML) — the modern, correct behaviour, and the reason API integrations always send the header.
 
+### `wantsHtml()`: did the client ask for a page?
+
+`request.wantsHtml()` is true when the `Accept` header names `text/html` itself and `wantsJson()` is false: a browser loading a page or submitting a form. It is not the opposite of `wantsJson()`. A client that states no preference wants neither, so both are false for it:
+
+| Client | `Accept` | `wantsJson()` | `wantsHtml()` |
+| --- | --- | --- | --- |
+| Browser navigation or form submission | `text/html,...` | `false` | `true` |
+| API consumer / SDK | `application/json` | `true` | `false` |
+| `curl`, or a `fetch()` with no explicit `Accept` | *(absent)* or `*/*` | `false` | `false` |
+
+Use it where an answer only makes sense as a page a person will look at. The framework uses it to decide whether [a failed form validation is redirected back to its form](../exception-handling.md#a-failed-form-validation-is-redirected-back), so a script is never sent a redirect to a page. `acceptsHtml()` is the wider question: it is true for `*/*` too, since a wildcard covers HTML.
+
 ---
 
 ## Detecting XHR and fetch requests
@@ -224,7 +236,7 @@ Error responses negotiate too. The framework's default exception handler inspect
 - **API / XHR clients** (`wantsJson()` is `true`) get the JSON error envelope `{ code, message }` — unchanged from a JSON-only app.
 - **Browsers** get a minimal, self-contained HTML error page (status, message, and any validation field list) — no stack traces, ever.
 
-This applies to every error path: thrown exceptions, validation failures (`422`), `404` / `405` routing outcomes, and the `406` that `respondTo` / `.produces()` raise. You do not configure anything — it is the default behaviour. See [Exception Handling → Negotiated rendering](../exception-handling.md#negotiated-rendering-json-vs-html) for the full detail and how userland handlers fit in.
+This applies to every error path: thrown exceptions, validation failures (`422`, apart from a form a browser submitted on a route with a session, which is [redirected back to the form](../exception-handling.md#a-failed-form-validation-is-redirected-back)), `404` / `405` routing outcomes, and the `406` that `respondTo` / `.produces()` raise. You do not configure anything — it is the default behaviour. See [Exception Handling → Negotiated rendering](../exception-handling.md#negotiated-rendering-json-vs-html) for the full detail and how userland handlers fit in.
 
 ---
 

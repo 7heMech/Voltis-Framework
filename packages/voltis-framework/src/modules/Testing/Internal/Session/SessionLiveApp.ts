@@ -4,6 +4,7 @@ import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import type { Application } from "@voltis/modules/System/Application";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /** A response the session live app gave, read whole. */
 export type SessionLiveAnswer = {
@@ -18,6 +19,9 @@ export type SessionLiveRequest = {
     /** The `Cookie` header, or none. */
     readonly cookie?: string | null;
     readonly headers?: Record<string, string>;
+
+    /** The request's body, sent as it is. */
+    readonly body?: string;
 };
 
 /**
@@ -27,6 +31,8 @@ export type SessionLiveRequest = {
  * allow a credentialed front end through CORS, and add a module of
  * session routes. `serve()` also installs the session table, through the
  * app's own `SessionManager`, so the app can store a session at once.
+ * A case adds files of its own, a module of views say, through
+ * `extraOverrides`, which go over the fixture's.
  */
 export class SessionLiveApp
 {
@@ -45,7 +51,11 @@ export class SessionLiveApp
     ];
 
     /** Composes the app over the harness's coordinates, boots and serves it, and installs the session table. */
-    public static async serve(harness: LiveDatabaseHarness, applicationName: string): Promise<Application>
+    public static async serve(
+        harness: LiveDatabaseHarness,
+        applicationName: string,
+        extraOverrides: FixtureOverrides = {}
+    ): Promise<Application>
     {
         const composedRoot = await LiveApp.compose(
             {
@@ -53,10 +63,13 @@ export class SessionLiveApp
                 bootCheck: "off",
                 connections: { primary: harness.connectionConfigEntry({ applicationName: applicationName }) },
             },
-            Object.fromEntries(SessionLiveApp.OVERRIDE_PATHS.map((relativePath) => [
-                relativePath,
-                { copyFrom: `${SessionLiveApp.OVERRIDES_ROOT}/${relativePath}` },
-            ]))
+            {
+                ...Object.fromEntries(SessionLiveApp.OVERRIDE_PATHS.map((relativePath) => [
+                    relativePath,
+                    { copyFrom: `${SessionLiveApp.OVERRIDES_ROOT}/${relativePath}` },
+                ])),
+                ...extraOverrides,
+            }
         );
         const application = await LiveApp.serve(composedRoot);
 
@@ -71,6 +84,7 @@ export class SessionLiveApp
         const response = await fetch(new URL(path, application.serverUrl), {
             method: method,
             redirect: "manual",
+            ...(request.body === undefined ? {} : { body: request.body }),
             headers: {
                 "Accept": "application/json",
                 ...(request.cookie === undefined || request.cookie === null ? {} : { "Cookie": request.cookie }),

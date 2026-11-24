@@ -66,6 +66,62 @@ const coupon = context.session.get(CartSession.coupon);   // string | undefined
 
 It works on every route the session middleware runs on, which in a new app is every route in `HttpGroup.Web`. Anywhere else it throws `SessionNotStartedError`, as it does when sessions are turned off. The session closes as the response is finalised, so a stream's producer reads what it needs from it before the stream starts. See [Using the session](../../session/using-the-session.md).
 
+`context.hasSession()` says whether `session` can be read, without reading it, so asking changes nothing about the response's caching. Code that runs both with and without the session middleware asks first, as the starter's shell view does before it writes the CSRF meta tag:
+
+```typescript
+return context.response.view(AppShellView, { hasSession: context.hasSession() });
+```
+
+`context.canRedirect()` says whether `context.redirect` can be used. It is true on every `Context` the server builds for a request, and false only on one a test built with no URL generator, where reading `redirect` throws.
+
+---
+
+## The content security policy nonce
+
+`context.cspNonce` is this request's [content security policy nonce](./security-headers.md#content-security-policy): a random value, made the first time it is read and the same for the rest of the request. When the configured policy holds `'nonce-{csp-nonce}'`, the policy header carries it, and so does every `<script>`, `<style>` and stylesheet or module-preload `<link>` a [view](../../views/index.md) writes, so a view never needs it.
+
+Read it only for HTML you build by hand, to write `nonce="…"` on a tag of those kinds yourself:
+
+```typescript
+const nonce = context.cspNonce;
+
+return context.response.html(`<!doctype html><script nonce="${nonce}">startClock();</script>`);
+```
+
+Never put it where a visitor's input could be reflected, and never log it.
+
+---
+
+## The request's id
+
+`context.requestId` is the id the server gave the request, the same value as `context.request.id`: a random UUID the response carries as its `X-Request-Id` header and every log record of the request carries as `requestId`. It is `null` when request ids are turned off. See [The request's id](./request.md#the-requests-id).
+
+---
+
+## When the response is finalised
+
+`context.onResponseFinalised(listener)` has a function called once the kernel has finalised the request's response: after the session is saved, the cookies are written and every header is stamped, and before the response is sent.
+
+```typescript
+// Illustrative — inside a middleware's handle()
+context.onResponseFinalised((response, requestEnding) => {
+    metrics.record(context.request.path, response.status, requestEnding);
+});
+
+return next();
+```
+
+It exists because code after `await next()` does not always see the response the client gets. A handler that throws unwinds through every middleware before its exception is turned into a response, so a middleware that wants the real status of every request, a thrown `404` or `500` included, registers a listener. The [request log](../../logging/request-logging.md) is written this way.
+
+- **`response`** is the response the client is sent, with its final status and headers.
+- **`requestEnding`** is `"completed"`, `"failed"` when something threw and the response is an error one, or `"aborted"` when the client disconnected or the server is shutting down, so whoever made the request may never read the response.
+- **Listeners are called in the order they were registered**, each once. One that throws is logged on the `HTTP` channel and stops neither the others nor the response.
+- **A listener reads.** The response is already finalised, so a change made to it there may not reach the client.
+- **Keep a listener short and synchronous.** Write a log record, add to a count kept in memory. Do not write a listener as an `async` function: the kernel does not wait for it, so the response is sent while it runs, and what it does after its first `await` runs once the request's scope has ended, where nothing request-scoped can be resolved and its order against the other listeners is lost. Work that has to wait on something, such as a call over the network, does not belong in a listener. An async listener's rejection is still logged like a throw, as a safety net, since one nothing handles would end the server process.
+- **Register before the response is returned**, from middleware or the handler. A registration made after the response was finalised, from a stream's producer say, throws `ResponseAlreadyFinalisedError`.
+
+For a streamed response the listener runs when the response's headers are ready to send, not when the stream ends.
+
 ---
 
 ## The state map
@@ -77,11 +133,11 @@ The state map is deliberately separate from the request and response. It is not 
 ### Reading and writing state
 
 ```typescript
-context.set("requestId", crypto.randomUUID());
+context.set("startedAt", performance.now());
 
-const requestId = context.get<string>("requestId");   // string | undefined
-const hasRequestId = context.has("requestId");          // boolean
-context.delete("requestId");                            // true if the key existed
+const startedAt = context.get<number>("startedAt");   // number | undefined
+const hasStartedAt = context.has("startedAt");          // boolean
+context.delete("startedAt");                            // true if the key existed
 ```
 
 The full surface:
@@ -169,6 +225,8 @@ You never call `Context.create(...)` directly in application code — the framew
 
 ## Related
 
+- [Request — The request's id](./request.md#the-requests-id) — what `context.requestId` is, where clients are shown it, and the `http.requestId` settings.
+- [Request logging](../../logging/request-logging.md) — the request log, written from a `context.onResponseFinalised()` listener so it names the status a thrown request became.
 - [Request](./request.md) — the full `HttpRequest` surface: typed query and body accessors, route parameters, and header helpers reached through `context.request`.
 - [Immutable request input](./immutable-input.md) — why the state map (not the request) is the home for forward-looking data: request input is a frozen read-model you never rewrite.
 - [Response](./response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, and redirects.
@@ -178,3 +236,5 @@ You never call `Context.create(...)` directly in application code — the framew
 - [Middleware Parameters](../middleware-params.md) — typed per-registration parameters and constructor injection, the other way middleware receives data alongside the `Context`.
 - [Headers](./headers.md) — reading request headers and the date-header parser, all accessed via `context.request`.
 - [Sessions](../../session/index.md) — `context.session`: the values a request keeps for the visitor's later requests.
+- [Security headers — Content-Security-Policy](./security-headers.md#content-security-policy) — the policy whose `{csp-nonce}` placeholder `context.cspNonce` fills.
+- [Views](../../views/index.md) — HTML rendered on the server, whose tags carry the nonce with no code of yours.

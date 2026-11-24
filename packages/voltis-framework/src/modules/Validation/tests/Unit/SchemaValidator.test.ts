@@ -766,7 +766,9 @@ describe("SchemaValidator", () => {
             if (!fail.success)
             {
                 expect(fail.errors.has("tags.1")).toBe(true);
-                expect(fail.errors.first()["tags.1"]).toBe("This tags 1 must not be null.");
+                // A required item is worded as required, as a missing
+                // value of a field that must be sent is.
+                expect(fail.errors.first()["tags.1"]).toBe("The tags 1 field is required.");
             }
         });
 

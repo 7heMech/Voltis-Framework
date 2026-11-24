@@ -116,6 +116,7 @@ The session owns that token:
 - **`session.csrfToken()`** returns the token, made on its first call, which stores the session. Put it in a form's hidden field or a request header.
 - **`session.verifyCsrfToken(candidate)`** answers whether `candidate` is the token. The comparison takes the same time whatever the candidate, so it leaks nothing about the token, and anything but a non-empty string is refused.
 - **The token is replaced** when the session's user changes and when the session is invalidated.
+- **A view writes it for you:** `csrfInputField()` writes the hidden `_token` field a form posts, and `csrfMetaTag()` the `csrf-token` meta tag the [browser client](../frontend/client.md) reads and sends back as `X-CSRF-Token` ([Views — Forms](../views/forms.md#the-csrf-token)).
 
 The middleware that checks the token on every request that changes state is *Not yet implemented*: it arrives with the authentication work. Until then, a route that changes state can check it itself:
 
@@ -141,6 +142,7 @@ if (context.session.verifyCsrfToken(context.request.header('X-CSRF-Token')) === 
 
 ## Related
 
+- [Views — Forms](../views/forms.md#the-csrf-token) — the view helpers that write the session's CSRF token into a form and into the page's `<head>`.
 - [Caching](../core-concepts/http/caching.md) — the private default, the shared-cache guard, and caching public pages at a CDN.
 - [Cookies](../core-concepts/http/cookies.md) — the cookie jar, its encryption, and `hostOnly()`.
 - [CORS](../core-concepts/http/cors.md#cors-and-sessions) — a credentialed front end on another origin.

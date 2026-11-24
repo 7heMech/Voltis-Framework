@@ -908,6 +908,7 @@ describe("database validation rules against Postgres", () => {
                     email: ["The email has already been taken."],
                     teamId: ["The selected team id is invalid."],
                 },
+                requestId: refused.headers.get("x-request-id") ?? "no X-Request-Id header",
             });
 
             const accepted = await postRegistration(application, { email: "fresh@example.com", teamId: 1 });

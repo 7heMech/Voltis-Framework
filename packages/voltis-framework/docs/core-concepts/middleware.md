@@ -87,7 +87,7 @@ return context.response.json({ error: "rate limit exceeded" }, HttpStatus.TOO_MA
 **Pre-processing (run before the handler, then continue):**
 
 ```typescript
-context.set("requestId", crypto.randomUUID());
+context.set("startedAt", performance.now());
 return next();
 ```
 
@@ -552,21 +552,21 @@ When middleware short-circuits by returning a response:
 Middleware and route handlers can share per-request state through the `Context`.
 
 ```typescript
-export class RequestIdMiddleware extends Middleware
+export class RequestTimingMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        context.set("requestId", crypto.randomUUID());
+        context.set("startedAt", performance.now());
 
         return next();
     }
 }
 
 router.get("/profile", (context) => {
-    const requestId = context.get<string>("requestId");
+    const startedAt = context.get<number>("startedAt");
 
     return context.response.json({
-        requestId: requestId ?? null,
+        startedAt: startedAt ?? null,
     });
 });
 ```
@@ -591,6 +591,53 @@ Use early responses for expected control flow such as:
 - validation blocking
 
 Reserve thrown errors for unexpected failures.
+
+### Code after `await next()` and a thrown error
+
+A throw from the route handler, or from any middleware after this one, that no controller exception handler renders **rejects `next()`**. So in every middleware, global ones included:
+
+- **The code after `await next()` does not run** for that request. A header a middleware adds on the way out is missing from the error response, and so is anything else it does there. Code in a `finally` block still runs.
+- **The kernel resets the response before it renders the error,** so a header a middleware set before calling `next()` is gone from the error response too. The one exception is a security header your code wrote, which is [kept across the reset](./http/security-headers.md#what-gets-stamped-and-when).
+
+An error a **controller's own exception handler** renders is different: `next()` resolves with the rendered error response, and the code after it runs, as [Committing from Middleware](#committing-from-middleware) below warns.
+
+```typescript
+// Illustrative — Middleware, Context, HttpResponse and MiddlewareNext imported from voltis/http
+export class ResponseTimeMiddleware extends Middleware
+{
+    public override async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        const startedAt = performance.now();
+        const response = await next();
+
+        // Not reached when a thrown error leaves the chain: the error
+        // response the framework renders has no X-Response-Time header.
+        return response.setHeader('X-Response-Time', `${Math.round(performance.now() - startedAt)}ms`);
+    }
+}
+```
+
+Pick the tool by what you need:
+
+- **To see how every request ended,** a thrown one included, register a listener with [`context.onResponseFinalised()`](./http/context.md#when-the-response-is-finalised). It runs with the response the client is sent, whatever produced it:
+
+  ```typescript
+  public override async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+  {
+      const startedAt = performance.now();
+
+      context.onResponseFinalised((finalResponse) =>
+      {
+          // Illustrative — `metrics` is the app's own counter.
+          metrics.recordRequest(finalResponse.status, performance.now() - startedAt);
+      });
+
+      return next();
+  }
+  ```
+
+- **To shape an error response,** write a global or controller exception handler's `render()` ([Exception Handling](./exception-handling.md)).
+- **For the framework's own headers** (the security headers, CORS, cookies, the session's cookie and `X-Request-Id`), do nothing: each is applied as the response is finalised, error responses included.
 
 ---
 
@@ -665,4 +712,5 @@ See [Middleware Parameters](./middleware-params.md) for the full guide, includin
 - [Routing](./routing.md) — the routes and groups middleware attaches to.
 - [CORS](./http/cors.md) — the first-party middleware the framework registers itself.
 - [Exception Handling](./exception-handling.md) — where an error thrown in middleware goes once it leaves the chain.
+- [Context — When the response is finalised](./http/context.md#when-the-response-is-finalised) — `context.onResponseFinalised()`, for code that must see every request's final response, a thrown one included.
 - [The application layer](./application-layer.md) — the commit methods middleware shares with controllers, services, handlers, commands, listeners, subscribers and jobs.

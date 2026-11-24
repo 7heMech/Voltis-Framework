@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { v } from "@voltis/modules/Validation/Helpers/v";
+import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 
 /**
  * Pins the contract that `.optional()` and `.nullable()` are
@@ -24,6 +25,12 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
  *   `.optional()`       | validation error       | key omitted from output
  *   `.optional().nullable()` | preserved as `null` | key omitted from output
  *
+ * A `null` on a field that must be sent (`.required()`, the default)
+ * is still a null rejection, but it is worded as the field being
+ * required, since that is what an empty form field means to the person
+ * filling it in; a field that may be left out is told `null` is not
+ * accepted. The wording cases are at the end of this file.
+ *
  * The top-level "null body equals no body" conflation
  * (`v.schema().optional()` accepting `null` as `undefined`) is a
  * deliberate request-boundary special case implemented in
@@ -32,14 +39,14 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
  */
 describe("`.optional()` and `.nullable()` are orthogonal — null semantics", () => {
     describe("nested field receives explicit null", () => {
-        test(".required() rejects null with the null-rejection error", async () => {
+        test(".required() rejects null, worded as the field being required", async () => {
             const schema = v.schema({ note: v.string().required() });
             const result = await schema.validateWithoutThrow({ note: null });
 
             expect(result.success).toBe(false);
             if (!result.success)
             {
-                expect(result.errors.first().note).toBe("This note must not be null.");
+                expect(result.errors.first().note).toBe("The note field is required.");
             }
         });
 
@@ -317,6 +324,90 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             const result = await schema.validateWithoutThrow(null);
 
             expect(result.success).toBe(false);
+        });
+    });
+
+    describe("how a null rejection is worded", () => {
+        // A form sends a field left empty as an empty string, which the
+        // template's ConvertEmptyStringsToNull transform turns into
+        // null. So for a field that must be sent, a null is worded as
+        // the field being required, and an app writes one message for
+        // both cases. A field that may be left out keeps "must not be
+        // null": there the caller chose to send a value it refuses.
+
+        test("a field that must be sent takes the app's required message for a null", async () => {
+            const schema = new SchemaValidator(
+                { title: v.string().required() },
+                { "title.required": "Please give a title." }
+            );
+
+            const missing = await schema.validateWithoutThrow({});
+            const empty = await schema.validateWithoutThrow({ title: null });
+
+            expect(missing.success || missing.errors.first().title).toBe("Please give a title.");
+            expect(empty.success || empty.errors.first().title).toBe("Please give a title.");
+        });
+
+        test("the app's null message wins over its required message, so a null can still be worded apart", async () => {
+            const schema = new SchemaValidator(
+                { title: v.string().required() },
+                { "title.required": "Please give a title.", "title.null": "The title cannot be cleared." }
+            );
+
+            const result = await schema.validateWithoutThrow({ title: null });
+
+            expect(result.success || result.errors.first().title).toBe("The title cannot be cleared.");
+        });
+
+        test("a wildcard required message reaches a null array item that must be sent", async () => {
+            const schema = new SchemaValidator(
+                { tags: v.array(v.string().required()) },
+                { "tags.*.required": "Each tag needs a name." }
+            );
+
+            const result = await schema.validateWithoutThrow({ tags: ["a", null] });
+
+            expect(result.success || result.errors.first()["tags.1"]).toBe("Each tag needs a name.");
+        });
+
+        test("a field with a default may be left out, so a null keeps the null wording, never the required message", async () => {
+            const schema = new SchemaValidator(
+                { status: v.string().default("draft") },
+                { "status.required": "Please choose a status." }
+            );
+
+            const result = await schema.validateWithoutThrow({ status: null });
+
+            expect(result.success || result.errors.first().status).toBe("This status must not be null.");
+        });
+
+        test("an optional field keeps the null wording, never the required message", async () => {
+            const schema = new SchemaValidator(
+                { note: v.string().optional() },
+                { "note.required": "Please write a note." }
+            );
+
+            const result = await schema.validateWithoutThrow({ note: null });
+
+            expect(result.success || result.errors.first().note).toBe("This note must not be null.");
+        });
+
+        test("a nested schema that must be sent is worded as required too", async () => {
+            const schema = v.schema({ profile: v.schema({ bio: v.string().required() }) });
+
+            const result = await schema.validateWithoutThrow({ profile: null });
+
+            expect(result.success || result.errors.first().profile).toBe("The profile field is required.");
+        });
+
+        test("a required top-level schema given null gets the missing-payload message, as an absent payload does", async () => {
+            const schema = v.schema({ title: v.string().required() });
+
+            const nullBody = await schema.validateWithoutThrow(null);
+            const noBody = await schema.validateWithoutThrow(undefined);
+
+            expect(nullBody.success || nullBody.errors.first()[""]).toBe("Expected an object payload.");
+            expect(noBody.success || noBody.errors.first()[""]).toBe("Expected an object payload.");
         });
     });
 });

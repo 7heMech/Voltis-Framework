@@ -2,6 +2,8 @@
 
 When you deploy a `voltis build` bundle, your config files and environment variables work the same way they do in development — but only if they are in the right place. This page is explicit about what must be present on your server and why.
 
+> **Running the app from its source instead?** A bundle is the recommended way, but a server can also run the source by hand. Then the app's whole root ships, config included, and it can run from any path, since nothing is embedded at build time. What it needs is on [Running your app — Running the source instead](../getting-started/running-your-app.md#running-the-source-instead). The checklist below applies to it as well, apart from the items marked for a bundle.
+
 ---
 
 ## The short answer
@@ -32,11 +34,12 @@ Here is what your production server needs:
     validation.ts
   env.schema.ts           ← required
   .env                    ← required (or set the vars via your environment)
+  public/                 ← the files the server serves, the front-end build in public/build/ among them
 ```
 
 > **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/pagination.ts`, `config/queue.ts`, `config/session.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
-**`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
+**`dist/`** is what `voltis build` produces, with **`public/build/`** beside it for an app that has a front end (a `vite.config.ts` in its root). Everything else stays in your application root, exactly where it is in development.
 
 ---
 
@@ -147,10 +150,12 @@ If boot stops with a `*ConfigMissingError` — for example `AppConfigMissingErro
 
 Before going live, confirm the following:
 
-- [ ] Build with `bun voltis build --minify` from the **same absolute path** the app will run from on the server.
-- [ ] `dist/main.compiled.js` is present on the server.
-- [ ] `config/*.ts` files are present on the server at the embedded `applicationBasePath`.
-- [ ] `env.schema.ts` is present on the server at the embedded `applicationBasePath`.
+- [ ] **If you run the source instead of a bundle:** the front end is built with `bunx vite build` into the `public/build/` you ship, and the app's dependencies are installed on the server with `bun install --production`. See [Running your app — Running the source instead](../getting-started/running-your-app.md#running-the-source-instead).
+- [ ] **For a bundle:** build with `bun voltis build --minify` from the **same absolute path** the app will run from on the server.
+- [ ] **For a bundle:** `dist/main.compiled.js` is present on the server.
+- [ ] **For a bundle, `public/` is deployed beside `dist/`, from the same `voltis build`.** The bundle does not hold it: the server serves its files from disk, and reads the front end's manifest from `public/build/` as it starts, so a manifest that cannot be read stops the server. See [Static files](../core-concepts/http/static-files.md) and [Assets and Vite](../frontend/assets-and-vite.md#deploying).
+- [ ] **For a bundle:** `config/*.ts` files are present on the server at the embedded `applicationBasePath`.
+- [ ] **For a bundle:** `env.schema.ts` is present on the server at the embedded `applicationBasePath`.
 - [ ] All required environment variables are set via your process manager or a `.env` file in the working directory.
 - [ ] **`APP_KEY` is set in the production environment** with a fresh production key, never the same value as dev. Boot fails with `EncryptionKeyMissingError` or `InvalidKeyFormatError` if it's missing or malformed. See [Encryption — Configuration](../encryption/configuration.md).
 - [ ] If rotating `APP_KEY`, the previous value is in `APP_PREVIOUS_KEYS` **before** the new key is rolled out. See [Encryption — Key rotation](../encryption/key-rotation.md).
@@ -159,7 +164,8 @@ Before going live, confirm the following:
 - [ ] If the app runs behind a reverse proxy or load balancer, **`TRUSTED_PROXIES` is set** to the proxy's address(es) — otherwise client IP, scheme, and host reflect the proxy, not the client. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
 - [ ] If the app builds absolute URLs from the request host (password-reset / confirmation links, redirects, and every paginated response's `links`, which are request-host URLs by default), **`TRUSTED_HOSTS` is set** to your public host(s) — the host firewall then rejects a spoofed `Host` with `400`, so a shared cache in front of the app cannot be seeded with links to a host you do not own. See [Trusted hosts](../core-concepts/http/trusted-hosts.md) and [Pagination — Links and URLs](../pagination/links-and-urls.md#how-a-link-is-built).
 - [ ] **`APP_URL` is your real public URL** (e.g. `https://app.example.com`) — [URL generation](../core-concepts/url-generation.md), [signed URLs](../core-concepts/signed-urls.md), and [redirects](../core-concepts/redirects.md) build absolute links against it (request-independent, by design), so a stale value sends every generated link — including signed verification / reset links — to the wrong host. It is validated at boot: a malformed value fails with `InvalidApplicationUrlError` rather than shipping broken links, and `""` is the explicit opt-out for an app that builds no absolute URLs.
-- [ ] **`APP_ENV=production` is set** so cookies are marked `Secure` (HTTPS-only) — the default `secure: "auto"` resolves to off in any non-production environment, so a misset `APP_ENV` silently ships cookies without `Secure`. See [Cookies](../core-concepts/http/cookies.md).
+- [ ] **`APP_URL` has no path when the app has a front end.** Links and redirects follow a path in it, but the front end loads from the root of the address, so its pages load without their scripts and styles; the server warns as it starts. See [Assets and Vite — An app below a path](../frontend/assets-and-vite.md#an-app-below-a-path).
+- [ ] **`APP_ENV=production` is set** so cookies are marked `Secure` (HTTPS-only) — the default `secure: "auto"` resolves to off in any non-production environment, so a misset `APP_ENV` silently ships cookies without `Secure`. See [Cookies](../core-concepts/http/cookies.md). Only `APP_ENV=development` reads a Vite development server's address file or widens the content security policy for it, so a production server loads the built front end whatever files are on disk.
 - [ ] **Database credentials come from the environment** — `DB_URL` (cloud-style, wins whole over the discrete fields) or the discrete `DB_*` vars. The shipped `config/database.ts` carries dev defaults (`localhost` / `voltis_dev`); those must never survive into production. See [Database — Configuration](../database/configuration.md).
 - [ ] **Database TLS is on and verifying** — `ssl: { mode: 'verify-full', … }` on every production connection (or side). A production boot over a plaintext link warns loudly and the serve box shows `(unencrypted)`; treat that as a deployment error. See [Database — TLS](../database/tls.md).
 - [ ] **`database.bootCheck` is a deliberate production choice** — `"require"` refuses to boot while the database is unreachable (right when the app is useless without it, and it keeps a broken instance out of the load balancer); `"warn"` boots and reports (right when the app must serve degraded) — with one carve-out: a server below the PostgreSQL 18 floor is reported as `unsupported` and aborts the boot under `"warn"` too. The template ships `"warn"`. See [Database — Monitoring](../database/monitoring.md#the-boot-health-check).
@@ -181,14 +187,17 @@ Before going live, confirm the following:
 - [ ] **The session cookie has a `__Host-` name in production,** such as `__Host-user_session`, served over HTTPS: a browser then accepts the cookie only from your exact host, so no other subdomain can plant one. The name needs `Secure`, the path `/` and no domain, so choose it by environment. See [Sessions — Security](../session/security.md#the-cookie).
 - [ ] **Expired sessions are pruned.** The framework schedules the prune hourly when `session.prune.queueConnection` (or the default queue connection) has the `database` driver and workers serve it; on a `sync` connection, run `bun voltis session:prune` from cron. An expired session never loads either way, so this only frees space. See [Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune).
 - [ ] **A change to `session.cookie.path` or `session.cookie.domain` comes with a new `session.cookie.name`.** Otherwise a browser holds the old cookie beside the new one until it expires, and gets no session while it sends both. See [Sessions — Configuration](../session/configuration.md#the-cookie).
+- [ ] **`allowMethodSpoofing` in `config/http.ts` stays off until every route that changes something checks a CSRF token.** A form on another site can post to your app without the browser asking first, and with it on reaches the `PUT`, `PATCH` and `DELETE` routes too. See [Views — Forms](../views/forms.md#a-form-that-updates-or-deletes).
+- [ ] **The `referrerPolicy` keeps the path between your own pages if the app redirects back.** `no-referrer`, `origin` and `strict-origin` send every `context.redirect.back()`, and every redirect after a failed form validation, to its fallback; the default `strict-origin-when-cross-origin` keeps it. See [Redirects — When the browser does not say which page](../core-concepts/redirects.md#when-the-browser-does-not-say-which-page).
+- [ ] **`logging.processors.requestId` stays on while request ids are shown to clients,** or an id a visitor quotes from an error page cannot be found in the logs; the boot warns when it is off and `http.requestId` shows ids. See [Request — Request id settings](../core-concepts/http/request.md#request-id-settings).
 - [ ] **No CDN rule caches routes that set a cookie or use the session.** The framework keeps every such response out of shared caches through its headers, but a rule that ignores the origin's headers overrides them. See [Caching — Caching pages at a CDN](../core-concepts/http/caching.md#caching-pages-at-a-cdn).
-- [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly. On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle detached with a managed lifecycle — see [Detached server management](../console/detached-server.md).
+- [ ] Start the server from the application root, or set `cwd` explicitly: `bun dist/main.compiled.js` for a bundle, or `bun voltis serve` when you run the source, and `bun main.ts` when a process manager runs the source. On a host where nothing supervises the process, `bun voltis server:start` runs it detached with a managed lifecycle, with `--dist` for the bundle — see [Detached server management](../console/detached-server.md).
 
 ---
 
 ## Verifying config loads correctly
 
-After starting your bundle, check the server logs. A successful boot prints:
+After starting the server, check its logs. A successful boot prints:
 
 ```
 Application boot process started...

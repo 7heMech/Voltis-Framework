@@ -2,24 +2,42 @@ import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
+import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
+import type { ResponseFinalisedListener } from "@voltis/modules/Http/Types/ResponseFinalisedListener";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-
-const REQUEST_ID_HEADER = "X-Request-Id";
+import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
 
 /**
- * Logs every HTTP request as a single record on the `HTTP` channel and tags
- * the response with `X-Request-Id` so client-side log lines can be correlated
- * with server-side records.
+ * Logs every HTTP request as a single record on the `HTTP` channel.
  *
  * Behaviour
- * - Generates a UUIDv4 per request via `crypto.randomUUID()`.
- * - Enters a {@link RequestIdProcessor} frame so every downstream log call
- *   automatically carries the same request id without manual threading.
- * - Records timing via `performance.now()` for sub-millisecond accuracy.
+ * - Writes the record once the kernel has finalised the response, through
+ *   `context.onResponseFinalised()`, so it names the status the client is
+ *   sent. A handler that throws unwinds through this middleware before its
+ *   exception is turned into a response; the record is written after, with
+ *   that response's status, like any other request's. The exception itself
+ *   is reported by the exception handler, never here.
  * - Picks log level by status: <400 → INFO, 4xx → WARN, 5xx → ERROR.
- * - Skips paths listed in `config('logging.requests.exclude')` when
-     *   `request.path` equals an entry exactly (no wildcards or patterns in v1).
+ * - Writes a request whose client disconnected before a response could be
+ *   sent as its own INFO record, with no status: nothing was sent.
+ * - Names the request's id (`request.id`) on the record as `requestId`,
+ *   so the record can be matched to the response's `X-Request-Id` header
+ *   and to every other record logged for the request. The id is the
+ *   server's, made for every request whether or not this middleware
+ *   runs; with `http.requestId.enabled` off the record carries none.
+ * - Records timing via `performance.now()` for sub-millisecond accuracy,
+ *   from this middleware's turn to the response's finalisation.
+ * - Names the method the request was handled as. When that is not the
+ *   method that was sent, because a form's `POST` named another, the
+ *   record carries the sent one too, as `sentMethod`, so it can be matched
+ *   to a proxy's own log of the request.
+ * - Skips the paths `config('logging.requests.exclude')` lists: an entry
+ *   is a whole path, matched exactly, or a folder followed by `/*`, which
+ *   matches every path under that folder ({@link RequestLogExclusions}).
+ *   A skipped request gets no record here; it keeps its id and its
+ *   `X-Request-Id` header.
  *
  * Userland opts in by listing this class on the `globalBeforeMiddleware`
  * field of the `HttpKernel` class in `bootstrap/HttpKernel.ts` (which extends
@@ -30,6 +48,15 @@ const REQUEST_ID_HEADER = "X-Request-Id";
  */
 export class RequestLoggingMiddleware extends Middleware
 {
+    private static readonly NO_EXCLUDED_PATHS: readonly string[] = [];
+
+    /**
+     * The exclusions parsed from the list config last handed back, kept
+     * with that list so a request parses nothing while the list is the
+     * same one. Null until the first request reads it.
+     */
+    private parsedExclusions: { readonly entries: readonly string[]; readonly exclusions: RequestLogExclusions } | null = null;
+
     public override async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         if (!config<boolean>("logging.requests.enabled", true))
@@ -44,72 +71,66 @@ export class RequestLoggingMiddleware extends Middleware
             return await next();
         }
 
-        const requestId = crypto.randomUUID();
         const startedAt = performance.now();
 
-        context.response.setHeader(REQUEST_ID_HEADER, requestId);
+        const writeRequestLogRecord: ResponseFinalisedListener = (response, requestEnding) =>
+        {
+            this.logRequest(context, response.status, requestEnding, performance.now() - startedAt);
+        };
 
-        return await log().runWithRequestId(requestId, async () => {
-            return await this.runRequestAndLog(context, next, requestId, startedAt);
-        });
+        context.onResponseFinalised(writeRequestLogRecord);
+
+        return await next();
     }
 
-    protected async runRequestAndLog(
-        context: Context,
-        next: MiddlewareNext,
-        requestId: string,
-        startedAt: number
-    ): Promise<HttpResponse>
+    /**
+     * Writes the request's record, once its response is finalised. A
+     * request whose client disconnected is written as abandoned; every
+     * other request, one that threw and one the shutdown drain ended
+     * included, is written with the status it was answered with.
+     */
+    private logRequest(context: Context, statusCode: number, requestEnding: RequestEnding, elapsed: number): void
     {
-        try
-        {
-            const response = await next();
-            const elapsed = performance.now() - startedAt;
-            this.logFinishedRequest(context, response.status, elapsed, requestId);
-            return response;
-        }
-        catch (error)
-        {
-            const elapsed = performance.now() - startedAt;
-            const errorContext: Record<string, unknown> = {
-                method: context.request.method,
-                path: context.request.path,
-                durationMs: this.normaliseDuration(elapsed),
-                requestId: requestId,
-                error: error,
-            };
+        const clientDisconnected = requestEnding === "aborted"
+            && RequestAbortClassifier.isServerShutdownAbort(context.request.signal) === false;
 
-            if (this.shouldIncludeIp() && context.request.clientIp() !== null)
-            {
-                errorContext.ip = context.request.clientIp();
-            }
-
-            log().channel("HTTP").error("Request handling threw before producing a response", errorContext);
-            throw error;
+        if (clientDisconnected === true)
+        {
+            this.logAbandonedRequest(context, elapsed, context.request.id);
+            return;
         }
+
+        this.logFinishedRequest(context, statusCode, elapsed, context.request.id);
+    }
+
+    /**
+     * The record for a request whose client disconnected before a
+     * response could be sent. It carries no status, since no response
+     * reached anyone, and is written at INFO: a visitor leaving a page
+     * before it loads is routine, never a server error.
+     */
+    protected logAbandonedRequest(context: Context, elapsed: number, requestId: string | null): void
+    {
+        const logContext = this.describeRequest(context, null, elapsed, requestId);
+
+        logContext.clientDisconnected = true;
+
+        log().channel("HTTP").info(
+            `${context.request.method} ${context.request.path} -> client disconnected (${this.formatDuration(elapsed)})`,
+            logContext
+        );
     }
 
     protected logFinishedRequest(
         context: Context,
         statusCode: number,
         elapsed: number,
-        requestId: string
+        requestId: string | null
     ): void
     {
         const httpChannel = log().channel("HTTP");
         const message = `${context.request.method} ${context.request.path} -> ${statusCode} (${this.formatDuration(elapsed)})`;
-        const logContext: Record<string, unknown> = {
-            method: context.request.method,
-            path: context.request.path,
-            status: statusCode,
-            durationMs: this.normaliseDuration(elapsed),
-            requestId: requestId,
-        };
-
-        if (this.shouldIncludeIp() && context.request.clientIp() !== null)
-        {
-            logContext.ip = context.request.clientIp();
-        }
+        const logContext = this.describeRequest(context, statusCode, elapsed, requestId);
 
         if (statusCode >= 500)
         {
@@ -126,6 +147,50 @@ export class RequestLoggingMiddleware extends Middleware
         httpChannel.info(message, logContext);
     }
 
+    /**
+     * What a record says of its request, in the order the fields are
+     * written: the method it was handled as, its path, the status it was
+     * answered with (`null` for a request that was sent no response) and
+     * its duration, then its id, the method it was sent with and the
+     * client's address, each only when there is one to give.
+     */
+    private describeRequest(
+        context: Context,
+        statusCode: number | null,
+        elapsed: number,
+        requestId: string | null
+    ): Record<string, unknown>
+    {
+        const logContext: Record<string, unknown> = {
+            method: context.request.method,
+            path: context.request.path,
+        };
+
+        if (statusCode !== null)
+        {
+            logContext.status = statusCode;
+        }
+
+        logContext.durationMs = this.normaliseDuration(elapsed);
+
+        if (requestId !== null)
+        {
+            logContext.requestId = requestId;
+        }
+
+        if (context.request.sentMethod !== context.request.method)
+        {
+            logContext.sentMethod = context.request.sentMethod;
+        }
+
+        if (this.shouldIncludeIp() && context.request.clientIp() !== null)
+        {
+            logContext.ip = context.request.clientIp();
+        }
+
+        return logContext;
+    }
+
     protected shouldIncludeIp(): boolean
     {
         return config<boolean>("logging.requests.includeIp", false);
@@ -133,17 +198,27 @@ export class RequestLoggingMiddleware extends Middleware
 
     protected shouldSkipPath(requestPath: string): boolean
     {
-        const excludedPaths = config<readonly string[]>("logging.requests.exclude", []);
+        return this.readExclusions().excludes(requestPath);
+    }
 
-        for (const excludedPath of excludedPaths)
+    /**
+     * The exclusions `logging.requests.exclude` holds now. The setting is
+     * read on every request, and its list is parsed again only when
+     * config hands back another list than the one parsed last.
+     */
+    private readExclusions(): RequestLogExclusions
+    {
+        const entries = config<readonly string[]>(
+            "logging.requests.exclude",
+            RequestLoggingMiddleware.NO_EXCLUDED_PATHS
+        );
+
+        if (this.parsedExclusions === null || this.parsedExclusions.entries !== entries)
         {
-            if (requestPath === excludedPath)
-            {
-                return true;
-            }
+            this.parsedExclusions = { entries: entries, exclusions: new RequestLogExclusions(entries) };
         }
 
-        return false;
+        return this.parsedExclusions.exclusions;
     }
 
     /**

@@ -7,6 +7,8 @@ import { Kernel } from "@voltis/modules/System/Kernel";
 And we should not do internal framework imports like:
 import { HttpKernel } from "../Http/HttpKernel";
 
+The one exception is the `Client` module (`voltis/client`), which runs in a browser. An application's bundler and its front-end type-check read that module's source directly, and neither knows the framework's `@voltis` alias, so every import inside `src/modules/Client` is relative, and none reaches outside that folder. Nothing else imports relatively.
+
 # TypeScript generic naming
 
 Generic parameter names must be descriptive. Single-letter names and T-prefixed names are both prohibited.
@@ -80,6 +82,8 @@ Preferred:
 export class Context {}
 export function createServer() {}
 ```
+
+The one exception is an application's `vite.config.ts`. Vite reads its config from that file's default export and from nowhere else, so the file has one. It is the only file of an app that Voltis itself never loads, and ESLint's named-exports rule is lifted for it alone.
 
 # Avoid using TypeScript `enum`
 

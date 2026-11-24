@@ -9,7 +9,7 @@ export class TooManyRequestsException extends HttpException
 
     public constructor(retryAfter: number | null = null, message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.TOO_MANY_REQUESTS, "too_many_requests", message ?? "Too Many Requests.", options);
+        super(HttpStatus.TOO_MANY_REQUESTS, "too_many_requests", message ?? "Too Many Requests", options);
         this.name = "TooManyRequestsException";
         this.retryAfter = retryAfter;
     }

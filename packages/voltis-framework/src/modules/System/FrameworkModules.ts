@@ -11,6 +11,7 @@ import { PaginationFrameworkModule } from "@voltis/modules/Pagination/Pagination
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
 import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
 import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
+import { ViewFrameworkModule } from "@voltis/modules/View/ViewFrameworkModule";
 
 /**
  * All framework modules that register injectable services on the container.
@@ -52,6 +53,11 @@ import { ValidationFrameworkModule } from "@voltis/modules/Validation/Validation
 export const frameworkModules: readonly FrameworkModule[] = [
     new LoggingFrameworkModule(),
     new HttpFrameworkModule(),
+    // Beside Http, whose responses render through its renderer. Neither
+    // module's register() reads the other: the kernel resolves the
+    // renderer once both passes are over, so this position carries no
+    // ordering.
+    new ViewFrameworkModule(),
     new DateTimeFrameworkModule(),
     new ValidationFrameworkModule(),
     new HashingFrameworkModule(),

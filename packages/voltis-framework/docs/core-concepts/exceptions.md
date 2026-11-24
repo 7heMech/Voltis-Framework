@@ -21,7 +21,7 @@ public async show(context: Context): Promise<HttpResponse>
 
     if (post === null)
     {
-        return context.response.json({ code: 'not_found', message: '404 Not Found.' }, HttpStatus.NOT_FOUND);
+        return context.response.json({ code: 'not_found', message: '404 Not Found' }, HttpStatus.NOT_FOUND);
     }
 
     return context.response.json({ data: PostResource.make(post) });
@@ -47,15 +47,17 @@ All exception classes are imported from `voltis/http`.
 
 | Class | Status | Default message | Code |
 |---|---|---|---|
-| `BadRequestException` | 400 | `Bad Request.` | `bad_request` |
-| `UnauthorisedException` | 401 | `Unauthorized.` | `unauthorised` |
-| `ForbiddenException` | 403 | `Forbidden.` | `forbidden` |
-| `NotFoundException` | 404 | `Not Found.` | `not_found` |
-| `ConflictException` | 409 | `Conflict.` | `conflict` |
-| `GoneException` | 410 | `Gone.` | `gone` |
-| `TooManyRequestsException` | 429 | `Too Many Requests.` | `too_many_requests` |
-| `InternalServerErrorException` | 500 | `Internal Server Error.` | `internal_server_error` |
-| `ServiceUnavailableException` | 503 | `Service Unavailable.` | `service_unavailable` |
+| `BadRequestException` | 400 | `Bad Request` | `bad_request` |
+| `UnauthorisedException` | 401 | `Unauthorized` | `unauthorised` |
+| `ForbiddenException` | 403 | `Forbidden` | `forbidden` |
+| `NotFoundException` | 404 | `Not Found` | `not_found` |
+| `ConflictException` | 409 | `Conflict` | `conflict` |
+| `GoneException` | 410 | `Gone` | `gone` |
+| `TooManyRequestsException` | 429 | `Too Many Requests` | `too_many_requests` |
+| `InternalServerErrorException` | 500 | `Internal Server Error` | `internal_server_error` |
+| `ServiceUnavailableException` | 503 | `Service Unavailable` | `service_unavailable` |
+
+A default message is the status's name as HTTP writes it, with no full stop. A message you pass is used as you wrote it, so a sentence keeps its full stop: `throw new NotFoundException("That post does not exist.")` answers `404 That post does not exist.`.
 
 All of these extend `HttpException`, which in turn extends the native `Error` class.
 
@@ -184,7 +186,7 @@ this.abort(HttpStatus.NOT_ACCEPTABLE, "Only JSON responses are available.");
 
 ### ValidationException
 
-`ValidationException` lives in `voltis/validation` (NOT `voltis/http`) and is channel-agnostic — it carries no `statusCode` of its own. It exists outside the HTTP exception hierarchy so non-HTTP code (CLI commands, internal services) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to the 422 response shape shown below at the boundary; other channels translate it however their transport requires.
+`ValidationException` lives in `voltis/validation` (NOT `voltis/http`) and is channel-agnostic — it carries no `statusCode` of its own. It exists outside the HTTP exception hierarchy so non-HTTP code (CLI commands, internal services) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to the 422 response shape shown below at the boundary, or, for a form a browser submitted on a route with a session, to [a redirect back to the form](./exception-handling.md#a-failed-form-validation-is-redirected-back); other channels translate it however their transport requires.
 
 `ValidationException` carries an `errors` payload — a map of field names to arrays of validation messages. The framework's HTTP handler includes this payload in the JSON response body under the `errors` key:
 
@@ -366,7 +368,7 @@ For `ValidationException`, an additional `errors` key is included:
 { "code": "validation_failed", "message": "422 The given data was invalid.", "errors": { ... } }
 ```
 
-The `message` field is always prefixed with the HTTP status code: `"404 Not Found."`. This makes the message directly useful in logs and developer tools without a separate status lookup.
+The `message` field is always prefixed with the HTTP status code: `"404 Not Found"`. This makes the message directly useful in logs and developer tools without a separate status lookup.
 
 ---
 

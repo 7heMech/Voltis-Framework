@@ -5,6 +5,9 @@
 export { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 export { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
 export type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+// What an error view is given, for typing the props of a view declared as
+// `errorViews` on the HTTP kernel.
+export type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
 export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 
 // HTTP exceptions
@@ -41,6 +44,9 @@ export { RequestUrl } from "@voltis/modules/Http/RequestUrl";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 export { Context } from "@voltis/modules/Http/Context";
 export type { RespondToMap, RespondToCallback } from "@voltis/modules/Http/Context";
+export type { ResponseFinalisedListener } from "@voltis/modules/Http/Types/ResponseFinalisedListener";
+export type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
+export { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 export { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 export { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
 export { HttpKernel } from "@voltis/modules/Http/HttpKernel";
@@ -59,6 +65,8 @@ export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefini
 // form: ResponseCycleError for one that refers back to itself, and
 // EmptyJsonResponseError for undefined, a function or a symbol, which
 // would send an empty body (`EmptyJsonValueKind` names which).
+// `response.view()` throws ViewRenderingUnavailableError on a response
+// built with no view renderer behind it.
 export { Resource } from "@voltis/modules/Http/Resources/Resource";
 export { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
 export { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
@@ -66,6 +74,7 @@ export { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/
 export { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 export { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
 export type { EmptyJsonValueKind } from "@voltis/modules/Http/Json/Types/EmptyJsonValueKind";
+export { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
 
 // Request input accessors — typed query / body / route-param
 // coercion against the `v.*` validator vocabulary
@@ -206,6 +215,13 @@ export { UnknownRouteActionError } from "@voltis/modules/Http/Routing/Errors/Unk
 export { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
 export { DuplicateRouteNameError } from "@voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
 export { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
+
+// Fallback-route errors: thrown as routes are registered, for a second
+// fallback() and for one registered in a group with a prefix, a domain
+// or a subdomain.
+export { DuplicateFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
+export { ScopedFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
+export { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
 
 // Signed URLs — the `signed` route guard and the 403 it raises (render a custom
 // "link expired" page by registering a handler for InvalidSignatureException).

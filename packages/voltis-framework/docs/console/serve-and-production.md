@@ -5,7 +5,7 @@ How the CLI dispatches in development, how `serve` runs the HTTP server, and how
 ## `voltis serve`
 
 ```bash
-bun voltis serve        # also the app's `dev` script
+bun voltis serve
 ```
 
 Boots the application, binds the HTTP server, and prints the startup summary:
@@ -13,7 +13,7 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 ```
 ╭─ Voltis ───────────────────────────────────────────────────╮
 │                                                            │
-│   Local      http://0.0.0.0:8080/                          │
+│   Local      http://127.0.0.1:8080/                        │
 │   Env        development                                   │
 │   Version    voltis 0.0.0 · bun 1.4.2                      │
 │   Database   primary — PostgreSQL 18.6 — connected (3ms)   │
@@ -33,6 +33,14 @@ Serve is the one command that calls `Application.run()` in *your* terminal — e
 `serve` runs outside any request scope: it declares [`runsInRequestScope = false`](./commands.md#commands-that-run-outside-a-request-scope), since its `handle()` never settles and a scope around it would stay open for the whole process. Each HTTP request the server dispatches gets a request scope of its own from the HTTP kernel, with its own unit of work. Code the process runs outside any request — a module's `boot()` hook, or a timer or listener set there — has no unit of work: staging there is refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`no-scope`). Work of that kind runs through `container.runInScope()`, a request of its own ([Where state lives](../database/orm/where-state-lives.md)).
 
 To run the server as a **background process** instead — spawned detached, managed afterwards with `server:status` / `server:stop` — see [Detached server management](./detached-server.md).
+
+## `voltis dev`
+
+```bash
+bun voltis dev
+```
+
+The command to develop with, and the one to reach for whenever the app has a front end. It starts `serve` as a process of its own and starts it again each time the app's source changes, and for an app with a Vite config file it runs the Vite development server beside it and reloads the open pages once the restarted server is listening. `serve` is the command to run the server alone, in development or in production. Everything `dev` does, what restarts the server and what does not, stopping, and running it in a container, is on [`voltis dev`](./dev.md).
 
 ## What Ctrl+C does
 
@@ -59,7 +67,7 @@ Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired
 
 `bin/voltis` routes every invocation through one of two tiers, and so does the app's own entry (`bun main.ts <command>`, or the compiled bundle):
 
-- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, `schema:validate`, the `create:*` generators, the [`server:*` lifecycle commands](./detached-server.md), and the queue supervisor's commands (`queue:start`, `queue:stop`, `queue:restart`, `queue:status`) run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` and `queue:stop` stop processes whose current code no longer boots, whether they are run through `bun voltis`, `bun main.ts` or the bundle. The supervisor `queue:start` spawns runs bootless too, from the app's entry (the compiled bundle under `--dist`): it reads no config and no env, and each worker it starts boots the app itself, so the deploy still needs what a booting app needs, its `config/*.ts` files among them. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier. With nothing booted, a failure in one meets only the framework's [default handler](./exception-handling.md#the-default-handler), never the handlers your `ConsoleKernel` declares.
+- **Bootless** — `build`, `compile`, `dev`, `key:generate`, `key:rotate`, `schema:validate`, the `create:*` generators, the [`server:*` lifecycle commands](./detached-server.md), and the queue supervisor's commands (`queue:start`, `queue:stop`, `queue:restart`, `queue:status`) run with no config, no `.env`, and no `Application` at all. `dev` only supervises: the server it starts boots the app, and `dev` keeps watching while the app's current code does not boot. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` and `queue:stop` stop processes whose current code no longer boots, whether they are run through `bun voltis`, `bun main.ts` or the bundle. The supervisor `queue:start` spawns runs bootless too, from the app's entry (the compiled bundle under `--dist`): it reads no config and no env, and each worker it starts boots the app itself, so the deploy still needs what a booting app needs, its `config/*.ts` files among them. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier. With nothing booted, a failure in one meets only the framework's [default handler](./exception-handling.md#the-default-handler), never the handlers your `ConsoleKernel` declares.
 - **Application** — `serve`, the queue's job commands (`queue:install-tables`, `queue:work`, `queue:failed`, `queue:retry`, `queue:stats`), the session's commands (`session:install-table`, `session:prune`, `session:revoke`) and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
 
 Bare `voltis`, `voltis list`, and `--help` render entirely from the command manifest — your command classes are never loaded or instantiated just to be listed.
@@ -114,6 +122,8 @@ For embedders that need to interleave their own work between the stages, the gra
 
 ## Related
 
+- [`voltis dev`](./dev.md) — the command to develop with: the server restarted on each change, and the Vite development server beside it.
+- [Running your app](../getting-started/running-your-app.md) — which command to run in development and which in production.
 - [Detached server management](./detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: the background-process counterpart to the foreground `serve` on this page.
 - [Production builds](../deployment/production-builds.md) — the `build` / `compile` commands and everything a deployed bundle needs.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — the files that must ship alongside `dist/`.

@@ -1,5 +1,13 @@
 import type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
 
+/**
+ * The server's types of a numbered page, exported from
+ * `voltis/pagination`. The browser's code cannot import them: its copy,
+ * under the same names, is `Client/Types/OffsetPageEnvelope.ts`, and
+ * `Client/tests/Unit/PaginationEnvelopesAgree.test.ts` fails when the
+ * two differ, so a change here is made there too.
+ */
+
 /** The facts about a numbered page that travel beside its rows. */
 export type OffsetPageMeta = {
     readonly page: number;

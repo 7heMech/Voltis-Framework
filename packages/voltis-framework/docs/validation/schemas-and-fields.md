@@ -117,6 +117,8 @@ The "latest call wins" rule means there is no surprising silent fallback to a de
 | `.optional().nullable()`  | Preserved as `null` in the output           | Key omitted from the output                               |
 | `.nullish()`              | Preserved as `null` in the output           | Key omitted from the output                               |
 
+A null rejection on a field that must be sent, `.required()` or the default, is worded as the field being required (`The :attribute field is required.`, or your `required` message), since a form sends a field left empty as `null`; on an optional field, or one with a default, it reads `This :attribute must not be null.` The table above is what passes and fails, which the wording does not change.
+
 This matters for PATCH-style APIs where `null` is the explicit "clear this value" signal — a `.optional()` field that silently treated `null` as absent would drop the caller's intent. If your field can be cleared by `null` and omitted by absence, use `.optional().nullable()` — or its shorthand `.nullish()`, which is exactly equivalent.
 
 The same matrix applies to nested schemas (`v.schema({...}).optional()` dropped inside another schema's shape), array items (`v.array(v.string().optional())`), and every other field type.
@@ -254,7 +256,7 @@ type Errors = InferRequestErrors<typeof CreateEventRequest>;
 
 `SchemaErrorPath<Shape>` exposes the path union as a standalone type if you need narrowing helpers — `'title' | 'endsAt' | \`tags.${number}\` | ''` and so on.
 
-These types are most valuable for cross-side TS sharing: the same `CreateEventRequest` class drives the server runtime, and a frontend hook (when the frontend module lands) reads `InferRequestErrors<CreateEventRequest>` to type its error state with zero duplication. Today the integration is via an `as` cast on the runtime `ErrorBag`:
+These types are for server code that reads the bag. Browser code cannot import a request class, so a Vue page types a `422`'s messages with `FieldErrors<InputType>` from `voltis/client`, over a plain input type the request is checked against ([Data and forms](../frontend/data-and-forms.md)). On the server the integration is via an `as` cast on the runtime `ErrorBag`:
 
 ```typescript
 const result = await schema.validateWithoutThrow(data);

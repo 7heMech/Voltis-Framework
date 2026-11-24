@@ -217,9 +217,13 @@ describe("the query builder through a booted application", () => {
 
             expect(response.status).toBe(400);
 
-            const body = await response.json() as { code: string; message: string };
+            const body = await response.json() as { code: string; message: string; requestId: string };
 
-            expect(body).toEqual({ code: "invalid_cursor", message: "400 The pagination cursor is invalid. Request the first page again." });
+            expect(body).toEqual({
+                code: "invalid_cursor",
+                message: "400 The pagination cursor is invalid. Request the first page again.",
+                requestId: response.headers.get("x-request-id") ?? "no X-Request-Id header",
+            });
             expect(JSON.stringify(body)).not.toMatch(/decrypt|signature|fingerprint/iu);
         }, 20_000);
 

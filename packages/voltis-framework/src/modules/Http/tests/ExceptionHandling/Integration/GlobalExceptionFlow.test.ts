@@ -167,7 +167,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 }
             );
 
-            router.get("/missing", () => { throw new NotFoundException("Gone."); });
+            router.get("/missing", () => { throw new NotFoundException("Gone"); });
             router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/missing"));
@@ -176,7 +176,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             // Framework default produces the standard envelope — unchanged from before.
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
             expect(body.code).toBe("not_found");
-            expect(body.message).toBe("404 Gone.");
+            expect(body.message).toBe("404 Gone");
         });
 
         test("specific class beats base class regardless of registration order (broad mapping declared first)", async () => {
@@ -527,7 +527,8 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             // other negotiated 5xx.
             expect(response.headers.get("vary")).toContain("Accept");
             // The HTML page carries the status message; it is not the JSON envelope.
-            expect(text).toContain("500 Internal Server Error");
+            expect(text).toContain("<h1>500</h1>");
+            expect(text).toContain("<p>Internal Server Error</p>");
             expect(text.trimStart().startsWith("{")).toBe(false);
         });
     });

@@ -19,8 +19,9 @@ export type RawHttpResponse = {
  * closed — which never reaches the server's fetch closure at all. The
  * shutdown drain's 503 guard answers the requests that still arrive once
  * the drain has begun: the listener closes and idle keep-alive
- * connections close with it, but a request whose bytes were already
- * arriving is still delivered. {@link beginGetRequest} and
+ * connections that have served a request close with it, but a request
+ * whose bytes were already arriving is still delivered, for as long as
+ * the drain leaves its connection open. {@link beginGetRequest} and
  * {@link completeRequest} put a request on the wire in two halves, so a
  * test can start the drain between them — a case that behaves the same
  * on every platform, unlike a connection opened before the drain that

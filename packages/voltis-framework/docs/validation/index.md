@@ -145,7 +145,7 @@ It lives in the Validation module — not in `voltis/http` — so non-HTTP code,
 
 ## Where to next
 
-- **[Form Requests](./form-requests.md)** — the `RequestValidation` pattern, `schema()` / `messages()` / `attributes()` / `prepare()` overrides, and the controller integration.
+- **[Form Requests](./form-requests.md)** — the `RequestValidation` pattern, `schema()` / `messages()` / `attributes()` / `prepare()` overrides, the controller integration, and `InputMatchesRequest`, which holds a browser's input type to a request.
 - **[Schemas and fields](./schemas-and-fields.md)** — every field type, `.required()` / `.optional()` / `.nullable()` / `.default()` semantics, nested schemas, and arrays of objects.
 - **[Rules reference](./rules.md)** — the complete list of every rule on every field type with default messages and async-or-not.
 - **[Database rules](./database-rules.md)** — `.unique()` and `.exists()` against a column of a `table()` declaration: options, the value check, and the duplicate-key race.

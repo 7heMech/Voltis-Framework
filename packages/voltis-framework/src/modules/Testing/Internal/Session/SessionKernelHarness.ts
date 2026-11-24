@@ -4,12 +4,16 @@ import type { Context } from "@voltis/modules/Http/Context";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import type { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import type { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import type { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
@@ -21,6 +25,7 @@ import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encrypti
 import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import type { SessionTestWiringOptions } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /** What a case may give the harness beyond the wiring's own options. */
@@ -30,6 +35,27 @@ export type SessionKernelHarnessOptions = SessionTestWiringOptions & {
 
     /** The kernel's global exception handlers. None when omitted. */
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
+
+    /** The renderer `response.view()` renders through, for a route that answers with a view. */
+    readonly viewRenderer?: ViewRenderer;
+
+    /** The views mapped to error statuses, which the default exception handler renders. */
+    readonly errorViews?: ErrorViewMap;
+
+    /** The files of a `public/` folder, built, which the kernel answers ahead of routing. */
+    readonly publicFileIndex?: PublicFileIndex;
+
+    /** What stamps the security headers, the content security policy among them. */
+    readonly securityHeaderStamper?: SecurityHeaderStamper;
+
+    /** Whether the content security policy uses a nonce, so a rendered view's tags carry the request's. */
+    readonly contentSecurityPolicyUsesNonce?: boolean;
+
+    /** Whether a form may name the method its request is handled as (`http.allowMethodSpoofing`). */
+    readonly allowMethodSpoofing?: boolean;
+
+    /** What the application's referrer policy lets `context.redirect.back()` learn of the page a request came from. */
+    readonly referringPagePolicy?: ReferringPagePolicy;
 };
 
 /** What a case may say about one request it sends. */
@@ -38,6 +64,14 @@ export type SessionRequestOptions = {
     readonly cookieHeader?: string | null;
     readonly headers?: Record<string, string>;
     readonly body?: string;
+
+    /**
+     * The scheme and host the request is addressed to, as a client's
+     * `Host` header names it to the server, such as `http://evil.test`.
+     * The application's own address when omitted. The URL generator
+     * stays on the application's address whichever is given.
+     */
+    readonly origin?: string;
 
     /** The request's abort broker, which a case fires to abort the request. A fresh one when omitted. */
     readonly abortBroker?: RequestAbortBroker;
@@ -153,6 +187,13 @@ export class SessionKernelHarness
                 cookieManager: this.wiring.cookieManager,
                 sessionBinding: this.wiring.lifecycle,
                 exceptionHandlers: this.options.exceptionHandlers ?? [],
+                urlGenerator: this.urlGeneratorOverRouter(),
+                ...(this.options.viewRenderer === undefined ? {} : { viewRenderer: this.options.viewRenderer }),
+                ...(this.options.errorViews === undefined ? {} : { errorViews: this.options.errorViews }),
+                ...(this.options.publicFileIndex === undefined ? {} : { publicFileIndex: this.options.publicFileIndex }),
+                ...(this.options.securityHeaderStamper === undefined
+                    ? {}
+                    : { securityHeaderStamper: this.options.securityHeaderStamper }),
             });
         }
 
@@ -162,9 +203,16 @@ export class SessionKernelHarness
     /** The URL generator every request's context builds URLs with, over the harness's compiled routes. */
     private urlGenerator(): UrlGenerator
     {
+        this.kernel();
+
+        return this.urlGeneratorOverRouter();
+    }
+
+    /** The URL generator over this harness's routes, built once; the router must be compiled first. */
+    private urlGeneratorOverRouter(): UrlGenerator
+    {
         if (this.builtUrlGenerator === null)
         {
-            this.kernel();
             this.builtUrlGenerator = new UrlGenerator(
                 this.router.namedRouteRegistry(),
                 this.router.controllerActionRouteIndex(),
@@ -185,11 +233,18 @@ export class SessionKernelHarness
             ...(options.cookieHeader === undefined || options.cookieHeader === null ? {} : { cookieHeader: options.cookieHeader }),
             headers: options.headers ?? {},
             ...(options.body === undefined ? {} : { body: options.body }),
+            ...(options.origin === undefined ? {} : { origin: options.origin }),
         });
         const kernel = this.kernel();
         const context = this.wiring.context(bunRequest, {
             abortBroker: options.abortBroker ?? RequestAbortBroker.standalone(),
             urlGenerator: this.urlGenerator(),
+            ...(this.options.viewRenderer === undefined ? {} : { viewRenderer: this.options.viewRenderer }),
+            ...(this.options.contentSecurityPolicyUsesNonce === undefined
+                ? {}
+                : { contentSecurityPolicyUsesNonce: this.options.contentSecurityPolicyUsesNonce }),
+            ...(this.options.allowMethodSpoofing === undefined ? {} : { allowMethodSpoofing: this.options.allowMethodSpoofing }),
+            ...(this.options.referringPagePolicy === undefined ? {} : { referringPagePolicy: this.options.referringPagePolicy }),
         });
         const response = await kernel.handle(context);
         const setCookies = response.headers.getSetCookie();

@@ -156,6 +156,36 @@ export default tseslint.config(
         },
     },
     {
+        // A Vite config file is read by Vite, which takes the config
+        // from the file's default export and from nowhere else. It is
+        // the one file in an application that Voltis does not load, so
+        // the named-exports rule gives way to the tool's own contract.
+        files: [
+            '**/vite.config.ts',
+        ],
+        rules: {
+            'no-restricted-syntax': [
+                'error',
+                ...baseRestrictedSyntax.filter((restriction) => restriction.selector !== 'ExportDefaultDeclaration'),
+                ...dateRestrictedSyntax,
+            ],
+        },
+    },
+    {
+        // The `resources/` folders hold an application's browser code.
+        // The `Date` rules point at `Clock` and `Instant`, which are
+        // server code a browser bundle cannot import, so there `Date`
+        // is the only clock and the only date parser to hand. The base
+        // rules still apply.
+        files: [
+            '**/modules/*/resources/**/*.ts',
+            '**/shared/resources/**/*.ts',
+        ],
+        rules: {
+            'no-restricted-syntax': ['error', ...baseRestrictedSyntax],
+        },
+    },
+    {
         // ValueCoercer.toDate is the legacy data-normalisation
         // helper that predates the DateTime module. It accepts a
         // string and returns a `Date`, which is fine for userland

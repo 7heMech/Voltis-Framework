@@ -1,8 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
+import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
+import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { html } from "@voltis/modules/View/Helpers/html";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "@voltis/modules/View/Template";
+import { View } from "@voltis/modules/View/View";
 
 /**
  * `SessionKernelHarness` runs requests through a real HTTP kernel with
@@ -15,6 +24,24 @@ import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/Sess
  */
 
 const VisitSession = SessionSchema.define("visit", { count: SessionSchema.value<number>() });
+
+class StyledPageView extends View
+{
+    public render(): Template
+    {
+        return html`<style>p { margin: 0; }</style><p>page</p>`;
+    }
+}
+
+class MissingPageView extends View
+{
+    public render(): Template
+    {
+        return html`<p>The harness's missing page.</p>`;
+    }
+}
+
+const BROWSER_ACCEPT = "text/html,application/xhtml+xml";
 
 describe("SessionKernelHarness", () =>
 {
@@ -75,5 +102,100 @@ describe("SessionKernelHarness", () =>
         const sent = await harness.send("/done", { method: "POST" });
 
         expect([sent.response.status, sent.response.headers.get("Location")]).toEqual([302, `${SessionKernelHarness.APPLICATION_URL}/thanks`]);
+    });
+
+    test("a request addressed to another origin reaches its route with that host, while the URL generator stays on the application URL", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+
+        harness.route("POST", "/done", (context) => context.redirect.to("/thanks"));
+
+        const sent = await harness.send("/done", { method: "POST", origin: "http://evil.test", headers: { Host: "evil.test" } });
+
+        expect(sent.context.request.url.host).toBe("evil.test");
+        expect(sent.response.headers.get("Location")).toBe(`${SessionKernelHarness.APPLICATION_URL}/thanks`);
+    });
+
+    describe("what the views and forms suites give it", () =>
+    {
+        afterEach(() =>
+        {
+            PublicFolderBuilder.removeAll();
+        });
+
+        test("a route answers with a view through the renderer given, its tags carrying the request's nonce when the policy uses one", async () =>
+        {
+            const harness = SessionKernelHarness.create({
+                viewRenderer: new ViewRenderer(new HtmlSanitiser()),
+                contentSecurityPolicyUsesNonce: true,
+            });
+
+            harness.plainRoute("GET", "/page", (context) => context.response.view(StyledPageView));
+
+            const sent = await harness.send("/page");
+
+            expect(await sent.response.text()).toBe(`<style nonce="${sent.context.cspNonce}">p { margin: 0; }</style><p>page</p>`);
+        });
+
+        test("an error view the harness is given renders for a page request no route answers", async () =>
+        {
+            const harness = SessionKernelHarness.create({
+                viewRenderer: new ViewRenderer(new HtmlSanitiser()),
+                errorViews: ErrorViewMap.empty().with({ 404: MissingPageView }),
+            });
+
+            const sent = await harness.send("/nowhere", { headers: { "Accept": BROWSER_ACCEPT } });
+
+            expect(sent.response.status).toBe(404);
+            expect(await sent.response.text()).toBe("<p>The harness's missing page.</p>");
+        });
+
+        test("a public file index the harness is given is answered ahead of the routes", async () =>
+        {
+            const folder = PublicFolderBuilder.create().file("robots.txt", "User-agent: *");
+            const publicFileIndex = new PublicFileIndex({ publicFolderPath: folder.publicFolder, refreshesOnMiss: false });
+
+            publicFileIndex.build();
+
+            const harness = SessionKernelHarness.create({ publicFileIndex: publicFileIndex });
+            const sent = await harness.send("/robots.txt");
+
+            expect(await sent.response.text()).toBe("User-agent: *");
+        });
+
+        test("the method-spoofing setting reaches each request, so a form's POST names the method its request is handled as", async () =>
+        {
+            const spoofing = SessionKernelHarness.create({ allowMethodSpoofing: true });
+            const plain = SessionKernelHarness.create();
+
+            for (const harness of [spoofing, plain])
+            {
+                harness.plainRoute("PUT", "/event", (context) => context.response.json({ method: context.request.method }));
+            }
+
+            const spoofed = await spoofing.send("/event?_method=PUT", { method: "POST" });
+            const refused = await plain.send("/event?_method=PUT", { method: "POST" });
+
+            expect(await spoofed.response.json()).toEqual({ method: "PUT" });
+            expect(refused.response.status).toBe(405);
+        });
+
+        test("the kernel is given the URL generator over its routes, so a browser's failed form is redirected back to the page it came from", async () =>
+        {
+            const harness = SessionKernelHarness.create();
+
+            harness.route("POST", "/subscribe", () =>
+            {
+                throw new ValidationException({ email: ["The email field is required."] });
+            });
+
+            const sent = await harness.send("/subscribe", {
+                method: "POST",
+                headers: { "Accept": BROWSER_ACCEPT, "Referer": `${SessionKernelHarness.APPLICATION_URL}/subscribe` },
+            });
+
+            expect(sent.response.status).toBe(303);
+            expect(sent.response.headers.get("Location")).toBe(`${SessionKernelHarness.APPLICATION_URL}/subscribe`);
+        });
     });
 });

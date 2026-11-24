@@ -82,8 +82,8 @@ exists until `boot()` has run.
 
 This is the heart of boot. It runs in a fixed order:
 
-1. **Hydrate the dependency map** — in production from the compiled artefacts,
-   in development from a fresh AST scan of the source tree.
+1. **Hydrate the dependency map** — from the compiled artefacts when the app
+   runs from a bundle, and otherwise from an AST scan of the source tree.
 2. **Create the service container.**
 3. **Register framework singletons** — `Application`, `ConfigRepository`,
    `Router`, and the middleware registries.
@@ -129,8 +129,21 @@ This is the heart of boot. It runs in a fixed order:
 
 ## During `run()`
 
-`run()` starts the bound listener so the server begins accepting requests, and
-registers `SIGTERM` / `SIGINT` handlers for [graceful shutdown](./shutdown.md).
+`run()` starts the server, and only a server does these, so a command or a
+queue worker, which serves no request, never pays for them:
+
+1. **Refuse a second instance** of the app from the same directory.
+2. **Read `public/`**, the list of [static files](../core-concepts/http/static-files.md)
+   the server will serve, and warn of each `GET` route with no parameters
+   that a file of the same path hides.
+3. **Read the front-end build's manifest**, when there is one, so a manifest
+   that cannot be used stops the server with `AssetManifestInvalidError`
+   before it answers a request ([Assets and Vite](../frontend/assets-and-vite.md)),
+   and warn when `app.url` has a path and the app has a front end.
+4. **Start the bound listener** so the server begins accepting requests, and
+   record the running instance under `storage/framework/`.
+
+It registers `SIGTERM` / `SIGINT` handlers for [graceful shutdown](./shutdown.md).
 From here, every request flows through the [request lifecycle](../architecture/request-lifecycle.md).
 
 ## When the global accessors come alive
@@ -157,6 +170,23 @@ which file is required by which module lives in
 [Config and env in production](../deployment/config-and-env-in-production.md).
 This is deliberate: a misconfigured app fails at boot with a clear, named error
 rather than at the first request with an opaque one.
+
+A file of the app's that cannot be parsed or compiled, a syntax error or a name
+declared twice, fails the boot too. The fatal-error banner then shows the file,
+its line and column, and the line of code with a marker under the column, read
+from the file itself, with control characters removed:
+
+```
+  Unexpected ;
+
+  at <app>/modules/Greeting/GreetingModule.ts:3:42
+
+  3 |     public render() { return this.value +; }
+    |                                          ^
+```
+
+Under [`voltis dev`](../console/dev.md) the server is left stopped with that
+banner on the terminal, and the next save starts it again.
 
 ---
 

@@ -22,10 +22,10 @@ If you've used a JS DI container before, this is closer to Spring or .NET DI tha
 | When the dependency graph is built | Boot time (or pre-compiled at `voltis build`) | Lazily at first resolution, via `Reflect.getMetadata` |
 | What primary key the registries use | Constructor reference identity (for classes) + string (for interface tokens) | Decorator-injected token strings / symbols |
 | When binding errors surface | At boot, for every class reached from a class binding — before any request is served | At first resolution — typically mid-request |
-| Runtime dependencies for DI itself | None — TypeScript compiler is dev-time only | `reflect-metadata` polyfill in production |
-| Source-tree shape | Load-bearing in dev (the scanner reads source files) | Irrelevant — decorators carry the metadata |
+| Runtime dependencies for DI itself | None in a bundle; run from source, the TypeScript compiler, which `voltis` itself depends on | `reflect-metadata` polyfill in production |
+| Source-tree shape | Load-bearing when run from source (the scanner reads source files) | Irrelevant — decorators carry the metadata |
 
-The trade-off Voltis makes: pay a one-time AST-scan cost at boot, in exchange for zero per-class boilerplate, zero runtime DI dependencies, full TypeScript types preserved in registrations, and a boot-time check of the dependency graph below every class binding, so a binding whose own dependencies are broken fails the boot rather than a request (which classes the check does not reach is under [Why this design](#why-this-design)).
+The trade-off Voltis makes: pay a one-time AST-scan cost at boot, in exchange for zero per-class boilerplate, no decorator library or metadata polyfill at runtime, full TypeScript types preserved in registrations, and a boot-time check of the dependency graph below every class binding, so a binding whose own dependencies are broken fails the boot rather than a request (which classes the check does not reach is under [Why this design](#why-this-design)).
 
 ---
 
@@ -62,7 +62,7 @@ Lives in `src/modules/Container/MapCompilation/`. The flow:
     };
     ```
 
-In dev, this scan happens at boot. In production (after `voltis build`), the map is **pre-compiled into a static `CompiledClassRegistry`** that's bundled with the application — no runtime AST scan, no TypeScript compiler dependency in the deployed bundle.
+Run from source, in development or in production, this scan happens at boot. In a bundle (after `voltis build`), the map is **pre-compiled into a static `CompiledClassRegistry`** that's bundled with the application — no runtime AST scan, no TypeScript compiler dependency in the deployed bundle.
 
 ### Phase 2 — Resolve through the map
 

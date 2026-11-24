@@ -1,5 +1,6 @@
 /**
- * How a request ended, as the session's finalisation needs to know it:
+ * How a request ended, as the session's finalisation and a listener
+ * registered with `context.onResponseFinalised()` are told it:
  *
  * - `completed`: the request ran to a response of its own.
  * - `failed`: something threw, and the response is an error one.

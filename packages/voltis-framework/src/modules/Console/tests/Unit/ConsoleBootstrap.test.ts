@@ -234,6 +234,26 @@ export function createApplication()
             expect(run.stderr).toContain("kaboom at import time");
         });
 
+        test("a bootstrap/App.ts Bun cannot parse is followed by the place it points at, the line of code and its marker", async () => {
+            await writeAppBootstrap(tempRoot, "export const a = 1;\nexport const b = (;\n");
+
+            const run = await runBootstrapCaptured(tempRoot, ["serve"]);
+
+            expect(run.exitCode).toBe(1);
+            expect(run.stderr).toContain("Failed to load '");
+            expect(run.stderr).toContain(`at ${joinPath(tempRoot, "bootstrap", "App.ts")}:2:19`);
+            expect(run.stderr).toContain("2 | export const b = (;");
+            expect(run.stderr).toContain(`  | ${" ".repeat(18)}^`);
+        });
+
+        test("a bootstrap/App.ts that throws at import time has no frame: the error points at no place", async () => {
+            await writeAppBootstrap(tempRoot, `throw new Error("kaboom at import time");\n`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["serve"]);
+
+            expect(run.stderr).not.toContain(" | ");
+        });
+
         test("a bootstrap/App.ts without a createApplication export yields exit 1 with the export guidance", async () => {
             await writeAppBootstrap(tempRoot, `export const notTheFactory = true;\n`);
 

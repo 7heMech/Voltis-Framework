@@ -257,7 +257,11 @@ describe("the ORM through a booted application against voltis_test", () => {
             const responseText = await response.text();
 
             expect(response.status).toBe(500);
-            expect(JSON.parse(responseText)).toEqual({ code: "internal_server_error", message: "500 Internal Server Error" });
+            expect(JSON.parse(responseText)).toEqual({
+                code: "internal_server_error",
+                message: "500 Internal Server Error",
+                requestId: response.headers.get("x-request-id") ?? "no X-Request-Id header",
+            });
 
             for (const detail of [duplicatedSlug, "voltis_live_orm_wiki_pages", "slug_key", "UniqueViolation", "database-unique-violation"])
             {

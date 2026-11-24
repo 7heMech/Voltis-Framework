@@ -130,6 +130,19 @@ function findUnchannelledLevelMethodsInLine(line: string): string[]
     return [...line.matchAll(UNCHANNELLED_LOG_PATTERN)].map((match) => match[1] as string);
 }
 
+/**
+ * The line, counted from 1, of the first line in `moduleRelativePath`
+ * holding `searchedText`, or 0 when no line holds it. Read from the file
+ * as it is, so a check against a line number never needs updating when
+ * the file is edited.
+ */
+function lineNumberOf(moduleRelativePath: string, searchedText: string): number
+{
+    const sourceLines = readFileSync(join(MODULES_ROOT, moduleRelativePath), "utf-8").split("\n");
+
+    return sourceLines.findIndex((line) => line.includes(searchedText)) + 1;
+}
+
 function scanFrameworkSource(): FrameworkLogScan
 {
     const emissions: ChannelEmission[] = [];
@@ -197,10 +210,17 @@ describe("Framework log output — every record lands on a reserved channel", ()
         const scan = scanFrameworkSource();
         const emittedChannels = new Set(scan.emissions.map((emission) => emission.channelName));
 
-        expect(scan.scannedFileCount).toBeGreaterThan(100);
-        expect(scan.emissions.some((emission) => emission.location === "System/SystemKernel.ts:126")).toBe(true);
+        // The kernel's own channel call, at the line it is on now: the
+        // scan must report it there, path and line, or its locations are
+        // wrong. Found by its text, so the check holds as the file changes;
+        // a line of 0 means the call itself was renamed or moved away.
+        const kernelLogLine = lineNumberOf("System/SystemKernel.ts", 'log().channel("Kernel")');
 
-        for (const expectedChannel of ["Kernel", "HTTP", "Application", "Console", "Server", "Encryption", "Hashing", "Database", "Queue", "Events", "Session"])
+        expect(scan.scannedFileCount).toBeGreaterThan(100);
+        expect(kernelLogLine).toBeGreaterThan(0);
+        expect(scan.emissions.some((emission) => emission.location === `System/SystemKernel.ts:${kernelLogLine}`)).toBe(true);
+
+        for (const expectedChannel of ["Kernel", "HTTP", "Application", "Console", "Server", "Encryption", "Hashing", "Database", "Queue", "Events", "Session", "View"])
         {
             expect(emittedChannels.has(expectedChannel)).toBe(true);
         }

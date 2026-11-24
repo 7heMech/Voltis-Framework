@@ -89,6 +89,25 @@ describe("CommandTestRunner", () =>
         expect(outcome.outcome === "failed" ? [outcome.failure.exitCode, outcome.failure.message] : null).toEqual([Command.INVALID, "Refusing to greet."]);
     });
 
+    test("the context's base path is the root given, and / when none is", async () =>
+    {
+        const { command } = await runGreet({ name: "Ada" });
+        const rooted = new GreetCommand();
+
+        await CommandTestRunner.run({
+            command: rooted,
+            commandName: "greet",
+            signature: GreetCommand.signature,
+            values: { refuse: false, explode: false },
+            application: null,
+            basePath: "/srv/shop",
+            io: new ScriptedConsoleIo(CapturedConsoleStreams.create(), []),
+            handle: async (input) => await rooted.handle(input),
+        });
+
+        expect([command.seenContext?.basePath, rooted.seenContext?.basePath]).toEqual(["/", "/srv/shop"]);
+    });
+
     test("any other error escapes, as it would reach the exception handlers", async () =>
     {
         const failure = await FailureCapture.rejection(async () => await runGreet({ explode: true }));

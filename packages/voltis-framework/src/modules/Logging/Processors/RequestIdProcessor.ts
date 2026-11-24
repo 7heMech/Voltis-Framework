@@ -9,10 +9,11 @@ type RequestStoreFrame = {
 
 /**
  * Carries a per-request id through async work using
- * `AsyncLocalStorage<RequestStoreFrame>`. The
- * {@link RequestLoggingMiddleware} enters a new frame at the start of every
- * HTTP request and any log call made anywhere downstream — across awaits,
- * `setTimeout`, microtasks — automatically picks the id up via this processor.
+ * `AsyncLocalStorage<RequestStoreFrame>`. The HTTP kernel enters a new
+ * frame around every request that has an id, and the job kernel around
+ * every attempt at a job, and any log call made anywhere downstream — across
+ * awaits, `setTimeout`, microtasks — automatically picks the id up via this
+ * processor.
  *
  * Userland code may also call {@link runWithRequestId} directly to share an
  * id across out-of-band async work (queue jobs, scheduled tasks).

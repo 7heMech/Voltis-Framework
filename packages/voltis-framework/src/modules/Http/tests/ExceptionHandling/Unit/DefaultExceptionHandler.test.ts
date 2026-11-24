@@ -73,55 +73,55 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new BadRequestException(), context);
+                await handler.render(new BadRequestException(), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
                 expect(body.code).toBe("bad_request");
-                expect(body.message).toBe("400 Bad Request.");
+                expect(body.message).toBe("400 Bad Request");
             });
 
             test("UnauthorisedException renders 401 with code and prefixed message", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new UnauthorisedException(), context);
+                await handler.render(new UnauthorisedException(), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.UNAUTHORIZED);
                 expect(body.code).toBe("unauthorised");
-                expect(body.message).toBe("401 Unauthorized.");
+                expect(body.message).toBe("401 Unauthorized");
             });
 
             test("ForbiddenException renders 403 with code and prefixed message", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new ForbiddenException(), context);
+                await handler.render(new ForbiddenException(), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.FORBIDDEN);
                 expect(body.code).toBe("forbidden");
-                expect(body.message).toBe("403 Forbidden.");
+                expect(body.message).toBe("403 Forbidden");
             });
 
             test("NotFoundException renders 404 with code and prefixed message", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new NotFoundException(), context);
+                await handler.render(new NotFoundException(), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
                 expect(body.code).toBe("not_found");
-                expect(body.message).toBe("404 Not Found.");
+                expect(body.message).toBe("404 Not Found");
             });
 
             test("NotFoundException with custom message renders the custom message prefixed", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new NotFoundException("Event #42 not found."), context);
+                await handler.render(new NotFoundException("Event #42 not found."), context);
 
                 const body = await readResponseBody(context);
                 expect(body.message).toBe("404 Event #42 not found.");
@@ -131,43 +131,43 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new ConflictException(), context);
+                await handler.render(new ConflictException(), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.CONFLICT);
                 expect(body.code).toBe("conflict");
-                expect(body.message).toBe("409 Conflict.");
+                expect(body.message).toBe("409 Conflict");
             });
 
             test("GoneException renders 410 with code and prefixed message", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new GoneException(), context);
+                await handler.render(new GoneException(), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.GONE);
                 expect(body.code).toBe("gone");
-                expect(body.message).toBe("410 Gone.");
+                expect(body.message).toBe("410 Gone");
             });
 
             test("InternalServerErrorException renders 500 with code and prefixed message", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new InternalServerErrorException(), context);
+                await handler.render(new InternalServerErrorException(), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(body.code).toBe("internal_server_error");
-                expect(body.message).toBe("500 Internal Server Error.");
+                expect(body.message).toBe("500 Internal Server Error");
             });
 
             test("plain HttpException with any status and code renders correctly", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new HttpException(HttpStatus.BAD_REQUEST, "custom_code", "Custom."), context);
+                await handler.render(new HttpException(HttpStatus.BAD_REQUEST, "custom_code", "Custom."), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
@@ -182,7 +182,7 @@ describe("DefaultExceptionHandler", () => {
                 const context = createContext("/test");
                 const errors = { email: ["required", "invalid format"], name: ["too short"] };
 
-                handler.render(new ValidationException(errors), context);
+                await handler.render(new ValidationException(errors), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
@@ -195,7 +195,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new ValidationException({ name: ["required"] }, "Please fix errors."), context);
+                await handler.render(new ValidationException({ name: ["required"] }, "Please fix errors."), context);
 
                 const body = await readResponseBody(context);
                 expect(body.message).toBe("422 Please fix errors.");
@@ -219,7 +219,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new ValidationException({}), context);
+                await handler.render(new ValidationException({}), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
@@ -245,7 +245,7 @@ describe("DefaultExceptionHandler", () => {
 
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
-                handler.render(exception, context);
+                await handler.render(exception, context);
 
                 // The handler still produced 422 — the mapping lives at
                 // the boundary, not on the exception.
@@ -263,7 +263,7 @@ describe("DefaultExceptionHandler", () => {
                 const context = createContext("/test");
                 const errors = { email: ["required"] };
 
-                handler.render(new ValidationException(errors), context);
+                await handler.render(new ValidationException(errors), context);
 
                 const body = await readResponseBody(context);
                 expect(Object.keys(body).sort()).toEqual(["code", "errors", "message"]);
@@ -288,7 +288,7 @@ describe("DefaultExceptionHandler", () => {
                 errors["constructor"] = ["should-not-mutate"];
                 errors["email"] = ["required"];
 
-                handler.render(new ValidationException(errors), context);
+                await handler.render(new ValidationException(errors), context);
 
                 const body = await readResponseBody(context);
                 const responseErrors = body.errors as Record<string, string[]>;
@@ -307,12 +307,12 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new TooManyRequestsException(60), context);
+                await handler.render(new TooManyRequestsException(60), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
                 expect(body.code).toBe("too_many_requests");
-                expect(body.message).toBe("429 Too Many Requests.");
+                expect(body.message).toBe("429 Too Many Requests");
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("60");
             });
 
@@ -320,7 +320,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new TooManyRequestsException(null), context);
+                await handler.render(new TooManyRequestsException(null), context);
 
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBeNull();
             });
@@ -331,12 +331,12 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new ServiceUnavailableException(300), context);
+                await handler.render(new ServiceUnavailableException(300), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
                 expect(body.code).toBe("service_unavailable");
-                expect(body.message).toBe("503 Service Unavailable.");
+                expect(body.message).toBe("503 Service Unavailable");
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("300");
             });
 
@@ -344,7 +344,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new ServiceUnavailableException(null), context);
+                await handler.render(new ServiceUnavailableException(null), context);
 
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBeNull();
             });
@@ -355,7 +355,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(new Error("Something went wrong."), context);
+                await handler.render(new Error("Something went wrong."), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -367,7 +367,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render("string error", context);
+                await handler.render("string error", context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -378,7 +378,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/test");
 
-                handler.render(null, context);
+                await handler.render(null, context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -415,7 +415,8 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(responseContentType(context)).toContain("text/html");
                 expect(context.response.toBunResponse().headers.get("Vary")).toContain("Accept");
-                expect(html).toContain("500 Internal Server Error");
+                expect(html).toContain("<h1>500</h1>");
+                expect(html).toContain("<p>Internal Server Error</p>");
                 expect(html.trimStart().startsWith("{")).toBe(false);
             });
 
@@ -429,7 +430,7 @@ describe("DefaultExceptionHandler", () => {
                 // failure is logged at ERROR rather than swallowed.
                 ensureTestLoggerBootstrapped();
                 const { transport, restore } = installCapturingLogger();
-                const rendererSpy = spyOn(ErrorPageRenderer, "render").mockImplementation(() => {
+                const rendererSpy = spyOn(ErrorPageRenderer.prototype, "render").mockImplementation(() => {
                     throw new Error("error-page renderer faulted");
                 });
 
@@ -483,7 +484,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/page");
 
-                handler.render(new InvalidHttpDateError("not a date"), context);
+                await handler.render(new InvalidHttpDateError("not a date"), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
@@ -505,7 +506,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/page");
 
-                handler.render(new InvalidHttpDateError("not a date"), context);
+                await handler.render(new InvalidHttpDateError("not a date"), context);
 
                 const body = await readResponseBody(context);
                 expect(Object.keys(body).sort()).toEqual(["code", "message"]);
@@ -525,7 +526,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/users/7");
 
-                handler.render(new RecordNotFoundError(statementText), context);
+                await handler.render(new RecordNotFoundError(statementText), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
@@ -537,7 +538,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/users/7");
 
-                handler.render(new EntityNotFoundError("findOrFail()", "users", statementText), context);
+                await handler.render(new EntityNotFoundError("findOrFail()", "users", statementText), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
@@ -548,7 +549,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/users/7", "PUT");
 
-                handler.render(new StaleEntityError("update-affected-no-row", "users", null, true), context);
+                await handler.render(new StaleEntityError("update-affected-no-row", "users", null, true), context);
 
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.CONFLICT);
@@ -560,7 +561,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/users/7", "PUT");
 
-                handler.render(new StaleEntityError("update-affected-no-row", "users", null, false), context);
+                await handler.render(new StaleEntityError("update-affected-no-row", "users", null, false), context);
 
                 expect(context.response.status).toBe(HttpStatus.CONFLICT);
             });
@@ -570,8 +571,8 @@ describe("DefaultExceptionHandler", () => {
                 const notFoundContext = createBrowserContext("/users/7");
                 const conflictContext = createBrowserContext("/users/7", "PUT");
 
-                handler.render(new RecordNotFoundError(statementText), notFoundContext);
-                handler.render(new StaleEntityError("expected-version-mismatch", "users", null, true), conflictContext);
+                await handler.render(new RecordNotFoundError(statementText), notFoundContext);
+                await handler.render(new StaleEntityError("expected-version-mismatch", "users", null, true), conflictContext);
 
                 expect(notFoundContext.response.status).toBe(HttpStatus.NOT_FOUND);
                 expect(responseContentType(notFoundContext)).toBe("text/html; charset=utf-8");
@@ -595,7 +596,7 @@ describe("DefaultExceptionHandler", () => {
                 const context = createContext("/test");
 
                 handler.report(Object.create(null), context);
-                handler.render(Object.create(null), context);
+                await handler.render(Object.create(null), context);
                 await log().flush();
 
                 const errorRecords = transport.records().filter((record) => record.level === LogLevel.ERROR);
@@ -983,7 +984,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new NotFoundException(), context);
+                await handler.render(new NotFoundException(), context);
 
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
             });
@@ -994,25 +995,25 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new BadRequestException(), context);
+                await handler.render(new BadRequestException(), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
                 expect(html.startsWith("<!doctype html>")).toBe(true);
                 expect(html).toContain("<h1>400</h1>");
-                expect(html).toContain("<p>400 Bad Request.</p>");
+                expect(html).toContain("<p>Bad Request</p>");
             });
 
-            test("a generic HttpException renders its status and prefixed message as an HTML page", async () => {
+            test("a generic HttpException renders its status in the heading and its message, without the status, in the paragraph", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new HttpException(HttpStatus.CONFLICT, "custom_code", "Custom."), context);
+                await handler.render(new HttpException(HttpStatus.CONFLICT, "custom_code", "Custom."), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.CONFLICT);
                 expect(html).toContain("<h1>409</h1>");
-                expect(html).toContain("<p>409 Custom.</p>");
+                expect(html).toContain("<p>Custom.</p>");
             });
 
             test("NotAcceptableException (406) is rendered negotiated through the generic HttpException path", async () => {
@@ -1022,12 +1023,12 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new NotAcceptableException(), context);
+                await handler.render(new NotAcceptableException(), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
                 expect(html).toContain("<h1>406</h1>");
-                expect(html).toContain("<p>406 Not Acceptable.</p>");
+                expect(html).toContain("<p>Not Acceptable</p>");
             });
         });
 
@@ -1037,13 +1038,13 @@ describe("DefaultExceptionHandler", () => {
                 const context = createBrowserContext("/page");
                 const errors = { email: ["required", "invalid format"], name: ["too short"] };
 
-                handler.render(new ValidationException(errors), context);
+                await handler.render(new ValidationException(errors), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
                 expect(html).toContain("<h1>422</h1>");
-                expect(html).toContain("<p>422 The given data was invalid.</p>");
+                expect(html).toContain("<p>The given data was invalid.</p>");
                 // The field names appear in the rendered list.
                 expect(html).toContain("<strong>email</strong>: required, invalid format");
                 expect(html).toContain("<strong>name</strong>: too short");
@@ -1057,7 +1058,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(
+                await handler.render(
                     new ValidationException({ "<script>alert(1)</script>": ["required"] }),
                     context
                 );
@@ -1076,27 +1077,27 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new TooManyRequestsException(60), context);
+                await handler.render(new TooManyRequestsException(60), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("60");
                 expect(html).toContain("<h1>429</h1>");
-                expect(html).toContain("<p>429 Too Many Requests.</p>");
+                expect(html).toContain("<p>Too Many Requests</p>");
             });
 
             test("Regression: ServiceUnavailableException sets Retry-After AND renders HTML — the header is present on the HTML path", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new ServiceUnavailableException(300), context);
+                await handler.render(new ServiceUnavailableException(300), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
                 expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("300");
                 expect(html).toContain("<h1>503</h1>");
-                expect(html).toContain("<p>503 Service Unavailable.</p>");
+                expect(html).toContain("<p>Service Unavailable</p>");
             });
         });
 
@@ -1105,30 +1106,30 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new InvalidHttpDateError("not a date"), context);
+                await handler.render(new InvalidHttpDateError("not a date"), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
                 expect(html).toContain("<h1>400</h1>");
                 // The error message embeds the offending input via JSON.stringify,
                 // whose surrounding quotes are HTML-escaped in the page.
-                expect(html).toContain("400 Input &quot;not a date&quot; is not a valid RFC 7231 HTTP-date");
+                expect(html).toContain("<p>Input &quot;not a date&quot; is not a valid RFC 7231 HTTP-date");
             });
         });
 
         describe("the 500 fallback renders an HTML page for unknown errors", () => {
-            test("a plain Error renders a 500 HTML page with the literal message (not double-prefixed)", async () => {
+            test("a plain Error renders a 500 HTML page with the fixed message, never the error's own", async () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render(new Error("internal detail that must not leak"), context);
+                await handler.render(new Error("internal detail that must not leak"), context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(html).toContain("<h1>500</h1>");
                 // The fallback message is the fixed string, NOT the Error's own
                 // message — internal detail must never reach the page.
-                expect(html).toContain("<p>500 Internal Server Error</p>");
+                expect(html).toContain("<p>Internal Server Error</p>");
                 expect(html).not.toContain("internal detail that must not leak");
             });
 
@@ -1140,7 +1141,7 @@ describe("DefaultExceptionHandler", () => {
                 // The Error genuinely has a stack — the page still must not show it.
                 expect(typeof error.stack).toBe("string");
 
-                handler.render(error, context);
+                await handler.render(error, context);
 
                 const html = await readResponseHtml(context);
                 expect(html).not.toMatch(/\n\s*at \S+ \(/);
@@ -1151,7 +1152,7 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createBrowserContext("/page");
 
-                handler.render("string error", context);
+                await handler.render("string error", context);
 
                 const html = await readResponseHtml(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -1170,7 +1171,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
                 expect(responseContentType(context)).toBe("text/html; charset=utf-8");
                 expect(html).toContain("<h1>404</h1>");
-                expect(html).toContain("<p>404 Not Found</p>");
+                expect(html).toContain("<p>Not Found</p>");
             });
         });
 
@@ -1187,7 +1188,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.status).toBe(HttpStatus.METHOD_NOT_ALLOWED);
                 expect(context.response.toBunResponse().headers.get("Allow")).toBe("GET, POST");
                 expect(html).toContain("<h1>405</h1>");
-                expect(html).toContain("<p>405 Method Not Allowed</p>");
+                expect(html).toContain("<p>Method Not Allowed</p>");
             });
         });
     });
@@ -1201,7 +1202,7 @@ describe("DefaultExceptionHandler", () => {
             const handler = new DefaultExceptionHandler();
             const context = createContext("/test");
 
-            handler.render(new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Bad Request."), context);
+            await handler.render(new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Bad Request"), context);
 
             const body = await readResponseBody(context);
             expect(Object.keys(body).sort()).toEqual(["code", "message"]);
@@ -1211,7 +1212,7 @@ describe("DefaultExceptionHandler", () => {
             const handler = new DefaultExceptionHandler();
             const context = createContext("/test");
 
-            handler.render(new Error("secret internal detail"), context);
+            await handler.render(new Error("secret internal detail"), context);
 
             const body = await readResponseBody(context);
             expect(Object.keys(body).sort()).toEqual(["code", "message"]);
@@ -1223,7 +1224,7 @@ describe("DefaultExceptionHandler", () => {
             const handler = new DefaultExceptionHandler();
             const context = createContext("/test");
 
-            handler.render(new TooManyRequestsException(60), context);
+            await handler.render(new TooManyRequestsException(60), context);
 
             const body = await readResponseBody(context);
             expect(Object.keys(body).sort()).toEqual(["code", "message"]);
@@ -1253,7 +1254,7 @@ describe("DefaultExceptionHandler", () => {
             const handler = new DefaultExceptionHandler();
             const context = createContext("/test");
 
-            handler.render(new ValidationException({ email: ["required"] }), context);
+            await handler.render(new ValidationException({ email: ["required"] }), context);
 
             const body = await readResponseBody(context);
             expect(Object.keys(body).sort()).toEqual(["code", "errors", "message"]);

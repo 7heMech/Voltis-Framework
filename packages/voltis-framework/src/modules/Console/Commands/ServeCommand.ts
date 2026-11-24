@@ -9,6 +9,7 @@ import type { Input } from "@voltis/modules/Console/Input/Input";
 import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
 import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
 
 /**
  * Implements `voltis serve` — the canonical way to start the HTTP
@@ -91,9 +92,10 @@ export class ServeCommand extends Command
         // from outside the process, so they pass through sanitise at
         // this render site like every Database row below — raw control
         // bytes could retitle the window, spoof rows, or break the
-        // box's width measurement.
+        // box's width measurement. The Local row is the address to open:
+        // a server listening on every address shows 127.0.0.1.
         const boxLines: BoxLine[] = [
-            { label: "Local", value: this.io.sanitise(application.serverUrl) },
+            { label: "Local", value: this.io.sanitise(ReachableServerUrl.of(application.serverUrl)) },
             { label: "Env", value: this.io.sanitise(environment) },
             { label: "Version", value: `voltis ${packageDefinition.version} · bun ${Bun.version}` },
             ...(await this.buildDatabaseBoxLines(application, environment)),

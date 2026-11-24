@@ -9,6 +9,8 @@ This documentation covers how to use the framework, understand its architecture,
 ## Getting Started
 
 - [Installation](./getting-started/installation.md) *(coming soon)*
+- [Quick start](./getting-started/quick-start.md) — from a new app's first run to a Vue page of your own, reading a route of your own, and the same page rendered on the server
+- [Running your app](./getting-started/running-your-app.md) — developing with `bun run dev`, building and running in production, type-checking, containers and macOS, and an app without a front end
 - [Project Structure](./getting-started/project-structure.md) — the userland tree: `modules/` with one folder per feature, `shared/` and what it holds, bootstrap and config, what a new app starts with (the `Welcome` module and the placeholder folders), the import aliases, and the example app as the reference
 
 ---
@@ -22,6 +24,36 @@ This documentation covers how to use the framework, understand its architecture,
 - [Dependency Injection](./architecture/dependency-injection.md) — what makes Voltis's DI unlike InversifyJS / tsyringe / NestJS, the AST-driven dependency map, the four resolution paths, and the mental model contributors need before touching anything in `Container/`
 - [Framework Modules](./architecture/framework-modules.md) — the contributor-facing contract for framework-owned modules: the `register()` / `boot()` hooks, the `registerFramework*` verbs with explicit `typeName`, and how they differ from userland modules
 - [Character encoding](./architecture/character-encoding.md) — why Voltis is UTF-8 end to end, what that guarantees for requests / responses / storage, the UTF-16 `.length` gotcha, and choosing a `LengthUnit` for length limits
+
+---
+
+## The Front End
+
+- [Overview](./frontend/index.md) — Voltis's front end is Vue 3 in TypeScript, built with Vite: the statement of aim, where the browser's code lives, and how a Vue page reaches the browser
+- [Choosing an approach](./frontend/choosing-an-approach.md) — a Vue SPA (the default), server-rendered views, both, no front end, or a front end of your own
+- [Pages and routing](./frontend/pages-and-routing.md) — a page's route on each side, the pages file, the fallback route, not-found pages and page titles
+- [Data and forms](./frontend/data-and-forms.md) — `/data` and `/action`, the types both sides share, a form and its `422` messages, `InputMatchesRequest`
+- [The browser client](./frontend/client.md) — `voltis/client`: its methods, what it hands back and throws, cancelling, a page of rows, and why it calls the app's own server only
+- [What browser code may import](./frontend/browser-and-server-code.md) — the server files the browser reads, the build's and the type-check's guards, and the three tsconfig files
+- [Assets and Vite](./frontend/assets-and-vite.md) — `vite.config.ts` and the `voltis()` plugin, `assets()`, development and a build, the content security policy, and deploying
+- [Building with Vue](./frontend/building-with-vue.md) — what Voltis recommends for a Vue front end: where things live, thin pages, `v-html` and a visitor's HTML
+- [Not here yet](./frontend/not-here-yet.md) — what a front end may look for that is not built yet, and what to do today
+
+---
+
+## Views
+
+- [Overview](./views/index.md) — server-rendered pages: a view, where views live, and the helpers a view has
+- [Views and templates](./views/views-and-templates.md) — props, values, conditions and lists, placing one view in another, returning a layout, rendering outside a request, and the house style
+- [Layouts and components](./views/layouts-and-components.md) — a layout around a page, components, and stacks
+- [Keeping views simple](./views/keeping-views-simple.md) — what belongs in a view, and where the rest goes
+- [Escaping](./views/escaping.md) — what each place in a template takes, URLs, data for a script, `attributes()`, SVG and MathML, and every refusal
+- [Sanitising HTML](./views/sanitising-html.md) — `sanitise()`, sanitisation policies, images, players and uploads to a bucket, and the matching content security policy
+- [Security](./views/security.md) — what is automatic, where escaping is the app's job, the content security policy and its nonce
+- [Forms](./views/forms.md) — a form's round trip, the form helpers, the CSRF token, the redirect back, and forms that update or delete
+- [Links and redirects](./views/links-and-redirects.md) — `route()` and `url()`, full URLs, `app.url`, and where a redirect goes
+- [Error pages](./views/error-pages.md) — `errorViews`, an error view, `default`, and the built-in page
+- [Errors](./views/errors.md) — the `ViewError` family, and the errors other modules raise for views
 
 ---
 
@@ -54,6 +86,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [Cookies](./core-concepts/http/cookies.md) — secure-by-default cookies: encrypted / signed / plain modes, `request.cookie` / `response.cookie`, the `Cookie` builder and `hostOnly()`, the `__Host-` / `__Secure-` prefixes, and the session's own cookie
     - [Content Negotiation](./core-concepts/http/content-negotiation.md) — serving JSON / HTML / XML from one endpoint: `accepts` / `prefers` / `wantsJson`, the declarative `respondTo` responder, `.produces(...)` route gating, and negotiated error responses
     - [XML requests and responses](./core-concepts/http/xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML
+    - [Static files](./core-concepts/http/static-files.md) — `public/`, the one folder a browser can request files from: what is served and never served, the headers, and deploying it
     - [Context](./core-concepts/http/context.md) — the per-request object that threads the request/response pair, the session (`context.session`) and shared state through middleware and handlers
     - [Headers](./core-concepts/http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
     - [Security response headers](./core-concepts/http/security-headers.md) — the secure-by-default hardening set (`nosniff`, `X-Frame-Options`, `Referrer-Policy`, `X-XSS-Protection`) stamped on every response, with opt-in HSTS / CSP / Permissions-Policy: the `http.securityHeaders` config block, per-route `.withoutSecurityHeaders()`, set-if-absent handler overrides, and the HSTS-behind-a-proxy walkthrough
@@ -87,7 +120,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Transports](./logging/transports.md) — console, file, rotating-file, null, and writing your own
 - [Formatters](./logging/formatters.md) — pretty vs JSON, custom formatters
 - [Processors](./logging/processors.md) — env, memory, request-id, introspection, timestamp
-- [Request logging](./logging/request-logging.md) — the `RequestLoggingMiddleware` and request-id pipeline
+- [Request logging](./logging/request-logging.md) — the `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 
 ---
 
@@ -157,6 +190,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Configuration](./console/configuration.md) — `config/console.ts`, the `CONSOLE_*` env vars, the userland `ConsoleKernel` fields, and the global flags
 - [Generators](./console/generators.md) — `create:command` / `create:controller` / `create:facade` / `create:middleware` / `create:request` / `create:table` / `create:repository` / `create:resource`: what each writes and prints, every refusal, and writing your own on the `Generator` base
 - [Key management](./console/key-management.md) — `key:generate` / `key:rotate` and the atomic, line-preserving `.env` editor behind them
+- [`voltis dev`](./console/dev.md) — the command to develop with: what restarts the server, the Vite development server beside it, the browser's reload, stopping, one `dev` per app, and containers and macOS
 - [Serve and production](./console/serve-and-production.md) — `voltis serve`, the bootless vs application dispatch tiers, argv-aware production bundles, and boot-log suppression
 - [Detached server management](./console/detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: the HTTP server as a managed background process, the pid/status instance files, crash visibility, and the single-instance guard
 

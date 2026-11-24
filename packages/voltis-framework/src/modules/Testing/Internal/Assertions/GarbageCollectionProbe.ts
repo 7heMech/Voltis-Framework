@@ -36,11 +36,24 @@ export type LabelledReference = {
  *   request's objects can outlive it this way, while those of an
  *   earlier request, followed by others, are collected at once;
  * - the JIT compiles hot code on background threads, and a compilation
- *   in progress keeps alive the values it has seen until it ends. JSC
- *   pauses its compiler threads for every collection, so collections
- *   forced back to back can keep a compilation, and its hold, from
- *   ending: the probe waits longer and longer between them, from a few
- *   milliseconds to a quarter of a second.
+ *   keeps alive the values it has seen until the runtime installs it
+ *   or drops it. Two things can delay that:
+ *   - JSC pauses its compiler threads for every collection, so
+ *     collections forced back to back can keep a compilation from
+ *     ending: the probe waits longer and longer between them, from a
+ *     few milliseconds to a quarter of a second;
+ *   - JSC installs a finished compilation only when its function is
+ *     next called, or when the main thread next asks for some function
+ *     to be compiled. Code that is compiled already asks for nothing,
+ *     and late in a long test run that is all the code a waiting probe
+ *     runs. A compilation whose function the test never calls again
+ *     would then keep its values until JSC drops the code it was made
+ *     from for its age, which was measured at six seconds for a loop
+ *     run once and at twelve in a run of the whole suite. So before
+ *     each collection the probe runs a short loop in a function made
+ *     for that attempt: it is new code, JSC is asked to compile it,
+ *     and JSC installs every finished compilation as it takes the
+ *     request.
  *
  * So a test proves something is collectable by repeating the work and
  * asking about every run but the last, through `earlierRunsStillHeld()`:
@@ -59,6 +72,16 @@ export class GarbageCollectionProbe
     private static readonly DEFAULT_RUNS: number = 5;
     private static readonly FIRST_INTERVAL_MS: number = 5;
     private static readonly LONGEST_INTERVAL_MS: number = 250;
+
+    /**
+     * How many times the loop of a function made for one attempt runs:
+     * four times the five hundred turns after which JSC asks for a
+     * loop's function to be compiled.
+     */
+    private static readonly COMPILATION_REQUEST_LOOP_TURNS: number = 2_000;
+
+    /** How many functions the probe has made to ask for a compilation, which numbers the next one. */
+    private static compilationRequestCount: number = 0;
 
     /**
      * Runs `runOnce` the given number of times, one run after another,
@@ -127,8 +150,9 @@ export class GarbageCollectionProbe
 
     /**
      * The positions in `references` whose targets are still held once
-     * the window has closed, a full collection forced on each attempt:
-     * empty at the first attempt that finds every target gone. One
+     * the window has closed: empty at the first attempt that finds
+     * every target gone. Each attempt has the runtime install the
+     * compilations it has finished, then forces a full collection. One
      * attempt is always made, so a window of zero asks once.
      */
     public static async stillHeld(references: readonly WeakRef<object>[], options: GarbageCollectionProbeOptions = {}): Promise<readonly number[]>
@@ -141,6 +165,7 @@ export class GarbageCollectionProbe
         do
         {
             await GarbageCollectionProbe.nextTurn(intervalMs);
+            GarbageCollectionProbe.installFinishedCompilations();
             Bun.gc(true);
 
             heldPositions = GarbageCollectionProbe.heldPositionsOf(references);
@@ -155,6 +180,27 @@ export class GarbageCollectionProbe
         while (performance.now() < deadline);
 
         return heldPositions;
+    }
+
+    /**
+     * Has JSC install every compilation its background threads have
+     * finished, so none goes on holding the values it captured: runs a
+     * short loop in a function made for this call, which JSC asks to
+     * have compiled, installing the finished ones as it does. The
+     * number in the source makes each call's function new source, so it
+     * is never code JSC has run, or compiled, before.
+     */
+    private static installFinishedCompilations(): void
+    {
+        GarbageCollectionProbe.compilationRequestCount += 1;
+
+        const runNewCode = new Function(
+            `let total = ${GarbageCollectionProbe.compilationRequestCount}; ` +
+            `for (let turn = 0; turn < ${GarbageCollectionProbe.COMPILATION_REQUEST_LOOP_TURNS}; turn += 1) { total += turn; } ` +
+            "return total;"
+        );
+
+        runNewCode();
     }
 
     private static requireWindow(options: GarbageCollectionProbeOptions): number

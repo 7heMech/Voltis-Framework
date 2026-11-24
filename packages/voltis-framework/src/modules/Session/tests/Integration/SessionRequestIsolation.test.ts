@@ -86,20 +86,6 @@ async function failureOfMember(session: RequestSession, memberName: string): Pro
 }
 
 /**
- * How long the collection case's probe waits for the earlier runs'
- * objects to go. After other suites have run requests, one of the runs
- * asked about can be the one that starts a JIT compilation of the
- * kernel's or the lifecycle's code, and a compilation holds that run's
- * objects until the compiler threads reach it, which can take longer
- * than the probe's own ten-second window though nothing leaked: the
- * case passed every time with the optimising compilers turned off
- * (BUN_JSC_useDFGJIT and BUN_JSC_useFTLJIT false) and failed with them
- * on. Thirty seconds is the window the job kernel's collection cases use
- * for the same hold; a leak still fails, once the window closes.
- */
-const COLLECTION_WINDOW_MS = 30_000;
-
-/**
  * Sends one request and reads its response to the end, handing nothing
  * back: the request, its context and its session are never held by the
  * caller's frame, where a compiled loop could keep them in a slot past
@@ -278,7 +264,7 @@ describe("SessionRequestIsolation — nothing keeps a finished request's session
 
         currentRun = [];
 
-        const stillHeld = await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runReferences, { withinMs: COLLECTION_WINDOW_MS });
+        const stillHeld = await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runReferences);
 
         expect(stillHeld).toEqual([]);
 
@@ -286,7 +272,7 @@ describe("SessionRequestIsolation — nothing keeps a finished request's session
         expect(harness.kernel()).toBeDefined();
         expect(harness.wiring.lifecycle).toBeDefined();
         expect(harness.wiring.driver.storedRecords().length).toBeGreaterThan(1);
-    }, COLLECTION_WINDOW_MS + 15_000);
+    }, 25_000);
 });
 
 describe("SessionRequestIsolation — the ID and its hash never leave the store", () =>

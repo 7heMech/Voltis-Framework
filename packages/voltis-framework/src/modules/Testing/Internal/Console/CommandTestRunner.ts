@@ -25,6 +25,9 @@ export type CommandTestRunOptions<SignatureType extends AnyCommandSignature> = {
     /** The booted application the command reads, or a stand-in holding the container it resolves from. */
     readonly application: Application | null;
 
+    /** The application's root the command reads its files under, or `/` when the command reads none. */
+    readonly basePath?: string;
+
     readonly io: ConsoleIo;
 
     /** Calls the command's own `handle()`, whose input type only the caller knows. */
@@ -50,7 +53,7 @@ export class CommandTestRunner
         const input = new Input({ signature: options.signature, values: options.values });
         const context = new CommandContext({
             commandName: options.commandName,
-            basePath: "/",
+            basePath: options.basePath ?? "/",
             input: input,
             io: options.io,
             application: options.application,

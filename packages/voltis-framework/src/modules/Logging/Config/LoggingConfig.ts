@@ -93,9 +93,12 @@ export type LoggingQueueConfig = {
 export type LoggingRequestsConfig = {
     readonly enabled: boolean;
     /**
-     * Paths for which `RequestLoggingMiddleware` skips the access log.
-     * Each value must match `request.path` with strict equality (`===`).
-     * Wildcards, prefixes, and regex are not supported in v1.
+     * Paths `RequestLoggingMiddleware` leaves out of the request log. An
+     * entry is a whole path, such as `'/health'`, matched against
+     * `request.path` exactly, or a folder followed by `/*`, such as
+     * `'/build/*'`, which matches every path under that folder. No other
+     * pattern is read: an entry that does not start with `/`, or that
+     * holds a `*` anywhere but as that final `/*`, fails the boot.
      */
     readonly exclude?: readonly string[];
     /**

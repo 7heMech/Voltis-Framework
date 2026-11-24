@@ -5,7 +5,7 @@ import { ProcessSignalListeners } from "@voltis/modules/Testing/Internal/Process
 import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
 
 /**
- * How a unit suite delivers SIGTERM and SIGINT to the code under test
+ * How a unit suite delivers SIGTERM, SIGINT and SIGHUP to the code under test
  * without a real signal: which listeners count as the code's own, the
  * refusal that keeps a delivery from reaching anything else on the
  * process, and the sweep that leaves no listener behind for the next
@@ -14,7 +14,7 @@ import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modu
  * listener can hear another's delivery.
  */
 
-let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [] };
+let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [], SIGHUP: [] };
 
 /** A listener that records each signal it hears in `heard`. */
 function recordingListener(heard: string[], name: string): () => void
@@ -39,21 +39,24 @@ describe("ProcessSignalListeners", () =>
 {
     describe("current() and boundBy()", () =>
     {
-        test("current() lists the SIGTERM and SIGINT listeners on the process, each in binding order", () =>
+        test("current() lists the SIGTERM, SIGINT and SIGHUP listeners on the process, each in binding order", () =>
         {
             const heard: string[] = [];
             const firstTermination = recordingListener(heard, "first");
             const secondTermination = recordingListener(heard, "second");
             const interruption = recordingListener(heard, "interruption");
+            const hangUp = recordingListener(heard, "hang-up");
 
             process.on("SIGTERM", firstTermination);
             process.on("SIGTERM", secondTermination);
             process.on("SIGINT", interruption);
+            process.on("SIGHUP", hangUp);
 
             const current = ProcessSignalListeners.current();
 
             expect(current.SIGTERM.slice(-2)).toEqual([firstTermination, secondTermination]);
             expect(current.SIGINT.at(-1)).toBe(interruption);
+            expect(current.SIGHUP.at(-1)).toBe(hangUp);
         });
 
         test("boundBy() hands back what the binding call returned and only the listeners it added", () =>
@@ -75,24 +78,25 @@ describe("ProcessSignalListeners", () =>
             });
 
             expect(binding.result).toBe("the binding's result");
-            expect(binding.listeners).toEqual({ SIGTERM: [termination], SIGINT: [interruption] });
+            expect(binding.listeners).toEqual({ SIGTERM: [termination], SIGINT: [interruption], SIGHUP: [] });
         });
 
         test("boundBy() reports no listeners for a call that bound none", () =>
         {
-            expect(ProcessSignalListeners.boundBy(() => 7).listeners).toEqual({ SIGTERM: [], SIGINT: [] });
+            expect(ProcessSignalListeners.boundBy(() => 7).listeners).toEqual({ SIGTERM: [], SIGINT: [], SIGHUP: [] });
         });
     });
 
     describe("deliver()", () =>
     {
-        test.each(["SIGTERM", "SIGINT"] as const)("delivers %s to the listeners the code under test bound, and to no other signal's", (signalName: TerminationSignalName) =>
+        test.each(["SIGTERM", "SIGINT", "SIGHUP"] as const)("delivers %s to the listeners the code under test bound, and to no other signal's", (signalName: TerminationSignalName) =>
         {
             const heard: string[] = [];
             const binding = ProcessSignalListeners.boundBy(() =>
             {
                 process.on("SIGTERM", recordingListener(heard, "SIGTERM"));
                 process.on("SIGINT", recordingListener(heard, "SIGINT"));
+                process.on("SIGHUP", recordingListener(heard, "SIGHUP"));
             });
 
             ProcessSignalListeners.deliver(signalName, binding.listeners, "the code under test");
@@ -168,7 +172,7 @@ describe("ProcessSignalListeners", () =>
 
     describe("removeBoundSince()", () =>
     {
-        test("removes every listener bound since the baseline, for both signals, and keeps the ones the baseline holds", () =>
+        test("removes every listener bound since the baseline, for each signal, and keeps the ones the baseline holds", () =>
         {
             const keptListener = (): void => {};
 
@@ -179,6 +183,7 @@ describe("ProcessSignalListeners", () =>
             process.on("SIGTERM", () => {});
             process.on("SIGINT", () => {});
             process.on("SIGINT", () => {});
+            process.on("SIGHUP", () => {});
             ProcessSignalListeners.removeBoundSince(baseline);
 
             expect(ProcessSignalListeners.current()).toEqual(baseline);

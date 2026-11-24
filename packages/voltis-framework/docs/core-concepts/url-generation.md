@@ -146,6 +146,8 @@ urls.route("users.show", { id: 1 });                     // https://app.example.
 urls.route("users.show", { id: 1 }, { absolute: false }); // /users/1
 ```
 
+A path-only URL is put under the path `app.url` holds, so an application served below a path links within it: with `app.url` set to `https://example.com/shop`, the second call above gives `/shop/users/1`. It stays on the application's own origin whatever that path holds.
+
 An unknown route name throws `UnknownRouteNameError`.
 
 ---
@@ -236,6 +238,7 @@ import { RouteUrlGenerationError, UnknownRouteNameError } from "voltis/http";
 
 ## Related
 
+- [Views — Links and redirects](../views/links-and-redirects.md) — `this.route()` and `this.url()` in a view, which write paths, and `{ absolute: true }` for a full URL.
 - [Named routes](./routing.md#named-routes) — giving routes the names `route(...)` looks up, group name prefixes, and `request.routeIs(...)` introspection.
 - [Signed URLs](./signed-urls.md) — `signedRoute` / `temporarySignedRoute` for tamper-proof links, built on the generator above.
 - [Redirects](./redirects.md) — `context.redirect.route(...)` issues a redirect to a named route using this same generator.

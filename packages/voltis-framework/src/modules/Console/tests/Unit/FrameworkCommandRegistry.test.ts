@@ -29,6 +29,10 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["compile", FrameworkCommandTier.Bootless],
     ["build", FrameworkCommandTier.Bootless],
     ["serve", FrameworkCommandTier.Application],
+    // dev only supervises: the server it starts boots the app, and it
+    // must keep watching while the app's current code does not boot,
+    // so the change that fixes it starts the server again.
+    ["dev", FrameworkCommandTier.Bootless],
     // The queue's job commands read config/queue.ts and
     // config/database.ts, and a worker runs jobs through the booted
     // container, so each needs the booted application.

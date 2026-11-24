@@ -15,6 +15,12 @@ import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transf
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
+import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type ServerManagerOptions = {
     readonly router: Router;
@@ -46,6 +52,25 @@ export type ServerManagerOptions = {
     // The session system, threaded through to the kernel and each request's
     // Context. Optional — a boot without the Session module has none.
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    // The view renderer, threaded through to each request's Context so its
+    // response can render a view. Optional — a boot without the View
+    // module has none, and `response.view()` then throws if used.
+    readonly viewRenderer?: ViewRenderer | undefined;
+    // Whether a form may name the method its request is handled as
+    // (`http.allowMethodSpoofing`), threaded through to each request.
+    // Optional — off when omitted.
+    readonly allowMethodSpoofing?: boolean | undefined;
+    // Whether each request is given an id, and where the id is shown (the
+    // `http.requestId` block), threaded through to the server. Optional —
+    // the standard policy when omitted.
+    readonly requestIdPolicy?: RequestIdPolicy | undefined;
+    // The files of the application's `public/` folder, unbuilt: the server
+    // walks the folder as it starts. Optional — a manager given none serves
+    // no public file.
+    readonly publicFileIndex?: PublicFileIndex | undefined;
+    // The views the application mapped to error statuses, threaded
+    // through to the kernel's default exception handler. Optional.
+    readonly errorViews?: ErrorViewMap | undefined;
     // The single-instance guard + status/heartbeat recorder, built by the
     // Application (it holds the config, logger paths, and shutdown timings
     // the record needs). Optional — direct kernel-less constructions in
@@ -72,6 +97,11 @@ export class ServerManager
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly viewRenderer: ViewRenderer | undefined;
+    private readonly allowMethodSpoofing: boolean;
+    private readonly requestIdPolicy: RequestIdPolicy;
+    private readonly publicFileIndex: PublicFileIndex;
+    private readonly errorViews: ErrorViewMap | undefined;
     private readonly instanceRecorder: ServerInstanceRecorder | null;
 
     public constructor(options: ServerManagerOptions)
@@ -92,6 +122,11 @@ export class ServerManager
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
+        this.viewRenderer = options.viewRenderer;
+        this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
+        this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
+        this.publicFileIndex = options.publicFileIndex ?? PublicFileIndex.empty();
+        this.errorViews = options.errorViews;
         this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
@@ -113,6 +148,11 @@ export class ServerManager
             inputExpander: this.inputExpander,
             streamingConfig: this.streamingConfig,
             sessionBinding: this.sessionBinding,
+            viewRenderer: this.viewRenderer,
+            allowMethodSpoofing: this.allowMethodSpoofing,
+            requestIdPolicy: this.requestIdPolicy,
+            publicFileIndex: this.publicFileIndex,
+            errorViews: this.errorViews,
         });
     }
 
@@ -122,6 +162,17 @@ export class ServerManager
         // failed start must never leave instance files claiming a server
         // that does not exist.
         this.instanceRecorder?.assertNoLiveInstance();
+
+        // Walked here, as the server starts, and never at a command's or a
+        // queue worker's boot, which serve no request.
+        this.publicFileIndex.build();
+        this.warnOfRoutesBehindPublicFiles();
+
+        // Read here for the same reason: only a server sends pages that
+        // name the front-end build's files. A manifest that cannot be
+        // used throws, and the server does not start.
+        this.viewRenderer?.loadAssetManifest();
+        this.warnOfFrontEndBelowApplicationPath();
 
         this.httpServer.start(this.hostname, this.port);
 
@@ -135,6 +186,75 @@ export class ServerManager
                 requestsServed: this.httpServer.requestsServed,
                 activeRequests: this.httpServer.activeRequestCount,
             })
+        );
+    }
+
+    /**
+     * A public file is answered ahead of routing, so a route with the
+     * same path as one is never reached by a `GET`. Each such route is
+     * almost certainly a mistake on one side or the other, so the server
+     * names them as it starts. Only a route with no parameters in its
+     * path is checked: a route such as `/:slug` matches every file's
+     * path by design.
+     */
+    private warnOfRoutesBehindPublicFiles(): void
+    {
+        const shadowedPaths = this.publicFileIndex.urlPaths()
+            .filter((urlPath) => this.router.hasStaticRoute(HttpMethod.GET, urlPath));
+
+        if (shadowedPaths.length === 0)
+        {
+            return;
+        }
+
+        log().channel("Server").warn(
+            "A file in the public folder has the same path as a GET route. The file is served, and the route is " +
+            "never reached by a GET or a HEAD. Remove or rename one of the two.",
+            { paths: shadowedPaths }
+        );
+    }
+
+    /**
+     * An application served below a path, with an `app.url` such as
+     * `https://example.com/shop`, has its links and redirects under that
+     * path, but its front end does not follow it: the tags `assets()`
+     * writes, the paths the build writes into its own files, and the
+     * paths a page's own scripts use all start at the root of the
+     * address, so its pages load without their scripts and styles.
+     *
+     * This is a known gap: an application with a front end cannot be
+     * served below a path yet, and support for it will be considered in
+     * the future. Until then nothing refuses such an application, so the
+     * server says so as it starts whenever the application has a front
+     * end to load. With no build, in development, that is known only
+     * once the Vite development server has written its address: `dev`
+     * starts the two together, so a server that starts first says it
+     * only from its first restart.
+     *
+     * TODO(VOLT-893): support a front end below a path, and remove this
+     * warning.
+     */
+    private warnOfFrontEndBelowApplicationPath(): void
+    {
+        if (this.viewRenderer === undefined || this.urlGenerator === undefined || this.viewRenderer.hasFrontEnd() === false)
+        {
+            return;
+        }
+
+        const applicationBasePath = this.urlGenerator.applicationBasePath;
+
+        if (applicationBasePath === "")
+        {
+            return;
+        }
+
+        log().channel("Server").warn(
+            "'app.url' has a path, and the application has a front end. Its links and redirects go under that path, " +
+            "but its front end does not: the tags assets() writes, the paths in the built files, and the paths a " +
+            "page's own scripts use, such as the router's and the client's, all start at the root of the address, " +
+            "so its pages load without their scripts and styles. Serve an application with a front end at the root " +
+            "of its address.",
+            { applicationPath: applicationBasePath }
         );
     }
 

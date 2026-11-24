@@ -7,6 +7,11 @@ import type { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import type { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import type { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import type { Router } from "@voltis/modules/Http/Routing/Router";
 import type { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
@@ -34,6 +39,20 @@ export type TestHttpKernelOverrides = {
     // contexts (`testContext(request, { sessionBinding })`). Omitted (the
     // default), the kernel serves requests without sessions.
     readonly sessionBinding?: RequestSessionBinding;
+    // The public files the kernel serves ahead of routing, already built by
+    // the test. Omitted (the default), the kernel serves no public file.
+    readonly publicFileIndex?: PublicFileIndex;
+    // What the kernel's default exception handler renders HTML error pages
+    // with: the views mapped to error statuses, the renderer they render
+    // through, and what their link helpers build URLs with. Omitted (the
+    // default), every HTML error page is the built-in one.
+    readonly errorViews?: ErrorViewMap;
+    readonly viewRenderer?: ViewRenderer;
+    readonly urlGenerator?: UrlGenerator;
+    // Where a request's id is shown to the client. Omitted (the default),
+    // the kernel uses the standard policy: a request that has an id has
+    // it sent as the response header and shown on error responses.
+    readonly requestIdPolicy?: RequestIdPolicy;
 };
 
 export function createTestHttpKernel(
@@ -71,6 +90,21 @@ export function createTestHttpKernel(
             : {}),
         ...(overrides.sessionBinding !== undefined
             ? { sessionBinding: overrides.sessionBinding }
+            : {}),
+        ...(overrides.publicFileIndex !== undefined
+            ? { publicFileIndex: overrides.publicFileIndex }
+            : {}),
+        ...(overrides.errorViews !== undefined
+            ? { errorViews: overrides.errorViews }
+            : {}),
+        ...(overrides.viewRenderer !== undefined
+            ? { viewRenderer: overrides.viewRenderer }
+            : {}),
+        ...(overrides.urlGenerator !== undefined
+            ? { urlGenerator: overrides.urlGenerator }
+            : {}),
+        ...(overrides.requestIdPolicy !== undefined
+            ? { requestIdPolicy: overrides.requestIdPolicy }
             : {}),
     });
 }

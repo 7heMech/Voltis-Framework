@@ -28,14 +28,6 @@ import { TestScheduleEntries } from "@voltis/modules/Testing/Internal/Queue/Test
  * stopped case cannot pass because no timer held a runner at all.
  */
 
-/**
- * How long the probe waits for the earlier runs' objects to go. In the
- * whole slow suite a JIT compilation has held the most recent work's
- * objects for thirteen seconds though nothing leaked, so the window is
- * more than twice that; a leak still fails, once the window closes.
- */
-const COLLECTION_WINDOW_MS = 30_000;
-
 /** Longer than the probe's window, so a leak fails on its assertion rather than the runner's timeout. */
 const LEAK_CASE_TIMEOUT_MS = 40_000;
 
@@ -128,7 +120,7 @@ describe("what a stopped schedule runner leaves armed", () =>
 
         // Two entries, each armed once at the start.
         expect(armedTimers.count).toBe(RUNS * 2);
-        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: COLLECTION_WINDOW_MS })).toEqual([]);
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs)).toEqual([]);
     }, LEAK_CASE_TIMEOUT_MS);
 
     test("while its timers are armed, they hold the runner: the hold the stopped case proves is gone", async () =>

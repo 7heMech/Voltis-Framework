@@ -13,7 +13,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
-- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`) are reserved and protected from userland config.
+- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`, `View`) are reserved and protected from userland config.
 
 ---
 
@@ -158,6 +158,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Queue`       | Queue workers starting and stopping, each job's start (debug) and finish, retries and failures, `failed()` hooks and job handlers that fail, scheduled runs, the queue supervisor and its workers, the `sync` driver's warnings, and jobs queued behind a COMMIT that could not be placed. |
 | `Events`      | An event whose check for objects the ORM handed out stopped at its limit (debug only), a framework event whose delivery failed, and queued listeners a framework event was not delivered to. |
 | `Session`     | A stored session or session value that could not be read back, a session started but never saved, a session lock that could not be released or that a request outlived, and, at debug level, a request sent two session cookies, changes not saved because the session's ID was rotated meanwhile, and a user agent that could not be read. |
+| `View`        | A URL a view wrote that was blocked, and replaced, because its scheme is not one a page may link to, or could not be read; and a Vite development server's address file that was ignored, so pages load the built front end. |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 
@@ -224,7 +225,7 @@ export const loggingConfig: LoggingConfigShape = {
 
     queue: { maxSize: 10_000 },
 
-    requests: { enabled: true, exclude: ['/health', '/ping'] },
+    requests: { enabled: true, exclude: ['/health', '/ping', '/build/*'] },
 };
 ```
 
@@ -284,7 +285,7 @@ Staging then gets the same 'verbose console / longer retention' shape as develop
 
 Because `config/logging.ts` is plain TypeScript evaluated at boot, you can use any conditional logic to compute the shape — environment-conditional transports, runtime feature flags, and so on. There is no DSL, no schema-only declaration; the file _is_ the configuration.
 
-See [transports.md](./transports.md), [formatters.md](./formatters.md), [processors.md](./processors.md), and [request-logging.md](./request-logging.md) for the deep dives. Request `exclude` paths are **exact `request.path` matches only** (no wildcards or patterns in v1); see [Path exclusions](./request-logging.md#path-exclusions) in the request-logging guide.
+See [transports.md](./transports.md), [formatters.md](./formatters.md), [processors.md](./processors.md), and [request-logging.md](./request-logging.md) for the deep dives. A request `exclude` entry is a whole path, matched exactly, or a folder followed by `/*`, which matches every path under it; see [Path exclusions](./request-logging.md#path-exclusions) in the request-logging guide.
 
 ---
 
@@ -398,6 +399,6 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
 - [Processors](./processors.md) — env, memory, request-id, introspection, timestamp
-- [Request logging](./request-logging.md) — `RequestLoggingMiddleware` and the request-id pipeline
+- [Request logging](./request-logging.md) — `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 - [Where state lives](../database/orm/where-state-lives.md) — why an object the ORM hands out belongs to its request, and what a log line can read of it
 - [Workers](../queue/workers.md) — the `Queue` channel's lines from a worker, the job id each job's lines carry, and `flush()` in long CPU work

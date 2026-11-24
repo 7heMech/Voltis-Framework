@@ -6,6 +6,7 @@
         "moduleResolution": "bundler",
         "strict": true,
         "noImplicitOverride": true,
+        "noEmit": true,
         "types": ["bun"],
         "paths": {
             "@app/*":       ["./*"],
@@ -14,5 +15,10 @@
             "@config/*":    ["./config/*"],
             "@bootstrap/*": ["./bootstrap/*"]
         }
-    }
+    },
+    "files": [],
+    "references": [
+        { "path": "./tsconfig.server.json" },
+        { "path": "./tsconfig.resources.json" }
+    ]
 }

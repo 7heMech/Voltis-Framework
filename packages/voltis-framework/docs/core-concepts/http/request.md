@@ -532,7 +532,8 @@ Predicates for branching on the HTTP verb, plus `isMethod()` for an explicit com
 
 | Method | Returns | Answers |
 | --- | --- | --- |
-| `request.method` | `HttpMethod` | The raw verb (`"GET"`, `"POST"`, …) |
+| `request.method` | `HttpMethod` | The verb the request is handled as (`"GET"`, `"POST"`, …): the one that was sent, unless [a form named another](#a-form-naming-another-method) |
+| `request.sentMethod` | `HttpMethod` | The verb the client sent |
 | `request.isGet()` / `isHead()` / `isPost()` | `boolean` | Is this a GET / HEAD / POST request? |
 | `request.isPut()` / `isPatch()` / `isDelete()` | `boolean` | Is this a PUT / PATCH / DELETE request? |
 | `request.isOptions()` | `boolean` | Is this an OPTIONS request? |
@@ -550,6 +551,23 @@ context.request.isMethod(HttpMethod.PATCH);
 
 `TRACE` and `CONNECT` have no dedicated predicate — they are transport-level verbs an application handler never branches on. Use `request.isMethod(HttpMethod.TRACE)` in the rare case you need one.
 
+### A form naming another method
+
+An HTML form can send only `GET` and `POST`. With `allowMethodSpoofing: true` in `config/http.ts`, a form reaches a `PUT`, `PATCH` or `DELETE` route by posting to a URL that names the method in its query string:
+
+```html
+<form method="post" action="/articles/1?_method=PUT">
+```
+
+The request is then handled as a `PUT`: routing matches the `PUT` route, and `request.method` and every predicate above read `PUT`. `request.sentMethod` is still `POST`.
+
+- **Only a real `POST` is changed, only to `PUT`, `PATCH` or `DELETE`, and only from the query string**, never the body. A `GET` is never changed, so following a link cannot run a route that changes something. A `_method` given twice is ignored.
+- **The setting is off by default** and is the same in every environment. Leave it off in an app with no server-rendered forms, and turn it on only once every route that changes something checks a CSRF token: a form on another site can post to your app without the browser asking first, and with this on it reaches the `PUT`, `PATCH` and `DELETE` routes too.
+- **Decide what a request may do from `method`.** [CORS](./cors.md#preflight-requests) does: the allowed methods are judged against the method the request is handled as.
+- **Read `sentMethod` for what the client does next, or for a record of what arrived.** [`back()`](../redirects.md#a-request-sent-back-to-its-own-url) reads it to know whether a browser repeats the request after a redirect, and the [request log](../../logging/request-logging.md#what-gets-logged) records it beside `method` when the two differ.
+
+A worked form that updates and deletes a record, with the CSRF field and the method in its `action`, is on [Views — Forms](../../views/forms.md#a-form-that-updates-or-deletes).
+
 ---
 
 ## Content negotiation
@@ -561,6 +579,7 @@ The request also reads the client's `Accept` header, so a handler can decide whi
 | `request.wantsJson()` | `boolean` | "JSON or HTML?" — the single decision method |
 | `request.accepts(type)` | `boolean` | "Will the client take this media type?" |
 | `request.prefers(offered)` | `string \| null` | "Of the types I can produce, which does the client prefer?" |
+| `request.wantsHtml()` | `boolean` | "Is this a browser asking for a page?" — `text/html` named in `Accept`, and JSON not wanted |
 | `request.acceptsJson()` / `acceptsHtml()` / `acceptsXml()` | `boolean` | Family predicates for the common types |
 | `request.isXmlHttpRequest()` | `boolean` | Whether this is a scripted `XMLHttpRequest` / `fetch` call |
 | `request.acceptHeader()` | `AcceptHeader` | The parsed `Accept` engine (quality factors, ordering) |
@@ -606,6 +625,52 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 
 ---
 
+## The request's id
+
+The server gives every request an id, a random UUID, read as `request.id` or `context.requestId`:
+
+```typescript
+context.request.id;   // "5466fd4a-b6ff-4693-9c9d-d9c199eaecbb", or null when ids are off
+context.requestId;    // the same value
+```
+
+It is how a response a visitor reports is matched to what the server logged:
+
+- **The response carries it** as the `X-Request-Id` header, on every response the application answers: a success, a redirect, a `304`, a public file, and every error.
+- **An error response shows it.** The JSON error body carries it as `requestId`, the built-in HTML error page prints it under the message, and an error view of your own is given it as `requestId` ([Your own error pages](../exception-handling.md#your-own-error-pages)).
+- **Every log record carries it** as `requestId`, for whatever is logged while the request is handled, an unhandled exception included ([Processors](../../logging/processors.md#requestidprocessor)). The [request log](../../logging/request-logging.md) names it too.
+
+The id is the server's own. An `X-Request-Id` header a client or a proxy sends is not read. A response your own code gave an `X-Request-Id` header keeps that value.
+
+A response a shared cache or a CDN serves again carries the `X-Request-Id` of the request that filled the cache, not of the request it is answering, so an id read from such a response leads to the first request's records.
+
+Two responses carry no id, because the server answers them before a request is handed to the application: the `503` a server that is shutting down gives a new request, and the bare `500` for a request it could not read.
+
+### Request id settings
+
+The `requestId` block of `config/http.ts` decides whether a request has an id and where clients are shown it. The whole block is optional, and every setting in it is on by default:
+
+```typescript
+// config/http.ts
+requestId: {
+    enabled: true,          // give every request an id
+    responseHeader: true,   // send it as the X-Request-Id response header
+    errorResponses: true,   // show it on HTML error pages and in JSON error bodies
+},
+```
+
+| Setting | Off means |
+| --- | --- |
+| `enabled` | No request has an id: `request.id` is `null`, nothing is sent or shown, and no log record of a request carries one. For an application where something in front of it already identifies each request. |
+| `responseHeader` | No `X-Request-Id` header is sent. The request still has its id, for error responses and the logs. |
+| `errorResponses` | The JSON error body has no `requestId`, and an error view is given `null`. The header and the logs still carry the id. |
+
+A value that is not `true` or `false`, and a key the block does not have, fail the boot with `InvalidRequestIdConfigError`.
+
+Whether **log records** carry the id is the logger's own setting, `processors.requestId` in `config/logging.ts`, because that setting also writes a queue job's id on the job's records. The two depend on each other: an id shown to a client is only useful if the logs carry it. So the boot warns, on the `Server` channel, when `responseHeader` or `errorResponses` is on while `processors.requestId` is off.
+
+---
+
 ## The client-disconnect signal
 
 `request.signal` is an `AbortSignal` that fires when the client is gone — pass it anywhere an `AbortSignal` is accepted, so an abandoned request stops its upstream work instead of running to completion for nobody:
@@ -630,6 +695,8 @@ It never fires on normal completion. Two SSE companions live alongside it: `requ
 - [Input transforms](./input-transforms.md) — why `request.body.*` and `request.json()` return normalised values (trimmed strings, empty-string → null) while `request.formData()` and `request.bytes()` return the raw body.
 - [Paginating requests](../../pagination/paginating-requests.md) — `paginate(context.request)`: the page parameters read from `request.query` with `filled()` and the typed coercion above, the `422` a bad size or page earns, and the links written from `request.url`.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
+- [Redirects — A request sent back to its own URL](../redirects.md#a-request-sent-back-to-its-own-url) — the rule that reads `request.sentMethod` to know whether a browser repeats a request after a redirect.
+- [Request logging](../../logging/request-logging.md) — the request log, whose record names `request.id`, and how to leave paths out of it.
 - [Response streaming](./streaming.md) — `request.signal`'s disconnect sources and fidelity tiers, and the streamed responses it protects.
 - [Server-sent events](./server-sent-events.md) — `request.lastEventId()` and the `EventSource` reconnect flow it powers.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.

@@ -12,9 +12,13 @@ my-app/
   env.schema.ts         ← the environment variables the app reads, typed and validated
   modules/              ← one folder per feature
   shared/               ← the bases, wiring and tables the modules share
+  public/               ← files served as they are, such as a favicon
   storage/              ← files the app writes at run time, such as logs
+  vite.config.ts        ← the front end's build, for an app that has one
   package.json
-  tsconfig.json
+  tsconfig.json         ← the compiler options, and the two type-checks below, for editors
+  tsconfig.server.json  ← the server's type-check
+  tsconfig.resources.json ← the front end's type-check
   .env.example
 ```
 
@@ -33,6 +37,9 @@ my-app/
 | `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |
+| `public/` | The one folder whose files a browser can request: a file there is served at its path under the folder, so `public/favicon.ico` is `/favicon.ico`. A front-end build is written to `public/build/`, which the template's `.gitignore` ignores. |
+| `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. |
+| `vite.config.ts`, `tsconfig.resources.json` | The front end: the Vite config that builds the browser code in the `resources/` folders, and that code's own type-check, run with `bun run typecheck:resources`. An app with no front end deletes both, with the `resources/` folders, the shell view and its routes, and the line in `tsconfig.json` that names `tsconfig.resources.json`; `build` and `dev` then skip the front end and say so. |
 | `storage/` | Files the app writes while it runs. The shipped logging settings write `storage/logs/app.log`; the folder is created, and checked to be writable, when the app boots. Running the server also records the running instance under `storage/framework/`. The template's `.gitignore` ignores the folder's contents. |
 
 **Every file in `config/` is part of the app.** Each file is read at boot by the module that owns it, and a missing one fails the boot with that module's `*ConfigMissingError` rather than starting half-configured. Keep every file the template ships, even for a feature you do not use yet ([Config and env in production](../deployment/config-and-env-in-production.md)).
@@ -48,14 +55,51 @@ A module is a folder under `modules/` holding exactly one `*Module.ts`, named af
 ```
 modules/
   Blog/
-    BlogModule.ts       ← discovered at boot
-    …
+    BlogModule.ts                         ← discovered at boot
+    …                                     ← a tier-1 module uses only the folders it needs
   Orders/
-    OrdersModule.ts     ← discovered at boot
+    OrdersModule.ts                       ← discovered at boot
+    config/                               ← the module's config defaults
     Domain/
+      Entities/                           ← aggregate roots and the entities they own
+      ValueObjects/                       ← immutable values that validate themselves
+      Events/                             ← domain events the roots record
+      Exceptions/                         ← business-rule violations
+      Services/                           ← domain logic that fits no single entity
     Application/
+      Actions/PlaceOrder/                 ← PlaceOrderAction.ts and PlaceOrderHandler.ts
+      Queries/GetCustomerOrders/          ← GetCustomerOrdersQuery.ts and its handler
+      Contracts/                          ← the interfaces the use cases depend on
+      DTOs/                               ← readonly data shapes, with no behaviour
+      Events/                             ← application events, and the module's publisher
+      Listeners/                          ← listeners and subscribers
+      Services/                           ← application services
+      Exceptions/                         ← application-layer failures
+      Jobs/                               ← queued work, with its exception handlers in Exceptions/
     Infrastructure/
+      Persistence/
+        Schema/                           ← the module's table() declarations
+        OrderRepository.ts                ← implements a contract from Application/Contracts/
+      Services/                           ← adapters, clients and exporters
+      Providers/OrdersServiceProvider.ts  ← binds each contract to its implementation
     Interface/
+      Controllers/                        ← controllers, with their exception handlers in Exceptions/
+      Routes/
+        orders.routes.ts                  ← the server's routes
+        orders.pages.ts                   ← the pages' addresses, read by both sides
+      Requests/                           ← validate what a request sends
+      Resources/                          ← shape API responses
+      Views/                              ← server-rendered pages, layouts and components
+      Commands/                           ← console commands
+      Middleware/
+      Facades/
+      Session/                            ← the values the module keeps in the session
+      Exceptions/                         ← module-scoped exception handlers
+    resources/                            ← the module's browser code, which Vite builds
+      routes.ts                           ← the module's pages, for the Vue router
+      pages/                              ← Vue pages
+      components/                         ← Vue components its pages share
+      assets/                             ← images, fonts and other files its pages import
 ```
 
 The framework discovers every module at boot and calls its `register()` hook, then every module's `boot()` hook, where a module registers its routes. [Modules](../core-concepts/modules.md) covers the class, its hooks and the discovery rules.
@@ -65,7 +109,10 @@ Inside, a module keeps its code in layer folders:
 - **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events and domain exceptions ([The domain model](../core-concepts/domain-model.md)).
 - **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)), and the jobs the queue runs, in `Application/Jobs/`, with a job's own exception handlers in `Application/Jobs/Exceptions/` ([Jobs](../queue/jobs.md)).
 - **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, and the service provider that binds the module's contracts.
-- **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades, and the module's session schemas, in `Interface/Session/` ([Session schemas](../session/schemas.md)).
+- **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades, the module's session schemas, in `Interface/Session/` ([Session schemas](../session/schemas.md)), and its server-rendered pages, in `Interface/Views/` ([Views](../views/index.md)).
+- **`resources/`**, lowercase, beside the layers — the module's browser code: its Vue pages and components, and the files they import, which Vite builds ([The front end](../frontend/index.md)).
+
+**`resources/` is everything the browser runs; `Interface/Views/` is everything the server renders.** A module can have either, or both. `resources/` is not `Interface/Resources/`, which holds the server's API resources.
 
 A module uses only the folders it needs. A module that reads and writes a few tables can do without domain classes altogether, as the Blog module does; one with real business rules, such as Orders, fills every layer. What goes where, and the rules between the layers, are on [Module structure](../architecture/module-structure.md).
 
@@ -100,6 +147,12 @@ shared/
     Commands/ConsoleCommand.ts
     Middleware/                   ← app-wide middleware: WebMiddleware, ApiMiddleware, AuthMiddleware
     Session/                      ← session schemas several modules read
+    Views/AppShellView.ts         ← the shell the Vue application starts in
+    Controllers/AppShellController.ts
+    Routes/shell.routes.ts        ← the fallback route
+  resources/                      ← the browser code the modules share
+    main.ts  App.vue  router.ts  client.ts  PageRoute.ts  app.css
+    pages/NotFound.vue
 ```
 
 ### The shared bases
@@ -143,6 +196,8 @@ export class PostRepository extends TableRepository<typeof posts>
 - **`SharedModule.ts`** is a module like any other, discovered at boot. The template's registers the app-wide middleware groups; its `register()` is also where an app binds its app-wide contracts, and a `schedule()` hook added to it declares the scheduled jobs no one module owns, with their job classes in `shared/Application/Jobs/` ([Scheduling](../queue/scheduling.md)).
 - **`Interface/Middleware/`** holds middleware every module uses ([Middleware groups](../core-concepts/middleware-groups.md)).
 - **`Interface/Session/`** holds the session schemas several modules read, such as a notice any module can flash for the next page. A module's own schemas live in its `Interface/Session/` ([Session schemas](../session/schemas.md#where-schemas-live)).
+- **`Interface/Views/AppShellView.ts`**, with `Interface/Controllers/AppShellController.ts` and `Interface/Routes/shell.routes.ts`, is the Vue application's shell: the one HTML page every page address answers with, the controller that returns it, and the fallback route, which answers a page address no route has with the shell and a `404`.
+- **`resources/`** holds the browser code the modules share: the front end's entry (`main.ts`), its root component, the Vue router that gathers each module's pages, the client pages call the app through, and the not-found page. A module's own pages live in its `resources/` folder. Nothing under a `resources/` folder runs on the server.
 - **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
 - **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
 
@@ -166,25 +221,33 @@ modules/
       .gitkeep
     Interface/
       Controllers/WelcomeController.ts
+      Resources/WelcomeJson.ts      ← the type of the JSON the page reads
       Routes/welcome.routes.ts
+      Routes/welcome.pages.ts       ← the page's address, read by both routers
+    resources/
+      routes.ts                     ← the module's pages, for the Vue router
+      pages/Welcome.vue             ← the welcome page
+      assets/voltis-logo.png
 ```
 
-Its `boot()` registers one route, `GET /`, named `welcome`, and its `register()` binds nothing, since the controller has no dependencies. A new app does not boot without an `APP_KEY`, so its first run is:
+Its `boot()` registers two routes: `GET /`, named `welcome`, which answers with the shell the Vue application starts in, and `GET /data/welcome`, which answers with the JSON the welcome page shows. Its `register()` binds nothing, since the controller has no dependencies. A new app does not boot without an `APP_KEY`, so its first run is:
 
 ```bash
 bun install
 cp .env.example .env
 bun voltis key:generate     # writes APP_KEY into .env
-bun voltis serve
+bun run dev                 # bun voltis dev: the server and Vite's development server
 ```
 
-Then `/` answers with a JSON body ([Key management](../console/key-management.md)):
+Then the address `bun run dev` prints shows the welcome page ([Key management](../console/key-management.md)). The page is a Vue component, and it reads the application's name from `/data/welcome`:
 
 ```
-{"message":"Welcome to Voltis."}
+{"applicationName":"my-app","environment":"development"}
 ```
 
-- **`Interface/`** holds the route and the controller: the only layer a module that answers one request needs.
+The starter needs no database. Its routes sit outside the web group, which starts a session, and sessions are stored in the database; `shared/Interface/Routes/shell.routes.ts` says when to move them in.
+
+- **`Interface/`** holds the routes and the controller, and **`resources/`** the page, written for the browser.
 - **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/` ([Jobs and Queues](../queue/index.md)).
 - **`Infrastructure/`** is empty, holding only a `.gitkeep`.
 
@@ -217,7 +280,9 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 
 - **`modules/Calendar/`** fills every layer: an aggregate root with value objects, an action and a query with their handlers, contracts with their read model and service provider, a console command, middleware, facades and resources. Its writes go through an aggregate repository.
 - **`modules/DatabaseDemo/`** reads and writes through a table repository injected straight into its controller, with a relation and resources.
-- **`shared/`** carries the same bases as a new app, with app-wide exception handlers in `shared/Interface/Exceptions/`.
+- **`modules/Calendar/resources/`** is a Vue application's pages beside the module's server routes, and `modules/Calendar/Interface/Views/SubscribeView.ts` a server-rendered form beside them.
+- **`modules/Streaming/`** is a server-rendered page with a front-end script of its own, loaded with `assets()`.
+- **`shared/`** carries the same bases as a new app, with app-wide exception handlers in `shared/Interface/Exceptions/`, the site's layout and its error views in `shared/Interface/Views/`.
 
 ---
 
@@ -232,6 +297,10 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 
 ## Related
 
+- [Quick start](./quick-start.md) — the first run, and a first page of your own.
+- [Running your app](./running-your-app.md) — developing with `bun run dev`, building, and removing the front end.
+- [The front end](../frontend/index.md) — the browser code under the `resources/` folders.
+- [Views](../views/index.md) — the server-rendered pages under `Interface/Views/`.
 - [Module structure](../architecture/module-structure.md) — the layers inside a module, which may import which, and where contracts live and are bound.
 - [Modules](../core-concepts/modules.md) — the `Module` class, its hooks, discovery and service providers.
 - [Configuration](../config/index.md) — `env.schema.ts`, the `config/*.ts` files, `env()` and `config()`.

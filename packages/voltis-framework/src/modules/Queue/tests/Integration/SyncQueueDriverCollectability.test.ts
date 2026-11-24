@@ -39,14 +39,6 @@ import type { WitnessedAttempt } from "../fixtures/queue-live-app/modules/Probe/
 
 const FIXTURE_ROOT = fileURLToPath(new URL("../fixtures/queue-live-app", import.meta.url));
 
-/**
- * How long the probe waits for the earlier runs' objects to go. In the
- * whole slow suite a JIT compilation has held the most recent work's
- * objects for thirteen seconds though nothing leaked, so the window is
- * more than twice that; a leak still fails, once the window closes.
- */
-const COLLECTION_WINDOW_MS = 30_000;
-
 /** Longer than the probe's window, so a leak fails on its assertion rather than the runner's timeout. */
 const LEAK_CASE_TIMEOUT_MS = 40_000;
 
@@ -170,7 +162,7 @@ describe("what a sync job leaves behind in the request that queued it", () =>
             }
 
             expect(runs).toHaveLength(RUNS);
-            expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: COLLECTION_WINDOW_MS })).toEqual([]);
+            expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs)).toEqual([]);
             // Read after the probe, so every collection ran with the request still running.
             expect(requestStore.isDisposed).toBe(false);
             expect(RequestScope.requireFrame().requestScopedInstanceStore).toBe(requestStore);

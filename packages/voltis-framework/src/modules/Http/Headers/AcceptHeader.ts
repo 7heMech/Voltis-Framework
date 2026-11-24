@@ -180,6 +180,23 @@ export class AcceptHeader
         return Number.POSITIVE_INFINITY;
     }
 
+    /**
+     * Whether the client accepts `mediaType` by naming it in the header,
+     * with a quality above zero. Unlike {@link accepts}, a wildcard that
+     * covers the type, such as `text/*` or the full wildcard, does not
+     * count, so this tells a client that asked for the type apart from
+     * one that accepts anything.
+     */
+    public explicitlyAccepts(mediaType: string): boolean
+    {
+        const named = AcceptHeader.splitMediaType(mediaType);
+
+        return this.ranges.some((range) =>
+        {
+            return range.type === named.type && range.subtype === named.subtype && range.quality > 0;
+        });
+    }
+
     public acceptsJson(): boolean
     {
         return this.accepts(MediaType.Json);

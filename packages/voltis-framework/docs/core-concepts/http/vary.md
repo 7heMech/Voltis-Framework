@@ -70,6 +70,8 @@ You rarely call `vary()` by hand, because the framework sets it wherever *it* do
 | Negotiated error responses | `Accept` | a `404` / `406` / `422` / `500` is rendered as JSON or HTML based on `Accept` |
 | CORS | `Origin` | it writes `Access-Control-*` headers **and** the allowed origin is not `*` |
 | CORS preflight | `Origin`, `Access-Control-Request-Method` (and `Access-Control-Request-Headers` when requested) | on every preflight response |
+| The fallback route | `Accept` | it answers a page request, since the same path answers any other request with the `404` ([Routing — The fallback route](../routing.md#the-fallback-route)) |
+| The redirect back after a failed form validation | `Accept` | the browser's form is redirected, since a script posting the same form gets the `422` |
 | The session | `Cookie` | your code read or wrote the request's session (`context.session`), and the response is also kept out of shared caches ([Sessions — Security](../../session/security.md#caching)) |
 
 A plain response that does **not** negotiate — a handler that just returns `context.response.json(...)` with no `respondTo` / `.produces()` and no error — carries **no** `Vary` header. The framework does not blanket-stamp it (that would needlessly fragment cache keyspace).

@@ -32,7 +32,7 @@ export class UnsupportedMediaTypeException extends HttpException
         super(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             "unsupported_media_type",
-            message ?? "Unsupported Media Type.",
+            message ?? "Unsupported Media Type",
             options
         );
         this.name = "UnsupportedMediaTypeException";

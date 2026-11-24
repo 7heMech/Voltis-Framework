@@ -7,7 +7,7 @@ import { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/Subproce
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /** The signals a test delivers to a spawned app. */
-export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGKILL";
+export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGHUP" | "SIGKILL";
 
 /**
  * What `start()` waits for before it resolves:

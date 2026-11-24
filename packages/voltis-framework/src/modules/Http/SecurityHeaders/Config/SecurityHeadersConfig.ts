@@ -72,8 +72,10 @@ export type HttpSecurityHeadersConfigShape = {
     /**
      * `Content-Security-Policy`. Default off — a CSP is app-specific and a
      * framework-imposed one would break real apps. When configured, the
-     * exact policy string is emitted verbatim; `reportOnly` switches the
-     * header name to `Content-Security-Policy-Report-Only`.
+     * policy string is emitted as written, with one exception: each
+     * `{csp-nonce}` in it is replaced, per response, with that request's
+     * nonce (see {@link HttpSecurityHeadersCspConfigShape}). `reportOnly`
+     * switches the header name to `Content-Security-Policy-Report-Only`.
      */
     readonly contentSecurityPolicy?: false | null | HttpSecurityHeadersCspConfigShape;
 
@@ -126,7 +128,18 @@ export type HttpSecurityHeadersHstsConfigShape = {
  * header off (no CSP exists without a policy string).
  */
 export type HttpSecurityHeadersCspConfigShape = {
-    /** The policy string, emitted verbatim (e.g. `"default-src 'self'"`). */
+    /**
+     * The policy string (e.g. `"default-src 'self'"`), emitted as written
+     * unless it holds the `{csp-nonce}` placeholder.
+     *
+     * Write a nonce source as `'nonce-{csp-nonce}'`, quotes included:
+     * `"script-src 'self' 'nonce-{csp-nonce}'"`. Each response then carries a
+     * fresh random nonce in place of `{csp-nonce}`, and the same nonce is
+     * written on every `<script>`, `<style>` and stylesheet or module
+     * `<link>` tag a view's own templates emit, so those run and injected
+     * ones do not. `context.cspNonce` reads it for HTML built by hand. The
+     * placeholder anywhere else in the policy fails the boot.
+     */
     readonly policy: string | null;
 
     /**
@@ -138,7 +151,10 @@ export type HttpSecurityHeadersCspConfigShape = {
     readonly reportOnly?: boolean | null;
 };
 
-/** One precomputed header the stamper emits verbatim. */
+/**
+ * One precomputed header the stamper emits as it is, apart from a
+ * content security policy that holds the nonce placeholder.
+ */
 export type SecurityHeaderPair = {
     readonly name: SecurityHeaderName;
     readonly value: string;
@@ -162,9 +178,12 @@ export type NormalisedHstsPolicy = {
  * boot and `SecurityHeaderStamper` consumes per response: the
  * unconditional header pairs in emission order, plus the HSTS policy
  * (`null` when not opted in) kept separate because its emission is gated
- * on the request being secure.
+ * on the request being secure, and whether the content security policy
+ * among the pairs holds the nonce placeholder, which the stamper then
+ * replaces on every response.
  */
 export type NormalisedSecurityHeadersPolicy = {
     readonly headers: readonly SecurityHeaderPair[];
     readonly hsts: NormalisedHstsPolicy | null;
+    readonly contentSecurityPolicyUsesNonce: boolean;
 };

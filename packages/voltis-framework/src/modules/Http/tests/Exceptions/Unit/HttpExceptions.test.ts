@@ -85,7 +85,7 @@ describe("BadRequestException (400)", () => {
     });
 
     test("uses default message when none provided", () => {
-        expect(new BadRequestException().message).toBe("Bad Request.");
+        expect(new BadRequestException().message).toBe("Bad Request");
     });
 
     test("uses custom message when provided", () => {
@@ -115,9 +115,9 @@ describe("UnauthorisedException (401)", () => {
         expect(new UnauthorisedException().code).toBe("unauthorised");
     });
 
-    test("uses default message 'Unauthorized.' (HTTP spec spelling)", () => {
+    test("uses default message 'Unauthorized' (HTTP spec spelling)", () => {
         // The class name is British English but the default message follows the HTTP spec.
-        expect(new UnauthorisedException().message).toBe("Unauthorized.");
+        expect(new UnauthorisedException().message).toBe("Unauthorized");
     });
 
     test("uses custom message when provided", () => {
@@ -142,8 +142,8 @@ describe("ForbiddenException (403)", () => {
         expect(new ForbiddenException().code).toBe("forbidden");
     });
 
-    test("uses default message 'Forbidden.'", () => {
-        expect(new ForbiddenException().message).toBe("Forbidden.");
+    test("uses default message 'Forbidden'", () => {
+        expect(new ForbiddenException().message).toBe("Forbidden");
     });
 
     test("sets name to ForbiddenException", () => {
@@ -164,8 +164,8 @@ describe("NotFoundException (404)", () => {
         expect(new NotFoundException().code).toBe("not_found");
     });
 
-    test("uses default message 'Not Found.'", () => {
-        expect(new NotFoundException().message).toBe("Not Found.");
+    test("uses default message 'Not Found'", () => {
+        expect(new NotFoundException().message).toBe("Not Found");
     });
 
     test("uses custom message when provided", () => {
@@ -195,8 +195,8 @@ describe("ConflictException (409)", () => {
         expect(new ConflictException().code).toBe("conflict");
     });
 
-    test("uses default message 'Conflict.'", () => {
-        expect(new ConflictException().message).toBe("Conflict.");
+    test("uses default message 'Conflict'", () => {
+        expect(new ConflictException().message).toBe("Conflict");
     });
 
     test("sets name to ConflictException", () => {
@@ -217,8 +217,8 @@ describe("GoneException (410)", () => {
         expect(new GoneException().code).toBe("gone");
     });
 
-    test("uses default message 'Gone.'", () => {
-        expect(new GoneException().message).toBe("Gone.");
+    test("uses default message 'Gone'", () => {
+        expect(new GoneException().message).toBe("Gone");
     });
 
     test("sets name to GoneException", () => {
@@ -240,8 +240,8 @@ describe("PayloadTooLargeException (413)", () => {
         expect(new PayloadTooLargeException().code).toBe("payload_too_large");
     });
 
-    test("uses default message 'Payload Too Large.'", () => {
-        expect(new PayloadTooLargeException().message).toBe("Payload Too Large.");
+    test("uses default message 'Payload Too Large'", () => {
+        expect(new PayloadTooLargeException().message).toBe("Payload Too Large");
     });
 
     test("uses custom message when provided — the enforcement layers embed actual and allowed byte counts", () => {
@@ -351,8 +351,8 @@ describe("NotAcceptableException (406)", () => {
         expect(new NotAcceptableException().code).toBe("not_acceptable");
     });
 
-    test("uses default message 'Not Acceptable.' when none is provided", () => {
-        expect(new NotAcceptableException().message).toBe("Not Acceptable.");
+    test("uses default message 'Not Acceptable' when none is provided", () => {
+        expect(new NotAcceptableException().message).toBe("Not Acceptable");
     });
 
     test("uses custom message when provided", () => {
@@ -397,8 +397,8 @@ describe("TooManyRequestsException (429)", () => {
         expect(new TooManyRequestsException().code).toBe("too_many_requests");
     });
 
-    test("uses default message 'Too Many Requests.'", () => {
-        expect(new TooManyRequestsException().message).toBe("Too Many Requests.");
+    test("uses default message 'Too Many Requests'", () => {
+        expect(new TooManyRequestsException().message).toBe("Too Many Requests");
     });
 
     test("retryAfter defaults to null when not provided", () => {
@@ -440,8 +440,8 @@ describe("UnsupportedMediaTypeException (415)", () => {
         expect(new UnsupportedMediaTypeException().code).toBe("unsupported_media_type");
     });
 
-    test("uses default message 'Unsupported Media Type.'", () => {
-        expect(new UnsupportedMediaTypeException().message).toBe("Unsupported Media Type.");
+    test("uses default message 'Unsupported Media Type'", () => {
+        expect(new UnsupportedMediaTypeException().message).toBe("Unsupported Media Type");
     });
 
     test("mediaType defaults to null when not provided — the no-Content-Type-declared case", () => {
@@ -483,8 +483,8 @@ describe("InternalServerErrorException (500)", () => {
         expect(new InternalServerErrorException().code).toBe("internal_server_error");
     });
 
-    test("uses default message 'Internal Server Error.'", () => {
-        expect(new InternalServerErrorException().message).toBe("Internal Server Error.");
+    test("uses default message 'Internal Server Error'", () => {
+        expect(new InternalServerErrorException().message).toBe("Internal Server Error");
     });
 
     test("uses custom message when provided", () => {
@@ -514,8 +514,8 @@ describe("ServiceUnavailableException (503)", () => {
         expect(new ServiceUnavailableException().code).toBe("service_unavailable");
     });
 
-    test("uses default message 'Service Unavailable.'", () => {
-        expect(new ServiceUnavailableException().message).toBe("Service Unavailable.");
+    test("uses default message 'Service Unavailable'", () => {
+        expect(new ServiceUnavailableException().message).toBe("Service Unavailable");
     });
 
     test("retryAfter defaults to null when not provided", () => {

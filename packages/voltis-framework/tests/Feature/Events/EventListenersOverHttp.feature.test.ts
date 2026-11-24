@@ -105,7 +105,14 @@ describe("a module's listeners, reached by a request through the HTTP kernel (fe
         const failureRecord = entries.at(-1);
 
         expect(response.status).toBe(500);
-        expect(await response.json()).toEqual({ code: "internal_server_error", message: "500 Internal Server Error" });
+        // The body carries the request's id, the same one the response's
+        // header does, so a client can quote either.
+        expect(await response.json()).toEqual({
+            code: "internal_server_error",
+            message: "500 Internal Server Error",
+            requestId: response.headers.get("X-Request-Id"),
+        });
+        expect(response.headers.get("X-Request-Id")).toMatch(/^[0-9a-f-]{36}$/);
         expect(echoRecords(entries)).toEqual([]);
         expect(failureRecord?.channel).toBe("HTTP");
         expect(failureRecord?.message).toBe("Unhandled exception on POST /signals/raise");

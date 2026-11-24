@@ -1,4 +1,5 @@
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
 
 export type ServerProbeResult =
     | { readonly outcome: "responded"; readonly statusCode: number; readonly latencyMs: number }
@@ -54,28 +55,11 @@ export class ServerHttpProbe
     /**
      * A server bound to a wildcard address (`0.0.0.0`, `::`) is not
      * reachable AT that address from a client — probe loopback instead.
+     * An unparseable URL is probed as it is, and fetch gives the honest
+     * "unreachable" reason for it.
      */
     private toReachableUrl(serverUrl: string): string
     {
-        let parsedUrl: URL;
-
-        try
-        {
-            parsedUrl = new URL(serverUrl);
-        }
-        catch
-        {
-            // Unparseable URLs are probed as-is — fetch produces the
-            // honest "unreachable" reason for them.
-            return serverUrl;
-        }
-
-        if (parsedUrl.hostname === "0.0.0.0" || parsedUrl.hostname === "::" || parsedUrl.hostname === "[::]")
-        {
-            parsedUrl.hostname = "127.0.0.1";
-            return parsedUrl.href;
-        }
-
-        return serverUrl;
+        return ReachableServerUrl.of(serverUrl);
     }
 }

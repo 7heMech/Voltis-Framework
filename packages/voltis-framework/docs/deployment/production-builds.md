@@ -2,23 +2,25 @@
 
 Voltis ships two CLI commands — `voltis compile` and `voltis build` — that prepare a userland app for production deployment. This page explains what each command does, how the production runtime differs from development, and what artefacts you need on your server.
 
+A bundle is the recommended way to run an app in production. When a build does not suit a deploy, a production server can also run the app from its source by hand, with `bun main.ts`, building only the front end ([Running your app — Running the source instead](../getting-started/running-your-app.md#running-the-source-instead)).
+
 ---
 
-## Two environments: dev vs prod
+## Two ways to run: from source and from a bundle
 
-### Development (`bun run main.ts`)
+### From source (`bun voltis dev`, `bun main.ts`)
 
-In development, Voltis boots in **dynamic mode**:
+Run from its source, in development through [`voltis dev`](../console/dev.md), which starts `main.ts serve` and starts it again on each change, or with `bun main.ts` directly, in development or in production, Voltis boots in **dynamic mode**:
 
 - The framework scans `modules/` and `shared/` with `Bun.Glob` to discover your module files.
 - It reads each module's source file with a dynamic `import(absolutePath)` call.
 - The service container resolves class metadata via `Function.prototype.name` lookups in an index built from the AST scan.
 
-This keeps the dev workflow completely zero-config — you add a file, reboot, it works.
+This keeps the dev workflow completely zero-config — you add a file, and `dev` restarts the server with it.
 
-### Production (`dist/main.compiled.js`)
+### From a bundle (`dist/main.compiled.js`)
 
-In production, dynamic file scanning and `Function.prototype.name` lookups are unsafe:
+In a bundle, dynamic file scanning and `Function.prototype.name` lookups are unsafe:
 
 - Bundlers inline all source into one file. The original paths no longer exist.
 - Minifiers mangle class names, so `.name` lookups silently return wrong or empty strings.
@@ -66,10 +68,11 @@ You do not need to run `voltis compile` separately before `voltis build`. The bu
 
 `voltis build` produces a deployable, self-contained bundle. It:
 
-1. Runs `voltis compile` (always — this refreshes both artefacts).
-2. Compiles the **command manifest** (`storage/framework/cache/command-manifest.json`) — the metadata that lets console commands dispatch from the bundle without scanning source. See [Console commands and the production bundle](#console-commands-and-the-production-bundle).
-3. Writes a thin wrapper entry at `storage/framework/cache/main.compiled.ts`. This wrapper installs the compiled artefacts before delegating to your real `main.ts`.
-4. Spawns `bun build` against the wrapper, producing `dist/main.compiled.js` (or another path if you customise `--outdir`).
+1. Builds the front end, when the application has one. An application whose root holds a Vite config file (`vite.config.ts`) has `vite build` run first, which writes `public/build/`. If it fails, the command stops there and nothing of the backend is built. An application with no Vite config file skips this step.
+2. Runs `voltis compile` (always — this refreshes both artefacts).
+3. Compiles the **command manifest** (`storage/framework/cache/command-manifest.json`) — the metadata that lets console commands dispatch from the bundle without scanning source. See [Console commands and the production bundle](#console-commands-and-the-production-bundle).
+4. Writes a thin wrapper entry at `storage/framework/cache/main.compiled.ts`. This wrapper installs the compiled artefacts before delegating to your real `main.ts`.
+5. Spawns `bun build` against the wrapper, producing `dist/main.compiled.js` (or another path if you customise `--outdir`).
 
 Run from your application root:
 
@@ -81,7 +84,7 @@ bun voltis build
 
 | Flag | Description |
 |---|---|
-| `--minify` | Enable minification. Recommended for production — this is the flag that validates minification-safety. |
+| `--minify` | Enable minification. Recommended for production — this is the flag that validates minification-safety. The front end follows it too: Vite minifies its build with the flag, and leaves it unminified without. |
 | `--outdir <dir>` | Output directory. Defaults to `dist/`. |
 | `--compile` | Produce a single self-contained binary via `bun build --compile`. **Experimental** — see below. |
 
@@ -107,6 +110,8 @@ After `voltis build --minify`:
 dist/
   main.compiled.js      ← the deployable bundle (3–10 MB depending on app size)
 
+public/build/           ← the front-end build, when the app has a Vite config file
+
 storage/framework/cache/
   dependency-map.json           ← metadata cache (used by dev-time boots)
   class-registry.generated.ts   ← static class registry (bundled into dist/)
@@ -114,9 +119,11 @@ storage/framework/cache/
   main.compiled.ts              ← auto-generated wrapper entry (do not edit)
 ```
 
-The `dist/` directory is the only artefact you need to **deploy**. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
+The `dist/` directory is the build artefact you **deploy**, with `public/` beside it when the app has one. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
 
-> **`dist/` is gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore `dist/` so the bundle never enters source control.
+An app that serves files from its `public/` folder deploys that folder too. The bundle does not contain it: the server reads `public/` from disk, at the `applicationBasePath` the build embedded, as it starts. The front-end build is inside it, at `public/build/`, with the manifest the server reads to name the built files in a page. The two come from one build, so deploy them together: a server started against a manifest it cannot read stops as it starts.
+
+> **`dist/` and `public/build/` are gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore them, so neither build enters source control.
 
 ---
 
@@ -240,7 +247,7 @@ Job classes, queued listeners, the events a queued listener hears and scheduled 
 
 ## Dev vs prod comparison
 
-| Aspect | Dev (`bun run main.ts`) | Prod (`dist/main.compiled.js`) |
+| Aspect | From source (`bun main.ts`) | From a bundle (`dist/main.compiled.js`) |
 |---|---|---|
 | Module discovery | `Bun.Glob` scan of `modules/` and `shared/` | `moduleEntries` from compiled registry |
 | Class loading | `await import(absolutePath)` | Registry `byClassKey` map |
@@ -267,20 +274,24 @@ This uses Bun's single-file executable feature. It is experimental in Voltis's c
 
 ## Recommended npm scripts
 
-Add these to your `package.json`:
+A new app's `package.json` has these:
 
 ```json
 {
   "scripts": {
-    "dev": "bun main.ts",
+    "dev": "bun voltis dev",
     "start": "bun main.ts",
     "build": "bun voltis build --minify",
-    "start:prod": "bun dist/main.compiled.js"
+    "start:prod": "bun dist/main.compiled.js",
+    "typecheck:resources": "bun --bun vue-tsc --noEmit -p tsconfig.resources.json"
   }
 }
 ```
 
-`dev` mirrors `start` on purpose: Bun’s `--watch` mode is not validated for Voltis apps yet. When watch mode is tested and supported, you can switch `dev` to `bun --watch main.ts` (or another watcher) without changing the rest of the workflow.
+- **`dev`** runs [`voltis dev`](../console/dev.md): the server, restarted on each change, and the Vite development server beside it. It is how to develop, with or without a front end.
+- **`start`** runs the app from its source, once, with no restarts: a check of the server without `dev`'s restarts, or the manual way to run it in production.
+- **`build`** builds the front end and the bundle, minified.
+- **`typecheck:resources`** checks the browser's code, which a build does not.
 
 `start:prod` runs the bundle in the **foreground** — the right shape under a process supervisor (systemd, Docker, Kubernetes). On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle **detached** with a managed lifecycle — pid/status files, `server:status` stats, graceful `server:stop`. See [Detached server management](../console/detached-server.md).
 
@@ -288,6 +299,9 @@ Add these to your `package.json`:
 
 ## Related
 
+- [Running your app](../getting-started/running-your-app.md) — which command to run in development and which in production.
+- [Assets and Vite](../frontend/assets-and-vite.md) — the front end `voltis build` builds first, and the manifest the server reads.
+- [Static files](../core-concepts/http/static-files.md) — `public/`, which the bundle does not hold and the server reads from disk.
 - [Detached server management](../console/detached-server.md) — running the built bundle as a managed background process via `server:start --dist`.
 - [Config and env in production](./config-and-env-in-production.md) — where `config/*.ts` and `.env` files must live for a production deployment.
 - [Controllers](../core-concepts/controllers.md) — export requirements for controller definition classes.

@@ -41,11 +41,12 @@ export class UrlGenerator
     private readonly urlSigner: UrlSigner;
     // `app.url` is resolved LAZILY, not at construction, so the generator can be
     // built at boot (to thread into the per-request Context) without forcing
-    // `app.url` to exist — a minimal app that never builds an absolute URL never
-    // reads it. The first absolute URL resolves, normalises, and caches it, and
-    // fails loud (ConfigKeyMissingError) if it is genuinely missing.
+    // `app.url` to exist. The first URL built resolves, normalises, and caches
+    // it, and fails loud (ConfigKeyMissingError) if it is genuinely missing: an
+    // absolute URL is built on it, and a path-only URL is put under its path.
     private readonly applicationUrlResolver: () => string;
     private applicationUrlCache: string | null = null;
+    private applicationBasePathCache: string | null = null;
 
     public constructor(
         namedRouteRegistry: NamedRouteRegistry,
@@ -288,20 +289,86 @@ export class UrlGenerator
     {
         if (options?.absolute === false)
         {
-            return relativeUrl;
+            return this.underApplicationBasePath(relativeUrl);
         }
 
         return `${this.resolveApplicationUrl()}${relativeUrl}`;
     }
 
-    private resolveApplicationUrl(): string
+    /**
+     * The path-only form of a URL: `relativeUrl` under the path `app.url`
+     * holds, so an application served below a path, as at
+     * `https://example.com/shop`, has its links under `/shop`, as its
+     * absolute URLs are. With an `app.url` that holds no path, or the empty
+     * opt-out, it is `relativeUrl` itself. The joined path is coerced again,
+     * so the configured path can never make it a link to another host.
+     */
+    private underApplicationBasePath(relativeUrl: string): string
+    {
+        const applicationBasePath = this.resolveApplicationBasePath();
+
+        return applicationBasePath === "" ? relativeUrl : SameOriginPath.coerce(`${applicationBasePath}${relativeUrl}`);
+    }
+
+    /**
+     * The path `app.url` holds, with no closing `/`: `/shop` for an
+     * application served at `https://example.com/shop`, and `""` for one
+     * served at the root of its address, or with the empty opt-out.
+     * Throws `InvalidApplicationUrlError` when `app.url` is not a valid
+     * absolute URL, which the boot refuses before anything reads this.
+     */
+    public get applicationBasePath(): string
+    {
+        return this.resolveApplicationBasePath();
+    }
+
+    /** The path `app.url` holds, with no closing `/`: `/shop`, or `""` for none. */
+    private resolveApplicationBasePath(): string
+    {
+        if (this.applicationBasePathCache === null)
+        {
+            const applicationUrl = this.normalisedApplicationUrl();
+
+            this.applicationBasePathCache = applicationUrl === "" ? "" : UrlGenerator.basePathOf(applicationUrl);
+        }
+
+        return this.applicationBasePathCache;
+    }
+
+    private static basePathOf(applicationUrl: string): string
+    {
+        let pathname: string;
+
+        try
+        {
+            pathname = new URL(applicationUrl).pathname;
+        }
+        catch (parseError)
+        {
+            throw new InvalidApplicationUrlError(
+                "Cannot build a URL: 'app.url' is not a valid absolute URL, so the path it holds cannot be read.",
+                { cause: parseError }
+            );
+        }
+
+        return pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+    }
+
+    private normalisedApplicationUrl(): string
     {
         if (this.applicationUrlCache === null)
         {
             this.applicationUrlCache = this.normaliseApplicationUrl(this.applicationUrlResolver());
         }
 
-        if (this.applicationUrlCache === "")
+        return this.applicationUrlCache;
+    }
+
+    private resolveApplicationUrl(): string
+    {
+        const applicationUrl = this.normalisedApplicationUrl();
+
+        if (applicationUrl === "")
         {
             // `app.url` is the empty-string opt-out, yet an absolute URL was
             // requested. Fail loud rather than emit a silently relative URL where
@@ -313,7 +380,7 @@ export class UrlGenerator
             );
         }
 
-        return this.applicationUrlCache;
+        return applicationUrl;
     }
 
     private appendQueryString(pathWithOptionalQuery: string, query?: RouteParameterMap): string

@@ -33,19 +33,6 @@ import { FixtureBehaviour } from "../fixtures/queued-work-app/modules/Reports/Ap
 
 const FIXTURE_ROOT = fileURLToPath(new URL("../fixtures/queued-work-app", import.meta.url));
 
-/**
- * How long each case's probe waits for the earlier runs' objects to go.
- * The suites before this one have already run attempts, so one of the
- * runs asked about can be the one that starts a JIT compilation of the
- * kernel's code, and a compilation holds that run's objects until the
- * compiler threads reach it. In the whole slow suite, behind the
- * compilations the earlier suites had queued, that took thirteen
- * seconds in every failure seen, past the probe's own ten-second
- * window, though nothing leaked. Thirty seconds is more than twice
- * that; a leak still fails, once the window closes.
- */
-const COLLECTION_WINDOW_MS = 30_000;
-
 /** Longer than the probe's window, so a leak fails on its assertion rather than the runner's timeout. */
 const LEAK_CASE_TIMEOUT_MS = 40_000;
 
@@ -121,7 +108,7 @@ describe("what an ended attempt leaves behind", () =>
         }
 
         expect(runs).toHaveLength(RUNS);
-        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: COLLECTION_WINDOW_MS })).toEqual([]);
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs)).toEqual([]);
         // Read after the probe, so every collection ran with the kernel and its container held.
         expect(container.isDisposed).toBe(false);
         expect((await kernel.runAttempt(JobKernelHarness.attemptAt(fixtureTree.classKeyOf("ProbeJob")))).outcome).toBe("finished");
@@ -158,7 +145,7 @@ describe("what an ended attempt leaves behind", () =>
         }
 
         expect(runs.map((objects) => objects.length)).toEqual([4, 4, 4, 4, 4]);
-        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs, { withinMs: COLLECTION_WINDOW_MS })).toEqual([]);
+        expect(await GarbageCollectionProbe.earlierRunsObjectsStillHeld(runs)).toEqual([]);
         expect(container.isDisposed).toBe(false);
     }, LEAK_CASE_TIMEOUT_MS);
 });

@@ -8,6 +8,7 @@ import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter"
 import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import type { Logger } from "@voltis/modules/Logging/Logger";
+import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
 import { LogLevel, parseLogLevelName } from "@voltis/modules/Logging/LogLevel";
 import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
 import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
@@ -104,8 +105,8 @@ export class LoggerConfigurator
     }
 
     /**
-     * Exposed so framework HTTP middleware can enter request-id frames using
-     * the same storage instance the configured processor reads from.
+     * The one request-id processor this configurator gives the logger,
+     * whose storage instance every request-id frame is entered on.
      */
     public get requestIdProcessor(): RequestIdProcessor
     {
@@ -115,6 +116,7 @@ export class LoggerConfigurator
     public apply(logger: Logger, configShape: LoggingConfigShape, options?: LoggerReconfigurationOptions): void
     {
         this.assertNoReservedChannelNames(configShape);
+        this.assertRequestLogExclusionsAreValid(configShape);
 
         logger.setDefaultChannel(configShape.default);
         logger.setLevel(parseLogLevelName(configShape.level));
@@ -209,6 +211,31 @@ export class LoggerConfigurator
                 );
             }
         }
+    }
+
+    /**
+     * Reads `logging.requests.exclude` as the request-logging middleware
+     * will, so an entry it cannot read (one that does not start with `/`,
+     * or a `*` that is not a final `/*`) fails here with a `LoggerError`,
+     * when the config is applied, and not at the first request.
+     */
+    private assertRequestLogExclusionsAreValid(configShape: LoggingConfigShape): void
+    {
+        const excludedPaths = configShape.requests?.exclude;
+
+        if (excludedPaths === undefined)
+        {
+            return;
+        }
+
+        if (Array.isArray(excludedPaths) === false)
+        {
+            throw new LoggerError(
+                "logging.requests.exclude must be a list of request paths, such as ['/health', '/build/*']."
+            );
+        }
+
+        new RequestLogExclusions(excludedPaths);
     }
 
     private resolveFrameworkLevel(configShape: LoggingConfigShape): LogLevel | null

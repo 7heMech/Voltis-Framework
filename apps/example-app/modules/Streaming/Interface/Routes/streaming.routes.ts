@@ -14,8 +14,8 @@ export function registerStreamingRoutes(router: Router): void
 {
     router.group({ prefix: '/streaming', middleware: [HttpGroup.Web] }, (group) =>
     {
-        // Browser demo page — a live EventSource client plus a fetch-reader
-        // consuming the simulated LLM stream.
+        // The demo page, a view whose script calls each route below from
+        // the browser and shows what arrives as it arrives.
         group.get('/', StreamController.demoPage).name('streaming.demo');
 
         // Chunked text via the stream() producer callback (curl -N friendly;

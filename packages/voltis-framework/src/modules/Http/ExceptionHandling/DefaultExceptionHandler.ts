@@ -4,16 +4,41 @@ import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHtt
 import type { Context } from "@voltis/modules/Http/Context";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
+import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { DefaultExceptionHandlerOptions } from "@voltis/modules/Http/ExceptionHandling/Types/DefaultExceptionHandlerOptions";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
+import { ValidationFailureRedirect } from "@voltis/modules/Http/ExceptionHandling/ValidationFailureRedirect";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { ErrorViewRenderContext } from "@voltis/modules/Http/View/ErrorViewRenderContext";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 
 export class DefaultExceptionHandler extends FallbackExceptionHandler
 {
+    private readonly errorPageRenderer: ErrorPageRenderer;
+    private readonly urlGenerator: UrlGenerator | null;
+    private readonly contentSecurityPolicyUsesNonce: boolean;
+    private readonly showsRequestIdOnErrorResponses: boolean;
+
+    public constructor(options: DefaultExceptionHandlerOptions = {})
+    {
+        super();
+
+        this.errorPageRenderer = new ErrorPageRenderer(
+            options.viewRenderer ?? new ViewRenderer(new HtmlSanitiser()),
+            options.errorViews ?? ErrorViewMap.empty()
+        );
+        this.urlGenerator = options.urlGenerator ?? null;
+        this.contentSecurityPolicyUsesNonce = options.contentSecurityPolicyUsesNonce === true;
+        this.showsRequestIdOnErrorResponses = options.showsRequestIdOnErrorResponses !== false;
+    }
+
     public report(error: unknown, context: Context): void
     {
         if (error instanceof HttpException && error.statusCode < 500)
@@ -21,12 +46,11 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             return;
         }
 
-        // `ValidationException` is no longer an `HttpException`
-        // (it's channel-agnostic), but it still represents a
-        // 4xx-equivalent client error in HTTP terms — a normal
-        // 422 response. Suppress logging the same way we
-        // suppress every other 4xx so validation failures don't
-        // flood production logs.
+        // `ValidationException` is channel-agnostic, so it is not an
+        // `HttpException`, but in HTTP terms it is a client error: a
+        // 422, or a redirect back to the form that was submitted. Its
+        // logging is suppressed like every other 4xx, so validation
+        // failures do not flood production logs.
         if (error instanceof ValidationException)
         {
             return;
@@ -73,10 +97,20 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         );
     }
 
-    public render(error: unknown, context: Context): void
+    public async render(error: unknown, context: Context): Promise<void>
     {
         if (error instanceof ValidationException)
         {
+            // A form a browser submitted is sent back to the page it came
+            // from, with its errors and input flashed for that page to
+            // show. Every other request gets the 422 below.
+            const redirect = await ValidationFailureRedirect.attempt(error, context);
+
+            if (redirect.outcome === "redirected")
+            {
+                return;
+            }
+
             // `ValidationException` is channel-agnostic — it does
             // not carry a status code. The HTTP boundary is the
             // right place to map it to 422 Unprocessable Entity,
@@ -88,7 +122,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context,
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 error.code,
-                this.prefixStatus(HttpStatus.UNPROCESSABLE_ENTITY, error.message),
+                error.message,
                 error.errors
             );
             return;
@@ -101,7 +135,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
+            this.renderNegotiated(context, error.statusCode, error.code, error.message);
             return;
         }
 
@@ -112,13 +146,13 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
+            this.renderNegotiated(context, error.statusCode, error.code, error.message);
             return;
         }
 
         if (error instanceof HttpException)
         {
-            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
+            this.renderNegotiated(context, error.statusCode, error.code, error.message);
             return;
         }
 
@@ -133,7 +167,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // fall through to the 500 path below, which is wrong
             // for peer input — the input is malformed, not the
             // server.
-            this.renderNegotiated(context, HttpStatus.BAD_REQUEST, error.code, this.prefixStatus(HttpStatus.BAD_REQUEST, error.message));
+            this.renderNegotiated(context, HttpStatus.BAD_REQUEST, error.code, error.message);
             return;
         }
 
@@ -156,11 +190,11 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // this request loaded it, or a version the caller saw that no
             // longer stands: 409 Conflict, with a generic body, since the
             // message names the table.
-            this.renderNegotiated(context, HttpStatus.CONFLICT, "conflict", "409 Conflict");
+            this.renderNegotiated(context, HttpStatus.CONFLICT, "conflict", "Conflict");
             return;
         }
 
-        this.renderNegotiated(context, HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", "500 Internal Server Error");
+        this.renderNegotiated(context, HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", "Internal Server Error");
     }
 
     public renderServerError(context: Context): void
@@ -171,7 +205,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context,
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "internal_server_error",
-                "500 Internal Server Error"
+                "Internal Server Error"
             );
         }
         catch (renderError)
@@ -192,7 +226,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
             context.response.reset();
             context.response.json(
-                { code: "internal_server_error", message: "500 Internal Server Error" },
+                this.withRequestId({ code: "internal_server_error", message: "500 Internal Server Error" }, context),
                 HttpStatus.INTERNAL_SERVER_ERROR
             );
         }
@@ -200,23 +234,38 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
     public renderNotFound(context: Context): void
     {
-        this.renderNegotiated(context, HttpStatus.NOT_FOUND, "not_found", "404 Not Found");
+        this.renderNegotiated(context, HttpStatus.NOT_FOUND, "not_found", "Not Found");
     }
 
     public renderMethodNotAllowed(context: Context, allowHeader: string): void
     {
         context.response.setHeader("Allow", allowHeader);
-        this.renderNegotiated(context, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", "405 Method Not Allowed");
+        this.renderNegotiated(context, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", "Method Not Allowed");
     }
 
     /**
      * Render an error response in the format the client prefers.
      *
      * JSON clients (and AJAX requests) get the framework's stable
-     * `{ code, message, errors? }` shape; browsers and other HTML clients
-     * get the built-in {@link ErrorPageRenderer} page. The decision is the
-     * request's own `wantsJson()` — so the same exception is a JSON body for
-     * an API caller and an HTML page for a browser, with no per-handler work.
+     * `{ code, message, errors?, requestId? }` shape; browsers and other HTML clients
+     * get the page the {@link ErrorPageRenderer} renders: the view the
+     * application mapped to the status, or the built-in page. The decision
+     * is the request's own `wantsJson()` — so the same exception is a JSON
+     * body for an API caller and an HTML page for a browser, with no
+     * per-handler work.
+     *
+     * `message` says what went wrong without the status. The JSON body's
+     * `message` is the status followed by it (`404 Not Found`); the page
+     * is given the two apart, so it shows the status once.
+     *
+     * The page's views render with no session to read, whichever route
+     * failed, and are given only the status, the message, the field
+     * errors and the request's id, so an error view shows no more than
+     * the built-in page.
+     *
+     * Both shapes carry the request's id when the request has one and
+     * `http.requestId.errorResponses` is on: the JSON body as `requestId`,
+     * and the page as the `requestId` an error view is given.
      *
      * Any `Retry-After` / `Allow` headers set by the caller before this runs
      * persist through both branches (the content methods set only status,
@@ -236,21 +285,56 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
         if (context.request.wantsJson())
         {
+            const envelopeMessage = `${status} ${message}`;
+
             context.response.json(
-                errors === undefined
-                    ? { code: code, message: message }
-                    : { code: code, message: message, errors: errors },
+                this.withRequestId(
+                    errors === undefined
+                        ? { code: code, message: envelopeMessage }
+                        : { code: code, message: envelopeMessage, errors: errors },
+                    context
+                ),
                 status
             );
 
             return;
         }
 
-        context.response.html(ErrorPageRenderer.render(status, message, errors), status);
+        const errorPage = this.errorPageRenderer.render(
+            {
+                status: status,
+                message: message,
+                fieldErrors: errors ?? {},
+                requestId: this.requestIdToShow(context),
+            },
+            new ErrorViewRenderContext(
+                this.contentSecurityPolicyUsesNonce ? () => context.cspNonce : null,
+                this.urlGenerator
+            )
+        );
+
+        context.response.html(errorPage, status);
     }
 
-    private prefixStatus(statusCode: number, message: string): string
+    /**
+     * The request's id as an error response may show it: the id, or
+     * `null` when the request has none or `http.requestId.errorResponses`
+     * is off.
+     */
+    private requestIdToShow(context: Context): string | null
     {
-        return `${statusCode} ${message}`;
+        return this.showsRequestIdOnErrorResponses ? context.request.id : null;
+    }
+
+    /**
+     * The JSON error body with the request's id added as `requestId`,
+     * or the body as it is when no id is to be shown, so a body never
+     * carries an empty `requestId`.
+     */
+    private withRequestId<Envelope extends object>(envelope: Envelope, context: Context): Envelope | (Envelope & { readonly requestId: string })
+    {
+        const requestId = this.requestIdToShow(context);
+
+        return requestId === null ? envelope : { ...envelope, requestId: requestId };
     }
 }

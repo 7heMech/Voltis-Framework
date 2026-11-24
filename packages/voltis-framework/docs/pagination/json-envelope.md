@@ -90,55 +90,60 @@ What a client should **not** do is build a page URL: the parameter names may be 
 
 ## A Vue 3 composable
 
-A composable that follows links and reads `meta`, over plain `fetch`. Illustrative — it is not a Voltis API, and it sends `Accept: application/json` so the framework's errors come back as JSON too:
+A composable that follows links and reads `meta`, through the [browser client](../frontend/client.md), whose `LinkedPageEnvelope` is this page's keyset envelope as a type. Illustrative — it is not a Voltis API:
 
 ```typescript
-// composables/usePagination.ts
+// shared/resources/usePagination.ts
 // Illustrative — a Vue 3 composable over the keyset envelope
 import { ref } from 'vue';
+import { RequestFailedError } from 'voltis/client';
+import type { KeysetPageLinks, LinkedPageEnvelope } from 'voltis/client';
+import { client } from '@shared/resources/client';
 
-type KeysetEnvelope<Row> = {
-    data: Row[];
-    meta: { size: number; count: number; hasNext: boolean; hasPrevious: boolean; nextCursor: string | null; previousCursor: string | null };
-    links: { next: string | null; previous: string | null };
-};
-
-export function usePagination<Row>(firstPageUrl: string)
+export function usePagination<Row>(firstPagePath: string)
 {
-    const rows = ref<Row[]>([]);
-    const links = ref<KeysetEnvelope<Row>['links']>({ next: null, previous: null });
-    const error = ref<string | null>(null);
+    const rows = ref<readonly Row[]>([]);
+    const links = ref<KeysetPageLinks>({ next: null, previous: null });
+    const problem = ref<string | null>(null);
 
-    async function load(url: string): Promise<void>
+    async function load(address: string): Promise<void>
     {
-        const response = await fetch(url, { headers: { Accept: 'application/json' } });
-        const body = await response.json();
-
-        if (response.ok === false)
+        try
         {
-            // 422 → { code: "validation_failed", message, errors }; 400 → { code: "invalid_cursor", message }.
-            error.value = body.code === 'invalid_cursor' ? 'This list has moved on — reloading the first page.' : body.message;
-            if (body.code === 'invalid_cursor') await load(firstPageUrl);
-            return;
-        }
+            const { data: envelope } = await client.get<LinkedPageEnvelope<Row>>(address);
 
-        const envelope = body as KeysetEnvelope<Row>;
-        rows.value = envelope.data;
-        links.value = envelope.links;
-        error.value = null;
+            rows.value = envelope.data;
+            links.value = envelope.links;
+            problem.value = null;
+        }
+        catch (loadError)
+        {
+            // A tampered or outdated cursor is the framework's 400 with code invalid_cursor.
+            const isInvalidCursor = loadError instanceof RequestFailedError
+                && (loadError.body as { code?: unknown } | null)?.code === 'invalid_cursor';
+
+            problem.value = isInvalidCursor ? 'This list has moved on — reloading the first page.' : 'The list could not be loaded.';
+
+            if (isInvalidCursor)
+            {
+                await load(firstPagePath);
+            }
+        }
     }
 
     return {
         rows,
-        error,
+        problem,
         hasNext: () => links.value.next !== null,
         hasPrevious: () => links.value.previous !== null,
-        first: () => load(firstPageUrl),
+        first: () => load(firstPagePath),
         next: () => links.value.next === null ? Promise.resolve() : load(links.value.next),
         previous: () => links.value.previous === null ? Promise.resolve() : load(links.value.previous),
     };
 }
 ```
+
+The links are full URLs on the address the page was loaded from, so the client, which calls the page's own origin only, follows them as they are. A `422` for a bad page size is thrown by `get()` as a `ValidationFailedError`, with the field's messages.
 
 For numbered pages the same shape reads `meta.page`, `meta.lastPage` and `links.first` / `links.last`, and a page control iterates `meta.lastPage` on the client — or the server hands the window over with `urlRange()` (see [Page objects](./page-objects.md#linkedpage-and-linkedoffsetpage)).
 
@@ -163,6 +168,7 @@ A `422` is a request the client can correct — a size past the ceiling, a page 
 ## Related
 
 - [Paginating requests](./paginating-requests.md) — the request contract behind the envelope: parameters, per-call options, and the `422` / `400` translation.
+- [The browser client](../frontend/client.md#a-page-of-rows) — reading a page of rows from a Vue page, with the envelope's types `voltis/client` exports.
 - [Page objects](./page-objects.md) — the classes that serialise to these shapes, and the facts they derive.
 - [Resources](../core-concepts/http/resources.md) — `page()`, which shapes a page's rows and leaves this envelope as it is.
 - [Links and URLs](./links-and-urls.md) — how the `links` are built, and what a route can add to them.

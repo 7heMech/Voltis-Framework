@@ -17,6 +17,13 @@ export interface RequestSessionBinding
     sessionFor(context: Context): RequestSession;
 
     /**
+     * Whether a session was started for `context`'s request, so
+     * `sessionFor()` would hand one over. It starts nothing and reads
+     * nothing from the session.
+     */
+    hasSession(context: Context): boolean;
+
+    /**
      * Run by the kernel as it finalises the response, on every path it
      * answers: saves what the request changed, queues the session's cookie
      * on the response, and closes the session. A request with no session

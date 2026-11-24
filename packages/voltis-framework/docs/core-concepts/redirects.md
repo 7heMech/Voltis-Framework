@@ -63,7 +63,27 @@ The split is also a security boundary. `to` and `route` are **guaranteed same-or
 return context.redirect.back({ fallback: "/cart" });
 ```
 
-The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin `to()` and `route()` build against or, where a [trusted-hosts](./http/trusted-hosts.md) allowlist is configured, on the request's own allowlisted host. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL, which would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin of `app.url`, which `to()` and `route()` build against. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL when following it would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+
+The host a request names is never read to decide this. An app that answers at a second address, one its [trusted-hosts](./http/trusted-hosts.md) allowlist names included, sends a `back()` from a page opened at that address to the fallback, since that page is not on `app.url`'s origin.
+
+### A request sent back to its own URL
+
+A form is often served and handled at one URL: `GET /sign-in` shows it and `POST /sign-in` handles it. The `Referer` of that `POST` is the request's own URL, and going back to it is how the form is shown again. That is safe only when the browser answers the redirect with a `GET`. If it sends the same request again, the handler runs again and redirects again.
+
+Which of the two a browser does depends on the method it sent and on the redirect's status, so `back()` follows a `Referer` naming the request's own URL only where the browser will fetch the page with a `GET`:
+
+| The request was sent as | `301`, `302` | `303` | `307`, `308` |
+| --- | --- | --- | --- |
+| `GET`, `HEAD` | fallback | fallback | fallback |
+| `POST` | followed | followed | fallback |
+| `PUT`, `PATCH`, `DELETE` | fallback | followed | fallback |
+
+So a form's `POST` goes back to its form with the default status, and a `PUT`, `PATCH` or `DELETE` a script sent needs `back({ status: HttpStatus.SEE_OTHER })`, which the redirect after a failed form validation uses. The rule reads the method the browser sent, `request.sentMethod`: a form's `POST` that [names another method](./http/request.md#a-form-naming-another-method) is still a `POST` to the browser.
+
+### When the browser does not say which page
+
+`back()` depends on the browser sending the `Referer` header with the page's path. Under a [`referrerPolicy`](./http/security-headers.md#referrer-policy) of `no-referrer`, `origin` or `strict-origin`, a browser sends no header, or one holding only the application's address, even between the application's own pages. A `Referer` holding only the address then names no page, so every `back()` goes to its fallback. The first redirect that happens to logs a warning on the `HTTP` channel, once for the life of the server process, until it restarts. An application that never redirects back sees no warning. `same-origin` and the default `strict-origin-when-cross-origin` keep the path for the application's own pages.
 
 ---
 
@@ -95,3 +115,6 @@ The next request reads them with `context.session.get(NoticeSession.status)`, `c
 - [Signed URLs](./signed-urls.md) — combine with `context.redirect.away(...)` / `to(...)` to redirect to a tamper-proof link.
 - [Flash data and redirects](../session/flash-data-and-redirects.md) — what `with()`, `withErrors()` and `withInput()` store, and reading it on the next request.
 - [Session schemas](../session/schemas.md) — declaring the typed keys `with()` takes.
+- [Request — A form naming another method](./http/request.md#a-form-naming-another-method) — `request.sentMethod`, which `back()` reads to know what the browser will send after the redirect.
+- [Security response headers — `Referrer-Policy`](./http/security-headers.md#referrer-policy) — the setting that decides whether a browser tells `back()` which page a request came from.
+- [Exception handling — A failed form validation is redirected back](./exception-handling.md#a-failed-form-validation-is-redirected-back) — the redirect the framework makes through `back()` when a browser's form fails validation.

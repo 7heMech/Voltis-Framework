@@ -1,6 +1,8 @@
+import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
 import type { RequestSession } from "@voltis/modules/Session/RequestSession";
@@ -43,23 +45,31 @@ export class Redirector
     private readonly urlGenerator: UrlGenerator;
     private readonly request: HttpRequest;
     private readonly readSession: () => RequestSession;
+    private readonly referringPagePolicy: ReferringPagePolicy;
 
     /**
      * `readSession` hands over the request's session when a flash helper is
      * used, and throws when the request has none. It is read lazily, so a
      * redirect that flashes nothing never touches the session.
+     *
+     * `referringPagePolicy` is what the application's own `Referrer-Policy`
+     * lets a browser say about the page a request came from, which `back`
+     * reads. The server builds one for the running application; without
+     * one, a policy that keeps the path is assumed.
      */
     public constructor(
         response: HttpResponse,
         urlGenerator: UrlGenerator,
         request: HttpRequest,
-        readSession: () => RequestSession
+        readSession: () => RequestSession,
+        referringPagePolicy: ReferringPagePolicy = new ReferringPagePolicy(null)
     )
     {
         this.response = response;
         this.urlGenerator = urlGenerator;
         this.request = request;
         this.readSession = readSession;
+        this.referringPagePolicy = referringPagePolicy;
     }
 
     /**
@@ -115,21 +125,44 @@ export class Redirector
      *
      * The header is the client's to set, so it is followed only when it
      * names a page of this application: its origin is the one `to` and
-     * `route` build against, or, where a trusted-hosts allowlist is
-     * configured, the request's own allowlisted host. Its path is then
-     * rebuilt through {@link to}, as the fallback is, so the `Location` is
-     * same-origin by construction and this cannot be turned into a
-     * redirect off-site. A `Referer` naming the request's own URL is not
-     * followed either, since following it would redirect in a loop.
+     * `route` build against, which is `app.url`'s. The request's own
+     * host is never read, so a page reached at any other address,
+     * one a trusted-hosts allowlist names included, is not followed.
+     * The path is then rebuilt through {@link to}, as the fallback is,
+     * so the `Location` is same-origin by construction and this cannot
+     * be turned into a redirect off-site.
+     *
+     * A `Referer` naming the request's own URL is not followed when the
+     * browser would answer the redirect by sending the same request
+     * again, which would loop. That depends on the method that was sent
+     * and on the status: a `GET` or `HEAD` is always sent again; a `POST`
+     * is sent again after a `307` or `308`, and becomes a `GET` after a
+     * `301`, `302` or `303`; any other method becomes a `GET` only after
+     * a `303`. So a form that posts to the URL it was served from is sent
+     * back to that form by the default `302`, and a `PUT`, `PATCH` or
+     * `DELETE` by `status: 303`.
+     *
+     * Where the application's own `Referrer-Policy` has browsers leave
+     * the path out of the header, a `Referer` naming only the
+     * application's address names no page, so the fallback is used, and
+     * the first redirect that happens to logs a warning.
      */
     public back(options?: { readonly fallback?: string; readonly status?: HttpStatus }): HttpResponse
     {
-        const referringPage = this.readReferringPage();
+        const status = options?.status ?? HttpStatus.FOUND;
+        const referringPage = this.readReferringPage(status);
 
-        return this.to(
-            referringPage.outcome === "usable" ? referringPage.pathWithQueryString : options?.fallback ?? "/",
-            options?.status ?? HttpStatus.FOUND
-        );
+        if (referringPage.outcome === "usable")
+        {
+            return this.to(referringPage.pathWithQueryString, status);
+        }
+
+        if (referringPage.reason === "names-no-page" && this.referringPagePolicy.hidesOwnPaths)
+        {
+            this.referringPagePolicy.warnThatBackHadNoPage(this.request);
+        }
+
+        return this.to(options?.fallback ?? "/", status);
     }
 
     /**
@@ -172,17 +205,25 @@ export class Redirector
 
     /**
      * The page the `Referer` header names, as a path and query string of
-     * this application, or that the header cannot be followed.
+     * this application, or why the header cannot be followed: it names no
+     * page (there is no header, or it holds only the application's
+     * address under a policy that hides paths), it does not name a page
+     * of this application, or following it would loop.
      */
-    private readReferringPage():
+    private readReferringPage(status: HttpStatus):
         | { readonly outcome: "usable"; readonly pathWithQueryString: string }
-        | { readonly outcome: "unusable" }
+        | { readonly outcome: "unusable"; readonly reason: "names-no-page" | "not-this-application" | "would-loop" }
     {
         const referer = this.request.header("Referer");
 
-        if (referer === null || URL.canParse(referer) === false)
+        if (referer === null)
         {
-            return { outcome: "unusable" };
+            return { outcome: "unusable", reason: "names-no-page" };
+        }
+
+        if (URL.canParse(referer) === false)
+        {
+            return { outcome: "unusable", reason: "not-this-application" };
         }
 
         const referringUrl = new URL(referer);
@@ -190,35 +231,63 @@ export class Redirector
 
         if (isHttp === false || this.isOwnOrigin(referringUrl) === false)
         {
-            return { outcome: "unusable" };
+            return { outcome: "unusable", reason: "not-this-application" };
         }
 
         const pathWithQueryString = `${referringUrl.pathname}${referringUrl.search}`;
 
-        if (pathWithQueryString === this.request.pathWithQueryString)
+        if (this.referringPagePolicy.hidesOwnPaths && pathWithQueryString === "/")
         {
-            return { outcome: "unusable" };
+            return { outcome: "unusable", reason: "names-no-page" };
+        }
+
+        if (pathWithQueryString === this.request.pathWithQueryString && this.browserRepeatsRequestAfter(status))
+        {
+            return { outcome: "unusable", reason: "would-loop" };
         }
 
         return { outcome: "usable", pathWithQueryString: pathWithQueryString };
     }
 
     /**
-     * Whether `url` is on this application's origin: the origin every URL
-     * the generator builds is on, or the request's own host and scheme
-     * where a trusted-hosts allowlist has already vouched for that host.
+     * Whether a browser answers a redirect of this request, with `status`,
+     * by sending the same method again, as the Fetch standard has it: a
+     * `303` turns every method but `GET` and `HEAD` into a `GET`, a `301`
+     * or `302` turns a `POST` into a `GET`, and nothing else changes the
+     * method. It goes by the method that was sent, since that is the one
+     * the browser holds: a form's `POST` handled as a `PUT` is still a
+     * `POST` to the browser.
      */
-    private isOwnOrigin(url: URL): boolean
+    private browserRepeatsRequestAfter(status: HttpStatus): boolean
     {
-        if (url.origin === new URL(this.urlGenerator.to("/")).origin)
+        const sentMethod = this.request.sentMethod;
+
+        if (sentMethod === HttpMethod.GET || sentMethod === HttpMethod.HEAD)
         {
             return true;
         }
 
-        const trustedHost = this.request.tryTrustedHost();
+        if (status === HttpStatus.SEE_OTHER)
+        {
+            return false;
+        }
 
-        return trustedHost.ok === true
-            && url.protocol === `${this.request.scheme()}:`
-            && url.hostname === trustedHost.value;
+        if (status === HttpStatus.MOVED_PERMANENTLY || status === HttpStatus.FOUND)
+        {
+            return sentMethod !== HttpMethod.POST;
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether `url` is on this application's origin: the origin of
+     * `app.url`, which every URL the generator builds is on. It is
+     * judged against that setting alone, never against the host the
+     * request names, which is the client's to set.
+     */
+    private isOwnOrigin(url: URL): boolean
+    {
+        return url.origin === new URL(this.urlGenerator.to("/")).origin;
     }
 }

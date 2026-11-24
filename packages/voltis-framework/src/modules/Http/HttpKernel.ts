@@ -11,6 +11,12 @@ import { isControllerActionReference } from "@voltis/modules/Http/Controllers/Co
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
+import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { PublicFileResponder } from "@voltis/modules/Http/PublicFiles/PublicFileResponder";
+import type { ServablePublicFile } from "@voltis/modules/Http/PublicFiles/Types/ServablePublicFile";
 import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
 import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
@@ -35,6 +41,7 @@ import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/I
 import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -76,6 +83,24 @@ export type HttpKernelOptions = {
     // sessions; the real server supplies the Session module's, the same one
     // each request's Context reads `context.session` through.
     readonly sessionBinding?: RequestSessionBinding;
+    // The files of the application's `public/` folder, which the kernel
+    // serves ahead of routing. The server builds it as it starts. Omitted
+    // by headless/test kernels, which then serve no public file.
+    readonly publicFileIndex?: PublicFileIndex;
+    // What the default exception handler renders HTML error pages with:
+    // the application's view renderer, the views it mapped to error
+    // statuses, and what an error view's link helpers build URLs with.
+    // Omitted by headless/test kernels, which then render the built-in
+    // page through a renderer of the handler's own.
+    readonly viewRenderer?: ViewRenderer;
+    readonly errorViews?: ErrorViewMap;
+    readonly urlGenerator?: UrlGenerator;
+    // Where a request's id is shown to the client (the `http.requestId`
+    // block): the `X-Request-Id` response header this kernel stamps, and
+    // the error responses its default handler renders. Omitted by
+    // headless/test kernels, which then use the standard policy: a request
+    // that has an id has it shown in both places.
+    readonly requestIdPolicy?: RequestIdPolicy;
 };
 
 /**
@@ -126,8 +151,14 @@ export class HttpKernel
     private readonly globalMaxBodySize: number | null;
     private readonly cookieManager: CookieManager;
     private readonly securityHeaderStamper: SecurityHeaderStamper;
+    private readonly requestIdPolicy: RequestIdPolicy;
     private readonly sessionBinding: RequestSessionBinding | null;
     private readonly cacheHeaderGuard: CacheHeaderGuard;
+    private readonly publicFileIndex: PublicFileIndex;
+    private readonly publicFileResponder: PublicFileResponder;
+    // Asked, for each response, where a running Vite development server
+    // is. Null on a kernel with no view renderer, which has none.
+    private readonly viewRenderer: ViewRenderer | null;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -143,7 +174,15 @@ export class HttpKernel
         this.trustedProxyResolver = options.trustedProxyResolver;
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
         this.plainHandlerInvoker = new PlainHandlerInvoker();
-        this.exceptionHandler = new DefaultExceptionHandler();
+        this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
+        this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
+        this.exceptionHandler = new DefaultExceptionHandler({
+            viewRenderer: options.viewRenderer,
+            errorViews: options.errorViews,
+            urlGenerator: options.urlGenerator,
+            contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
+            showsRequestIdOnErrorResponses: this.requestIdPolicy.showsIdOnErrorResponses,
+        });
         this.globalExceptionResolver = new GlobalExceptionResolver(
             this.serviceContainer,
             options.exceptionHandlers ?? []
@@ -151,9 +190,11 @@ export class HttpKernel
         this.requestBodyLimitGuard = new RequestBodyLimitGuard();
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.cookieManager = options.cookieManager ?? CookieManager.plaintext();
-        this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
         this.sessionBinding = options.sessionBinding ?? null;
         this.cacheHeaderGuard = new CacheHeaderGuard();
+        this.publicFileIndex = options.publicFileIndex ?? PublicFileIndex.empty();
+        this.publicFileResponder = new PublicFileResponder();
+        this.viewRenderer = options.viewRenderer ?? null;
     }
 
     /**
@@ -169,8 +210,25 @@ export class HttpKernel
      * stream settles (see {@link settleRequestScope}). The request's
      * outcome recorder rides beside the store, so the store is disposed
      * with how the request actually ended.
+     *
+     * When the request has an id, all of that runs inside the logger's
+     * request-id scope, so every record logged for the request carries
+     * the id: the handler's, each exception layer's, and those written
+     * while the response is finalised.
      */
     public async handle(context: Context): Promise<Response>
+    {
+        const requestId = context.request.id;
+
+        if (requestId === null)
+        {
+            return await this.handleWithinRequestScope(context);
+        }
+
+        return await log().runWithRequestId(requestId, () => this.handleWithinRequestScope(context));
+    }
+
+    private async handleWithinRequestScope(context: Context): Promise<Response>
     {
         const requestScopedInstanceStore = this.serviceContainer.createRequestScopedInstanceStore();
         const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
@@ -227,7 +285,40 @@ export class HttpKernel
 
             this.enforceForwardedRequestPolicy(context);
 
+            // A file of the application's public folder is answered ahead of
+            // routing, so it wins over a route of the same path.
+            const publicFile = await this.findServablePublicFile(context);
+
+            if (publicFile !== null)
+            {
+                return await this.dispatchPublicFile(context, publicFile, requestScopedInstanceStore, scopeOutcomeRecorder);
+            }
+
             const routeResolveResult = this.router.resolve(context);
+
+            // A request that found neither a file nor a route of its own
+            // path, which the fallback route may still answer, may have the
+            // index walk the folder again, at most once a second, so a file
+            // added while the server runs is served without a restart. The
+            // index decides: it walks again only when it was built with
+            // `refreshesOnMiss`, which SystemKernel sets when `app.environment`
+            // is `development`, and otherwise refreshAfterMiss() returns false.
+            const matchedNoRouteOfItsPath = routeResolveResult.status === "not-found"
+                || (routeResolveResult.status === "matched" && routeResolveResult.handle.isFallback);
+
+            const walkedThePublicFolderAgain = matchedNoRouteOfItsPath
+                && this.isPublicFileRequest(context)
+                && this.publicFileIndex.refreshAfterMiss();
+
+            if (walkedThePublicFolderAgain)
+            {
+                const addedPublicFile = await this.findServablePublicFile(context);
+
+                if (addedPublicFile !== null)
+                {
+                    return await this.dispatchPublicFile(context, addedPublicFile, requestScopedInstanceStore, scopeOutcomeRecorder);
+                }
+            }
 
             if (this.corsRequestProcessor !== null)
             {
@@ -295,12 +386,19 @@ export class HttpKernel
                 {
                     this.enforceProducesGate(context, routeResolveResult.handle.definition.metadata.produces);
 
-                    return this.router.executeMatchedRoute(
+                    const routeResponse = await this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
                         this.createRouteHandlerInvoker(requestScopedInstanceStore, scopeOutcomeRecorder),
                         requestScopedInstanceStore
                     );
+
+                    // The fallback answers a path only for a request that
+                    // asks for an HTML page; any other request for the same
+                    // path gets the 404, which varies on Accept too. So
+                    // what the URL answers depends on that header, and a
+                    // cache is told so.
+                    return routeResolveResult.handle.isFallback ? routeResponse.vary("Accept") : routeResponse;
                 }
 
                 this.applyNonMatchedRouteResult(context, routeResolveResult);
@@ -401,7 +499,7 @@ export class HttpKernel
                         this.exceptionHandler.report(originalError, context);
                     }
 
-                    this.exceptionHandler.render(originalError, context);
+                    await this.exceptionHandler.render(originalError, context);
                 }
             }
             catch (handlerCrashError)
@@ -657,6 +755,86 @@ export class HttpKernel
         context.request.applyBodyLimit(effectiveLimitBytes);
     }
 
+    /** Only a `GET` or a `HEAD` is ever answered with a public file. */
+    private isPublicFileRequest(context: Context): boolean
+    {
+        return context.request.isGet() || context.request.isHead();
+    }
+
+    /**
+     * The public file the request names, with its size and modification
+     * time as they are on disk now, or `null` when it names none that can
+     * be served: the request is no `GET` or `HEAD`, the index holds no
+     * file at its path, or the file has gone since the index was built,
+     * or is now reached through a symbolic link. Such a file is then
+     * answered like any path with no file: by a route, or with the `404`.
+     */
+    private async findServablePublicFile(context: Context): Promise<ServablePublicFile | null>
+    {
+        if (this.isPublicFileRequest(context) === false)
+        {
+            return null;
+        }
+
+        const publicFile = this.publicFileIndex.find(context.request.path);
+
+        if (publicFile === null)
+        {
+            return null;
+        }
+
+        const description = await this.publicFileIndex.describe(publicFile);
+
+        if (description.outcome === "missing")
+        {
+            return null;
+        }
+
+        return { publicFile: publicFile, sizeInBytes: description.sizeInBytes, modifiedAt: description.modifiedAt };
+    }
+
+    /**
+     * Answers a request with a public file, as the last step of the global
+     * middleware stack, so the application's global middleware, its CORS
+     * policy, the security headers and the request log all apply to a
+     * file as they do to a route.
+     *
+     * Nothing a route declares applies, since no route matched: no group
+     * or route middleware, so no session is started and no cookie is set
+     * by the framework, no body-size step, no input transforms and no
+     * per-route security-header setting. CORS is prepared as for a path
+     * with no route, which leaves the application's global policy in
+     * force, so a font or a script is served to an allowed origin.
+     */
+    private async dispatchPublicFile(
+        context: Context,
+        servablePublicFile: ServablePublicFile,
+        requestScopedInstanceStore: RequestScopedInstanceStore,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
+    ): Promise<Response>
+    {
+        if (this.corsRequestProcessor !== null)
+        {
+            this.corsRequestProcessor.prepareRequestState(context, this.router, { status: "not-found" });
+        }
+
+        const globalMiddlewareStack = this.middlewareStackBuilder.buildGlobalMiddlewareStack(this.middlewareGlobalRegistry, []);
+
+        const finalResponse = await this.middlewareRunner.run(context, globalMiddlewareStack, async () =>
+        {
+            this.publicFileResponder.respond(
+                context,
+                servablePublicFile.publicFile,
+                servablePublicFile.sizeInBytes,
+                servablePublicFile.modifiedAt
+            );
+
+            return context.response;
+        }, requestScopedInstanceStore);
+
+        return await this.finaliseResponse(context, finalResponse, "completed", scopeOutcomeRecorder);
+    }
+
     /**
      * Renders the response for a request whose path did not dispatch to a
      * handler. Success outcomes (redirects, the automatic OPTIONS courtesy)
@@ -787,8 +965,10 @@ export class HttpKernel
      * The one point every response the kernel answers leaves through,
      * success and error paths alike. Its steps, in order: the session is
      * saved and its cookie queued; the queued cookies are written; the
-     * `Date` header is stamped; the cache headers are settled; the security
-     * headers are stamped; and a `HEAD` response loses its body.
+     * `Date` header and the request's id are stamped; the cache headers
+     * are settled; the security headers are stamped; the listeners
+     * registered with `context.onResponseFinalised()` are called; and a
+     * `HEAD` response loses its body.
      *
      * `dispatchEnding` says which path of the dispatch came here. A request
      * whose signal has fired is `aborted` whichever path that was, since
@@ -827,6 +1007,7 @@ export class HttpKernel
         await this.flushCookies(context, finalResponse, requestEnding, scopeOutcomeRecorder);
 
         this.stampDateHeader(finalResponse);
+        this.stampRequestIdHeader(context, finalResponse);
 
         // After the cookie flush, since a `Set-Cookie` header is one of the
         // two things that make a response private, and as the last writer of
@@ -837,8 +1018,18 @@ export class HttpKernel
         // Headers instance via `reset()`) and before the HEAD branch, so HEAD
         // responses carry the headers too. Restores any security-family values
         // preserved from before an error reset first, then stamps the policy —
-        // both set-if-absent, like the Date stamp.
-        this.securityHeaderStamper.stampResponse(context, finalResponse);
+        // both set-if-absent, like the Date stamp. The renderer is asked
+        // for the development server at each response, since that server
+        // starts and stops while this one runs; outside development the
+        // answer is always that there is none.
+        this.securityHeaderStamper.stampResponse(
+            context,
+            finalResponse,
+            this.viewRenderer === null ? null : this.viewRenderer.frontEndDevelopmentServerOrigin()
+        );
+
+        // Last, so a listener reads the response as the client is sent it.
+        this.notifyResponseFinalisedListeners(context, finalResponse, requestEnding);
 
         if (context.request.isMethod(HttpMethod.HEAD))
         {
@@ -1031,5 +1222,78 @@ export class HttpKernel
         }
 
         response.headers.set("Date", Clock.now().toHttpDate());
+    }
+
+    /**
+     * Calls the listeners registered with `context.onResponseFinalised()`,
+     * each once and in the order they were registered, with the finalised
+     * response and how the request ended. A listener that throws is logged
+     * here and neither stops the others nor changes the response: a
+     * listener observes a response that is already settled, so its failure
+     * must not cost the client that response.
+     *
+     * An async listener is not waited for, so the response is never held
+     * back by one. Its rejection is logged the same way. Left unhandled it
+     * would end the process, since the runtime exits on a rejection
+     * nothing handles.
+     */
+    private notifyResponseFinalisedListeners(context: Context, response: HttpResponse, requestEnding: RequestEnding): void
+    {
+        const logListenerFailure = (listenerError: unknown): void =>
+        {
+            log().channel("HTTP").error(
+                "A listener registered with context.onResponseFinalised() threw. The response is sent as it was finalised.",
+                {
+                    method: context.request.method,
+                    path: context.request.path,
+                    error: ThrownValueDescriber.messageOf(listenerError),
+                    stack: ThrownValueDescriber.stackOf(listenerError),
+                }
+            );
+        };
+
+        for (const notifyResponseFinalised of context.closeResponseFinalisedListeners())
+        {
+            try
+            {
+                // Typed `void`, yet an async listener hands back a promise.
+                const pendingListener: unknown = notifyResponseFinalised(response, requestEnding);
+
+                if (pendingListener instanceof Promise)
+                {
+                    pendingListener.catch(logListenerFailure);
+                }
+            }
+            catch (listenerError)
+            {
+                logListenerFailure(listenerError);
+            }
+        }
+    }
+
+    /**
+     * Sets the `X-Request-Id` response header to the request's id, when
+     * the request has one and the request id policy sends the header. It
+     * is set here, as the response is finalised, so a response an error
+     * path rebuilt carries it too.
+     *
+     * A value the application set on the response itself is left alone:
+     * an application that sends its own id has said which one its clients
+     * should see.
+     */
+    private stampRequestIdHeader(context: Context, response: HttpResponse): void
+    {
+        const requestId = context.request.id;
+
+        if (
+            requestId === null
+            || this.requestIdPolicy.sendsResponseHeader === false
+            || response.headers.has(RequestIdPolicy.RESPONSE_HEADER)
+        )
+        {
+            return;
+        }
+
+        response.headers.set(RequestIdPolicy.RESPONSE_HEADER, requestId);
     }
 }

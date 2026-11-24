@@ -93,11 +93,13 @@ export const loggingConfig: LoggingConfigShape = {
         // aggregators (e.g. staging vs production logs in the same Datadog index).
         env: true,
 
-        // Attaches the per-request UUID to every record made during an HTTP
-        // request (extra.requestId). Requires RequestLoggingMiddleware to be
-        // listed on HttpKernel.globalBeforeMiddleware in bootstrap/HttpKernel.ts
-        // so the ID is seeded at request start. Disable if you are not using
-        // request logging at all.
+        // Attaches the request's id (request.id) to every record made while
+        // an HTTP request is handled (extra.requestId), and a queue job's id
+        // to every record its attempt makes. This is the only setting that
+        // decides whether log records carry the id; whether a request HAS
+        // an id, and whether clients are shown it, is the requestId block
+        // of config/http.ts. Leave this on while that block shows the id
+        // to clients, or a quoted id cannot be found in the logs.
         requestId: true,
 
         // Attaches a high-resolution timestamp (performance.now()) to each
@@ -119,5 +121,13 @@ export const loggingConfig: LoggingConfigShape = {
     //   4xx    → WARN
     //   5xx    → ERROR
     // Paths listed in exclude are skipped entirely (no log record produced).
-    requests: { enabled: true, exclude: ['/health', '/ping'], includeIp: false },
+    // An entry is a whole path, matched exactly, or a folder followed by /*,
+    // which skips every path under that folder. No other pattern is read.
+    //
+    // '/build/*' leaves out the files of public/build/, the front-end build:
+    // each browser fetches them once and keeps them, so their records say
+    // little. The cost is that a 404 for a build file is left out too, such
+    // as one for a file an old page still names after a new build replaced
+    // it. Remove the entry to log them.
+    requests: { enabled: true, exclude: ['/health', '/ping', '/build/*'], includeIp: false },
 };

@@ -9,7 +9,7 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
  *   public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
  *   {
  *       const response = await next();
- *       response.setHeader("X-Request-Id", crypto.randomUUID());
+ *       response.setHeader("X-Robots-Tag", "noindex");
  *       return response;
  *   }
  */

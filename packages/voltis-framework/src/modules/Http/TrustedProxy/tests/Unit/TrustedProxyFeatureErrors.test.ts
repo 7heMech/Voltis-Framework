@@ -75,10 +75,10 @@ describe("Trusted-proxy feature errors and exceptions", () => {
             expect(UntrustedHostException.displayName).not.toBe(HttpException.displayName);
         });
 
-        test("defaults to the \"Untrusted Host.\" message when none is supplied", () => {
+        test("defaults to the \"Untrusted Host\" message when none is supplied", () => {
             const exception = new UntrustedHostException();
 
-            expect(exception.message).toBe("Untrusted Host.");
+            expect(exception.message).toBe("Untrusted Host");
         });
 
         test("preserves a custom message verbatim when one is supplied", () => {
@@ -119,9 +119,9 @@ describe("Trusted-proxy feature errors and exceptions", () => {
 
         test("preserves an explicit empty-string message — the nullish-vs-falsy (?? not ||) message-default guard", () => {
             // Regression: the constructor defaults the message with
-            // `message ?? "Untrusted Host."`. An empty string is a legitimate
+            // `message ?? "Untrusted Host"`. An empty string is a legitimate
             // caller-supplied message and must survive verbatim. Had the impl
-            // used `message || "Untrusted Host."`, the empty string would be
+            // used `message || "Untrusted Host"`, the empty string would be
             // silently replaced by the default — this case fails in that world.
             const exception = new UntrustedHostException("");
 

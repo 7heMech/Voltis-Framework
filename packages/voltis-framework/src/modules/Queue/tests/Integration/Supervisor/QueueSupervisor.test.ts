@@ -228,7 +228,7 @@ const temporaryBasePaths: string[] = [];
 const supervisorRuns: SupervisorRun[] = [];
 let capturedLogs: CapturingTransport;
 let restoreLogger: () => void = () => {};
-let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [] };
+let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [], SIGHUP: [] };
 
 function temporaryBasePath(): string
 {
@@ -1480,7 +1480,7 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
             expect(failure.message).toContain("EISDIR");
             expect(existsSync(run.pidFile.path)).toBe(false);
             expect(run.spawner.spawnAttemptCount).toBe(0);
-            expect(run.listeners).toEqual({ SIGTERM: [], SIGINT: [] });
+            expect(run.listeners).toEqual({ SIGTERM: [], SIGINT: [], SIGHUP: [] });
             expect(jest.getTimerCount()).toBe(0);
         });
 
@@ -1536,7 +1536,7 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
             expect(lock.read()).toBe(OTHER_SUPERVISOR_PID);
             expect(existsSync(run.statusFile.path)).toBe(false);
             expect(run.spawner.spawnAttemptCount).toBe(0);
-            expect(run.listeners).toEqual({ SIGTERM: [], SIGINT: [] });
+            expect(run.listeners).toEqual({ SIGTERM: [], SIGINT: [], SIGHUP: [] });
             expect(signaller.alivenessCheckedPids).toEqual([OTHER_SUPERVISOR_PID]);
             expect([signaller.terminatedPids, signaller.killedPids]).toEqual([[], []]);
 

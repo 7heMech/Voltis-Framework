@@ -203,13 +203,23 @@ export class SessionTestWiring
         return (startedSessions as WeakMap<Context, StartedSession>).get(context)?.loading ?? null;
     }
 
-    /** A request to `path`, sending `cookieHeader` when one is given and a browser's user agent. */
+    /**
+     * A request to `path`, sending `cookieHeader` when one is given and a
+     * browser's user agent, addressed to `origin` when one is given and to
+     * `http://app.test` otherwise.
+     */
     public request(
         path: string,
-        options: { readonly method?: string; readonly cookieHeader?: string; readonly headers?: Record<string, string>; readonly body?: string } = {}
+        options: {
+            readonly method?: string;
+            readonly cookieHeader?: string;
+            readonly headers?: Record<string, string>;
+            readonly body?: string;
+            readonly origin?: string;
+        } = {}
     ): Request
     {
-        return new Request(`http://app.test${path}`, {
+        return new Request(`${options.origin ?? "http://app.test"}${path}`, {
             method: options.method ?? "GET",
             ...(options.body === undefined ? {} : { body: options.body }),
             headers: {

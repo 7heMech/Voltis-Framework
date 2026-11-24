@@ -60,7 +60,7 @@ Default: **off**.
 
 ### `RequestIdProcessor`
 
-Reads from a per-request `AsyncLocalStorage` frame and attaches `extra.requestId`. The frame is populated by `RequestLoggingMiddleware` for HTTP requests, by the framework for each attempt at a queue job, with the job's id ([Workers](../queue/workers.md)), or by calling `log().runWithRequestId(id, fn)` directly for other background work (cron tasks, scripts, etc.). The same id is readable in code as `log().currentRequestId()` (`null` outside a scope, or when the processor is off) — which is how the database module's [statement annotations](../database/monitoring.md#statement-annotations) carry it to the server as `request_id`.
+Reads from a per-request `AsyncLocalStorage` frame and attaches `extra.requestId`. The frame is populated by the HTTP kernel for each request, with [the request's id](../core-concepts/http/request.md#the-requests-id), by the framework for each attempt at a queue job, with the job's id ([Workers](../queue/workers.md)), or by calling `log().runWithRequestId(id, fn)` directly for other background work (cron tasks, scripts, etc.). The same id is readable in code as `log().currentRequestId()` (`null` outside a scope, or when the processor is off) — which is how the database module's [statement annotations](../database/monitoring.md#statement-annotations) carry it to the server as `request_id`.
 
 ```typescript
 processors: { requestId: true }
@@ -74,7 +74,7 @@ Output:
 
 Default: **on**. Records emitted outside any request frame simply omit `requestId`.
 
-See [request-logging.md](./request-logging.md) for how the middleware drives this.
+See [request-logging.md](./request-logging.md) for the request log, whose record names the same id.
 
 ---
 
@@ -119,7 +119,7 @@ Processors run in registration order. The configurator adds built-ins in this or
 1. `TimestampProcessor` (if enabled)
 2. `EnvProcessor`
 3. `MemoryProcessor` (if enabled)
-4. `RequestIdProcessor` (the live frame holder, shared with the HTTP middleware)
+4. `RequestIdProcessor` (the live frame holder, which the HTTP and job kernels open a frame on)
 5. `IntrospectionProcessor` (if enabled, last because it is the most expensive)
 
 Any processor you add manually via `log().addProcessor(...)` runs *after* the built-ins.

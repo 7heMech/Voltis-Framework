@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
+import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
@@ -11,18 +12,20 @@ import { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/
 import { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
 import { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
 import { Resource } from "@voltis/modules/Http/Resources/Resource";
+import { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
 import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
- * The errors raised while a response is shaped — by a resource, or by
- * `response.json()` — as one catalogue: each carries the
+ * The errors raised while a response is shaped — by a resource, by
+ * `response.json()`, by `response.view()`, or by a listener registered for
+ * the response's finalisation too late — as one catalogue: each carries the
  * minification-safe name pair, a stable code, its message and fields,
  * and a cause; each is a programmer error that extends `Error`, never
  * `HttpException`, so the default handler answers it with the generic
  * 500 and shows the client none of its detail; and each is exported,
  * as the same class, from `voltis/http`. A row per class; the
- * completeness check fails when a class lands in either errors
- * directory without one.
+ * completeness check fails when a class lands in one of the errors
+ * directories without one.
  */
 
 type ErrorCatalogueEntry = {
@@ -62,6 +65,20 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         isResourceError: false,
         construct: (cause) => new EmptyJsonResponseError("undefined", cause === undefined ? undefined : { cause }),
     },
+    {
+        className: "ResponseAlreadyFinalisedError",
+        errorClass: ResponseAlreadyFinalisedError,
+        expectedCode: "http-response-already-finalised",
+        isResourceError: false,
+        construct: (cause) => new ResponseAlreadyFinalisedError(cause === undefined ? undefined : { cause }),
+    },
+    {
+        className: "ViewRenderingUnavailableError",
+        errorClass: ViewRenderingUnavailableError,
+        expectedCode: "http-view-rendering-unavailable",
+        isResourceError: false,
+        construct: (cause) => new ViewRenderingUnavailableError(cause === undefined ? undefined : { cause }),
+    },
 ];
 
 const catalogueRows = ERROR_CATALOGUE.map((entry) => [entry.className, entry] as const);
@@ -86,7 +103,7 @@ describe("the errors raised while a response is shaped", () => {
         test.each(catalogueRows)("%s is answered by the default handler with the generic 500, carrying none of its detail", async (_, entry) => {
             const context = testContext(new Request("https://voltis.test/posts", { headers: { Accept: "application/json" } }));
 
-            new DefaultExceptionHandler().render(entry.construct(new TypeError("underneath")), context);
+            await new DefaultExceptionHandler().render(entry.construct(new TypeError("underneath")), context);
 
             expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
             expect(JSON.parse(await context.response.toBunResponse().text())).toEqual({
@@ -198,6 +215,21 @@ describe("the errors raised while a response is shaped", () => {
                 + "null for an empty JSON value, or use response.noContent() for a response with no body."
             );
         });
+
+        test("ResponseAlreadyFinalisedError says the listener could never be called, and where to register it", () => {
+            expect(new ResponseAlreadyFinalisedError().message).toBe(
+                "context.onResponseFinalised() was called after this request's response had been finalised, so the "
+                + "listener could never be called. Register it from middleware or from the handler, before the response "
+                + "is returned."
+            );
+        });
+
+        test("ViewRenderingUnavailableError says why response.view() cannot render, and what a test does about it", () => {
+            expect(new ViewRenderingUnavailableError().message).toBe(
+                "response.view() is unavailable because this response was built with no view renderer: the app runs "
+                + "without the View module, or the response was built by hand. In a test, build the Context with a view renderer."
+            );
+        });
     });
 
     describe("the voltis/http barrel", () => {
@@ -216,10 +248,11 @@ describe("the errors raised while a response is shaped", () => {
     });
 
     describe("catalogue completeness", () => {
-        test("the table covers every concrete error class in the two errors directories, read from the source tree, both ways", () => {
+        test("the table covers every concrete error class in the Http errors directories, read from the source tree, both ways", () => {
             const classesInDirectories = [
                 ...errorClassesIn(new URL("../../../Errors", import.meta.url)),
                 ...errorClassesIn(new URL("../../../Resources/Errors", import.meta.url)).filter((className) => className !== "ResourceError"),
+                ...errorClassesIn(new URL("../../../View/Errors", import.meta.url)),
             ].toSorted();
 
             expect(ERROR_CATALOGUE.map((entry) => entry.className).toSorted()).toEqual(classesInDirectories);

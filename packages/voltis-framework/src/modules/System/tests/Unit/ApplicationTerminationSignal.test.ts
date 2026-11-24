@@ -114,7 +114,7 @@ type BoundApplication = {
 const applicationsToShutDown = new Set<Application>();
 const heldShutdownReleases: (() => void)[] = [];
 const exitCalls: (number | undefined)[] = [];
-let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [] };
+let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [], SIGHUP: [] };
 
 /**
  * Replaces `process.exit()` for the case, recording each call. It
@@ -391,7 +391,7 @@ describe("Application.onTerminationSignal()", () =>
             stubProcessExit();
 
             const bound = boundApplication();
-            const before = { SIGTERM: [...listenersBeforeCase.SIGTERM], SIGINT: [...listenersBeforeCase.SIGINT] };
+            const before = { SIGTERM: [...listenersBeforeCase.SIGTERM], SIGINT: [...listenersBeforeCase.SIGINT], SIGHUP: [...listenersBeforeCase.SIGHUP] };
 
             deliver(bound, "SIGINT");
 

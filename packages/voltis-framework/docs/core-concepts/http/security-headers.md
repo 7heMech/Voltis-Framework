@@ -22,7 +22,7 @@ The feature is **secure by default and adjustable at three levels**:
 
 ## Quick start
 
-Doing nothing is a valid start: the defaults above stamp on every response. To adjust them, add the optional `securityHeaders` block to `config/http.ts` (the create-voltis template ships it with every default spelled out):
+Doing nothing is a valid start: the defaults above stamp on every response. To adjust them, add the optional `securityHeaders` block to `config/http.ts`. The create-voltis template ships it with every default spelled out, and with [a starter content security policy](#the-starter-policy) turned on. The framework's own defaults look like this:
 
 ```typescript
 // config/http.ts
@@ -112,6 +112,8 @@ Controls who may embed your pages in a frame. `SAMEORIGIN` (the default) allows 
 
 Controls how much of the current URL the browser reveals in the `Referer` request header. The default `strict-origin-when-cross-origin` (also the modern browser default) sends full URLs same-origin, origin-only cross-origin, and nothing on HTTPS→HTTP downgrades — useful referrers without leaking paths or query strings to third parties. All eight spec tokens are accepted, as literals or `ReferrerPolicy` references. Config: `referrerPolicy: '<token>' | false | null`.
 
+`no-referrer`, `origin` and `strict-origin` leave the path out even between your own pages, which [`context.redirect.back()`](../redirects.md#when-the-browser-does-not-say-which-page) needs: under those three it always goes to its fallback, and logs a warning the first time it does.
+
 ### `X-XSS-Protection: 0`
 
 Old browsers shipped a built-in "XSS auditor" this header controlled. The auditor itself became an attack vector (its selective blocking enabled cross-site leaks), modern browsers removed it, and current guidance — which Voltis follows — is to send `0` so it stays disabled in older browsers too. The framework only ever emits `0`: config that would *enable* the auditor is rejected at boot. Config: `xssProtection: '0' | false | null`.
@@ -141,7 +143,26 @@ Three behaviours are load-bearing once enabled:
 
 ### `Content-Security-Policy`
 
-Off by default — a CSP allowlists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted verbatim:
+Off by default — a CSP allowlists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted as written, with two exceptions, both described below: the `{csp-nonce}` placeholder, and, in development only, the address of a running Vite development server.
+
+#### The starter policy
+
+A new app from create-voltis starts with this policy turned on, and its `config/http.ts` explains it line by line:
+
+```typescript
+contentSecurityPolicy: {
+    policy: "default-src 'self'; "
+        + "script-src 'self' 'nonce-{csp-nonce}'; "
+        + "style-src 'self' 'nonce-{csp-nonce}' https://rsms.me; "
+        + "font-src 'self' https://rsms.me; "
+        + "img-src 'self' data:; "
+        + "object-src 'none'; "
+        + "base-uri 'self'; "
+        + "form-action 'self'",
+},
+```
+
+Everything loads from the app's own address, and a `<script>` or `<style>` runs only when its tag carries the response's nonce, which the tags your views and `assets()` write always do. `https://rsms.me` is there for the welcome page's typeface: take it out of `style-src` and `font-src` when you replace that page, and add any other site your pages load from to the directive for what they load.
 
 ```typescript
 // A starter policy for a JSON API or server-rendered app with no inline scripts:
@@ -170,6 +191,30 @@ contentSecurityPolicy: {
 ```
 
 The same pattern fits any key in the block — the boot validation runs on whatever value the environment resolved, so a malformed deployed policy still fails loud instead of reaching the wire.
+
+**A nonce for your own scripts and styles.** Write a nonce source as `'nonce-{csp-nonce}'`, quotes included, and each response carries a fresh random nonce in its place:
+
+```typescript
+contentSecurityPolicy: {
+    policy: "default-src 'self'; script-src 'self' 'nonce-{csp-nonce}'; style-src 'self' 'nonce-{csp-nonce}'",
+},
+```
+
+The same nonce is written on every `<script>`, `<style>` and stylesheet or module-preload `<link>` tag a [view](../../views/index.md)'s own templates emit, so those run and a tag an attacker managed to inject does not. The placeholder anywhere but inside a nonce source fails the boot.
+
+- **What carries it:** a `<script>`, a `<style>`, and a `<link>` whose `rel` is `stylesheet` or `modulepreload`, written in a view's template or pushed to a [stack](../../views/layouts-and-components.md#stacks); the tags [`assets()`](../../frontend/assets-and-vite.md) writes; and the styles and lazily loaded stylesheets Vite's own code adds in the browser, which read it from the `csp-nonce` meta tag `assets()` writes. A tag that already has a `nonce` attribute is left as written.
+- **What does not:** HTML handed to `raw()`, a JSON data block (the browser does not run it, so it needs none), a static `.html` file in `public/`, and HTML a handler builds itself. For that last, read [`context.cspNonce`](./context.md#the-content-security-policy-nonce) and write `nonce="…"` on the tag yourself.
+- **No placeholder, no nonce.** When the policy does not hold `{csp-nonce}`, or no policy is set, no tag carries a nonce and none is made.
+- **One per request,** made the first time something reads it, so the header and every tag agree. It is never logged.
+- **A page with a nonce must not be served again from a shared cache,** since a cached copy would carry an old nonce. The framework's own default for a response, `private, no-cache`, already keeps it out of one; a handler that makes such a page public opts back in.
+- **A policy a handler writes itself wins,** as every security header does, and its `{csp-nonce}` is not filled in.
+- **Report-only works the same way:** `reportOnly: true` sends the same policy, the nonce filled in, as `Content-Security-Policy-Report-Only`.
+
+Which directives a Voltis app needs for what it loads (a bucket's images, an embedded player, a call to another site) is listed on [Views — Security](../../views/security.md#what-a-policy-blocks).
+
+**The Vite development server, in development.** A page of an app with a front end loads it from the Vite development server while that server runs, and a policy written for production does not name that server. So while `app.environment` is `development` and the development server is running, the policy that is sent has the server's address added to `script-src`, `style-src`, `connect-src` (with its `ws:` address, for hot reload), `img-src` and `font-src`, and `blob:` added to `worker-src`, which Vite's reconnection after a restart needs. A directive the policy lacks is started from the one a browser reads in its place, `default-src` for most, so nothing the policy allowed is dropped, and a directive with no such fallback is left out, since the policy does not limit it. The configured policy itself is not changed, no other environment is affected, and a policy a handler writes on the response itself is sent as written.
+
+Adding the address does not allow inline styles. Vite adds a stylesheet that a script imports to the page as a `<style>` tag, so in development `style-src` needs `'nonce-{csp-nonce}'`, which those tags then carry, or `'unsafe-inline'`.
 
 ### `Permissions-Policy`
 
@@ -256,3 +301,5 @@ TODO: COOP and CORP support is planned but not yet implemented.
 - [Cookies](./cookies.md) — the other secure-by-default subsystem configured through `config/http.ts` (`Secure`, `HttpOnly`, `SameSite=Lax`).
 - [Request size limits](./request-size-limits.md) — the request-body cap sharing `config/http.ts` and the same fail-loud boot posture.
 - [Config and env in production](../../deployment/config-and-env-in-production.md) — the deployment checklist, including the `TRUSTED_PROXIES`-or-no-HSTS item.
+- [Views — Security](../../views/security.md) — the content security policy for a page with views and a front end: the starter policy, what it blocks until the app allows it, and the places where escaping is the app's own job.
+- [Context — The content security policy nonce](./context.md#the-content-security-policy-nonce) — `context.cspNonce`, for HTML a handler builds by hand.
