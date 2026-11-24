@@ -687,25 +687,29 @@ describe("Redirector", () => {
             expect(redirected.status).toBe(HttpStatus.SEE_OTHER);
         });
 
-        test("where a trusted-hosts list vouches for the request's host, a Referer on that host and scheme is followed, rebuilt against app.url", () => {
+        // The Referer is judged against app.url's origin alone. The host a
+        // request names is the client's to set, so it never decides which
+        // page counts as this application's, even where a trusted-hosts
+        // allowlist names it.
+        test("a Referer on the request's own allowlisted host, which is not app.url's, is refused", () => {
             expect(backFrom("http://shop.example.test/products", {
                 requestUrl: "http://shop.example.test/current",
                 trustedHosts: ["shop.example.test"],
-            })).toBe("http://app.test/products");
+            })).toBe("http://app.test/cart");
         });
 
-        test("an allowlisted host that is not the request's own is refused", () => {
+        test("a Referer on another allowlisted host is refused", () => {
             expect(backFrom("http://other.example.test/products", {
                 requestUrl: "http://shop.example.test/current",
                 trustedHosts: ["shop.example.test", "other.example.test"],
             })).toBe("http://app.test/cart");
         });
 
-        test("the request's allowlisted host over another scheme is refused", () => {
-            expect(backFrom("https://shop.example.test/products", {
+        test("a Referer on app.url's origin is followed whatever allowlisted host the request named", () => {
+            expect(backFrom("http://app.test/products", {
                 requestUrl: "http://shop.example.test/current",
                 trustedHosts: ["shop.example.test"],
-            })).toBe("http://app.test/cart");
+            })).toBe("http://app.test/products");
         });
 
         test("without a trusted-hosts list, a Referer matching a Host header the client chose is refused", () => {

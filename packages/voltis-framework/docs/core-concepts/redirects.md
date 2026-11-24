@@ -63,7 +63,9 @@ The split is also a security boundary. `to` and `route` are **guaranteed same-or
 return context.redirect.back({ fallback: "/cart" });
 ```
 
-The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin `to()` and `route()` build against or, where a [trusted-hosts](./http/trusted-hosts.md) allowlist is configured, on the request's own allowlisted host. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL when following it would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+The header is the client's to set, so it is followed only when it names a page of your own application: one on the origin of `app.url`, which `to()` and `route()` build against. Anything else goes to `fallback`, or to `/` when none is given: a missing or malformed header, another site, and a `Referer` naming the request's own URL when following it would redirect in a loop. The `Location` is rebuilt through `to()`, so `back()` cannot be turned into a redirect off-site. It needs no session.
+
+The host a request names is never read to decide this. An app that answers at a second address, one its [trusted-hosts](./http/trusted-hosts.md) allowlist names included, sends a `back()` from a page opened at that address to the fallback, since that page is not on `app.url`'s origin.
 
 ### A request sent back to its own URL
 

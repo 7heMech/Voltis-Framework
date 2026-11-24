@@ -67,7 +67,7 @@ return context.redirect.back({ fallback: '/cart' });
 ```
 
 - **`to()` and `route()` stay on the app.** They build a full URL on `app.url`, so a path a visitor supplied cannot send the browser to another site. `away(url)` is the one way to redirect off-site, and is given only addresses the app trusts.
-- **`back()`** returns the visitor to the page its `Referer` header names, when that page is the app's own, and to its `fallback`, or `/`, otherwise. A [referrer policy](../core-concepts/http/security-headers.md#referrer-policy) of `no-referrer`, `origin` or `strict-origin` hides the path, so every `back()` goes to its fallback, with one warning the first time.
+- **`back()`** returns the visitor to the page its `Referer` header names, when that page is on `app.url`'s origin, and to its `fallback`, or `/`, otherwise. A [referrer policy](../core-concepts/http/security-headers.md#referrer-policy) of `no-referrer`, `origin` or `strict-origin` hides the path, so every `back()` goes to its fallback, with one warning the first time.
 - **Flash data across the redirect** with `with()`, `withErrors()` and `withInput()`.
 
 Everything else, what `back()` does for each method and status, and flashing, is on [Redirects](../core-concepts/redirects.md).

@@ -125,11 +125,12 @@ export class Redirector
      *
      * The header is the client's to set, so it is followed only when it
      * names a page of this application: its origin is the one `to` and
-     * `route` build against, or, where a trusted-hosts allowlist is
-     * configured, the request's own allowlisted host. Its path is then
-     * rebuilt through {@link to}, as the fallback is, so the `Location` is
-     * same-origin by construction and this cannot be turned into a
-     * redirect off-site.
+     * `route` build against, which is `app.url`'s. The request's own
+     * host is never read, so a page reached at any other address,
+     * one a trusted-hosts allowlist names included, is not followed.
+     * The path is then rebuilt through {@link to}, as the fallback is,
+     * so the `Location` is same-origin by construction and this cannot
+     * be turned into a redirect off-site.
      *
      * A `Referer` naming the request's own URL is not followed when the
      * browser would answer the redirect by sending the same request
@@ -280,21 +281,13 @@ export class Redirector
     }
 
     /**
-     * Whether `url` is on this application's origin: the origin every URL
-     * the generator builds is on, or the request's own host and scheme
-     * where a trusted-hosts allowlist has already vouched for that host.
+     * Whether `url` is on this application's origin: the origin of
+     * `app.url`, which every URL the generator builds is on. It is
+     * judged against that setting alone, never against the host the
+     * request names, which is the client's to set.
      */
     private isOwnOrigin(url: URL): boolean
     {
-        if (url.origin === new URL(this.urlGenerator.to("/")).origin)
-        {
-            return true;
-        }
-
-        const trustedHost = this.request.tryTrustedHost();
-
-        return trustedHost.ok === true
-            && url.protocol === `${this.request.scheme()}:`
-            && url.hostname === trustedHost.value;
+        return url.origin === new URL(this.urlGenerator.to("/")).origin;
     }
 }
