@@ -10,6 +10,7 @@ import { Duration } from "@voltis/modules/DateTime/Duration";
 import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
 import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
 import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
@@ -179,6 +180,19 @@ async function bootQueueApp(applicationName: string, overrides: FixtureOverrides
     await harness.adminExecuteRaw(`truncate ${tables.join(", ")}`);
 
     return { composedRoot: composedRoot, queues: queues };
+}
+
+/**
+ * A queue table's rows for the application's own jobs, as a FROM source.
+ * The rows on the framework's own queue are left out: a worker that is
+ * running as an hour begins queues the hourly prune of finished jobs
+ * there, and that job is not what any case in this file reads for.
+ */
+function applicationRowsIn(tableName: string): string
+{
+    const frameworkQueue = QueueValueDomain.INTERNAL_QUEUE_NAME;
+
+    return `(select * from ${qualified(tableName)} where queue <> '${frameworkQueue}') as application_rows`;
 }
 
 async function rowsOf(
@@ -415,7 +429,7 @@ describe("WorkerLeaseThread", () =>
                         (extract(epoch from reserved_until) * 1000)::float8 as reserved_until_ms,
                         (extract(epoch from clock_timestamp()) * 1000)::float8 as sampled_at_ms,
                         reserved_until > clock_timestamp() as is_live
-                    from ${qualified("jobs")}`
+                    from ${applicationRowsIn("jobs")}`
                 );
                 const row = rows[0];
 
@@ -452,8 +466,8 @@ describe("WorkerLeaseThread", () =>
             expect(notes.map((note) => note.pid)).toEqual([holder.pid, holder.pid]);
             expect(notes[0]).toMatchObject({ started: true, attempt: 1 });
             expect(messagesOf(otherWorker).some((message) => message.startsWith("Job 'SpinJob'"))).toBe(false);
-            expect(await rowsOf(`select attempts from ${qualified("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
-            expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select attempts from ${applicationRowsIn("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
         }, 60_000);
     });
 
@@ -586,8 +600,8 @@ describe("WorkerLeaseThread", () =>
                 expect(retries.map((line) => line.context["retryInMs"])).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000]);
                 expect(retries.every((line) => String(line.context["reason"]).includes(outageText))).toBe(true);
                 expect(messagesOf(worker)).toContain("Job 'QuickFinishJob' finished.");
-                expect(await rowsOf(`select attempts from ${qualified("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
-                expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+                expect(await rowsOf(`select attempts from ${applicationRowsIn("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
+                expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
             }
             finally
             {
@@ -633,9 +647,9 @@ describe("WorkerLeaseThread", () =>
                 `waiting for the code of Job 'LeftoverSpinJob' (${jobId}), which kept running after its attempt ended, ` +
                 "so the worker process is being killed. The job itself was already settled.",
             ]);
-            expect(await rowsOf(`select id, failure_kind from ${qualified("failed_jobs")}`))
+            expect(await rowsOf(`select id, failure_kind from ${applicationRowsIn("failed_jobs")}`))
                 .toEqual([{ id: jobId, failure_kind: "failed" }]);
-            expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
         }, 120_000);
 
         // Regression: the thread armed a deadline, the timeout plus the
@@ -670,9 +684,9 @@ describe("WorkerLeaseThread", () =>
                 { job: "ThreadCeilingTimeoutJob", hook: "started" },
                 { job: "ThreadCeilingTimeoutJob", hook: "finished" },
             ]);
-            expect(await rowsOf(`select timeout_ms from ${qualified("finished_jobs")}`))
+            expect(await rowsOf(`select timeout_ms from ${applicationRowsIn("finished_jobs")}`))
                 .toEqual([{ timeout_ms: TIMER_CEILING_MS }]);
-            expect(await rowsOf(`select timeout_ms, error_message from ${qualified("failed_jobs")}`))
+            expect(await rowsOf(`select timeout_ms, error_message from ${applicationRowsIn("failed_jobs")}`))
                 .toEqual([{ timeout_ms: smallestOverflowingTimeoutMs, error_message: "fails into its failed() hook" }]);
         }, 60_000);
     });
@@ -718,8 +732,8 @@ describe("WorkerLeaseThread", () =>
             // What the worker logged just before its main thread blocked may
             // not have been written out before the kill, so only the
             // thread's own line, and the stored rows, are read.
-            expect(await rowsOf(`select id from ${qualified("failed_jobs")}`)).toEqual([{ id: jobId }]);
-            expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("failed_jobs")}`)).toEqual([{ id: jobId }]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
         }, 120_000);
 
         liveTest("a worker that ends after a job's code outlived its wait exits 0 when nothing blocks its exit, as soon as the wait is over, the watching thread holding nothing open", async () =>
@@ -831,7 +845,7 @@ describe("WorkerLeaseThread", () =>
             expect(errorLines.map((line) => [line.channel, line.message])).toContainEqual(["Console", startFailure]);
             expect(bootsBegunIn(worker)).toBe(1);
             expect(`${worker.standardOutput}${worker.standardError}`).not.toContain("HTTP server started");
-            expect(await rowsOf(`select reserved_by, attempts from ${qualified("jobs")}`))
+            expect(await rowsOf(`select reserved_by, attempts from ${applicationRowsIn("jobs")}`))
                 .toEqual([{ reserved_by: null, attempts: 0 }]);
             expect(QueueLiveApp.notesIn(noteFile)).toEqual([]);
         }, 60_000);
