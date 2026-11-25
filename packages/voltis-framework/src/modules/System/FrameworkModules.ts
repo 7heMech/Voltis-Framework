@@ -7,6 +7,7 @@ import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFramework
 import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
+import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
 import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
 import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
@@ -75,10 +76,15 @@ export const frameworkModules: readonly FrameworkModule[] = [
     // in boot(): they stay the last two entries, and so the first two to
     // shut down.
     new SessionFrameworkModule(),
+    // Before Database and Queue, so that at shutdown, which runs this
+    // array in reverse, the queue has drained and a mail a job was still
+    // sending has gone before the mailers' connections close. Its
+    // register() reads no other module.
+    new MailFrameworkModule(),
+    // TODO: new CacheFrameworkModule(), here: Database and Queue stay the
+    // last two entries.
     new DatabaseFrameworkModule(),
     // After Database, so that at shutdown, which runs this array in reverse,
     // the queue closes while a job still running can still query.
     new QueueFrameworkModule(),
-    // TODO: new MailFrameworkModule(),
-    // TODO: new CacheFrameworkModule(),
 ];

@@ -8,7 +8,7 @@ Voltis protects a page from cross-site scripting in two layers. Its views escape
 
 - **Escaping by place.** Text between tags, in an attribute, in a `<title>` or a `<textarea>` is escaped the way that place needs ([Escaping](./escaping.md)).
 - **URLs are checked whole.** A link whose scheme is not `http`, `https`, `mailto` or `tel` is written as `about:invalid` and logged without the URL ([Escaping — URLs](./escaping.md#urls)).
-- **Unsafe places are refused.** A value inside a `<script>` or a `<style>`, in an event-handler attribute, in `style`, `srcset` or `srcdoc`, and in the other places a browser runs or loads a value, is refused the first time the template renders ([Where a value is refused](./escaping.md#where-a-value-is-refused)).
+- **Unsafe places are refused.** A value inside a `<script>` or a `<style>`, in an event-handler attribute, in `srcset` or `srcdoc`, and in the other places a browser runs or loads a value, is refused the first time the template renders, and a value in `style` each time one is written there ([Where a value is refused](./escaping.md#where-a-value-is-refused)).
 - **Visitors' HTML is cleaned** with `sanitise()` before it is shown, never written as it is ([Sanitising HTML](./sanitising-html.md)).
 - **Each page's tags carry the request's nonce,** so they run under a policy that blocks every other script ([below](#the-nonce)).
 

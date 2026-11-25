@@ -6,29 +6,34 @@ import { AttributeSet } from "@voltis/modules/View/AttributeSet";
 import type { ViewAssetWriter } from "@voltis/modules/View/Contracts/ViewAssetWriter";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewStackWriter } from "@voltis/modules/View/Contracts/ViewStackWriter";
+import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
+import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
 import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
 import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
 import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
+import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { ViewKindMismatchError } from "@voltis/modules/View/Errors/ViewKindMismatchError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
 import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
 import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
+import { RenderableView } from "@voltis/modules/View/RenderableView";
 import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { ViewStacks } from "@voltis/modules/View/Rendering/ViewStacks";
 import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 import { StackOutlet } from "@voltis/modules/View/StackOutlet";
+import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
 import { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
 import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 import type { UrlSchemeVerdict } from "@voltis/modules/View/Types/UrlSchemeVerdict";
 import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
-import { View } from "@voltis/modules/View/View";
 
 /**
  * One render of a view or a template to a string.
@@ -117,13 +122,13 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         this.binding = { context: renderContext, sanitiser: sanitiser, stacks: this, assets: this };
     }
 
-    public render(renderable: View<object> | Template): string
+    public render(renderable: RenderableView<object> | Template): string
     {
         // Typed as a view or a template, but read as unknown: a caller in
         // plain JavaScript, or past a cast, can hand over anything.
         const givenToRender: unknown = renderable;
 
-        if (View.isView(givenToRender) === false && Template.isTemplate(givenToRender) === false)
+        if (RenderableView.isRenderableView(givenToRender) === false && Template.isTemplate(givenToRender) === false)
         {
             throw new InvalidRenderableError(givenToRender);
         }
@@ -197,7 +202,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
     }
 
     /** Render a view or a template, compiled for `context`, the place it is written in. */
-    private renderNested(renderable: View<object> | Template, context: MarkupContext): void
+    private renderNested(renderable: RenderableView<object> | Template, context: MarkupContext): void
     {
         this.nestingDepth += 1;
 
@@ -206,7 +211,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
             throw new ViewNestingError(this.describeOrigin(), ViewRenderPass.MAXIMUM_NESTING_DEPTH);
         }
 
-        if (View.isView(renderable))
+        if (RenderableView.isRenderableView(renderable))
         {
             this.renderView(renderable, context);
         }
@@ -218,9 +223,15 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         this.nestingDepth -= 1;
     }
 
-    private renderView(view: View<object>, context: MarkupContext): void
+    private renderView(view: RenderableView<object>, context: MarkupContext): void
     {
         const viewName = readConstructorName(view.constructor);
+        const viewKind = RenderableView.renderKindOf(view);
+
+        if (viewKind !== this.binding.context.kind)
+        {
+            throw new ViewKindMismatchError(viewName, viewKind, this.binding.context.kind);
+        }
 
         this.viewNames.push(viewName);
 
@@ -229,9 +240,9 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
             // Typed as a template or a view, but read as unknown: a view
             // written in plain JavaScript, or past a cast, can return
             // anything, and it is named here, where the view is known.
-            const renderResult: unknown = View.renderWithBinding(view, this.binding);
+            const renderResult: unknown = RenderableView.renderWithBinding(view, this.binding);
 
-            if (Template.isTemplate(renderResult) || View.isView(renderResult))
+            if (Template.isTemplate(renderResult) || RenderableView.isRenderableView(renderResult))
             {
                 this.renderNested(renderResult, context);
             }
@@ -282,6 +293,10 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
                 ViewRenderPass.PLAIN_TEXT_EXPECTATION
             )));
         }
+        else if (operation.position === SlotPosition.StyleAttributeValue)
+        {
+            this.writeStyleValue(template.values[operation.slotIndex], operation.nearbyText);
+        }
         else if (operation.position === SlotPosition.AttributeValue)
         {
             this.writtenParts.push(HtmlEscaper.escape(this.textOf(
@@ -294,6 +309,52 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         {
             this.writeTagAttributes(template.values[operation.slotIndex], operation.nearbyText);
         }
+    }
+
+    /**
+     * Write a value into a quoted `style` attribute. The browser or mail
+     * client reads that attribute as CSS, so escaping does not make a
+     * value safe there: only the declarations `styles()` checked are
+     * written, and anything else is refused as a value in that place
+     * always was.
+     */
+    private writeStyleValue(value: unknown, nearbyText: string): void
+    {
+        this.refuseStackPlacedOutsideTags(value);
+
+        if (value === null || value === undefined || value === false)
+        {
+            return;
+        }
+
+        if (StyleDeclarations.isStyleDeclarations(value) === false)
+        {
+            throw new TemplatePositionError(TemplatePositionReason.StyleAttribute, this.describeOrigin(), nearbyText);
+        }
+
+        this.writtenParts.push(HtmlEscaper.escape(value.cssText));
+    }
+
+    /**
+     * In an email a link has no page to be read against, so a URL with
+     * no scheme, such as a path, can never work. It is refused where it
+     * is written, never sent as a link that goes nowhere. A page's link
+     * may be relative, so nothing is refused there.
+     */
+    private refuseRelativeUrlInMail(hasScheme: boolean, attributeName: string, nearbyText: string): void
+    {
+        if (hasScheme || this.binding.context.kind !== RenderKind.Mail)
+        {
+            return;
+        }
+
+        throw new UnrenderableValueError(
+            `Can't write a relative address into '${attributeName}' in an email`,
+            "An inbox has no page to read a path against, so every address in an email is a full URL. Build it with " +
+                "route(), url() or a signed route helper, which return one.",
+            this.describeOrigin(),
+            nearbyText
+        );
     }
 
     private writeNonceAttribute(): void
@@ -339,7 +400,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         {
             this.writeTrustedHtml(value, nearbyText, context);
         }
-        else if (Template.isTemplate(value) || View.isView(value))
+        else if (Template.isTemplate(value) || RenderableView.isRenderableView(value))
         {
             this.renderNested(value, context);
         }
@@ -491,6 +552,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
         if (verdict.outcome === "allowed")
         {
+            this.refuseRelativeUrlInMail(UrlSchemeGuard.writtenValueHasScheme(escapedUrl), attributeName, nearbyText);
             this.writtenParts.push(escapedUrl);
             return;
         }
@@ -593,6 +655,8 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
                 this.reportBlockedUrl(lowerCaseName, verdict);
                 return;
             }
+
+            this.refuseRelativeUrlInMail(UrlSchemeGuard.hasScheme(valueText), lowerCaseName, nearbyText);
         }
 
         this.writtenParts.push(` ${name}="${HtmlEscaper.escape(valueText)}"`);
@@ -646,7 +710,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         {
             return "Can't write an html template";
         }
-        else if (View.isView(value))
+        else if (RenderableView.isRenderableView(value))
         {
             return "Can't write a view";
         }

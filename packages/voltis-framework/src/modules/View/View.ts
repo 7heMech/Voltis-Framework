@@ -1,24 +1,21 @@
-import { AttributeSet } from "@voltis/modules/View/AttributeSet";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
 import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
+import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
 import { JsonDataBlockEncoder } from "@voltis/modules/View/Escaping/JsonDataBlockEncoder";
 import { CsrfTokenTags } from "@voltis/modules/View/Forms/CsrfTokenTags";
 import { OldInputReader } from "@voltis/modules/View/Forms/OldInputReader";
+import { RenderableView } from "@voltis/modules/View/RenderableView";
 import { ViewStacks } from "@voltis/modules/View/Rendering/ViewStacks";
-import type { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
 import { StackOutlet } from "@voltis/modules/View/StackOutlet";
 import type { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
-import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
 import type { LinkOptions } from "@voltis/modules/View/Types/LinkOptions";
 import type { LinkParameters } from "@voltis/modules/View/Types/LinkParameters";
 import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
 import type { ViewConstructorArguments } from "@voltis/modules/View/Types/ViewConstructorArguments";
-import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
 
 /**
  * The base of every server-rendered view: a page, a layout, or a piece of
@@ -44,23 +41,16 @@ import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBin
  * A view is built with a plain `new`, never through the container, so it
  * takes no dependencies: whatever it shows arrives in its props.
  */
-export abstract class View<PropsType extends object = NoViewProps>
+export abstract class View<PropsType extends object = NoViewProps> extends RenderableView<PropsType>
 {
-    // A registry symbol, so a view is recognised across copies of this
-    // module, where `instanceof` would not hold.
+    // A registry symbol, so a page's view is recognised across copies of
+    // this module, where `instanceof` would not hold. A mail view does
+    // not carry it.
     private static readonly BRAND: symbol = Symbol.for("voltis.view.view");
-
-    private static readonly NO_PROPS: NoViewProps = Object.freeze({});
-
-    public readonly props: PropsType;
-
-    // Set by the renderer for the length of this view's render(), and
-    // null at every other time.
-    private activeRender: ViewRenderBinding | null = null;
 
     public constructor(...propsArgument: ViewConstructorArguments<PropsType>)
     {
-        this.props = (propsArgument[0] ?? View.NO_PROPS) as PropsType;
+        super(RenderKind.Page, propsArgument[0]);
 
         Object.defineProperty(this, View.BRAND, { value: true });
     }
@@ -69,57 +59,13 @@ export abstract class View<PropsType extends object = NoViewProps>
      * The view's HTML: an `html` template, or another view, such as a
      * layout, built around this view's content.
      */
-    public abstract render(): Template | View<object>;
+    public abstract override render(): Template | View<object>;
 
     public static isView(candidate: unknown): candidate is View<object>
     {
         return typeof candidate === "object"
             && candidate !== null
             && (candidate as Record<symbol, unknown>)[View.BRAND] === true;
-    }
-
-    /**
-     * Run a view's `render()` with what its helpers read in reach of
-     * them. Called by the renderer for every view it renders;
-     * application code calls `response.view()` or `ViewRenderer.render()`.
-     */
-    public static renderWithBinding(view: View<object>, binding: ViewRenderBinding): Template | View<object>
-    {
-        const outerRender = view.activeRender;
-
-        view.activeRender = binding;
-
-        try
-        {
-            return view.render();
-        }
-        finally
-        {
-            view.activeRender = outerRender;
-        }
-    }
-
-    /**
-     * Clean HTML that someone outside the application wrote, so it can
-     * be shown as HTML:
-     *
-     *   ```ts
-     *   html`<article>${ this.sanitise(this.props.comment.body) }</article>`
-     *   ```
-     *
-     * With no policy, only text formatting, lists, headings, tables,
-     * quotes, code and links are kept. Hand it a `SanitisationPolicy` to
-     * keep more, such as the images a rich text editor produces:
-     *
-     *   ```ts
-     *   html`<article>${ this.sanitise(this.props.article.body, articlePolicy) }</article>`
-     *   ```
-     *
-     * Usable while the view renders.
-     */
-    protected sanitise(untrustedHtml: string, policy?: SanitisationPolicy): TrustedHtml
-    {
-        return this.requireActiveRender("sanitise").sanitiser.sanitise(untrustedHtml, policy);
     }
 
     /**
@@ -145,24 +91,6 @@ export abstract class View<PropsType extends object = NoViewProps>
         return new TrustedHtml(
             `<script type="application/json" id="${HtmlEscaper.escape(elementId)}">${JsonDataBlockEncoder.encode(data)}</script>`
         );
-    }
-
-    /**
-     * A set of attributes to write into a tag, for attributes that are
-     * there only some of the time:
-     *
-     *   ```ts
-     *   html`<button ${ this.attributes({ type: "submit", disabled: this.props.isLocked }) }>Save</button>`
-     *   ```
-     *
-     * `true` writes the attribute with no value, `false`, `null` and
-     * `undefined` leave it out, and text or a number is written escaped
-     * and quoted. An event handler, `style`, `srcset` and `srcdoc` are
-     * refused by name, and a URL is checked as it is in a template.
-     */
-    protected attributes(attributeMap: AttributeMap): AttributeSet
-    {
-        return AttributeSet.fromMap(attributeMap);
     }
 
     /**
@@ -325,7 +253,7 @@ export abstract class View<PropsType extends object = NoViewProps>
      */
     protected pushTo(name: string, content: Template | TrustedHtml): void
     {
-        this.requireActiveRender("pushTo").stacks.pushTo(name, content);
+        RenderableView.activeBindingOf(this, "pushTo").stacks.pushTo(name, content);
     }
 
     /**
@@ -354,17 +282,7 @@ export abstract class View<PropsType extends object = NoViewProps>
      */
     protected assets(entry: string): TrustedHtml
     {
-        return this.requireActiveRender("assets").assets.assetTags(entry);
-    }
-
-    /**
-     * The context of the render in progress, for a helper to read from.
-     * A helper is usable only while its view renders: not in the view's
-     * constructor, and not after `render()` has returned.
-     */
-    protected renderContext(helperName: string): ViewRenderContext
-    {
-        return this.requireActiveRender(helperName).context;
+        return RenderableView.activeBindingOf(this, "assets").assets.assetTags(entry);
     }
 
     /**
@@ -403,19 +321,5 @@ export abstract class View<PropsType extends object = NoViewProps>
         }
 
         return urlBuilder;
-    }
-
-    private requireActiveRender(helperName: string): ViewRenderBinding
-    {
-        if (this.activeRender === null)
-        {
-            throw new ViewHelperUnavailableError(
-                helperName,
-                "it reads from the render in progress, so it can be called only while the view renders, from render() " +
-                "or from a getter or method render() calls. It was called before the render began or after it ended."
-            );
-        }
-
-        return this.activeRender;
     }
 }

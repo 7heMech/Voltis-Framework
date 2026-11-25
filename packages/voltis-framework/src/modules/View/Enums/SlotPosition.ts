@@ -11,6 +11,8 @@
  *   `<title>` holds markup, so a value there is `Text`.
  * - `AttributeValue`: inside a quoted attribute value. Text and numbers
  *   only, escaped.
+ * - `StyleAttributeValue`: inside a quoted `style` attribute. Takes what
+ *   `styles()` returns and nothing else, since the value is read as CSS.
  * - `TagAttributes`: inside a tag, between its attributes. Takes a set
  *   of attributes and nothing else.
  *
@@ -21,6 +23,7 @@ export const SlotPosition = {
     Text: "text",
     PlainText: "plain-text",
     AttributeValue: "attribute-value",
+    StyleAttributeValue: "style-attribute-value",
     TagAttributes: "tag-attributes",
 } as const;
 

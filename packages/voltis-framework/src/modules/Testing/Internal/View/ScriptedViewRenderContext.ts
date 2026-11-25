@@ -2,6 +2,7 @@ import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRende
 import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
 import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
 import type { LinkOptions } from "@voltis/modules/View/Types/LinkOptions";
+import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 import type { LinkParameters } from "@voltis/modules/View/Types/LinkParameters";
 import type { RenderContextCall } from "@voltis/modules/Testing/Internal/View/Types/RenderContextCall";
 import type { ScriptedRenderContextOptions } from "@voltis/modules/Testing/Internal/View/Types/ScriptedRenderContextOptions";
@@ -20,6 +21,8 @@ import type { ScriptedRenderContextOptions } from "@voltis/modules/Testing/Inter
 export class ScriptedViewRenderContext implements ViewRenderContext
 {
     public static readonly displayName: string = "ScriptedViewRenderContext";
+
+    public readonly kind: RenderKind = RenderKind.Page;
 
     public readonly nonce: string | null;
 

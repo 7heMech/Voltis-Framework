@@ -1177,7 +1177,12 @@ export class TemplateCompiler
     {
         const refusalReason = this.reasonAttributeTakesNoValue();
 
-        if (refusalReason !== null)
+        // A style attribute takes one kind of value, the declarations
+        // styles() checked, so its slot is placed here and judged by the
+        // renderer, which sees the value.
+        const isStyleAttributeSlot = refusalReason === TemplatePositionReason.StyleAttribute;
+
+        if (refusalReason !== null && isStyleAttributeSlot === false)
         {
             throw this.refusal(refusalReason);
         }
@@ -1186,6 +1191,12 @@ export class TemplateCompiler
         {
             this.attributeValueHasSlot = true;
             this.attributeSlotNearbyText = this.nearbyText();
+        }
+
+        if (isStyleAttributeSlot)
+        {
+            this.placeSlotOperation(slotIndex, SlotPosition.StyleAttributeValue);
+            return;
         }
 
         if (this.urlValueParts === null)

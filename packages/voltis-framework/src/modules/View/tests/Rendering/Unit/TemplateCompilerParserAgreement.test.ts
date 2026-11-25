@@ -13,6 +13,7 @@ import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
 import { html } from "@voltis/modules/View/Helpers/html";
 import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
+import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
 import type { TemplateOperation } from "@voltis/modules/View/Types/CompiledTemplate";
 import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 
@@ -76,12 +77,23 @@ function compileOrRefusal(
     }
 }
 
-/** The value written into a slot the compiler accepted: a set of attributes between attributes, and text elsewhere. */
+/**
+ * The value written into a slot the compiler accepted: a set of attributes
+ * between attributes, checked declarations in a style attribute, and text
+ * elsewhere.
+ */
 function markerValueFor(position: SlotPosition | "url", slotIndex: number): unknown
 {
-    return position === SlotPosition.TagAttributes
-        ? AttributeSet.fromMap({ [`data-${markerFor(slotIndex)}`]: "1" })
-        : markerFor(slotIndex);
+    if (position === SlotPosition.TagAttributes)
+    {
+        return AttributeSet.fromMap({ [`data-${markerFor(slotIndex)}`]: "1" });
+    }
+    else if (position === SlotPosition.StyleAttributeValue)
+    {
+        return StyleDeclarations.fromMap({ color: markerFor(slotIndex) });
+    }
+
+    return markerFor(slotIndex);
 }
 
 /**
@@ -114,6 +126,16 @@ function disagreement(operation: TemplateOperation, placements: readonly MarkerP
             && placements[0].attribute.startsWith("data-");
 
         return named ? null : `a set of attributes landed in ${JSON.stringify(placements)}`;
+    }
+
+    // A style attribute is unsafe for any value but the declarations
+    // styles() checked, which is what this slot was given: it must land
+    // there, once, and nowhere else.
+    if (position === SlotPosition.StyleAttributeValue)
+    {
+        return onlyPlacement?.kind === "attribute-value" && onlyPlacement.attribute === "style"
+            ? null
+            : `a style value landed in ${JSON.stringify(placements)}`;
     }
 
     if (placements.length !== 1 || unsafe.length > 0)
@@ -364,7 +386,6 @@ describe("TemplateCompiler against an HTML parser", () =>
             [TemplatePositionReason.TagName, ["<p", ">x</p>"], " onclick=@"],
             [TemplatePositionReason.AttributeName, ["<p data-", "=\"1\">x</p>"], "x onclick=@ z"],
             [TemplatePositionReason.EventHandlerAttribute, ["<p onclick=\"", "\">x</p>"], "@"],
-            [TemplatePositionReason.StyleAttribute, ["<p style=\"", "\">x</p>"], "@"],
             [TemplatePositionReason.SrcsetAttribute, ["<img srcset=\"", "\">"], "@"],
             [TemplatePositionReason.SrcdocAttribute, ["<iframe srcdoc=\"", "\"></iframe>"], "@"],
             [TemplatePositionReason.AnimationAttribute, ["<svg><set attributeName=\"href\" to=\"", "\"></set></svg>"], "@"],

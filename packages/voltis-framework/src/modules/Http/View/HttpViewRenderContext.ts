@@ -4,6 +4,7 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
 import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
+import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 
 /**
  * The context of a view rendered for an HTTP response: what the view's
@@ -11,6 +12,8 @@ import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuild
  */
 export class HttpViewRenderContext implements ViewRenderContext
 {
+    public readonly kind: RenderKind = RenderKind.Page;
+
     private readonly context: Context;
     private readonly urlGenerator: UrlGenerator | null;
 

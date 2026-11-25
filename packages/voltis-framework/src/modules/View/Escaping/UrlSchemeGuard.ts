@@ -82,6 +82,55 @@ export class UrlSchemeGuard
         return UrlSchemeGuard.judge(CharacterReferenceDecoder.decode(writtenAttributeValue));
     }
 
+    /**
+     * Whether a URL attribute's value names a scheme, given the value as
+     * it is written into the HTML: already escaped, so it may hold
+     * character references such as `&amp;` or `&#58;`. Those are decoded
+     * first, as a browser or mail client decodes them, so a ":" written
+     * as `&#58;` still ends a scheme. The decoded text is then judged by
+     * `hasScheme()`, which says what a scheme is.
+     */
+    public static writtenValueHasScheme(writtenAttributeValue: string): boolean
+    {
+        return UrlSchemeGuard.hasScheme(CharacterReferenceDecoder.decode(writtenAttributeValue));
+    }
+
+    /**
+     * Whether a URL names a scheme, given the URL as plain text, with any
+     * character references already decoded.
+     *
+     * The scheme is the name at the start of a URL, before its first ":",
+     * that says how the address is reached: `https` in
+     * `https://example.com/invoices/7`, `mailto` in
+     * `mailto:accounts@example.com`. A URL with a scheme is a full
+     * address, which means the same wherever it is read.
+     *
+     * A URL with no scheme is relative, and means something only beside
+     * the address of the page that holds it: a path (`/invoices/7`,
+     * `invoices/7`), a query (`?page=2`), a fragment (`#totals`), or an
+     * address that starts with "//" (`//example.com/invoices/7`). An
+     * email has no such address, which is why a mail's render refuses a
+     * relative link.
+     *
+     * A ":" counts only when it comes before any "/", "?" or "#", and
+     * when the text before it is a valid scheme name: a letter, then
+     * letters, digits, "+", "." or "-". So `/a:b` and `page?at=10:30`
+     * name no scheme. Whether the scheme is one a template may write is
+     * `judge()`'s question, not this method's.
+     */
+    public static hasScheme(url: string): boolean
+    {
+        const readUrl = UrlSchemeGuard.withoutIgnoredCharacters(url);
+        const settlingIndex = readUrl.search(UrlSchemeGuard.SCHEME_SETTLING_CHARACTER);
+
+        if (settlingIndex === -1 || readUrl[settlingIndex] !== ":")
+        {
+            return false;
+        }
+
+        return UrlSchemeGuard.SCHEME_NAME.test(readUrl.slice(0, settlingIndex));
+    }
+
     /** Judge a URL as the browser will read it, after any decoding. */
     public static judge(url: string): UrlSchemeVerdict
     {

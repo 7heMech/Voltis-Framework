@@ -167,7 +167,7 @@ Each refusal is a `TemplatePositionError`, thrown the first time the template re
 | `tag-name` | A value as a tag's name | Write the tag out, and choose between templates |
 | `attribute-name` | A value as part of an attribute's name | Write the name out, or use `attributes()` |
 | `event-handler-attribute` | A value in any attribute whose name starts with `on`, since a browser runs it as script | Attach the handler from a script. A custom attribute takes a `data-` name |
-| `style-attribute` | A value in `style`, which a browser reads as CSS | A class |
+| `style-attribute` | A value in `style`, which a browser reads as CSS. It is refused when the value is written, not when the template is first read | A class. A mail view writes the value with `styles()`, which checks it |
 | `srcset-attribute` | A value in `srcset` or `imagesrcset`, which hold several URLs | Write it out |
 | `srcdoc-attribute` | A value in `srcdoc`, which a browser reads as a page of HTML | Serve the frame's page from a route, and set its `src` |
 | `animation-attribute` | A value in any attribute of an SVG `<set>`, `<animate>`, `<animateTransform>` or `<animateMotion>`, which can set another element's link | Write the animation's values out |

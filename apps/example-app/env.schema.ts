@@ -136,12 +136,20 @@ export const envSchema = defineEnvSchema({
     // nothing names one. 'sync' runs jobs inside the process that queues them.
     QUEUE_CONNECTION: { type: 'string', default: 'sync' },
 
-    // Mail — optional until the mail module lands
-    MAIL_MAILER:       { type: 'string',  optional: true },
-    MAIL_HOST:         { type: 'string',  optional: true },
+    // Mail — read by config/mail.ts. MAIL_MAILER is the mailer a send uses
+    // when nothing names one: 'log' writes each mail to the app's log and
+    // sends nothing, 'smtp' sends through the mail server below. A blank
+    // host, login or sender fails the boot rather than standing for "none".
+    MAIL_MAILER:       { type: 'string',  default: 'log' },
+    MAIL_HOST:         { type: 'string',  optional: true, allowEmpty: false },
     MAIL_PORT:         { type: 'number',  optional: true },
-    MAIL_USERNAME:     { type: 'string',  optional: true },
-    MAIL_PASSWORD:     { type: 'string',  optional: true },
-    MAIL_FROM_ADDRESS: { type: 'string',  optional: true },
-    MAIL_FROM_NAME:    { type: 'string',  optional: true },
+    MAIL_USERNAME:     { type: 'string',  optional: true, allowEmpty: false },
+    MAIL_PASSWORD:     { type: 'string',  optional: true, allowEmpty: false },
+    MAIL_ENCRYPTION: {
+        type: 'enum',
+        values: ['starttls', 'tls', 'none'] as const,
+        default: 'starttls',
+    },
+    MAIL_FROM_ADDRESS: { type: 'string',  optional: true, allowEmpty: false },
+    MAIL_FROM_NAME:    { type: 'string',  optional: true, allowEmpty: false },
 });

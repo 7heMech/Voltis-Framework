@@ -49,6 +49,7 @@ const SHARED_BASE_PATHS = [
     "Application/Jobs/Job.ts",
     "Application/Listeners/Listener.ts",
     "Application/Listeners/Subscriber.ts",
+    "Application/Mail/MailMessage.ts",
     "Application/Services/Service.ts",
     "Domain/AggregateRoot.ts",
     "Domain/DomainEvent.ts",

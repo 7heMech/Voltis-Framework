@@ -145,7 +145,7 @@ apps/example-app/
 │   ├── hashing.ts            Password hashing algorithms and their parameters
 │   ├── http.ts               Body size, trusted proxies and hosts, cookies, bracket expansion, streaming and security headers
 │   ├── logging.ts            Logging channels, formatters, and levels
-│   ├── mail.ts               Mail settings (a placeholder: no mail module reads it yet)
+│   ├── mail.ts               The mailers, who mail is from, and the defaults a queued mail gets
 │   ├── pagination.ts         Pagination settings, cursor protection among them
 │   ├── queue.ts              Queue connections, and the defaults a job gets
 │   ├── server.ts             A placeholder: nothing reads it yet

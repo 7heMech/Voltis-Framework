@@ -33,7 +33,7 @@ my-app/
 | `bootstrap/HttpKernel.ts` | The HTTP channel's declarations: global middleware, the input transforms run on every request body, and the app-wide exception handler mappings ([Exception handling](../core-concepts/exception-handling.md)). |
 | `bootstrap/ConsoleKernel.ts` | The console channel's declarations: commands from outside the scanned folders, console exception handlers and command aliases ([Console](../console/index.md)). |
 | `bootstrap/JobKernel.ts` | The job channel's kernel: how a job's failure is answered, through its exception handler mappings ([Failures and retries](../queue/failures-and-retries.md)). |
-| `config/` | The framework's settings, one file per area — `app.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts`, `queue.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
+| `config/` | The framework's settings, one file per area — `app.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts`, `mail.ts`, `queue.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
 | `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |

@@ -1,5 +1,6 @@
 import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
 import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
+import type { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 
 /**
  * What one render of a view can reach beyond the view's own props. The
@@ -11,6 +12,12 @@ import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuild
  */
 export interface ViewRenderContext
 {
+    /**
+     * What the render is for: a page, or the body of an email. A view of
+     * the other kind is refused in it.
+     */
+    readonly kind: RenderKind;
+
     /**
      * The content security policy nonce of the response being rendered,
      * or `null` when no nonce is in play: the policy does not use one,

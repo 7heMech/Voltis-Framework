@@ -80,7 +80,8 @@ export class TemplatePositionError extends ViewError
         }
         else if (reason === TemplatePositionReason.StyleAttribute)
         {
-            return `A value cannot be written into a style attribute ${place}. Set a class on the element instead.`;
+            return `A value cannot be written into a style attribute ${place}. Set a class on the element instead, or, ` +
+                "in a mail view, write the value with styles().";
         }
         else if (reason === TemplatePositionReason.SrcsetAttribute)
         {
