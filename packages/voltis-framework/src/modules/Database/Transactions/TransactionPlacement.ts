@@ -10,8 +10,10 @@ import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types
 /**
  * Says where work that must stand or fall with the transactions around it
  * can go right now: the seam for other modules, so that none of them reads
- * `TransactionScope`, a session or the request state itself. A queue push is
- * the one user, reached through `DatabaseManager.transactionPlacementFor()`.
+ * `TransactionScope`, a session or the request state itself. It is reached
+ * through `DatabaseManager.transactionPlacementFor()`. A queue push places
+ * its work by it. The session store and a mail's `send()` ask it only
+ * whether a transaction is open, and refuse when one is.
  *
  * It joins only when the connection asked about holds the ONLY live
  * transaction. Anything else waits for the innermost COMMIT, and the work

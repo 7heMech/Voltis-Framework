@@ -39,6 +39,13 @@ export class MailSettings
 
     public static readonly DEFAULT_HISTORY_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
 
+    /** The host a message id is made on when neither `app.url` nor a sender names one. */
+    public static readonly DEFAULT_APPLICATION_HOST: string = "localhost";
+
+    // A host name as a message id can end with: no port, and no brackets
+    // of an address written as a literal.
+    private static readonly HOST_NAME_PATTERN: RegExp = /^[A-Za-z0-9.-]+$/;
+
     public readonly defaultMailerName: string;
 
     /** Who a mail is from when neither the call nor the mail says, or `null` when the config names nobody. */
@@ -69,8 +76,15 @@ export class MailSettings
     /** The queue connection the history's prune runs on, or `null` for the default one. */
     public readonly historyPruneQueueConnectionName: string | null;
 
-    private constructor(mailConfig: MailConfigShape)
+    /**
+     * The host of `app.url`, which a mail's id is made on when no sender
+     * is known at the time the mail is sent or queued.
+     */
+    public readonly applicationHost: string;
+
+    private constructor(mailConfig: MailConfigShape, applicationUrl: string | null)
     {
+        this.applicationHost = MailSettings.hostOf(applicationUrl);
         this.defaultMailerName = mailConfig.default;
         this.defaultSender = mailConfig.from === undefined
             ? null
@@ -93,16 +107,32 @@ export class MailSettings
         this.historyPruneQueueConnectionName = mailConfig.history?.prune?.queueConnection ?? null;
     }
 
-    /** Builds the settings from a `mail.*` tree `MailConfigValidator` has passed. */
-    public static fromConfig(mailConfig: MailConfigShape): MailSettings
+    /**
+     * Builds the settings from a `mail.*` tree `MailConfigValidator` has
+     * passed. `applicationUrl` is `app.url`, or `null` when the
+     * application declares none.
+     */
+    public static fromConfig(mailConfig: MailConfigShape, applicationUrl: string | null): MailSettings
     {
-        return new MailSettings(mailConfig);
+        return new MailSettings(mailConfig, applicationUrl);
     }
 
     /** The names of the mailers `config/mail.ts` declares, in the order written. */
     public mailerNames(): readonly string[]
     {
         return [...this.mailers.keys()];
+    }
+
+    private static hostOf(applicationUrl: string | null): string
+    {
+        if (applicationUrl === null || URL.canParse(applicationUrl) === false)
+        {
+            return MailSettings.DEFAULT_APPLICATION_HOST;
+        }
+
+        const hostName = new URL(applicationUrl).hostname;
+
+        return MailSettings.HOST_NAME_PATTERN.test(hostName) ? hostName : MailSettings.DEFAULT_APPLICATION_HOST;
     }
 
     private static mailerSettingsOf(mailerConfig: MailerConfig): MailerSettings

@@ -9,9 +9,19 @@ import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportErr
 import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
 import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
 import type { SmtpMailerSettings } from "@voltis/modules/Mail/Types/MailerSettings";
+import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
 import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
 
 type SmtpTransport = ReturnType<typeof createTransport>;
+
+/** One file as the SMTP library takes it. */
+type SmtpAttachment = {
+    readonly filename: string;
+    readonly contentType: string;
+    readonly content: Buffer;
+    readonly cid?: string;
+    readonly contentDisposition?: "inline";
+};
 
 /**
  * What the driver can be told beyond its mailer's settings. A test seam
@@ -33,8 +43,10 @@ export type SmtpMailDriverOptions = {
  *
  * The library is told to read no file and fetch no URL: it is handed
  * text and bytes only, so nothing in a mail can make it read from the
- * disk or the network. Certificates are always checked: no setting turns
- * that off.
+ * disk or the network. An attachment's content comes from the framework,
+ * which reads the file itself and hands the library its bytes, so turning
+ * the library's own file access off blocks no attachment. Certificates
+ * are always checked: no setting turns that off.
  */
 export class SmtpMailDriver implements MailDriver
 {
@@ -78,6 +90,7 @@ export class SmtpMailDriver implements MailDriver
                 ...(mail.text === null ? {} : { text: mail.text }),
                 ...(mail.html === null ? {} : { html: mail.html }),
                 headers: Object.fromEntries(mail.headers.map((header) => [header.name, header.value])),
+                attachments: mail.attachments.map(SmtpMailDriver.attachmentOf),
                 // Every string handed over is JavaScript text, written to
                 // the wire as UTF-8.
                 encoding: "utf-8",
@@ -163,6 +176,33 @@ export class SmtpMailDriver implements MailDriver
         }
 
         return new MailTransportError(this.mailerName, transportCode, reason, { cause: sendError });
+    }
+
+    /**
+     * A file as the library takes it: its content, never a path. A file
+     * the HTML body embeds is marked inline and given its id, so a mail
+     * client shows it in the body and not in its list of attachments.
+     */
+    private static attachmentOf(attachment: OutgoingAttachment): SmtpAttachment
+    {
+        const content = Buffer.from(
+            attachment.content.buffer,
+            attachment.content.byteOffset,
+            attachment.content.byteLength
+        );
+
+        if (attachment.contentId === null)
+        {
+            return { filename: attachment.name, contentType: attachment.mediaType, content: content };
+        }
+
+        return {
+            filename: attachment.name,
+            contentType: attachment.mediaType,
+            content: content,
+            cid: attachment.contentId,
+            contentDisposition: "inline",
+        };
     }
 
     private static addressOf(mailAddress: MailAddress): string | { name: string; address: string }

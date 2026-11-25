@@ -161,6 +161,7 @@ The framework job '<job>' cannot be registered: <why> This is a bug in Voltis it
 | `duplicate-name` | `another framework job is already registered under that name.` |
 | `duplicate-class` | `its class is already registered.` |
 | `no-transient-factory` | `its class has no transient framework factory on the container. Register one with registerFrameworkTransientFactory() first, so each attempt gets a fresh instance.` |
+| `exception-handler-not-registered` | `the exception handler its class names has no framework factory on the container. Register one first, so the handler can be built in a built app as it is in development.` |
 
 **Resolution:** report it to the Voltis maintainers with the message.
 

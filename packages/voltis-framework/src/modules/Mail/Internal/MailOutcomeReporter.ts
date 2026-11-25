@@ -1,0 +1,104 @@
+import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
+import { MailFailureReason } from "@voltis/modules/Mail/Enums/MailFailureReason";
+import { MailFailedEvent } from "@voltis/modules/Mail/Events/MailFailedEvent";
+import { MailSentEvent } from "@voltis/modules/Mail/Events/MailSentEvent";
+import type { MailOutcome } from "@voltis/modules/Mail/Types/MailOutcome";
+
+/**
+ * Reports what became of a mail, once that is known: the one place a
+ * sent mail and a failed one are told to the rest of the application.
+ * Nothing here can fail the mail it reports, since a framework event's
+ * dispatch never throws.
+ *
+ * TODO: write the mail history's row here too, before the event, once the
+ * history is built.
+ */
+export class MailOutcomeReporter
+{
+    public static readonly displayName: string = "MailOutcomeReporter";
+
+    /** How much of a failure's message an event carries. */
+    private static readonly MAXIMUM_ERROR_MESSAGE_LENGTH: number = 500;
+
+    /**
+     * The losses of a worker after which a mail may have been sent. The
+     * fourth, `run-once-reclaims-used`, is a job that never started.
+     */
+    private static readonly WORKER_LOSSES_AFTER_A_START: ReadonlySet<string> = new Set<string>([
+        "attempts-used",
+        "lease-lost",
+        "run-once-started",
+    ]);
+
+    public constructor(private readonly frameworkEvents: FrameworkEventDispatcher) {}
+
+    public async reportSent(outcome: MailOutcome & { readonly subject: string }): Promise<void>
+    {
+        await this.frameworkEvents.dispatch(new MailSentEvent(
+            outcome.messageId,
+            outcome.mailerName,
+            outcome.mailClassName,
+            outcome.recipients,
+            outcome.subject
+        ));
+    }
+
+    public async reportFailed(outcome: MailOutcome, failure: unknown): Promise<void>
+    {
+        await this.frameworkEvents.dispatch(new MailFailedEvent(
+            outcome.messageId,
+            outcome.mailerName,
+            outcome.mailClassName,
+            outcome.recipients,
+            outcome.subject,
+            MailOutcomeReporter.reasonOf(failure),
+            MailTextRules
+                .normaliseHeaderText(ThrownValueDescriber.messageOf(failure))
+                .slice(0, MailOutcomeReporter.MAXIMUM_ERROR_MESSAGE_LENGTH)
+        ));
+    }
+
+    /**
+     * Why a mail failed, read off the failure's own `code`, which the
+     * module's errors and the job runtime's each carry. Read by its code
+     * and never by its class, so a failure is recognised whichever copy
+     * of the framework made it.
+     */
+    public static reasonOf(failure: unknown): MailFailureReason
+    {
+        const code = MailOutcomeReporter.textFieldOf(failure, "code");
+
+        if (code === "mail-rejected")
+        {
+            return MailFailureReason.Rejected;
+        }
+        else if (code === "mail-transport")
+        {
+            return MailFailureReason.Transport;
+        }
+        else if (code === "job-worker-lost")
+        {
+            const lossReason = MailOutcomeReporter.textFieldOf(failure, "reason");
+
+            return lossReason !== null && MailOutcomeReporter.WORKER_LOSSES_AFTER_A_START.has(lossReason)
+                ? MailFailureReason.OutcomeUnknown
+                : MailFailureReason.Error;
+        }
+
+        return MailFailureReason.Error;
+    }
+
+    private static textFieldOf(candidate: unknown, fieldName: string): string | null
+    {
+        if (typeof candidate !== "object" || candidate === null)
+        {
+            return null;
+        }
+
+        const field: unknown = Reflect.get(candidate, fieldName);
+
+        return typeof field === "string" ? field : null;
+    }
+}

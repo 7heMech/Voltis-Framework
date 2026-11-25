@@ -1,3 +1,4 @@
+import { MailEmbeds } from "@voltis/modules/Mail/Rendering/MailEmbeds";
 import type { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
@@ -8,7 +9,8 @@ import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
  * The context of a mail view's render: the render of an email's HTML
  * body. An email has no response, so no nonce, and no request, so no
  * session. What it does have is the links a mail view builds, which are
- * always full URLs.
+ * always full URLs, and the files its views embed, which the mail then
+ * carries. One context serves one email.
  *
  * `urlBuilder()` is what a page's link helpers read, and a page's view is
  * refused in a mail render, so nothing reads it here.
@@ -26,6 +28,8 @@ export class MailViewRenderContext implements ViewRenderContext
     public readonly nonce: string | null = null;
 
     public readonly links: MailLinks;
+
+    public readonly embeds: MailEmbeds = new MailEmbeds();
 
     public constructor(links: MailLinks)
     {

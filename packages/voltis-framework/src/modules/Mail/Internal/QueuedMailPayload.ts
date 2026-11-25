@@ -1,0 +1,203 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
+import { MailHeaderRules } from "@voltis/modules/Mail/Composition/MailHeaderRules";
+import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
+import { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
+import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
+import type { QueuedMailContent, QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
+
+/**
+ * Reads a queued mail back from the queue's row. The row is outside the
+ * process, so nothing in it is trusted: every field is checked to what
+ * the field can hold, and the result is built afresh from the checked
+ * values, so a key `queue()` never wrote reaches nothing.
+ *
+ * The mail class's key is only shaped here. Whether it names a mail
+ * class is decided where the class is loaded, by `MailClassGuard`.
+ */
+export class QueuedMailPayload
+{
+    public static readonly displayName: string = "QueuedMailPayload";
+
+    public static readonly CURRENT_VERSION: 1 = 1;
+
+    // A message id as the framework makes one: a UUID, an `@` and a
+    // domain, inside angle brackets, as in
+    // `<5f0c1c2e-1111-4222-8333-444455556666@example.com>`. It is
+    // shaped like an email address, which is how a `Message-ID` header
+    // is written, but it names one message, not a mailbox. The id is
+    // written into that header when the mail is sent, so the pattern
+    // admits no white space, line break or control character: a line
+    // break in it would end the header and start another.
+    private static readonly MESSAGE_ID_PATTERN: RegExp = /^<[A-Za-z0-9-]+@[^\s<>@\p{Cc}]+>$/u;
+
+    // A class's name as its source declares it.
+    private static readonly CLASS_NAME_PATTERN: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+    /** The longest class key or mailer name read, in UTF-16 code units, far above any real one. */
+    private static readonly MAXIMUM_NAME_LENGTH: number = 1024;
+
+    public static read(payload: unknown): QueuedMailData
+    {
+        const stored = QueuedMailPayload.readObject(payload, "payload");
+
+        if (stored["version"] !== QueuedMailPayload.CURRENT_VERSION)
+        {
+            throw new QueuedMailPayloadError("version", "is not a form this version of the framework reads.");
+        }
+
+        const messageId = stored["messageId"];
+
+        if (typeof messageId !== "string" || QueuedMailPayload.MESSAGE_ID_PATTERN.test(messageId) === false)
+        {
+            throw new QueuedMailPayloadError("messageId", "is not a message id.");
+        }
+
+        const sender = stored["from"];
+
+        return {
+            version: QueuedMailPayload.CURRENT_VERSION,
+            messageId: messageId,
+            mailer: QueuedMailPayload.readName(stored["mailer"], "mailer"),
+            mail: QueuedMailPayload.readContent(stored["mail"]),
+            to: QueuedMailPayload.readAddresses(stored["to"], "to"),
+            cc: QueuedMailPayload.readAddresses(stored["cc"], "cc"),
+            bcc: QueuedMailPayload.readAddresses(stored["bcc"], "bcc"),
+            replyTo: QueuedMailPayload.readAddresses(stored["replyTo"], "replyTo"),
+            from: sender === null ? null : QueuedMailPayload.readAddress(sender, "from"),
+        };
+    }
+
+    private static readContent(content: unknown): QueuedMailContent
+    {
+        const storedMail = QueuedMailPayload.readObject(content, "mail");
+
+        if (storedMail["kind"] === "class")
+        {
+            const className = storedMail["className"];
+
+            if (typeof className !== "string" || QueuedMailPayload.CLASS_NAME_PATTERN.test(className) === false)
+            {
+                throw new QueuedMailPayloadError("mail.className", "is not a class's name.");
+            }
+
+            return {
+                kind: "class",
+                classKey: QueuedMailPayload.readName(storedMail["classKey"], "mail.classKey"),
+                className: className,
+                props: QueuedMailPayload.readObject(storedMail["props"], "mail.props"),
+            };
+        }
+
+        if (storedMail["kind"] === "inline")
+        {
+            return {
+                kind: "inline",
+                subject: QueuedMailPayload.readText(storedMail["subject"], "mail.subject"),
+                text: QueuedMailPayload.readText(storedMail["text"], "mail.text"),
+                headers: QueuedMailPayload.readHeaders(storedMail["headers"]),
+            };
+        }
+
+        throw new QueuedMailPayloadError("mail.kind", "is neither 'class' nor 'inline'.");
+    }
+
+    private static readHeaders(headers: unknown): Readonly<Record<string, string>>
+    {
+        try
+        {
+            return Object.fromEntries(
+                MailHeaderRules.normalise(headers).map((header) => [header.name, header.value])
+            );
+        }
+        catch (headerError)
+        {
+            throw new QueuedMailPayloadError(
+                "mail.headers",
+                `does not hold headers a mail can carry (${ThrownValueDescriber.messageOf(headerError)}).`,
+                { cause: headerError }
+            );
+        }
+    }
+
+    private static readAddresses(addresses: unknown, field: string): readonly MailAddress[]
+    {
+        if (Array.isArray(addresses) === false)
+        {
+            throw new QueuedMailPayloadError(field, "is not a list of addresses.");
+        }
+
+        return (addresses as readonly unknown[]).map((address) => QueuedMailPayload.readAddress(address, field));
+    }
+
+    private static readAddress(address: unknown, field: string): MailAddress
+    {
+        // An address is stored as { address, name }, never as bare text.
+        const storedAddress = QueuedMailPayload.readObject(address, field);
+
+        try
+        {
+            return MailAddressRules.normalise(storedAddress, field);
+        }
+        catch (addressError)
+        {
+            throw new QueuedMailPayloadError(
+                field,
+                `holds an address a mail cannot be sent to (${ThrownValueDescriber.messageOf(addressError)}).`,
+                { cause: addressError }
+            );
+        }
+    }
+
+    /**
+     * Reads a stored value that must be an object, and hands back a copy
+     * of it. Anything else, such as an array, text or `null`, is refused,
+     * naming `field`. The copy holds only the keys the stored object
+     * itself has, so nothing an object inherits is ever read as stored
+     * data.
+     */
+    private static readObject(value: unknown, field: string): Readonly<Record<string, unknown>>
+    {
+        if (typeof value !== "object" || value === null || Array.isArray(value))
+        {
+            throw new QueuedMailPayloadError(field, "is not an object.");
+        }
+
+        return Object.fromEntries(Object.entries(value));
+    }
+
+    /**
+     * Reads a stored value that must be a name, such as a mailer's name
+     * or a class key: text that is not empty, of a sane length, on one
+     * line. Anything else is refused, naming `field`.
+     */
+    private static readName(value: unknown, field: string): string
+    {
+        if (
+            typeof value !== "string"
+            || value === ""
+            || value.length > QueuedMailPayload.MAXIMUM_NAME_LENGTH
+            || MailTextRules.holdsControlOrLineBreak(value)
+        )
+        {
+            throw new QueuedMailPayloadError(field, "is not a name.");
+        }
+
+        return value;
+    }
+
+    /**
+     * Reads a stored value that must be text a mail can carry, such as a
+     * subject or a body: not empty, and with no broken text. Anything
+     * else is refused, naming `field`.
+     */
+    private static readText(value: unknown, field: string): string
+    {
+        if (typeof value !== "string" || value === "" || MailTextRules.isWellFormed(value) === false)
+        {
+            throw new QueuedMailPayloadError(field, "is not text a mail can carry.");
+        }
+
+        return value;
+    }
+}

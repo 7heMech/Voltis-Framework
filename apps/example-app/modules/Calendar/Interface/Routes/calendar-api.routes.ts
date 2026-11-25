@@ -1,5 +1,5 @@
 import type { Router } from 'voltis/http';
-import { HttpGroup, NotFoundException } from 'voltis/http';
+import { HttpGroup, HttpStatus, NotFoundException } from 'voltis/http';
 import { Hash, Hasher, HashAlgorithm } from 'voltis/hashing';
 import { ApplicationEnvironment, config } from 'voltis/config';
 import { Mail } from 'voltis/mail';
@@ -126,6 +126,30 @@ export function registerCalendarApiRoutes(router: Router): void
                 accepted: sentMail.accepted,
                 rejected: sentMail.rejected,
             });
+        });
+
+        // Queues the same mail, so a queue worker sends it and this request
+        // does not wait for the mail server. The queue stores the mail class
+        // and its props, and the worker builds the mail when it sends it.
+        // Under the sync queue connection, the default, it is sent before
+        // the response:
+        //   curl -X POST .../api/calendar/mail/reminder/queued  -> 202
+        //
+        // Gated to APP_ENV=development, as the route above is.
+        group.post('/mail/reminder/queued', async (context) =>
+        {
+            if (config<ApplicationEnvironment>('app.environment') !== ApplicationEnvironment.DEVELOPMENT)
+            {
+                throw new NotFoundException();
+            }
+
+            await Mail.to({ address: 'ada@example.com', name: 'Ada Lovelace' }).queue(EventReminderMail, {
+                eventId: '42',
+                title: 'Design review',
+                minutesUntilStart: 45,
+            });
+
+            return context.response.json({ route: 'calendar.mail-reminder-queued', queued: true }, HttpStatus.ACCEPTED);
         });
 
         group.delete('/:id', CalendarController.destroy);

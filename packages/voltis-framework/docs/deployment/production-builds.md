@@ -123,6 +123,8 @@ The `dist/` directory is the build artefact you **deploy**, with `public/` besid
 
 An app that serves files from its `public/` folder deploys that folder too. The bundle does not contain it: the server reads `public/` from disk, at the `applicationBasePath` the build embedded, as it starts. The front-end build is inside it, at `public/build/`, with the manifest the server reads to name the built files in a page. The two come from one build, so deploy them together: a server started against a manifest it cannot read stops as it starts.
 
+A file the app reads from disk when it sends mail is deployed too: an attachment named by its path, and an image a mail view embeds. The bundle does not contain them. Each is read when the mail is sent, from the application's root folder for a relative path, so it must be on every host that sends: the web server for a mail sent with `send()`, and each queue worker for a queued one.
+
 > **`dist/` and `public/build/` are gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore them, so neither build enters source control.
 
 ---

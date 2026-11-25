@@ -34,6 +34,12 @@ export class LogMailDriver implements MailDriver
                 headers: mail.headers.map((header) => `${header.name}: ${header.value}`),
                 text: mail.text,
                 html: mail.html,
+                // A file is named, never written out: its bytes have no
+                // place in a log line.
+                attachments: mail.attachments.map((attachment) =>
+                    `${attachment.name} (${attachment.mediaType}, ${attachment.content.byteLength} bytes` +
+                    `${attachment.contentId === null ? "" : `, embedded as cid:${attachment.contentId}`})`
+                ),
             }
         );
 

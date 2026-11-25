@@ -1,5 +1,6 @@
 import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
 import type { MailHeader } from "@voltis/modules/Mail/Types/MailHeader";
+import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
 
 /**
  * One email, ready for a driver: every field checked, both bodies
@@ -26,4 +27,7 @@ export type OutgoingMail = {
 
     /** The mail's own headers, beside the ones every mail has. */
     readonly headers: readonly MailHeader[];
+
+    /** The files the mail carries: those its HTML body embeds, then those it attaches. */
+    readonly attachments: readonly OutgoingAttachment[];
 };

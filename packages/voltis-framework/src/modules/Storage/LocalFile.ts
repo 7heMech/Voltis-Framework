@@ -4,14 +4,14 @@ import type { LocalFileDescription } from "@voltis/modules/Storage/Types/LocalFi
 
 /**
  * Internal, and still in progress. It holds only what serving the files
- * of an application's `public/` folder needs, and is not exported from
- * `voltis/storage`. The Storage module's full file API, which application
- * code will use, is still to be built.
+ * of an application's `public/` folder and reading a mail's attachments
+ * need, and is not exported from `voltis/storage`. The Storage module's
+ * full file API, which application code will use, is still to be built.
  *
  * TODO: grow this into the Storage module's public file API.
  *
  * One file on the local disk, by its absolute path: what is there now,
- * its media type, and its content as the body of a response.
+ * its media type, and its content, as the body of a response or as bytes.
  *
  * It is the framework's one wrapper around `Bun.file()`. Nothing is read
  * when it is built, so holding one says nothing about whether the file
@@ -137,6 +137,15 @@ export class LocalFile
     public stream(): ReadableStream<Uint8Array>
     {
         return Bun.file(this.absolutePath).stream();
+    }
+
+    /**
+     * The file's whole content, read into memory. For a file whose size
+     * is the caller's to answer for, such as a mail's attachment.
+     */
+    public async bytes(): Promise<Uint8Array>
+    {
+        return await Bun.file(this.absolutePath).bytes();
     }
 
     private static isNoSuchFileError(statusError: unknown): boolean

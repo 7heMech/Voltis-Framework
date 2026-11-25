@@ -12,7 +12,9 @@ type EventReminderMailViewProps = {
 /**
  * The HTML body of the event reminder. Its fixed styles are written in
  * the template, and the one style that is a value, the button's colour,
- * goes through styles(), which checks it.
+ * goes through styles(), which checks it. The logo is carried inside the
+ * email by embed(), so it shows without the mail client loading anything
+ * from the web.
  */
 export class EventReminderMailView extends MailView<EventReminderMailViewProps>
 {
@@ -26,6 +28,7 @@ export class EventReminderMailView extends MailView<EventReminderMailViewProps>
                     <title>${ this.props.title }</title>
                 </head>
                 <body style="margin: 0; padding: 24px; font-family: Arial, sans-serif; color: #0f172a;">
+                    <img src="${ this.embed('public/img/logo.png') }" alt="Example app" width="48" height="48">
                     <h1 style="margin: 0 0 16px; font-size: 22px;">${ this.props.title }</h1>
                     <p>Your event starts ${ this.props.startsIn }.</p>
                     <p>

@@ -55,6 +55,11 @@ export class FrameworkJobRegistrationError extends JobError
                     "its class has no transient framework factory on the container. Register one with " +
                     "registerFrameworkTransientFactory() first, so each attempt gets a fresh instance."
                 );
+            case "exception-handler-not-registered":
+                return (
+                    "the exception handler its class names has no framework factory on the container. Register " +
+                    "one first, so the handler can be built in a built app as it is in development."
+                );
         }
     }
 }

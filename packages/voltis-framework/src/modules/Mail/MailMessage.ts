@@ -1,6 +1,9 @@
+import type { Duration } from "@voltis/modules/DateTime/Duration";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
+import type { Backoff } from "@voltis/modules/Job/Backoff";
 import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
+import type { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
 import { MailProtocol } from "@voltis/modules/Mail/MailProtocol";
 import type { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
 import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInput";
@@ -38,12 +41,44 @@ import type { NoMailProps } from "@voltis/modules/Mail/Types/NoMailProps";
  * `subject()` is required, and a mail has `html()`, `text()` or both.
  * Each method may return its value or a promise of it, so one can await a
  * dependency.
+ *
+ * A mail queued with `queue()` is stored as its class and its props, and
+ * built by the queue worker that sends it, so its props must be plain
+ * data, as a job's payload is. The statics below say how it is queued
+ * when the call does not: a queued mail gets one attempt unless
+ * `maxAttempts` or the call asks for more.
  */
 export abstract class MailMessage<PropsType extends object = NoMailProps>
 {
     public static readonly displayName: string = "MailMessage";
 
     public static readonly [MailProtocol.MAIL_BRAND]: true = true;
+
+    /** The queue this mail goes on when it is queued and the call names none. */
+    public static readonly queue?: string;
+
+    /** The queue connection this mail goes on when it is queued and the call names none. */
+    public static readonly connection?: string;
+
+    /**
+     * How many attempts this mail gets when it is queued and the call
+     * names none. One means it is never sent twice. With more, a mail
+     * whose worker was lost just after the mail server took it is sent
+     * again, so the mail can arrive twice.
+     */
+    public static readonly maxAttempts?: number;
+
+    /** How long this mail waits between attempts, when it has more than one. */
+    public static readonly backoff?: Backoff;
+
+    /** How long this mail waits before it is sent, when it is queued and the call names no delay. */
+    public static readonly delay?: Duration;
+
+    /**
+     * How long one attempt to build and send this mail may run when it
+     * is queued. `null` means no limit.
+     */
+    public static readonly timeout?: Duration | null;
 
     /** What the send passed for this mail. Set once the mail is built, before any of its methods is called. */
     protected props!: PropsType;
@@ -103,11 +138,26 @@ export abstract class MailMessage<PropsType extends object = NoMailProps>
     /**
      * Headers the mail carries beside the standard ones, such as
      * `List-Unsubscribe`. A header the framework writes itself, such as
-     * `Subject`, is refused here.
+     * `Subject`, is refused here. An empty object, which is what a mail
+     * that does not override this returns, means the mail adds no
+     * headers of its own.
      */
     public headers(): MailHeaders | Promise<MailHeaders>
     {
         return {};
+    }
+
+    /**
+     * The files the mail carries, each made with
+     * `MailAttachment.fromPath()` or `MailAttachment.fromBytes()`. A file
+     * named by its path is read when the mail is sent, which for a
+     * queued mail is in the queue worker. An empty array, which is what
+     * a mail that does not override this returns, means the mail has no
+     * attachments.
+     */
+    public attachments(): readonly MailAttachment[] | Promise<readonly MailAttachment[]>
+    {
+        return [];
     }
 
     /** A link to the route registered under `name`, as a full URL on the app's address. */

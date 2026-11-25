@@ -13,6 +13,9 @@
  *   read from (`modules/` and `shared/`).
  * - `Ambiguous`: more than one class of its name was found, and they
  *   cannot be told apart.
+ * - `NoLongerFound`: a queued mail names a class this application no
+ *   longer has where the mail was queued from: it was moved, renamed or
+ *   removed after the mail was queued, or the worker runs older code.
  */
 export const InvalidMailClassReason = {
     NotAMailClass: "not-a-mail-class",
@@ -21,6 +24,7 @@ export const InvalidMailClassReason = {
     Unexported: "unexported",
     Unscanned: "unscanned",
     Ambiguous: "ambiguous",
+    NoLongerFound: "no-longer-found",
 } as const;
 
 export type InvalidMailClassReason = typeof InvalidMailClassReason[keyof typeof InvalidMailClassReason];

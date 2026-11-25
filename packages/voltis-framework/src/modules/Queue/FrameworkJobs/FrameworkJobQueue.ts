@@ -16,10 +16,11 @@ import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
  * injected `QueueManager`.
  *
  * A job is found by the key it is registered under in the framework job
- * registry, since the framework's classes are not scanned, and always goes
- * on the framework's own queue, which every worker serves. It is otherwise
- * queued as any job is: checked first, and standing or falling with the
- * transactions around the call.
+ * registry, since the framework's classes are not scanned. `push()` puts
+ * it on the framework's own queue, which every worker serves, and
+ * `pushToApplicationQueue()` on a queue of the application's. It is
+ * otherwise queued as any job is: checked first, and standing or falling
+ * with the transactions around the call.
  *
  * Not exported from the module's barrel: it is the framework's.
  */
@@ -29,7 +30,11 @@ export class FrameworkJobQueue
 
     public constructor(private readonly routines: FrameworkJobQueueRoutines) {}
 
-    /** Queues one of the framework's own jobs, as `QueueManager.push()` queues an application's. */
+    /**
+     * Queues one of the framework's own jobs on the framework's own queue,
+     * as `QueueManager.push()` queues an application's. A `queue` option is
+     * refused.
+     */
     public async push<PayloadType>(
         job: JobClass<PayloadType>,
         ...queueArguments: QueueArguments<PayloadType>
@@ -38,6 +43,25 @@ export class FrameworkJobQueue
         const [payload, options] = queueArguments as unknown as readonly [unknown?, QueueOptions?];
 
         await this.routines.push(job as JobClass, payload, options);
+    }
+
+    /**
+     * Queues one of the framework's own jobs on a queue of the
+     * application's: the one `options.queue` names, else the one the job's
+     * class declares, else `queue.defaultQueue`. The framework's own queue
+     * is refused as a name. It is for work the application asked for, such
+     * as a queued mail, so a worker started for the application's queues
+     * runs it. The job is still found by its registered key, and its row
+     * is still marked as the framework's.
+     */
+    public async pushToApplicationQueue<PayloadType>(
+        job: JobClass<PayloadType>,
+        ...queueArguments: QueueArguments<PayloadType>
+    ): Promise<void>
+    {
+        const [payload, options] = queueArguments as unknown as readonly [unknown?, QueueOptions?];
+
+        await this.routines.pushToApplicationQueue(job as JobClass, payload, options);
     }
 
     /**

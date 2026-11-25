@@ -1,23 +1,46 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { MailComposer } from "@voltis/modules/Mail/Composition/MailComposer";
+import { MessageIdFactory } from "@voltis/modules/Mail/Composition/MessageIdFactory";
 import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
 import { MailDriverFactory } from "@voltis/modules/Mail/Drivers/MailDriverFactory";
+import { InvalidMailClassReason } from "@voltis/modules/Mail/Enums/InvalidMailClassReason";
+import { InvalidMailClassError } from "@voltis/modules/Mail/Errors/InvalidMailClassError";
 import { MailClosedError } from "@voltis/modules/Mail/Errors/MailClosedError";
 import { UnknownMailerError } from "@voltis/modules/Mail/Errors/UnknownMailerError";
+import type { MailOutcomeReporter } from "@voltis/modules/Mail/Internal/MailOutcomeReporter";
+import { MailQueuer } from "@voltis/modules/Mail/Internal/MailQueuer";
 import { MailSendGuard } from "@voltis/modules/Mail/Internal/MailSendGuard";
+import { QueuedMailPayload } from "@voltis/modules/Mail/Internal/QueuedMailPayload";
 import { MailClassGuard } from "@voltis/modules/Mail/MailClassGuard";
 import { MailProtocol } from "@voltis/modules/Mail/MailProtocol";
 import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
 import type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
 import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
+import type { MailOutcome } from "@voltis/modules/Mail/Types/MailOutcome";
 import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
+import type { PlacedMailClass } from "@voltis/modules/Mail/Types/PlacedMailClass";
+import type { QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
 import type { SentMail } from "@voltis/modules/Mail/Types/SentMail";
 
+/** What a call passed as its mail, identified: a mail class the guard has passed, or an inline mail. */
+type IdentifiedMail = {
+    /** The mail class, or `null` for an inline mail. */
+    readonly placedMailClass: PlacedMailClass | null;
+
+    /** How the mail is named in a message. */
+    readonly mailLabel: string;
+};
+
 /**
- * Carries one send through, in the order that keeps a refusal clean:
- * every check that can refuse the send comes first, then the mail is
- * built, then it is handed to its mailer's driver.
+ * Carries a mail through, in the order that keeps a refusal clean: every
+ * check that can refuse the call comes first, then the mail is built,
+ * then it is handed to its mailer's driver, then what became of it is
+ * reported.
+ *
+ * It serves the three ways a mail moves: `send()`, which does all of
+ * that now; `queue()`, which checks the mail and hands it to the queue;
+ * and a queued mail's delivery, which a queue worker runs later.
  *
  * It also owns the drivers, each built the first time its mailer sends
  * and closed when the application shuts down.
@@ -28,16 +51,19 @@ export class MailDispatcher
 
     private readonly composer: MailComposer;
     private readonly sendGuard: MailSendGuard;
+    private readonly queuer: MailQueuer;
     private readonly drivers: Map<string, MailDriver> = new Map<string, MailDriver>();
     private isClosed: boolean = false;
 
     public constructor(
         private readonly serviceContainer: ServiceContainer,
-        private readonly settings: MailSettings
+        private readonly settings: MailSettings,
+        private readonly outcomeReporter: MailOutcomeReporter
     )
     {
         this.composer = new MailComposer(serviceContainer, settings);
         this.sendGuard = new MailSendGuard(serviceContainer);
+        this.queuer = new MailQueuer(serviceContainer, settings, this.composer);
     }
 
     /** Refuses a mailer's name `config/mail.ts` does not declare. */
@@ -52,6 +78,11 @@ export class MailDispatcher
     /**
      * Send a mail now through `mailerName`. `mail` is a mail class, whose
      * props follow it, or an inline mail.
+     *
+     * A call that is refused, before the mail is built, reports nothing.
+     * Once the mail is being built, its outcome is reported whichever
+     * way it goes: a mail that cannot be built and one the mailer could
+     * not send are both failed mails.
      */
     public async send(
         mailerName: string,
@@ -60,41 +91,177 @@ export class MailDispatcher
         props: object | undefined
     ): Promise<SentMail>
     {
-        const isInlineMail = MailProtocol.isMailClass(mail) === false && MailProtocol.isMailInstance(mail) === false
-            && typeof mail === "object" && mail !== null;
-        // Read before anything else, so an instance or a stray value is
-        // named as what it is, and a mail class is named in each refusal.
-        const placedMailClass = isInlineMail
-            ? null
-            : await MailClassGuard.requireSendable(this.serviceContainer, mail);
-        const mailLabel = placedMailClass === null
-            ? MailComposer.inlineLabel()
-            : MailComposer.labelOf(placedMailClass.className);
+        const identifiedMail = await this.identifyMail(mail);
 
-        if (this.isClosed)
-        {
-            throw new MailClosedError(mailLabel);
-        }
+        this.requireOpen(identifiedMail.mailLabel);
+        this.sendGuard.requireLiveScope(identifiedMail.mailLabel, "send");
+        await this.sendGuard.requireNoTransaction(identifiedMail.mailLabel);
 
-        this.sendGuard.requireLiveScope(mailLabel);
-        await this.sendGuard.requireNoTransaction(mailLabel);
-
-        const outgoingMail = placedMailClass === null
-            ? await this.composer.composeInlineMail(mail as InlineMail, envelopeDraft)
-            : await this.composer.composeMailClass(placedMailClass, props, envelopeDraft);
-        const receipt = await this.driverOf(mailerName).send(outgoingMail);
-
-        if (receipt.rejected.length > 0)
-        {
-            MailDispatcher.warnOfRefusedRecipients(mailerName, outgoingMail, receipt.rejected);
-        }
-
-        return {
-            messageId: outgoingMail.messageId,
-            accepted: receipt.accepted,
-            rejected: receipt.rejected,
-            providerMessageId: receipt.providerMessageId,
+        const messageId = MessageIdFactory.createAtCall(this.settings, envelopeDraft);
+        const unbuiltOutcome: MailOutcome = {
+            messageId: messageId,
+            mailerName: mailerName,
+            mailClassName: identifiedMail.placedMailClass === null ? null : identifiedMail.placedMailClass.className,
+            recipients: { to: envelopeDraft.to, cc: envelopeDraft.cc, bcc: envelopeDraft.bcc },
+            subject: null,
         };
+        
+        let outgoingMail: OutgoingMail;
+
+        try
+        {
+            outgoingMail = identifiedMail.placedMailClass === null
+                ? await this.composer.composeInlineMail(mail as InlineMail, envelopeDraft, messageId)
+                : await this.composer.composeMailClass(identifiedMail.placedMailClass, props, envelopeDraft, messageId);
+        }
+        catch (compositionFailure)
+        {
+            await this.outcomeReporter.reportFailed(unbuiltOutcome, compositionFailure);
+
+            throw compositionFailure;
+        }
+
+        try
+        {
+            return await this.handToMailer(mailerName, outgoingMail, unbuiltOutcome.mailClassName, undefined);
+        }
+        catch (sendFailure)
+        {
+            await this.outcomeReporter.reportFailed({ ...unbuiltOutcome, subject: outgoingMail.subject }, sendFailure);
+
+            throw sendFailure;
+        }
+    }
+
+    /**
+     * Queue a mail class, with the props the call passed for it, to be
+     * sent later through `mailerName` by a queue worker.
+     */
+    public async queueMailClass(
+        mailerName: string,
+        envelopeDraft: MailEnvelopeDraft,
+        mailClass: unknown,
+        props: object | undefined,
+        callOptions: unknown
+    ): Promise<void>
+    {
+        await this.queueMail(mailerName, envelopeDraft, mailClass, props ?? null, callOptions);
+    }
+
+    /**
+     * Queue an inline mail, which has no props, to be sent later through
+     * `mailerName` by a queue worker.
+     */
+    public async queueInlineMail(
+        mailerName: string,
+        envelopeDraft: MailEnvelopeDraft,
+        inlineMail: unknown,
+        callOptions: unknown
+    ): Promise<void>
+    {
+        await this.queueMail(mailerName, envelopeDraft, inlineMail, null, callOptions);
+    }
+
+    /**
+     * Queue a mail of either kind. Everything that can be checked here
+     * is, so a mistake shows in the code that made it. Whether the mail
+     * is then stored now, at a COMMIT, or dropped by a rollback is the
+     * queue's to decide, as it is for any job. `props` is `null` when
+     * the call passed none, which is always so for an inline mail.
+     */
+    private async queueMail(
+        mailerName: string,
+        envelopeDraft: MailEnvelopeDraft,
+        mail: unknown,
+        props: object | null,
+        callOptions: unknown
+    ): Promise<void>
+    {
+        const identifiedMail = await this.identifyMail(mail);
+
+        this.requireOpen(identifiedMail.mailLabel);
+        this.sendGuard.requireLiveScope(identifiedMail.mailLabel, "queueing");
+
+        await this.queuer.queue({
+            mailerName: mailerName,
+            envelopeDraft: envelopeDraft,
+            placedMailClass: identifiedMail.placedMailClass,
+            mail: mail,
+            props: props,
+            callOptions: callOptions,
+            messageId: MessageIdFactory.createAtCall(this.settings, envelopeDraft),
+            mailLabel: identifiedMail.mailLabel,
+        });
+    }
+
+    /**
+     * Build and send a mail a queue worker read from the queue. It runs
+     * inside a delivery job's attempt, so the mail class is built in the
+     * attempt's own scope, and `signal` is the attempt's, which stops a
+     * send that runs past its time.
+     *
+     * `payload` comes from a stored row, so it is read as untrusted: each
+     * field checked, and the class its key names passed by
+     * `MailClassGuard` before it is built. A failure here is thrown to
+     * the job runtime, which retries the mail while it has attempts.
+     * Nothing is reported as failed here: the job's `failed()` hook does
+     * that, once, when the mail will not be tried again.
+     */
+    public async deliverQueued(payload: unknown, signal: AbortSignal): Promise<void>
+    {
+        const queuedMail = QueuedMailPayload.read(payload);
+        const mailLabel = MailDispatcher.labelOfQueued(queuedMail);
+
+        this.requireOpen(mailLabel);
+        this.requireMailer(queuedMail.mailer);
+
+        const envelopeDraft: MailEnvelopeDraft = {
+            to: queuedMail.to,
+            cc: queuedMail.cc,
+            bcc: queuedMail.bcc,
+            replyTo: queuedMail.replyTo,
+            from: queuedMail.from,
+        };
+        const outgoingMail = queuedMail.mail.kind === "inline"
+            ? await this.composer.composeInlineMail(
+                { subject: queuedMail.mail.subject, text: queuedMail.mail.text, headers: queuedMail.mail.headers },
+                envelopeDraft,
+                queuedMail.messageId
+            )
+            : await this.composer.composeMailClass(
+                await this.loadQueuedMailClass(queuedMail.mail.classKey, queuedMail.mail.className),
+                queuedMail.mail.props,
+                envelopeDraft,
+                queuedMail.messageId
+            );
+
+        await this.handToMailer(
+            queuedMail.mailer,
+            outgoingMail,
+            queuedMail.mail.kind === "class" ? queuedMail.mail.className : null,
+            signal
+        );
+    }
+
+    /**
+     * Report a queued mail that will not be tried again. It is called
+     * from the delivery job's `failed()` hook, which holds only what was
+     * queued, so the report has the mail class's name and no subject.
+     */
+    public async reportQueuedFailure(payload: unknown, failure: unknown): Promise<void>
+    {
+        const queuedMail = QueuedMailPayload.read(payload);
+
+        await this.outcomeReporter.reportFailed(
+            {
+                messageId: queuedMail.messageId,
+                mailerName: queuedMail.mailer,
+                mailClassName: queuedMail.mail.kind === "class" ? queuedMail.mail.className : null,
+                recipients: { to: queuedMail.to, cc: queuedMail.cc, bcc: queuedMail.bcc },
+                subject: null,
+            },
+            failure
+        );
     }
 
     /**
@@ -142,6 +309,108 @@ export class MailDispatcher
         {
             throw firstFailure.error;
         }
+    }
+
+    /**
+     * Works out what a call passed as its mail: a mail class, which the
+     * guard then checks, or an inline mail. Done before anything else,
+     * so an instance or a stray value is named as what it is, and a mail
+     * class is named in each refusal that follows.
+     */
+    private async identifyMail(mail: unknown): Promise<IdentifiedMail>
+    {
+        const isInlineMail = MailProtocol.isMailClass(mail) === false && MailProtocol.isMailInstance(mail) === false
+            && typeof mail === "object" && mail !== null;
+
+        if (isInlineMail)
+        {
+            return { placedMailClass: null, mailLabel: MailComposer.inlineLabel() };
+        }
+
+        const placedMailClass = await MailClassGuard.requireSendable(this.serviceContainer, mail);
+
+        return { placedMailClass: placedMailClass, mailLabel: MailComposer.labelOf(placedMailClass.className) };
+    }
+
+    private requireOpen(mailLabel: string): void
+    {
+        if (this.isClosed)
+        {
+            throw new MailClosedError(mailLabel);
+        }
+    }
+
+    /**
+     * Hand a built mail to its mailer's driver, and report it as sent
+     * once the driver has taken it. A mail some of whose recipients were
+     * refused was still sent to the others, so it is a sent mail, with a
+     * warning.
+     */
+    private async handToMailer(
+        mailerName: string,
+        outgoingMail: OutgoingMail,
+        mailClassName: string | null,
+        signal: AbortSignal | undefined
+    ): Promise<SentMail>
+    {
+        const receipt = await this.driverOf(mailerName).send(outgoingMail, signal);
+
+        if (receipt.rejected.length > 0)
+        {
+            MailDispatcher.warnOfRefusedRecipients(mailerName, outgoingMail, receipt.rejected);
+        }
+
+        await this.outcomeReporter.reportSent({
+            messageId: outgoingMail.messageId,
+            mailerName: mailerName,
+            mailClassName: mailClassName,
+            recipients: { to: outgoingMail.to, cc: outgoingMail.cc, bcc: outgoingMail.bcc },
+            subject: outgoingMail.subject,
+        });
+
+        return {
+            messageId: outgoingMail.messageId,
+            accepted: receipt.accepted,
+            rejected: receipt.rejected,
+            providerMessageId: receipt.providerMessageId,
+        };
+    }
+
+    /**
+     * The mail class a stored key names, passed by the same guard a
+     * `queue()` call passes, since the key comes from a row. A key that
+     * loads nothing, or loads a class placed under another key, is
+     * refused: the row would then build no class, or a class other than
+     * the one it names.
+     */
+    private async loadQueuedMailClass(classKey: string, className: string): Promise<PlacedMailClass>
+    {
+        let loadedClass: unknown;
+
+        try
+        {
+            loadedClass = await this.serviceContainer.loadConstructorByClassKey(classKey);
+        }
+        catch (loadFailure)
+        {
+            throw new InvalidMailClassError(className, InvalidMailClassReason.NoLongerFound, { cause: loadFailure });
+        }
+
+        const placedMailClass = await MailClassGuard.requireSendable(this.serviceContainer, loadedClass);
+
+        if (placedMailClass.classKey !== classKey)
+        {
+            throw new InvalidMailClassError(className, InvalidMailClassReason.NoLongerFound);
+        }
+
+        return placedMailClass;
+    }
+
+    private static labelOfQueued(queuedMail: QueuedMailData): string
+    {
+        return queuedMail.mail.kind === "class"
+            ? MailComposer.labelOf(queuedMail.mail.className)
+            : MailComposer.inlineLabel();
     }
 
     private driverOf(mailerName: string): MailDriver

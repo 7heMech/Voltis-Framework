@@ -3,6 +3,7 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
 import { PageAssetLinks } from "@voltis/modules/View/Assets/PageAssetLinks";
 import { AttributeSet } from "@voltis/modules/View/AttributeSet";
+import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
 import type { ViewAssetWriter } from "@voltis/modules/View/Contracts/ViewAssetWriter";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewStackWriter } from "@voltis/modules/View/Contracts/ViewStackWriter";
@@ -525,6 +526,11 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         template: Template
     ): void
     {
+        if (this.writeEmbeddedContent(attributeName, parts, nearbyText, template))
+        {
+            return;
+        }
+
         let escapedUrl = "";
 
         for (const part of parts)
@@ -559,6 +565,61 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
         this.writtenParts.push(ViewRenderPass.BLOCKED_URL_REPLACEMENT);
         this.reportBlockedUrl(attributeName, verdict);
+    }
+
+    /**
+     * Write a file a mail view embedded as the `cid:` address that names
+     * it inside the email, and answer whether one was written. That
+     * scheme is written for this one kind of value alone, and only when
+     * it is the attribute's whole value: beside any other text the
+     * address would name no part of the email. A page has no parts to
+     * name, so one is refused there.
+     */
+    private writeEmbeddedContent(
+        attributeName: string,
+        parts: readonly UrlValuePart[],
+        nearbyText: string,
+        template: Template
+    ): boolean
+    {
+        const slotParts = parts.filter((part) => part.kind === "slot");
+        const embeddedContent = slotParts
+            .map((part) => template.values[part.slotIndex])
+            .find((value) => EmbeddedContent.isEmbeddedContent(value));
+
+        if (embeddedContent === undefined)
+        {
+            return false;
+        }
+
+        const isWholeValue = slotParts.length === 1
+            && parts.every((part) => part.kind === "slot" || part.text === "");
+
+        if (isWholeValue === false)
+        {
+            throw new UnrenderableValueError(
+                `Can't write what embed() returns beside other text in '${attributeName}'`,
+                "It names a file carried inside the email, so it must be the attribute's whole value, as in " +
+                    "src=\"${ this.embed(path) }\".",
+                this.describeOrigin(),
+                nearbyText
+            );
+        }
+
+        if (this.binding.context.kind !== RenderKind.Mail || embeddedContent.hasWritableContentId() === false)
+        {
+            throw new UnrenderableValueError(
+                `Can't write what embed() returns into '${attributeName}'`,
+                "It names a file carried inside an email, so it is written only by a mail view, in an email's render, " +
+                    "and only when a mail view's embed() made it.",
+                this.describeOrigin(),
+                nearbyText
+            );
+        }
+
+        this.writtenParts.push(`cid:${HtmlEscaper.escape(embeddedContent.contentId)}`);
+
+        return true;
     }
 
     private reportBlockedUrl(attributeName: string, verdict: Exclude<UrlSchemeVerdict, { outcome: "allowed" }>): void
@@ -725,6 +786,10 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         else if (AttributeSet.isAttributeSet(value))
         {
             return "Can't write a set of attributes";
+        }
+        else if (EmbeddedContent.isEmbeddedContent(value))
+        {
+            return "Can't write what embed() returns";
         }
         else if (typeof value === "object")
         {

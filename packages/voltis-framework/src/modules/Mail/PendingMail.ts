@@ -5,6 +5,9 @@ import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
 import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInput";
 import type { MailArguments } from "@voltis/modules/Mail/Types/MailArguments";
 import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
+import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
+import type { MailQueueArguments } from "@voltis/modules/Mail/Types/MailQueueArguments";
+import type { MailQueueOptions } from "@voltis/modules/Mail/Types/MailQueueOptions";
 import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
 import type { SentMail } from "@voltis/modules/Mail/Types/SentMail";
 
@@ -96,17 +99,71 @@ export class PendingMail
     public send(inlineMail: InlineMail): Promise<SentMail>;
     public async send(mail: unknown, props?: object): Promise<SentMail>
     {
-        return await this.dispatcher.send(
-            this.mailerName,
-            {
-                to: [...this.toAddresses],
-                cc: [...this.ccAddresses],
-                bcc: [...this.bccAddresses],
-                replyTo: this.replyToAddresses,
-                from: this.sender,
-            },
-            mail,
-            props
-        );
+        return await this.dispatcher.send(this.mailerName, this.envelopeDraft(), mail, props);
+    }
+
+    /**
+     * Queue the mail, so a queue worker sends it and the code that
+     * queues it does not wait for the mail server:
+     *
+     *   ```ts
+     *   await Mail.to(user.email).queue(WelcomeMail, { name: user.name });
+     *   await Mail.to(user.email).queue(FeatureTipMail, { userId }, { delay: Duration.ofDays(7) });
+     *   ```
+     *
+     * The queue stores the mail class and its props, and the worker
+     * builds the mail when it sends it. So the props must be plain data,
+     * as a job's payload is, and a link is made when the mail is sent.
+     * An inline mail can be queued when it has a text body alone.
+     *
+     * A queued mail gets one attempt and is never sent twice, unless the
+     * call, the mail class or `config/mail.ts` asks for more.
+     *
+     * A queued mail exists only if every database transaction around the
+     * call stands, as a queued job does, which makes this the call to
+     * use inside a transaction. On a `sync` queue connection the mail is
+     * sent before this resolves, and a failure throws here.
+     */
+    public queue<PropsType extends object>(mailClass: MailClass<PropsType>, ...queueArguments: MailQueueArguments<PropsType>): Promise<void>;
+    public queue(inlineMail: InlineMail, options?: MailQueueOptions): Promise<void>;
+    public async queue(mail: unknown, propsOrOptions?: object, options?: MailQueueOptions): Promise<void>
+    {
+        if (PendingMail.isWrittenAsInlineMail(mail))
+        {
+            // An inline mail has no props, so the options follow it directly.
+            const inlineMailOptions = propsOrOptions;
+
+            await this.dispatcher.queueInlineMail(this.mailerName, this.envelopeDraft(), mail, inlineMailOptions);
+
+            return;
+        }
+
+        // A mail class is followed by its props, and then by the options.
+        const props = propsOrOptions;
+
+        await this.dispatcher.queueMailClass(this.mailerName, this.envelopeDraft(), mail, props, options);
+    }
+
+    /**
+     * Whether what `queue()` was handed is an object, as an inline mail
+     * is, and not a class, as a mail class is. This only decides which
+     * argument holds the options. What the value really is, is checked
+     * further on: a mail built with `new` is an object too, and is
+     * refused there, as is anything that is neither kind of mail.
+     */
+    private static isWrittenAsInlineMail(mail: unknown): boolean
+    {
+        return typeof mail === "object" && mail !== null;
+    }
+
+    private envelopeDraft(): MailEnvelopeDraft
+    {
+        return {
+            to: [...this.toAddresses],
+            cc: [...this.ccAddresses],
+            bcc: [...this.bccAddresses],
+            replyTo: this.replyToAddresses,
+            from: this.sender,
+        };
     }
 }

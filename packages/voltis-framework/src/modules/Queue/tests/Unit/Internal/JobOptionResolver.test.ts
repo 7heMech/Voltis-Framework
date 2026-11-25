@@ -462,13 +462,13 @@ describe("the framework's own queue", () =>
         ["a call naming the framework's queue itself", {}, { queue: "voltis" }],
         ["a class static naming a queue", { queue: "reports" }, undefined],
         ["a call naming a queue no rule accepts, judged as a framework job's first", {}, { queue: "two words" }],
-    ] as const)("%s is refused for a framework job, which always goes on the framework's queue", (_, declaredOptions, callOptions) =>
+    ] as const)("%s is refused for a framework job that goes on the framework's queue", (_, declaredOptions, callOptions) =>
     {
         const refusal = refusalOf(() => resolverOver().resolve(declaredOptions, "PruneFinishedJobsJob", "framework", callOptions));
 
         expect(refusal.message).toBe(
             "Job 'PruneFinishedJobsJob' cannot be queued: its 'queue' option cannot be set on one of the framework's " +
-            "own jobs, which always goes on the framework's queue."
+            "own jobs that goes on the framework's queue."
         );
         expect(refusal.kind).toBe("framework");
     });

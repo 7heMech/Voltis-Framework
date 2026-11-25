@@ -3,8 +3,9 @@ import { MailError } from "@voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when what was handed to `send()` or `queue()` as a mail class
- * cannot be built and sent as one. `reason` says why, and the message
- * says what to change.
+ * cannot be built and sent as one, and in a queue worker when the class
+ * a queued mail names can no longer be found. `reason` says why, and the
+ * message says what to change.
  */
 export class InvalidMailClassError extends MailError
 {
@@ -45,6 +46,12 @@ export class InvalidMailClassError extends MailError
         {
             return `The mail class '${className}' is not exported from its file, so a built app could not find it. ` +
                 "Export it by name.";
+        }
+        else if (reason === InvalidMailClassReason.NoLongerFound)
+        {
+            return `A queued mail names the mail class '${className}', which this application no longer has where the ` +
+                "mail was queued from. The class was moved, renamed or removed after the mail was queued, or this " +
+                "worker runs older code than the process that queued it. The mail is not sent: queue it again.";
         }
         else if (reason === InvalidMailClassReason.Ambiguous)
         {

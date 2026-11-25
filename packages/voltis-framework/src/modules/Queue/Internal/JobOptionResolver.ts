@@ -6,6 +6,7 @@ import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptio
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
 import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQueueOptions";
+import type { FrameworkJobQueueChoice } from "@voltis/modules/Queue/Types/FrameworkJobQueueChoice";
 import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
 import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
 import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
@@ -27,8 +28,9 @@ type OptionOrigin = "call" | "class";
  * refusal says when the value is the class's. The result is fully concrete,
  * so nothing downstream meets an absent value. A queued
  * listener's options merge the same way, from its class and config alone.
- * One of the framework's own jobs always goes on the framework's queue, so
- * it may not name one.
+ * One of the framework's own jobs goes on the framework's queue, and may
+ * not name one, unless it is queued for an application's queue, where its
+ * queue is chosen as a job's is.
  *
  * `runOnce` belongs to the class alone: whether running twice is safe depends
  * on what the job does, not on who queues it. It forces one attempt and
@@ -80,14 +82,20 @@ export class JobOptionResolver
 
     public constructor(private readonly settings: QueueSettings) {}
 
-    /** `className` and `kind` name the job or the listener in a refusal. */
+    /**
+     * `className` and `kind` name the job or the listener in a refusal.
+     * `frameworkJobQueue` is read for one of the framework's own jobs
+     * alone, and says which queue it goes on.
+     */
     public resolve(
         declaredOptions: DeclaredQueueOptions,
         className: string,
         kind: QueuedWorkKind,
-        callOptions: QueueOptions | undefined
+        callOptions: QueueOptions | undefined,
+        frameworkJobQueue: FrameworkJobQueueChoice = "framework-queue"
     ): ResolvedJobOptions
     {
+        const goesOnFrameworkQueue = kind === "framework" && frameworkJobQueue === "framework-queue";
         const subject: RefusalSubject = { className: className, kind: kind };
         const runOnce = JobOptionResolver.resolveRunOnce(declaredOptions, subject);
 
@@ -99,13 +107,13 @@ export class JobOptionResolver
         const maxAttempts = JobOptionResolver.declared(callOptions?.maxAttempts, declaredOptions.maxAttempts);
         const onLeaseLost = JobOptionResolver.declared(callOptions?.onLeaseLost, declaredOptions.onLeaseLost);
 
-        if (kind === "framework" && queue !== undefined)
+        if (goesOnFrameworkQueue && queue !== undefined)
         {
             throw new QueueOptionInvalidError(
                 className,
                 kind,
                 "queue",
-                "cannot be set on one of the framework's own jobs, which always goes on the framework's queue."
+                "cannot be set on one of the framework's own jobs that goes on the framework's queue."
             );
         }
 
@@ -124,9 +132,8 @@ export class JobOptionResolver
 
         return {
             connection: connection ?? this.settings.defaultConnection,
-            // A framework job always goes on the framework's own queue,
-            // which every worker serves.
-            queue: kind === "framework"
+            // The framework's own queue is the one every worker serves.
+            queue: goesOnFrameworkQueue
                 ? QueueValueDomain.INTERNAL_QUEUE_NAME
                 : queue ?? this.settings.defaultQueue,
             delayMs: resolvedDelayMs,

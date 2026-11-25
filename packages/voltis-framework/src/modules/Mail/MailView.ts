@@ -3,6 +3,7 @@ import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/Route
 import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
 import type { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
 import { MailViewRenderContext } from "@voltis/modules/Mail/Rendering/MailViewRenderContext";
+import type { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
 import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 import { RenderableView } from "@voltis/modules/View/RenderableView";
 import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
@@ -115,7 +116,32 @@ export abstract class MailView<PropsType extends object = NoViewProps> extends R
         return StyleDeclarations.fromMap(styleMap);
     }
 
+    /**
+     * An image, or any file, carried inside the email itself, so it
+     * shows without anything being loaded from the web:
+     *
+     *   ```ts
+     *   html`<img src="${ this.embed("public/img/logo.png") }" alt="Acme" width="120">`
+     *   ```
+     *
+     * `path` is from the application's root folder, or absolute. The
+     * file is read when the mail is sent, so on a queued mail it must be
+     * on the host the queue worker runs on. What this returns is written
+     * only as the whole value of an attribute that holds an address,
+     * such as `src`. A file embedded more than once in one email is
+     * carried once.
+     */
+    protected embed(path: string): EmbeddedContent
+    {
+        return this.mailRenderContext("embed").embeds.embed(path);
+    }
+
     private linksOfRender(helperName: string): MailLinks
+    {
+        return this.mailRenderContext(helperName).links;
+    }
+
+    private mailRenderContext(helperName: string): MailViewRenderContext
     {
         const renderContext = this.renderContext(helperName);
 
@@ -123,13 +149,13 @@ export abstract class MailView<PropsType extends object = NoViewProps> extends R
         {
             throw new MailHelperUnavailableError(
                 helperName,
-                "this mail view is not being rendered as part of a mail, so there is no app address to build the " +
-                "link on. A mail view's link helpers work only when the framework renders the view for a mail it is " +
-                "sending. Do not render a mail view yourself: return it from the html() method of a mail class, " +
-                "and send that mail with Mail.to(address).send(MailClass, props)."
+                "this mail view is not being rendered as part of a mail, so there is no mail to build a link for " +
+                "or to carry a file. A mail view's helpers work only when the framework renders the view for a " +
+                "mail it is sending. Do not render a mail view yourself: return it from the html() method of a " +
+                "mail class, and send that mail with Mail.to(address).send(MailClass, props)."
             );
         }
 
-        return renderContext.links;
+        return renderContext;
     }
 }

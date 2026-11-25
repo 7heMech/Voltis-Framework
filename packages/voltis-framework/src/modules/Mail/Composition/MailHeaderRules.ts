@@ -28,7 +28,7 @@ export class MailHeaderRules
         ["cc", "Name the recipients with cc()."],
         ["bcc", "Name the recipients with bcc()."],
         ["reply-to", "Set it with replyTo()."],
-        ["subject", "Set it with subject()."],
+        ["subject", "Set it as the mail's subject."],
         ["date", "The framework writes the time the mail is sent."],
         ["message-id", "The framework gives every mail its id."],
         ["mime-version", "The framework writes the mail's structure."],

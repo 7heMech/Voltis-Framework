@@ -9,6 +9,7 @@ import { ActivityPingedEvent } from '@modules/Activity/Application/Events/Activi
 import { AcknowledgePing } from '@modules/Activity/Application/Listeners/AcknowledgePing';
 import { ActivityAuditor } from '@modules/Activity/Application/Listeners/ActivityAuditor';
 import { RecordCalendarSync } from '@modules/Activity/Application/Listeners/RecordCalendarSync';
+import { RecordMailOutcome } from '@modules/Activity/Application/Listeners/RecordMailOutcome';
 import { RecordPing } from '@modules/Activity/Application/Listeners/RecordPing';
 import { RecordSessionSignIn } from '@modules/Activity/Application/Listeners/RecordSessionSignIn';
 import { ActivityLog } from '@modules/Activity/Application/Services/ActivityLog';
@@ -49,6 +50,10 @@ export class ActivityModule extends Module
         // A framework event, which the session dispatches when a user signs
         // in (the session demo under /security/session does this).
         events.listen(SessionUserAttachedEvent, RecordSessionSignIn);
+
+        // Two more framework events, which the mail module dispatches once
+        // a mail has been sent or will not be: one subscriber hears both.
+        events.subscribe(RecordMailOutcome);
 
         // A closure, listening to a base class: it hears every Activity
         // event, after the listeners of the event's own class.

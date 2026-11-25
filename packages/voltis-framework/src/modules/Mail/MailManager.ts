@@ -53,6 +53,17 @@ export class MailManager
     }
 
     /**
+     * What carries a manager's mail through, for the Mail module's own
+     * wiring: the jobs that deliver queued mail are built with it.
+     * Application code never calls this, and nothing it returns is part
+     * of the public API.
+     */
+    public static dispatcherOf(manager: MailManager): MailDispatcher
+    {
+        return manager.dispatcher;
+    }
+
+    /**
      * Replaces the driver a mailer sends through. A test seam for the
      * framework's own tests, which give a mailer a driver that keeps mail
      * in memory; application code has no use for it.

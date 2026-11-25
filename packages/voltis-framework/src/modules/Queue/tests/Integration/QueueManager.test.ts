@@ -992,7 +992,7 @@ describe("FrameworkJobQueue.push(): one of the framework's own jobs", () =>
     test.each([
         ["an app's queue", "exports"],
         ["the framework's own queue by name", "voltis"],
-    ])("a call naming a queue, even %s, is refused: a framework job always goes on the framework's queue", async (_description, queueName) =>
+    ])("a call naming a queue, even %s, is refused: push() puts a framework job on the framework's queue", async (_description, queueName) =>
     {
         const queue = fixtureQueue();
 

@@ -5,9 +5,10 @@ import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { MailInTransactionError } from "@voltis/modules/Mail/Errors/MailInTransactionError";
 
 /**
- * Decides whether a mail may be sent now, before any of it is built. A
- * refusal here is made first, so a mail that is refused runs none of its
- * own code, and leaves no event and no history row behind it.
+ * Decides whether a mail may be sent now, or queued, before any of it is
+ * built. A refusal here is made first, so a mail that is refused runs
+ * none of its own code, and leaves no event and no history row behind
+ * it.
  */
 export class MailSendGuard
 {
@@ -16,16 +17,21 @@ export class MailSendGuard
     public constructor(private readonly serviceContainer: ServiceContainer) {}
 
     /**
-     * Refuses a send from work that outlived its request: nothing awaits
-     * it, and what the mail class would be built from has gone.
+     * Refuses a send, or a queueing, from work that outlived its request:
+     * nothing awaits it, and what the mail class would be built from has
+     * gone. `action` names which in the refusal.
      */
-    public requireLiveScope(mailLabel: string): void
+    public requireLiveScope(mailLabel: string, action: "send" | "queueing"): void
     {
         const frame = RequestScope.currentFrame();
 
         if (frame !== null && frame.requestScopedInstanceStore.isDisposed)
         {
-            throw new RequestScopeEndedError({ serviceLabel: `The send of ${mailLabel}` });
+            // The label starts a sentence elsewhere, so it begins with a
+            // capital, which the middle of this one does not take.
+            const labelInSentence = `${mailLabel.charAt(0).toLowerCase()}${mailLabel.slice(1)}`;
+
+            throw new RequestScopeEndedError({ serviceLabel: `The ${action} of ${labelInSentence}` });
         }
     }
 

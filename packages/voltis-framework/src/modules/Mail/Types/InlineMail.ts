@@ -1,3 +1,4 @@
+import type { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
 import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInput";
 import type { MailHeaders } from "@voltis/modules/Mail/Types/MailHeaders";
 import type { MailHtmlBody } from "@voltis/modules/Mail/Types/MailHtmlBody";
@@ -18,4 +19,5 @@ export type InlineMail = {
     readonly headers?: MailHeaders;
     readonly from?: MailAddressInput;
     readonly replyTo?: MailRecipients;
+    readonly attachments?: readonly MailAttachment[];
 };
