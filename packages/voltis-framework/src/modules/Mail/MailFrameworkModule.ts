@@ -1,6 +1,7 @@
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
 import { Events } from "@voltis/modules/Events/Events";
 import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
@@ -9,16 +10,20 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { MailConfigShape } from "@voltis/modules/Mail/Config/MailConfig";
 import { MailDriverName } from "@voltis/modules/Mail/Enums/MailDriverName";
 import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
+import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigInvalidError";
 import { MailConfigMissingError } from "@voltis/modules/Mail/Errors/MailConfigMissingError";
 import { DeliverQueuedMailJob } from "@voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
 import { DeliverQueuedMailOnceJob } from "@voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailOnceJob";
+import { PruneMailHistoryJob } from "@voltis/modules/Mail/FrameworkJobs/PruneMailHistoryJob";
 import { QueuedMailExceptionHandler } from "@voltis/modules/Mail/FrameworkJobs/QueuedMailExceptionHandler";
+import { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
 import { setGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
 import { MailConfigValidator } from "@voltis/modules/Mail/Internal/MailConfigValidator";
 import { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
 import { MailOutcomeReporter } from "@voltis/modules/Mail/Internal/MailOutcomeReporter";
 import { MailManager } from "@voltis/modules/Mail/MailManager";
 import { MailSettings } from "@voltis/modules/Mail/MailSettings";
+import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
 import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 
@@ -44,10 +49,13 @@ const REQUIRED_MAIL_CONFIG_KEYS: readonly string[] = [
  *                   a connection: a mailer's driver is built the first
  *                   time it sends.
  *
- *   - `boot()`      registers the jobs that deliver queued mail, and
- *                   warns, in production, about a default mailer that
- *                   sends nothing and about a mail server reached with no
- *                   encryption.
+ *   - `boot()`      with the mail history on, requires the database
+ *                   connection it is kept on. It registers the jobs that
+ *                   deliver queued mail and the prune of the history,
+ *                   and schedules that prune hourly while the history is
+ *                   on. In production it warns about a default mailer
+ *                   that sends nothing and about a mail server reached
+ *                   with no encryption.
  *
  *   - `shutdown()`  closes the connections the mailers hold, after which
  *                   a send is refused. The module sits before Database
@@ -84,9 +92,11 @@ export class MailFrameworkModule extends FrameworkModule
         const frameworkEvents = container.has(EventDispatcher)
             ? Events.current().connectFrameworkEvents()
             : FrameworkEventDispatcher.withoutDispatcher();
+        const history = new MailHistory(container, settings);
         const manager = new MailManager(
             settings,
-            new MailDispatcher(container, settings, new MailOutcomeReporter(frameworkEvents))
+            new MailDispatcher(container, settings, new MailOutcomeReporter(frameworkEvents, history)),
+            history
         );
 
         setGlobalMailManager(manager);
@@ -103,16 +113,23 @@ export class MailFrameworkModule extends FrameworkModule
 
     public override async boot(container: ServiceContainer): Promise<void>
     {
-        await MailFrameworkModule.registerDeliveryJobs(container);
+        const settings = MailSettings.fromConfig(
+            config.getOrFail<MailConfigShape>("mail"),
+            config<string | null>("app.url", null)
+        );
 
-        if (config<string>("app.environment", "development") !== "production")
+        if (settings.isHistoryEnabled)
         {
-            return;
+            await MailFrameworkModule.requireHistoryConnection(container, settings);
         }
 
-        MailFrameworkModule.warnOfUnsafeProductionSettings(
-            MailSettings.fromConfig(config.getOrFail<MailConfigShape>("mail"), config<string | null>("app.url", null))
-        );
+        await MailFrameworkModule.registerDeliveryJobs(container);
+        await MailFrameworkModule.registerPruneJob(container, settings);
+
+        if (config<string>("app.environment", "development") === "production")
+        {
+            MailFrameworkModule.warnOfUnsafeProductionSettings(settings);
+        }
     }
 
     public override async shutdown(container: ServiceContainer): Promise<void>
@@ -173,6 +190,102 @@ export class MailFrameworkModule extends FrameworkModule
 
         frameworkJobs.register(container, DeliverQueuedMailJob, "DeliverQueuedMailJob");
         frameworkJobs.register(container, DeliverQueuedMailOnceJob, "DeliverQueuedMailOnceJob");
+    }
+
+    /**
+     * The framework's own prune of the mail history, registered here for
+     * the reason the delivery jobs are. The job is registered whether or
+     * not the history is on, so a run queued before it was turned off
+     * still finds its class.
+     *
+     * It is scheduled hourly, as one entry, only while the history is on
+     * and only on a queue connection with the database driver, where a
+     * worker can run it: a `sync` connection runs each job inside the
+     * code that queues it, and has no worker to run a schedule. There,
+     * `mail:prune` does the same work by hand. An hour is the same in
+     * every zone, so the entry names UTC rather than depend on the
+     * application's own.
+     */
+    private static async registerPruneJob(container: ServiceContainer, settings: MailSettings): Promise<void>
+    {
+        if (container.has(FrameworkJobRegistry) === false || container.has(FrameworkJobQueue) === false)
+        {
+            return;
+        }
+
+        const manager = await container.resolve(MailManager as unknown as ServiceConstructor<MailManager>);
+
+        // The container only uses this class as a lookup token and never
+        // calls `new` on it; the cast bridges the strict variance on the
+        // constructor signature.
+        container.registerFrameworkTransientFactory(
+            PruneMailHistoryJob as unknown as ServiceConstructor<PruneMailHistoryJob>,
+            () => new PruneMailHistoryJob(manager),
+            "PruneMailHistoryJob"
+        );
+
+        (await container.resolve(FrameworkJobRegistry)).register(container, PruneMailHistoryJob, "PruneMailHistoryJob");
+
+        if (settings.isHistoryEnabled === false)
+        {
+            return;
+        }
+
+        const queueConfig = config.getOrFail<QueueConfigShape>("queue");
+        const queueConnectionName = settings.historyPruneQueueConnectionName ?? queueConfig.default;
+        const queueConnection = queueConfig.connections[queueConnectionName];
+
+        if (queueConnection === undefined)
+        {
+            throw new MailConfigInvalidError(
+                "mail.history.prune.queueConnection",
+                `names '${queueConnectionName}', which config/queue.ts does not declare. It declares: ` +
+                `${Object.keys(queueConfig.connections).join(", ")}.`
+            );
+        }
+
+        if (queueConnection.driver !== "database")
+        {
+            return;
+        }
+
+        (await container.resolve(FrameworkJobQueue))
+            .schedule("The Mail framework module")
+            .job(PruneMailHistoryJob, null, { connection: queueConnectionName })
+            .hourly()
+            .timezone("UTC");
+    }
+
+    /**
+     * The mail history is kept in a database, so an app that turns it on
+     * needs the connection it names: a history that could never be
+     * written should fail the boot, not be found out from a log line
+     * after the first mail.
+     */
+    private static async requireHistoryConnection(container: ServiceContainer, settings: MailSettings): Promise<void>
+    {
+        const configuredNames = container.has(DatabaseManager)
+            ? (await container.resolve(DatabaseManager)).configuredConnectionNames()
+            : [];
+        const connectionName = settings.historyConnectionName ?? config<string | null>("database.default", null);
+
+        if (connectionName === null)
+        {
+            throw new MailConfigInvalidError(
+                "mail.history.enabled",
+                "the mail history is on, but config/database.ts names no default connection for it to be kept on. " +
+                "Name a connection in mail.history.connection, or set mail.history.enabled to false."
+            );
+        }
+
+        if (configuredNames.includes(connectionName) === false)
+        {
+            throw new MailConfigInvalidError(
+                settings.historyConnectionName === null ? "database.default" : "mail.history.connection",
+                `names '${connectionName}', which config/database.ts does not declare. It declares: ` +
+                `${configuredNames.length === 0 ? "(none)" : configuredNames.join(", ")}.`
+            );
+        }
     }
 
     /**

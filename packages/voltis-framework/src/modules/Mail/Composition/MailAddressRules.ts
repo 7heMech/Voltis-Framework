@@ -60,7 +60,22 @@ export class MailAddressRules
         return [MailAddressRules.normalise(recipients, field)];
     }
 
-    /** The part of a checked address after its "@". */
+    /**
+     * A checked address written out as a mail client shows it, with the
+     * name first and the address in angle brackets, as in
+     * `Ada Lovelace <ada@example.com>`. An address with no name is
+     * written as the address alone. The log mailer and the mail history
+     * write a sender and recipients this way.
+     */
+    public static formatForDisplay(mailAddress: MailAddress): string
+    {
+        return mailAddress.name === null ? mailAddress.address : `${mailAddress.name} <${mailAddress.address}>`;
+    }
+
+    /**
+     * The domain of a checked address: everything after its last "@",
+     * as in `example.com` for `ada@example.com`.
+     */
     public static domainOf(address: string): string
     {
         return address.slice(address.lastIndexOf("@") + 1);

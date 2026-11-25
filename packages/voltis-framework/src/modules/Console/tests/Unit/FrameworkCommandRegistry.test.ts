@@ -48,6 +48,10 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["session:install-table", FrameworkCommandTier.Application],
     ["session:prune", FrameworkCommandTier.Application],
     ["session:revoke", FrameworkCommandTier.Application],
+    // The mail history's commands read config/mail.ts and
+    // config/database.ts, so each needs the booted application.
+    ["mail:install-table", FrameworkCommandTier.Application],
+    ["mail:prune", FrameworkCommandTier.Application],
     // The supervisor's commands are Bootless as the server:* ones are:
     // stop/status/restart must work even when the app's current code
     // would not boot, and the supervisor needs no config or env, since

@@ -56,13 +56,13 @@ export class MailHeaderRules
 
         for (const [name, value] of Object.entries(headers))
         {
-            checkedHeaders.push({ name: MailHeaderRules.requireName(name), value: MailHeaderRules.requireValue(name, value) });
+            checkedHeaders.push({ name: MailHeaderRules.checkedName(name), value: MailHeaderRules.checkedValue(name, value) });
         }
 
         return checkedHeaders;
     }
 
-    private static requireName(name: string): string
+    private static checkedName(name: string): string
     {
         if (MailHeaderRules.NAME_PATTERN.test(name) === false)
         {
@@ -79,7 +79,7 @@ export class MailHeaderRules
         return name;
     }
 
-    private static requireValue(name: string, value: unknown): string
+    private static checkedValue(name: string, value: unknown): string
     {
         if (typeof value !== "string" || value.trim() === "")
         {

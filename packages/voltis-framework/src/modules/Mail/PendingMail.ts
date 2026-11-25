@@ -6,6 +6,7 @@ import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInp
 import type { MailArguments } from "@voltis/modules/Mail/Types/MailArguments";
 import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
 import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
+import type { MailPreview } from "@voltis/modules/Mail/Types/MailPreview";
 import type { MailQueueArguments } from "@voltis/modules/Mail/Types/MailQueueArguments";
 import type { MailQueueOptions } from "@voltis/modules/Mail/Types/MailQueueOptions";
 import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
@@ -154,6 +155,32 @@ export class PendingMail
     private static isWrittenAsInlineMail(mail: unknown): boolean
     {
         return typeof mail === "object" && mail !== null;
+    }
+
+    /**
+     * Build the mail as `send()` would, and resolve with it in place of
+     * sending it: the subject, who it is from and to, both bodies, and a
+     * description of each file it would carry.
+     *
+     *   ```ts
+     *   const preview = await Mail.to(user.email).preview(WelcomeMail, { name: user.name });
+     *   ```
+     *
+     * It is for looking at a mail before any is sent, on a page of the
+     * app's own or in a test. Nothing is sent, no event is dispatched
+     * and no history row is written. A file a mail view embeds is
+     * written into the previewed HTML as a `data:` address, so a browser
+     * can show it; the sent email names it by a `cid:` address.
+     *
+     * The mail's links are built as they would be for a real send, so a
+     * previewed mail can hold a signed link that works. Show a preview
+     * only to someone who may see the mail itself.
+     */
+    public preview<PropsType extends object>(mailClass: MailClass<PropsType>, ...mailArguments: MailArguments<PropsType>): Promise<MailPreview>;
+    public preview(inlineMail: InlineMail): Promise<MailPreview>;
+    public async preview(mail: unknown, props?: object): Promise<MailPreview>
+    {
+        return await this.dispatcher.preview(this.envelopeDraft(), mail, props);
     }
 
     private envelopeDraft(): MailEnvelopeDraft

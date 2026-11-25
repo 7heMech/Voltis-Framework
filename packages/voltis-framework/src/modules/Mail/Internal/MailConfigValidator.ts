@@ -10,6 +10,7 @@ import { MailDriverName } from "@voltis/modules/Mail/Enums/MailDriverName";
 import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
 import { InvalidMailAddressError } from "@voltis/modules/Mail/Errors/InvalidMailAddressError";
 import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigInvalidError";
+import { MailHistorySchemaSql } from "@voltis/modules/Mail/History/MailHistorySchemaSql";
 import { MailValueDomain } from "@voltis/modules/Mail/Internal/MailValueDomain";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 
@@ -35,11 +36,11 @@ export class MailConfigValidator
      */
     private static readonly TABLE_NAME_PATTERN: RegExp = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
-    // TODO: derive this from the history table's own index names once its
-    // schema is written, as the session table's bound is derived. It is
-    // what leaves room for an index's suffix inside the 63 bytes Postgres
-    // keeps of a name.
-    private static readonly MAXIMUM_TABLE_NAME_BYTES: number = 40;
+    /**
+     * Postgres keeps 63 bytes of a name, and the table's indexes are
+     * named after it, so its name leaves room for the longest suffix.
+     */
+    private static readonly MAXIMUM_TABLE_NAME_BYTES: number = 63 - MailHistorySchemaSql.LONGEST_INDEX_SUFFIX_BYTES;
 
     public static validate(mailConfig: MailConfigShape): void
     {

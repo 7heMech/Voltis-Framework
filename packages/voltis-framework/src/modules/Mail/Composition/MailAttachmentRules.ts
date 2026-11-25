@@ -23,7 +23,7 @@ export class MailAttachmentRules
     private static readonly MAXIMUM_QUOTED_LENGTH: number = 80;
 
     /** A file's name as an email can carry it, or the reason it cannot. */
-    public static requireName(name: unknown): string
+    public static normaliseName(name: unknown): string
     {
         if (typeof name !== "string" || name.trim() === "")
         {
@@ -46,14 +46,14 @@ export class MailAttachmentRules
     }
 
     /** A media type as an email can carry it, or the reason it cannot. */
-    public static requireMediaType(mediaType: unknown): string
+    public static normaliseMediaType(mediaType: unknown): string
     {
         if (typeof mediaType !== "string" || MailAttachmentRules.MEDIA_TYPE_PATTERN.test(mediaType) === false)
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.InvalidMediaType,
                 "An attachment's media type must be written as type/subtype with nothing after it, as " +
-                `application/pdf is. Got ${MailAttachmentRules.quote(mediaType)}.`
+                `application/pdf is. Got ${MailAttachmentRules.quoteForMessage(mediaType)}.`
             );
         }
 
@@ -61,7 +61,7 @@ export class MailAttachmentRules
     }
 
     /** A refused value as a message repeats it: its start, on one line. */
-    public static quote(value: unknown): string
+    public static quoteForMessage(value: unknown): string
     {
         if (typeof value !== "string")
         {

@@ -5,6 +5,7 @@ import { RequestLoggingMiddleware } from 'voltis/logging';
 import { app } from 'voltis/system';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
+import { MailDemoController } from '@modules/Calendar/Interface/Controllers/MailDemoController';
 import { SubscriptionController } from '@modules/Calendar/Interface/Controllers/SubscriptionController';
 import { calendarPages } from '@modules/Calendar/Interface/Routes/calendar.pages';
 import { AppShellController } from '@shared/Interface/Controllers/AppShellController';
@@ -247,6 +248,15 @@ export function registerCalendarRoutes(router: Router): void
     {
         group.get('/subscribe', SubscriptionController.show).name('calendar.subscribe');
         group.post('/subscribe', SubscriptionController.store).name('calendar.subscribe.store');
+
+        // The mail demo: a page that shows the event reminder as it would
+        // be sent, with the email's HTML body in a frame of its own, and
+        // two buttons that send it. Opening the page sends nothing. Each
+        // route answers only under APP_ENV=development.
+        group.get('/mail-demo', MailDemoController.show).name('calendar.mail-demo');
+        group.get('/mail-demo/preview', MailDemoController.previewFrame).name('calendar.mail-demo.preview');
+        group.post('/mail-demo/send', MailDemoController.sendNow).name('calendar.mail-demo.send');
+        group.post('/mail-demo/queue', MailDemoController.queueForLater).name('calendar.mail-demo.queue');
     });
 }
 

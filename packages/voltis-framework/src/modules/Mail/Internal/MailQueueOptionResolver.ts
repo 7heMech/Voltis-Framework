@@ -48,7 +48,7 @@ export class MailQueueOptionResolver
         mailLabel: string
     ): ResolvedMailQueueOptions
     {
-        const fromCall = MailQueueOptionResolver.requireCallOptions(callOptions, mailLabel);
+        const fromCall = MailQueueOptionResolver.readCallOptions(callOptions, mailLabel);
 
         MailQueueOptionResolver.requireValidOptions(fromCall, mailLabel, "call");
 
@@ -80,7 +80,7 @@ export class MailQueueOptionResolver
         };
     }
 
-    private static requireCallOptions(callOptions: unknown, mailLabel: string): QueueOptions
+    private static readCallOptions(callOptions: unknown, mailLabel: string): QueueOptions
     {
         if (callOptions === undefined)
         {

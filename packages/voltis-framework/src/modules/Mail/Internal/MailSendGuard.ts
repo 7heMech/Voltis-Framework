@@ -17,11 +17,11 @@ export class MailSendGuard
     public constructor(private readonly serviceContainer: ServiceContainer) {}
 
     /**
-     * Refuses a send, or a queueing, from work that outlived its request:
-     * nothing awaits it, and what the mail class would be built from has
-     * gone. `action` names which in the refusal.
+     * Refuses a send, a queueing or a preview from work that outlived
+     * its request: nothing awaits it, and what the mail class would be
+     * built from has gone. `action` names which in the refusal.
      */
-    public requireLiveScope(mailLabel: string, action: "send" | "queueing"): void
+    public requireLiveScope(mailLabel: string, action: "send" | "queueing" | "preview"): void
     {
         const frame = RequestScope.currentFrame();
 

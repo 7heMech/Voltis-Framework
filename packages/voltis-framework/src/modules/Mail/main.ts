@@ -48,6 +48,11 @@ export type { MailHtmlBody } from "@voltis/modules/Mail/Types/MailHtmlBody";
 export type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
 export type { SentMail } from "@voltis/modules/Mail/Types/SentMail";
 
+// What `preview()` resolves with
+export type { MailPreview } from "@voltis/modules/Mail/Types/MailPreview";
+export type { MailPreviewFile } from "@voltis/modules/Mail/Types/MailPreviewFile";
+export type { MailHeader } from "@voltis/modules/Mail/Types/MailHeader";
+
 // What `queue()` takes after the mail
 export type { MailQueueOptions } from "@voltis/modules/Mail/Types/MailQueueOptions";
 
@@ -90,3 +95,5 @@ export { MailQueueUnavailableError } from "@voltis/modules/Mail/Errors/MailQueue
 export { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
 export { UnqueueableMailError } from "@voltis/modules/Mail/Errors/UnqueueableMailError";
 export { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
+export { MailHistoryTableMismatchError } from "@voltis/modules/Mail/Errors/MailHistoryTableMismatchError";
+export { MailHistoryTableMissingError } from "@voltis/modules/Mail/Errors/MailHistoryTableMissingError";

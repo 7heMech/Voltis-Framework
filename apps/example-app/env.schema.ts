@@ -152,4 +152,8 @@ export const envSchema = defineEnvSchema({
     },
     MAIL_FROM_ADDRESS: { type: 'string',  optional: true, allowEmpty: false },
     MAIL_FROM_NAME:    { type: 'string',  optional: true, allowEmpty: false },
+
+    // Whether a record of each mail's outcome is kept in the database. It
+    // needs a database, and the table `bun voltis mail:install-table` creates.
+    MAIL_HISTORY_ENABLED: { type: 'boolean', default: false },
 });

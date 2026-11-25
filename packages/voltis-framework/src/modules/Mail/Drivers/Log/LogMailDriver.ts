@@ -1,7 +1,7 @@
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
 import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
 import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
 import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
 
 /**
@@ -25,11 +25,11 @@ export class LogMailDriver implements MailDriver
             `The '${this.mailerName}' mailer wrote a mail to the log, and sent nothing: its driver is 'log'.`,
             {
                 messageId: mail.messageId,
-                from: LogMailDriver.describe(mail.from),
-                to: mail.to.map(LogMailDriver.describe),
-                cc: mail.cc.map(LogMailDriver.describe),
-                bcc: mail.bcc.map(LogMailDriver.describe),
-                replyTo: mail.replyTo.map(LogMailDriver.describe),
+                from: MailAddressRules.formatForDisplay(mail.from),
+                to: mail.to.map(MailAddressRules.formatForDisplay),
+                cc: mail.cc.map(MailAddressRules.formatForDisplay),
+                bcc: mail.bcc.map(MailAddressRules.formatForDisplay),
+                replyTo: mail.replyTo.map(MailAddressRules.formatForDisplay),
                 subject: mail.subject,
                 headers: mail.headers.map((header) => `${header.name}: ${header.value}`),
                 text: mail.text,
@@ -55,8 +55,4 @@ export class LogMailDriver implements MailDriver
         // Nothing is held: the logger is the Logging module's to close.
     }
 
-    private static describe(mailAddress: MailAddress): string
-    {
-        return mailAddress.name === null ? mailAddress.address : `${mailAddress.name} <${mailAddress.address}>`;
-    }
 }

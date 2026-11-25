@@ -44,39 +44,39 @@ export class MailFileReader
 
         const absolutePath = isAbsolute(path) ? normalize(path) : join(await this.realPathOfApplication(), path);
         const file = new LocalFile(absolutePath);
-        const description = await MailFileReader.readingDisk(path, usage, async () => await file.describe());
+        const description = await MailFileReader.translatingDiskError(path, usage, async () => await file.describe());
 
         if (description.outcome === "missing")
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.Missing,
-                `The ${usage} ${MailAttachmentRules.quote(path)} cannot be read: no file is at that path on this ` +
+                `The ${usage} ${MailAttachmentRules.quoteForMessage(path)} cannot be read: no file is at that path on this ` +
                 "host. A directory and a symbolic link are not read. A mail is sent by the process that sends " +
                 "it, which for a queued mail is a queue worker, so the file must be on that host."
             );
         }
 
-        const realPath = await MailFileReader.readingDisk(path, usage, async () => await file.realPath());
+        const realPath = await MailFileReader.translatingDiskError(path, usage, async () => await file.realPath());
 
         if (realPath !== absolutePath)
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.ReachedThroughLink,
-                `The ${usage} ${MailAttachmentRules.quote(path)} cannot be read: its path leads through a ` +
+                `The ${usage} ${MailAttachmentRules.quoteForMessage(path)} cannot be read: its path leads through a ` +
                 "symbolic link, so the file read would not be the one the path names. Give the path the file is " +
                 "really at."
             );
         }
 
         return {
-            bytes: await MailFileReader.readingDisk(path, usage, async () => await file.bytes()),
+            bytes: await MailFileReader.translatingDiskError(path, usage, async () => await file.bytes()),
             fileName: basename(absolutePath),
             mediaType: file.mediaType,
         };
     }
 
     /** Runs one read of the disk, and names the file in the error when the disk refuses it. */
-    private static async readingDisk<ResultType>(
+    private static async translatingDiskError<ResultType>(
         path: string,
         usage: string,
         readDisk: () => Promise<ResultType>
@@ -90,7 +90,7 @@ export class MailFileReader
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.Unreadable,
-                `The ${usage} ${MailAttachmentRules.quote(path)} cannot be read: ` +
+                `The ${usage} ${MailAttachmentRules.quoteForMessage(path)} cannot be read: ` +
                 `${ThrownValueDescriber.messageOf(diskError)}`,
                 { cause: diskError }
             );

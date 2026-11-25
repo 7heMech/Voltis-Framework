@@ -1,6 +1,7 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { MailComposer } from "@voltis/modules/Mail/Composition/MailComposer";
+import { MailPreviewBuilder } from "@voltis/modules/Mail/Composition/MailPreviewBuilder";
 import { MessageIdFactory } from "@voltis/modules/Mail/Composition/MessageIdFactory";
 import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
 import { MailDriverFactory } from "@voltis/modules/Mail/Drivers/MailDriverFactory";
@@ -18,8 +19,10 @@ import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
 import type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
 import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
 import type { MailOutcome } from "@voltis/modules/Mail/Types/MailOutcome";
+import type { MailPreview } from "@voltis/modules/Mail/Types/MailPreview";
 import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
 import type { PlacedMailClass } from "@voltis/modules/Mail/Types/PlacedMailClass";
+import type { QueuedMailAttempt } from "@voltis/modules/Mail/Types/QueuedMailAttempt";
 import type { QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
 import type { SentMail } from "@voltis/modules/Mail/Types/SentMail";
 
@@ -49,6 +52,9 @@ export class MailDispatcher
 {
     public static readonly displayName: string = "MailDispatcher";
 
+    /** How many attempts a `send()` has: it is tried once, and never retried. */
+    private static readonly ONE_ATTEMPT: number = 1;
+
     private readonly composer: MailComposer;
     private readonly sendGuard: MailSendGuard;
     private readonly queuer: MailQueuer;
@@ -67,7 +73,7 @@ export class MailDispatcher
     }
 
     /** Refuses a mailer's name `config/mail.ts` does not declare. */
-    public requireMailer(mailerName: string): void
+    public requireDeclaredMailer(mailerName: string): void
     {
         if (this.settings.mailers.has(mailerName) === false)
         {
@@ -97,13 +103,15 @@ export class MailDispatcher
         this.sendGuard.requireLiveScope(identifiedMail.mailLabel, "send");
         await this.sendGuard.requireNoTransaction(identifiedMail.mailLabel);
 
-        const messageId = MessageIdFactory.createAtCall(this.settings, envelopeDraft);
+        const messageId = MessageIdFactory.create(this.settings, envelopeDraft);
         const unbuiltOutcome: MailOutcome = {
             messageId: messageId,
             mailerName: mailerName,
             mailClassName: identifiedMail.placedMailClass === null ? null : identifiedMail.placedMailClass.className,
             recipients: { to: envelopeDraft.to, cc: envelopeDraft.cc, bcc: envelopeDraft.bcc },
             subject: null,
+            sender: envelopeDraft.from,
+            attempts: MailDispatcher.ONE_ATTEMPT,
         };
         
         let outgoingMail: OutgoingMail;
@@ -123,14 +131,46 @@ export class MailDispatcher
 
         try
         {
-            return await this.handToMailer(mailerName, outgoingMail, unbuiltOutcome.mailClassName, undefined);
+            return await this.handToMailer(mailerName, outgoingMail, unbuiltOutcome.mailClassName, null);
         }
         catch (sendFailure)
         {
-            await this.outcomeReporter.reportFailed({ ...unbuiltOutcome, subject: outgoingMail.subject }, sendFailure);
+            await this.outcomeReporter.reportFailed(
+                { ...unbuiltOutcome, subject: outgoingMail.subject, sender: outgoingMail.from },
+                sendFailure
+            );
 
             throw sendFailure;
         }
+    }
+
+    /**
+     * Build a mail as `send()` would, and hand it back in place of
+     * sending it. Nothing leaves the process, so nothing is reported:
+     * no event is dispatched and no history row is written. A mail that
+     * cannot be built throws as it would from `send()`.
+     *
+     * It is allowed inside a database transaction, since there is
+     * nothing a rollback could fail to take back.
+     */
+    public async preview(
+        envelopeDraft: MailEnvelopeDraft,
+        mail: unknown,
+        props: object | undefined
+    ): Promise<MailPreview>
+    {
+        const identifiedMail = await this.identifyMail(mail);
+
+        this.sendGuard.requireLiveScope(identifiedMail.mailLabel, "preview");
+
+        // A built mail carries an id. A preview is of no mail that will
+        // exist, so the id made here is not part of what is handed back.
+        const messageId = MessageIdFactory.create(this.settings, envelopeDraft);
+        const outgoingMail = identifiedMail.placedMailClass === null
+            ? await this.composer.composeInlineMail(mail as InlineMail, envelopeDraft, messageId)
+            : await this.composer.composeMailClass(identifiedMail.placedMailClass, props, envelopeDraft, messageId);
+
+        return MailPreviewBuilder.previewOf(outgoingMail);
     }
 
     /**
@@ -189,7 +229,7 @@ export class MailDispatcher
             mail: mail,
             props: props,
             callOptions: callOptions,
-            messageId: MessageIdFactory.createAtCall(this.settings, envelopeDraft),
+            messageId: MessageIdFactory.create(this.settings, envelopeDraft),
             mailLabel: identifiedMail.mailLabel,
         });
     }
@@ -197,8 +237,8 @@ export class MailDispatcher
     /**
      * Build and send a mail a queue worker read from the queue. It runs
      * inside a delivery job's attempt, so the mail class is built in the
-     * attempt's own scope, and `signal` is the attempt's, which stops a
-     * send that runs past its time.
+     * attempt's own scope, and the attempt's signal stops a send that
+     * runs past its time.
      *
      * `payload` comes from a stored row, so it is read as untrusted: each
      * field checked, and the class its key names passed by
@@ -207,13 +247,13 @@ export class MailDispatcher
      * Nothing is reported as failed here: the job's `failed()` hook does
      * that, once, when the mail will not be tried again.
      */
-    public async deliverQueued(payload: unknown, signal: AbortSignal): Promise<void>
+    public async deliverQueuedMail(payload: unknown, attempt: QueuedMailAttempt): Promise<void>
     {
         const queuedMail = QueuedMailPayload.read(payload);
-        const mailLabel = MailDispatcher.labelOfQueued(queuedMail);
+        const mailLabel = MailDispatcher.labelOfQueuedMail(queuedMail);
 
         this.requireOpen(mailLabel);
-        this.requireMailer(queuedMail.mailer);
+        this.requireDeclaredMailer(queuedMail.mailer);
 
         const envelopeDraft: MailEnvelopeDraft = {
             to: queuedMail.to,
@@ -239,16 +279,18 @@ export class MailDispatcher
             queuedMail.mailer,
             outgoingMail,
             queuedMail.mail.kind === "class" ? queuedMail.mail.className : null,
-            signal
+            attempt
         );
     }
 
     /**
      * Report a queued mail that will not be tried again. It is called
      * from the delivery job's `failed()` hook, which holds only what was
-     * queued, so the report has the mail class's name and no subject.
+     * queued, so the report has the mail class's name and no subject,
+     * and a sender only when the call that queued the mail named one.
+     * `attemptNumber` is the last attempt the mail had.
      */
-    public async reportQueuedFailure(payload: unknown, failure: unknown): Promise<void>
+    public async reportQueuedMailFailure(payload: unknown, failure: unknown, attemptNumber: number): Promise<void>
     {
         const queuedMail = QueuedMailPayload.read(payload);
 
@@ -259,6 +301,8 @@ export class MailDispatcher
                 mailClassName: queuedMail.mail.kind === "class" ? queuedMail.mail.className : null,
                 recipients: { to: queuedMail.to, cc: queuedMail.cc, bcc: queuedMail.bcc },
                 subject: null,
+                sender: queuedMail.from,
+                attempts: attemptNumber,
             },
             failure
         );
@@ -271,7 +315,7 @@ export class MailDispatcher
      */
     public async replaceDriver(mailerName: string, driver: MailDriver): Promise<void>
     {
-        this.requireMailer(mailerName);
+        this.requireDeclaredMailer(mailerName);
 
         const replacedDriver = this.drivers.get(mailerName);
 
@@ -344,16 +388,20 @@ export class MailDispatcher
      * Hand a built mail to its mailer's driver, and report it as sent
      * once the driver has taken it. A mail some of whose recipients were
      * refused was still sent to the others, so it is a sent mail, with a
-     * warning.
+     * warning. `attempt` is the queued mail's attempt, or `null` for a
+     * `send()`, which has one attempt and no signal to stop it.
      */
     private async handToMailer(
         mailerName: string,
         outgoingMail: OutgoingMail,
         mailClassName: string | null,
-        signal: AbortSignal | undefined
+        attempt: QueuedMailAttempt | null
     ): Promise<SentMail>
     {
-        const receipt = await this.driverOf(mailerName).send(outgoingMail, signal);
+        const driver = this.driverOf(mailerName);
+        const receipt = attempt === null
+            ? await driver.send(outgoingMail)
+            : await driver.send(outgoingMail, attempt.signal);
 
         if (receipt.rejected.length > 0)
         {
@@ -366,6 +414,8 @@ export class MailDispatcher
             mailClassName: mailClassName,
             recipients: { to: outgoingMail.to, cc: outgoingMail.cc, bcc: outgoingMail.bcc },
             subject: outgoingMail.subject,
+            sender: outgoingMail.from,
+            attempts: attempt === null ? MailDispatcher.ONE_ATTEMPT : attempt.number,
         });
 
         return {
@@ -406,7 +456,7 @@ export class MailDispatcher
         return placedMailClass;
     }
 
-    private static labelOfQueued(queuedMail: QueuedMailData): string
+    private static labelOfQueuedMail(queuedMail: QueuedMailData): string
     {
         return queuedMail.mail.kind === "class"
             ? MailComposer.labelOf(queuedMail.mail.className)

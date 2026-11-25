@@ -37,6 +37,7 @@ The server listens on port 80 (`APP_PORT`). Run in the dev container, it is reac
 - `GET /` — the front page, a server-rendered view
 - `GET /calendar` and `GET /calendar/:id` — the calendar, a Vue application (see [The front end](#the-front-end))
 - `GET /subscribe` and `POST /subscribe` — a server-rendered form, which a failed validation redirects back to
+- `GET /mail-demo` — the event reminder mail as it would be sent, with buttons that send it or queue it. Opening the page sends nothing. It answers only under `APP_ENV=development`
 
 Test routes:
 
@@ -48,6 +49,7 @@ Test routes:
 - `POST /api/calendar`
 - `GET /api/calendar/:id`
 - `GET /api/calendar/export`
+- `POST /api/calendar/mail/reminder` and `POST /api/calendar/mail/reminder/queued` (send and queue the event reminder mail; development only, and what the build smoke posts to)
 - `POST /api/calendar/sync/:provider` (queues `SyncCalendarJob`: `google` syncs, `outlook` is dropped, `unavailable` fails: a worker retries it, and under the `sync` driver the request answers 503)
 - `DELETE /api/calendar/:id`
 - `GET /database/repository`
@@ -165,6 +167,13 @@ apps/example-app/
 │   │   ├── Listeners/
 │   │   │   ├── Listener.ts   Base for listeners — reacts to one kind of event
 │   │   │   └── Subscriber.ts Base for subscribers — handles several events
+│   │   ├── Mail/
+│   │   │   ├── MailMessage.ts        Base for mail classes — one kind of email the app sends
+│   │   │   └── Views/
+│   │   │       ├── Layouts/
+│   │   │       │   └── MailLayout.ts The frame every email is shown in, with the logo carried inside it
+│   │   │       └── Components/
+│   │   │           └── MailButton.ts A link drawn as a button, its colour checked by styles()
 │   │   └── Services/
 │   │       └── Service.ts    Base for application services — coordination that is neither a domain rule nor an adapter
 │   ├── Domain/
@@ -283,8 +292,13 @@ modules/Calendar/
 │   │       └── UnsupportedCalendarProviderJobExceptionHandler.ts  Drops the job; mapped in bootstrap/JobKernel.ts
 │   ├── Listeners/
 │   │   └── LogCalendarEventCreated.ts   Reacts to the module's own domain event once its commit stands
+│   ├── Mail/
+│   │   ├── EventReminderMail.ts       A mail class: subject, both bodies, an attached invite, and an injected service
+│   │   └── Views/
+│   │       └── EventReminderMailView.ts   Its HTML body, built on the app's mail layout and button
 │   ├── Services/
-│   │   └── CalendarVisit.ts           An application service: one visit token per request, behind the Visit facade
+│   │   ├── CalendarVisit.ts           An application service: one visit token per request, behind the Visit facade
+│   │   └── ReminderLeadTime.ts        Says how soon an event starts; the reminder mail takes it through its constructor
 │   └── DTOs/
 │       └── CalendarEventDTO.ts        Plain data transfer object — no behaviour, no domain rules
 │
@@ -304,6 +318,7 @@ modules/Calendar/
 │   ├── Controllers/
 │   │   ├── CalendarController.ts                 Handles HTTP requests, delegates to Application layer
 │   │   ├── SubscriptionController.ts             The subscribe form: its page, and the route it posts to
+│   │   ├── MailDemoController.ts                 The mail demo: previews the reminder, and sends or queues it on a button
 │   │   └── Exceptions/
 │   │       └── CalendarControllerExceptionHandler.ts  Per-controller exception handler
 │   ├── Commands/
@@ -325,12 +340,14 @@ modules/Calendar/
 │   ├── Requests/
 │   │   ├── CreateEventRequest.ts      Validates and parses incoming HTTP request data
 │   │   ├── CreateEventInput.ts        What the browser sends to create an event: a plain type, checked against the request with InputMatchesRequest
-│   │   └── SubscribeRequest.ts        Validates the subscribe form
+│   │   ├── SubscribeRequest.ts        Validates the subscribe form
+│   │   └── SendDemoMailRequest.ts     Validates the mail demo's form: the address to send to
 │   ├── Resources/
 │   │   ├── CalendarEventResource.ts   Shapes the API response — controls what gets exposed
 │   │   └── CalendarEventJson.ts       The JSON it sends, as plain types the Vue pages read
 │   └── Views/
-│       └── SubscribeView.ts           The subscribe form, rendered on the server
+│       ├── SubscribeView.ts           The subscribe form, rendered on the server
+│       └── MailDemoView.ts            The mail demo's page: the mail's details, its HTML body in a frame, and the form
 │
 └── resources/                The module's browser code, built by Vite. Nothing here runs on the server.
     ├── routes.ts                      Its pages, for the Vue router

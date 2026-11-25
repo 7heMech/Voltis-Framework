@@ -22,7 +22,7 @@ export class MessageIdFactory
      * the sender the call named, and with neither, on the application's
      * own host.
      */
-    public static createAtCall(settings: MailSettings, envelopeDraft: MailEnvelopeDraft): string
+    public static create(settings: MailSettings, envelopeDraft: MailEnvelopeDraft): string
     {
         const knownSender = settings.defaultSender ?? envelopeDraft.from;
         const domain = knownSender === null

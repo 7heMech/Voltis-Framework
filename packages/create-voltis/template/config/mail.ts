@@ -82,11 +82,12 @@ export const mailConfig: MailConfigShape = {
     /**
      * The record of what was sent: one row for each mail's outcome, with
      * its recipients and subject and never its body. It is kept in the
-     * database, so it is off until the app has one:
-     * `bun voltis mail:install-table` creates the table.
+     * database, so it is off until the app has one. To turn it on, set
+     * MAIL_HISTORY_ENABLED=true and create the table with
+     * `bun voltis mail:install-table`.
      */
     history: {
-        enabled: false,
+        enabled: env<boolean>('MAIL_HISTORY_ENABLED', false),
 
         // The connection the table is on: a name from config/database.ts,
         // or null for the default connection.

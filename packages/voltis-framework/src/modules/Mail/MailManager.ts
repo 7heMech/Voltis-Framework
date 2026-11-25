@@ -1,4 +1,6 @@
 import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
+import type { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
+import type { MailHistoryTableInstaller } from "@voltis/modules/Mail/History/MailHistoryTableInstaller";
 import type { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
 import { Mailer } from "@voltis/modules/Mail/Mailer";
 import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
@@ -29,7 +31,8 @@ export class MailManager
 
     public constructor(
         private readonly settings: MailSettings,
-        private readonly dispatcher: MailDispatcher
+        private readonly dispatcher: MailDispatcher,
+        private readonly history: MailHistory
     ) {}
 
     /** Begin a mail to these people, sent through the default mailer. */
@@ -47,9 +50,33 @@ export class MailManager
     {
         const chosenName = mailerName ?? this.settings.defaultMailerName;
 
-        this.dispatcher.requireMailer(chosenName);
+        this.dispatcher.requireDeclaredMailer(chosenName);
 
         return new Mailer(this.dispatcher, chosenName);
+    }
+
+    /** Whether the mail history is on: `mail.history.enabled` in `config/mail.ts`. */
+    public get keepsHistory(): boolean
+    {
+        return this.history.isEnabled;
+    }
+
+    /**
+     * Deletes the rows of the mail history recorded longer ago than
+     * `mail.history.retention`, a chunk at a time, and answers how many
+     * it deleted. `shouldStop` is asked between chunks; what a stopped
+     * prune leaves, the next one deletes. The framework's hourly prune
+     * and `mail:prune` both call it.
+     */
+    public async pruneHistory(shouldStop: () => boolean = () => false): Promise<number>
+    {
+        return await this.history.deleteRowsPastRetention(shouldStop);
+    }
+
+    /** The installer `mail:install-table` runs, over the configured table and connection. */
+    public async historyTableInstaller(): Promise<MailHistoryTableInstaller>
+    {
+        return await this.history.tableInstaller();
     }
 
     /**

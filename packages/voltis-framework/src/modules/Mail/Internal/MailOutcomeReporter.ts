@@ -2,18 +2,19 @@ import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkE
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
 import { MailFailureReason } from "@voltis/modules/Mail/Enums/MailFailureReason";
+import { MailHistoryStatus } from "@voltis/modules/Mail/Enums/MailHistoryStatus";
 import { MailFailedEvent } from "@voltis/modules/Mail/Events/MailFailedEvent";
 import { MailSentEvent } from "@voltis/modules/Mail/Events/MailSentEvent";
+import type { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
 import type { MailOutcome } from "@voltis/modules/Mail/Types/MailOutcome";
 
 /**
  * Reports what became of a mail, once that is known: the one place a
  * sent mail and a failed one are told to the rest of the application.
- * Nothing here can fail the mail it reports, since a framework event's
- * dispatch never throws.
- *
- * TODO: write the mail history's row here too, before the event, once the
- * history is built.
+ * It writes the mail history's row first, when the history is on, then
+ * dispatches the event, so a listener that reads the history finds the
+ * row. Nothing here can fail the mail it reports: a row that cannot be
+ * written is logged, and a framework event's dispatch never throws.
  */
 export class MailOutcomeReporter
 {
@@ -32,10 +33,15 @@ export class MailOutcomeReporter
         "run-once-started",
     ]);
 
-    public constructor(private readonly frameworkEvents: FrameworkEventDispatcher) {}
+    public constructor(
+        private readonly frameworkEvents: FrameworkEventDispatcher,
+        private readonly history: MailHistory
+    ) {}
 
     public async reportSent(outcome: MailOutcome & { readonly subject: string }): Promise<void>
     {
+        await this.history.record({ ...outcome, status: MailHistoryStatus.Sent, error: null });
+
         await this.frameworkEvents.dispatch(new MailSentEvent(
             outcome.messageId,
             outcome.mailerName,
@@ -47,16 +53,29 @@ export class MailOutcomeReporter
 
     public async reportFailed(outcome: MailOutcome, failure: unknown): Promise<void>
     {
+        const reason = MailOutcomeReporter.reasonOf(failure);
+        const errorMessage = MailTextRules
+            .normaliseHeaderText(ThrownValueDescriber.messageOf(failure))
+            .slice(0, MailOutcomeReporter.MAXIMUM_ERROR_MESSAGE_LENGTH);
+
+        await this.history.record({
+            ...outcome,
+            // A mail whose worker was lost while it was being sent may
+            // have arrived, so it is not recorded as failed.
+            status: reason === MailFailureReason.OutcomeUnknown
+                ? MailHistoryStatus.OutcomeUnknown
+                : MailHistoryStatus.Failed,
+            error: errorMessage,
+        });
+
         await this.frameworkEvents.dispatch(new MailFailedEvent(
             outcome.messageId,
             outcome.mailerName,
             outcome.mailClassName,
             outcome.recipients,
             outcome.subject,
-            MailOutcomeReporter.reasonOf(failure),
-            MailTextRules
-                .normaliseHeaderText(ThrownValueDescriber.messageOf(failure))
-                .slice(0, MailOutcomeReporter.MAXIMUM_ERROR_MESSAGE_LENGTH)
+            reason,
+            errorMessage
         ));
     }
 

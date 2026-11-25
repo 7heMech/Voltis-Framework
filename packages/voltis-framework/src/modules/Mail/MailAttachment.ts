@@ -71,8 +71,8 @@ export class MailAttachment
 
         return new MailAttachment(
             { kind: "path", path: path },
-            options?.name === undefined ? null : MailAttachmentRules.requireName(options.name),
-            options?.mediaType === undefined ? null : MailAttachmentRules.requireMediaType(options.mediaType)
+            options?.name === undefined ? null : MailAttachmentRules.normaliseName(options.name),
+            options?.mediaType === undefined ? null : MailAttachmentRules.normaliseMediaType(options.mediaType)
         );
     }
 
@@ -96,8 +96,8 @@ export class MailAttachment
 
         return new MailAttachment(
             { kind: "bytes", bytes: bytes },
-            MailAttachmentRules.requireName(options?.name),
-            MailAttachmentRules.requireMediaType(options?.mediaType)
+            MailAttachmentRules.normaliseName(options?.name),
+            MailAttachmentRules.normaliseMediaType(options?.mediaType)
         );
     }
 

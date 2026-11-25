@@ -71,8 +71,8 @@ export class MailQueuer
             mailToQueue.mailLabel
         );
         const queuedMail = mailToQueue.placedMailClass === null
-            ? await this.inlineMailData(mailToQueue)
-            : MailQueuer.mailClassData(mailToQueue, mailToQueue.placedMailClass);
+            ? await this.payloadOfInlineMail(mailToQueue)
+            : MailQueuer.payloadOfMailClass(mailToQueue, mailToQueue.placedMailClass);
         const frameworkJobQueue = await this.serviceContainer.resolve(FrameworkJobQueue);
 
         await frameworkJobQueue.pushToApplicationQueue(
@@ -87,7 +87,7 @@ export class MailQueuer
      * props are tried against the queue's own rules here, so a refusal
      * names the mail and not the job that carries it.
      */
-    private static mailClassData(mailToQueue: MailToQueue, placedMailClass: PlacedMailClass): QueuedMailData
+    private static payloadOfMailClass(mailToQueue: MailToQueue, placedMailClass: PlacedMailClass): QueuedMailData
     {
         MailComposer.requireRecipients(mailToQueue.envelopeDraft, mailToQueue.mailLabel);
 
@@ -116,7 +116,7 @@ export class MailQueuer
             );
         }
 
-        return MailQueuer.dataOf(mailToQueue, {
+        return MailQueuer.payloadWith(mailToQueue, {
             kind: "class",
             classKey: placedMailClass.classKey,
             className: placedMailClass.className,
@@ -132,7 +132,7 @@ export class MailQueuer
      * building the mail once here. Its sender is settled here too, since
      * nothing later could supply one.
      */
-    private async inlineMailData(mailToQueue: MailToQueue): Promise<QueuedMailData>
+    private async payloadOfInlineMail(mailToQueue: MailToQueue): Promise<QueuedMailData>
     {
         const inlineMail = mailToQueue.mail as InlineMail;
 
@@ -170,7 +170,7 @@ export class MailQueuer
             );
         }
 
-        const textBody = MailComposer.requireTextBody(inlineText, mailToQueue.mailLabel);
+        const textBody = MailComposer.checkedTextBody(inlineText, mailToQueue.mailLabel);
         const checkedMail = await this.composer.composeInlineMail(
             inlineMail,
             mailToQueue.envelopeDraft,
@@ -195,7 +195,7 @@ export class MailQueuer
         };
     }
 
-    private static dataOf(mailToQueue: MailToQueue, content: QueuedMailContent): QueuedMailData
+    private static payloadWith(mailToQueue: MailToQueue, content: QueuedMailContent): QueuedMailData
     {
         return {
             version: QueuedMailPayload.CURRENT_VERSION,

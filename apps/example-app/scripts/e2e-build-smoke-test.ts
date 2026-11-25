@@ -481,6 +481,13 @@ async function bootBundle(
                 APP_PORT: String(port),
                 APP_HOSTNAME: "127.0.0.1",
                 APP_URL: `http://127.0.0.1:${port}`,
+                // The example-app's own .env runs it on the database queue,
+                // with the mail history on and whichever mailer its developer
+                // chose. The smoke needs no database and must send no mail,
+                // so it pins the three settings its steps depend on.
+                QUEUE_CONNECTION: "sync",
+                MAIL_MAILER: "log",
+                MAIL_HISTORY_ENABLED: "false",
                 ...extraEnv,
             },
             stdout: "pipe",

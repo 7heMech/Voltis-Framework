@@ -123,7 +123,7 @@ export class MailComposer
             attachments: await mail.attachments(),
         };
 
-        return await this.build(mailParts, envelopeDraft, messageId, MailComposer.labelOf(placedMailClass.className), links);
+        return await this.buildOutgoingMail(mailParts, envelopeDraft, messageId, MailComposer.labelOf(placedMailClass.className), links);
     }
 
     public async composeInlineMail(
@@ -153,7 +153,7 @@ export class MailComposer
             attachments: Reflect.get(candidate, "attachments") ?? [],
         };
 
-        return await this.build(
+        return await this.buildOutgoingMail(
             mailParts,
             envelopeDraft,
             messageId,
@@ -162,7 +162,7 @@ export class MailComposer
         );
     }
 
-    private async build(
+    private async buildOutgoingMail(
         mailParts: MailParts,
         envelopeDraft: MailEnvelopeDraft,
         messageId: string,
@@ -174,7 +174,7 @@ export class MailComposer
 
         const subject = MailComposer.subjectOf(mailParts.subject, mailLabel);
         const text = MailComposer.textBodyOf(mailParts.text, mailLabel);
-        const renderedHtml = await this.htmlBodyOf(mailParts.html, mailLabel, links);
+        const renderedHtml = await this.renderHtmlBody(mailParts.html, mailLabel, links);
 
         if (renderedHtml === null && text === null)
         {
@@ -202,8 +202,8 @@ export class MailComposer
             text: text,
             headers: MailHeaderRules.normalise(mailParts.headers),
             attachments: [
-                ...await this.embeddedAttachmentsOf(renderedHtml === null ? [] : renderedHtml.embeddedFiles),
-                ...await this.attachmentsOf(mailParts.attachments, mailLabel),
+                ...await this.readEmbeddedFiles(renderedHtml === null ? [] : renderedHtml.embeddedFiles),
+                ...await this.readAttachments(mailParts.attachments, mailLabel),
             ],
         };
     }
@@ -236,11 +236,11 @@ export class MailComposer
 
     private static textBodyOf(text: unknown, mailLabel: string): string | null
     {
-        return text === null ? null : MailComposer.requireTextBody(text, mailLabel);
+        return text === null ? null : MailComposer.checkedTextBody(text, mailLabel);
     }
 
     /** A text body a mail can carry, as it was written, or the reason it cannot be one. */
-    public static requireTextBody(text: unknown, mailLabel: string): string
+    public static checkedTextBody(text: unknown, mailLabel: string): string
     {
         if (typeof text !== "string" || text.trim() === "")
         {
@@ -264,7 +264,7 @@ export class MailComposer
         return text;
     }
 
-    private async htmlBodyOf(html: unknown, mailLabel: string, links: MailLinks): Promise<RenderedHtmlBody | null>
+    private async renderHtmlBody(html: unknown, mailLabel: string, links: MailLinks): Promise<RenderedHtmlBody | null>
     {
         if (html === null)
         {
@@ -308,7 +308,7 @@ export class MailComposer
     }
 
     /** Each file a mail view embedded, read from the disk and carried under the id the HTML shows it by. */
-    private async embeddedAttachmentsOf(embeddedFiles: readonly EmbeddedFile[]): Promise<readonly OutgoingAttachment[]>
+    private async readEmbeddedFiles(embeddedFiles: readonly EmbeddedFile[]): Promise<readonly OutgoingAttachment[]>
     {
         const embeddedAttachments: OutgoingAttachment[] = [];
 
@@ -317,8 +317,8 @@ export class MailComposer
             const fileContent = await this.fileReader.read(embeddedFile.path, "embedded image");
 
             embeddedAttachments.push({
-                name: MailAttachmentRules.requireName(fileContent.fileName),
-                mediaType: MailAttachmentRules.requireMediaType(fileContent.mediaType),
+                name: MailAttachmentRules.normaliseName(fileContent.fileName),
+                mediaType: MailAttachmentRules.normaliseMediaType(fileContent.mediaType),
                 content: fileContent.bytes,
                 contentId: embeddedFile.contentId,
             });
@@ -332,7 +332,7 @@ export class MailComposer
      * by its path is read here, when the mail is sent, and takes its name
      * and media type from the file unless the attachment gave them.
      */
-    private async attachmentsOf(attachments: unknown, mailLabel: string): Promise<readonly OutgoingAttachment[]>
+    private async readAttachments(attachments: unknown, mailLabel: string): Promise<readonly OutgoingAttachment[]>
     {
         if (Array.isArray(attachments) === false)
         {
@@ -356,13 +356,13 @@ export class MailComposer
                 );
             }
 
-            outgoingAttachments.push(await this.outgoingAttachmentOf(attachment));
+            outgoingAttachments.push(await this.readAttachment(attachment));
         }
 
         return outgoingAttachments;
     }
 
-    private async outgoingAttachmentOf(attachment: MailAttachment): Promise<OutgoingAttachment>
+    private async readAttachment(attachment: MailAttachment): Promise<OutgoingAttachment>
     {
         if (attachment.source.kind === "bytes")
         {
@@ -375,8 +375,8 @@ export class MailComposer
             }
 
             return {
-                name: MailAttachmentRules.requireName(attachment.name),
-                mediaType: MailAttachmentRules.requireMediaType(attachment.mediaType),
+                name: MailAttachmentRules.normaliseName(attachment.name),
+                mediaType: MailAttachmentRules.normaliseMediaType(attachment.mediaType),
                 content: attachment.source.bytes,
                 contentId: null,
             };
@@ -385,8 +385,8 @@ export class MailComposer
         const fileContent = await this.fileReader.read(attachment.source.path, "attachment");
 
         return {
-            name: MailAttachmentRules.requireName(attachment.name ?? fileContent.fileName),
-            mediaType: MailAttachmentRules.requireMediaType(attachment.mediaType ?? fileContent.mediaType),
+            name: MailAttachmentRules.normaliseName(attachment.name ?? fileContent.fileName),
+            mediaType: MailAttachmentRules.normaliseMediaType(attachment.mediaType ?? fileContent.mediaType),
             content: fileContent.bytes,
             contentId: null,
         };
