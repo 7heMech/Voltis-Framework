@@ -20,8 +20,8 @@ export type InMemoryHandOver = {
  * It behaves as a mail server would in the two ways the module reacts
  * to: a recipient a case told it to refuse is reported as refused, and a
  * mail all of whose recipients are refused throws `MailRejectedError`,
- * as the SMTP driver does. A case can also have the next send throw an
- * error of its choosing.
+ * permanent or temporary by the reply codes, as the SMTP driver does. A
+ * case can also have the next send throw an error of its choosing.
  */
 export class InMemoryMailDriver implements MailDriver
 {
@@ -32,7 +32,8 @@ export class InMemoryMailDriver implements MailDriver
 
     private readonly recordedHandOvers: InMemoryHandOver[] = [];
 
-    private readonly refusedAddresses: Set<string> = new Set<string>();
+    /** Each address a case told the driver to refuse, with the reply code it is refused with. */
+    private readonly refusedAddresses: Map<string, number> = new Map<string, number>();
 
     private failureForNextSend: { readonly error: unknown } | null = null;
 
@@ -58,10 +59,14 @@ export class InMemoryMailDriver implements MailDriver
         return this.closeCalls;
     }
 
-    /** Reports `address` as refused in every later send, as a mail server refuses a mailbox it does not have. */
-    public refuseRecipient(address: string): void
+    /**
+     * Reports `address` as refused in every later send, with the reply code
+     * `refusal` names: 550, a mailbox the server does not have, unless it
+     * names another, such as 451 for a temporary refusal.
+     */
+    public refuseRecipient(address: string, refusal: { readonly responseCode?: number } = {}): void
     {
-        this.refusedAddresses.add(address);
+        this.refusedAddresses.set(address, refusal.responseCode ?? InMemoryMailDriver.REFUSED_RECIPIENT_RESPONSE_CODE);
     }
 
     /** Makes the next send throw `error` and accept nothing. The send after it behaves normally again. */
@@ -87,10 +92,15 @@ export class InMemoryMailDriver implements MailDriver
 
         if (accepted.length === 0)
         {
+            const replyCodes = rejected.map((address) => this.refusedAddresses.get(address) ?? InMemoryMailDriver.REFUSED_RECIPIENT_RESPONSE_CODE);
+
+            // Temporary when any recipient was refused with a 4xx code, as
+            // the SMTP driver judges a server's refusal.
             throw new MailRejectedError(
                 this.mailerName,
                 rejected,
-                InMemoryMailDriver.REFUSED_RECIPIENT_RESPONSE_CODE,
+                replyCodes[0] ?? null,
+                replyCodes.some((replyCode) => replyCode >= 400 && replyCode < 500) === false,
                 "every recipient was refused by the in-memory driver."
             );
         }

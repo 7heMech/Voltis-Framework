@@ -4,9 +4,13 @@ import { MailError } from "@voltis/modules/Mail/Errors/MailError";
  * Thrown when the mail server was reached and refused the mail: it
  * accepted none of the recipients, or it refused the message itself.
  *
- * The server has judged this mail, so sending the same mail again would
- * be refused again. A queued mail is never tried again after one of
- * these, whatever attempts it asked for.
+ * `isPermanent` says whether the refusal is final. An SMTP reply code of
+ * 5xx, such as 550 for a mailbox that does not exist, is: the server
+ * would refuse the same mail again. A code of 4xx, such as 451 from a
+ * server that greylists, means the server may accept the same mail when
+ * it is sent again later. A queued mail refused permanently is not tried
+ * again, whatever attempts it asked for; one refused temporarily is tried
+ * again while it has attempts left.
  *
  * `rejectedAddresses` are the recipients the server refused, and
  * `responseCode` the server's own status, such as 550, when it gave one.
@@ -23,22 +27,27 @@ export class MailRejectedError extends MailError
 
     public readonly responseCode: number | null;
 
+    public readonly isPermanent: boolean;
+
     public constructor(
         mailerName: string,
         rejectedAddresses: readonly string[],
         responseCode: number | null,
+        isPermanent: boolean,
         problemDescription: string,
         options?: { cause?: unknown }
     )
     {
         super(
             `The mail server of the mailer '${mailerName}' refused a mail` +
-            `${responseCode === null ? "" : ` (${responseCode})`}: ${problemDescription}`,
+            `${responseCode === null ? "" : ` (${responseCode})`}` +
+            `${isPermanent ? "" : ", and said the refusal is temporary"}: ${problemDescription}`,
             options
         );
         this.name = "MailRejectedError";
         this.mailerName = mailerName;
         this.rejectedAddresses = rejectedAddresses;
         this.responseCode = responseCode;
+        this.isPermanent = isPermanent;
     }
 }

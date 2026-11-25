@@ -166,10 +166,13 @@ export class SmtpMailDriver implements MailDriver
                 ? Reflect.get(sendError, "rejected")
                 : undefined;
 
+            const replyCode = typeof responseCode === "number" && Number.isSafeInteger(responseCode) ? responseCode : null;
+
             return new MailRejectedError(
                 this.mailerName,
                 SmtpMailDriver.addressesOf(rejected),
-                typeof responseCode === "number" && Number.isSafeInteger(responseCode) ? responseCode : null,
+                replyCode,
+                SmtpMailDriver.isPermanentRefusal(replyCode),
                 reason,
                 { cause: sendError }
             );
@@ -238,6 +241,22 @@ export class SmtpMailDriver implements MailDriver
         }
 
         return addresses;
+    }
+
+    /**
+     * Whether the server's refusal is final. A 4xx reply asks the sender
+     * to try again later, and a 5xx reply says the mail will not be
+     * accepted. When several recipients were refused, the library reports
+     * a 4xx code if any of them was refused with one, so the mail counts
+     * as refused temporarily, and sent again may reach those recipients.
+     * With no reply code to read, the refusal is taken as permanent, so a
+     * mail is sent again only when the server's reply asked for that.
+     */
+    private static isPermanentRefusal(replyCode: number | null): boolean
+    {
+        const isTemporary = replyCode !== null && replyCode >= 400 && replyCode < 500;
+
+        return isTemporary === false;
     }
 
     private static textFieldOf(candidate: unknown, fieldName: string): string | null

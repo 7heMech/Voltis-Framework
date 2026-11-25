@@ -258,6 +258,29 @@ describe("LocalSmtpServer — the refusals and stalls a case schedules", () =>
         expect(server.mails).toEqual([]);
     });
 
+    liveTest("a recipient refused with a times limit is refused that many times with its code, then accepted, as a greylisting server accepts a retry", async () =>
+    {
+        const server = await LocalSmtpServer.start();
+        const driver = driverFor(server.mailerConfig());
+
+        server.refuseRecipient("recipient@example.test", { responseCode: 451, times: 1 });
+
+        try
+        {
+            const firstTry = await failureOf(driver.send(TestOutgoingMails.of({ subject: "first try" })));
+
+            expect(firstTry).toBeInstanceOf(MailRejectedError);
+            expect((firstTry as MailRejectedError).responseCode).toBe(451);
+            await driver.send(TestOutgoingMails.of({ subject: "second try" }));
+        }
+        finally
+        {
+            await driver.close();
+        }
+
+        expect((await server.waitForMails(1)).map((received) => received.parsed.subject)).toEqual(["second try"]);
+    });
+
     liveTest("refuseNextMessage() refuses one message after its data with 554, as MailRejectedError, and the next is accepted", async () =>
     {
         const server = await LocalSmtpServer.start();

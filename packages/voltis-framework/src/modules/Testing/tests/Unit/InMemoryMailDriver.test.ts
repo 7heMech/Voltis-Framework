@@ -86,7 +86,30 @@ describe("InMemoryMailDriver — refusals and failures a case schedules", () =>
         expect((rejection as MailRejectedError).mailerName).toBe("secondary");
         expect((rejection as MailRejectedError).rejectedAddresses).toEqual(["recipient@example.test"]);
         expect((rejection as MailRejectedError).responseCode).toBe(InMemoryMailDriver.REFUSED_RECIPIENT_RESPONSE_CODE);
+        expect((rejection as MailRejectedError).isPermanent).toBe(true);
         expect(driver.sentMails).toEqual([]);
+    });
+
+    test("a recipient refused with a 4xx code makes the refusal temporary, as one with 5xx codes alone is permanent", async () =>
+    {
+        const driver = new InMemoryMailDriver("primary");
+        const mail = TestOutgoingMails.of({
+            to: [{ address: "greylisted@example.test", name: null }, { address: "missing@example.test", name: null }],
+        });
+
+        driver.refuseRecipient("greylisted@example.test", { responseCode: 451 });
+        driver.refuseRecipient("missing@example.test");
+
+        const temporary = await driver.send(mail).then(() => null, (sendError: unknown) => sendError);
+
+        driver.refuseRecipient("greylisted@example.test", { responseCode: 553 });
+
+        const permanent = await driver.send(mail).then(() => null, (sendError: unknown) => sendError);
+
+        expect(temporary).toBeInstanceOf(MailRejectedError);
+        expect((temporary as MailRejectedError).isPermanent).toBe(false);
+        expect((temporary as MailRejectedError).responseCode).toBe(451);
+        expect((permanent as MailRejectedError).isPermanent).toBe(true);
     });
 
     test("failNextSendWith() throws its error once, keeps nothing for that send, and the send after it is accepted", async () =>

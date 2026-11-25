@@ -29,10 +29,11 @@ export type MailDriverContractContext = {
 
 /**
  * Holds a mail driver to what the Mail module needs of one, case by
- * case. Every driver runs it: the in-memory one and the `log` one in the
- * default suite, and the SMTP one against a local mail server in the
- * live tier, so the in-memory driver the module's own tests run on can
- * never drift from the drivers it stands in for.
+ * case, so the in-memory driver the module's own tests run on is held to
+ * the same cases as the drivers it stands in for. A driver's suite calls
+ * it with a `test` of its own: the plain one for a driver that needs no
+ * server, and a gated one for a driver run against a mail server in the
+ * live tier.
  *
  * It pins the receipt a send resolves with, since the module reports
  * what was accepted and warns of what was refused from it, and that a

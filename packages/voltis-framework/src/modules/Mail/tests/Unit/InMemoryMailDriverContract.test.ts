@@ -4,9 +4,9 @@ import { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemo
 import { runMailDriverContract } from "@voltis/modules/Testing/Internal/Mail/MailDriverContract";
 
 /**
- * The in-memory driver against the contract the SMTP driver also runs,
- * in the live tier, so the Mail module's tests, which run on this driver,
- * prove what a real mail server sees.
+ * The in-memory driver held to the mail driver contract: the cases every
+ * mail driver must pass, which the Mail module's own tests, run on this
+ * driver, take for granted.
  */
 runMailDriverContract({
     describeLabel: "InMemoryMailDriver",

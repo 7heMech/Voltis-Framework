@@ -83,7 +83,8 @@ export class LocalSmtpServer
 
     private readonly receivedMails: ReceivedMail[] = [];
 
-    private readonly refusedRecipients: Map<string, ScheduledRefusal> = new Map<string, ScheduledRefusal>();
+    /** Each address a case told the server to refuse, with its refusal and how many more times to give it. */
+    private readonly refusedRecipients: Map<string, ScheduledRefusal & { remaining: number }> = new Map<string, ScheduledRefusal & { remaining: number }>();
 
     private readonly messageRefusalsToGive: ScheduledRefusal[] = [];
 
@@ -236,10 +237,22 @@ export class LocalSmtpServer
         };
     }
 
-    /** Refuses `address` at `RCPT TO` in every later mail, as a server refuses a mailbox it does not have. */
-    public refuseRecipient(address: string, responseCode: number = 550): void
+    /**
+     * Refuses `address` at `RCPT TO`, with the reply code `refusal` names:
+     * 550, a mailbox the server does not have, unless it names another,
+     * such as 451, the temporary refusal of a server that greylists. The
+     * address is refused `refusal.times` times, then accepted, or in every
+     * later mail when no number is given.
+     */
+    public refuseRecipient(address: string, refusal: { readonly responseCode?: number; readonly times?: number } = {}): void
     {
-        this.refusedRecipients.set(address, { responseCode: responseCode, message: `No mailbox here by the name ${address}` });
+        const responseCode = refusal.responseCode ?? 550;
+
+        this.refusedRecipients.set(address, {
+            responseCode: responseCode,
+            message: responseCode >= 500 ? `No mailbox here by the name ${address}` : `Try ${address} again later`,
+            remaining: refusal.times ?? Number.POSITIVE_INFINITY,
+        });
     }
 
     /** Refuses the next message once its data has arrived. The one after it is accepted again. */
@@ -407,8 +420,9 @@ export class LocalSmtpServer
     {
         const refusal = this.refusedRecipients.get(address);
 
-        if (refusal !== undefined)
+        if (refusal !== undefined && refusal.remaining > 0)
         {
+            refusal.remaining -= 1;
             callback(LocalSmtpServer.replyError(refusal.responseCode, refusal.message));
 
             return;
