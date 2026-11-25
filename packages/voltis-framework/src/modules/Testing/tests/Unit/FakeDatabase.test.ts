@@ -4,6 +4,7 @@ import { hasGlobalEventDispatcher } from "@voltis/modules/Events/Internal/Global
 
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
@@ -371,6 +372,14 @@ describe("FakeDatabase", () => {
     });
 
     describe("the container and the unit of work", () => {
+        test("its container holds its manager under the Database module's typeName, so code that asks the container whether a transaction is open finds this database", async () => {
+            const database = createFake();
+
+            expect(database.container.has(DatabaseManager)).toBe(true);
+            expect(await database.container.resolve(DatabaseManager)).toBe(database.manager);
+            expect(await database.container.resolve<DatabaseManager>("DatabaseManager")).toBe(database.manager);
+        });
+
         test("the engine releases through a dispatcher of its own: registerListeners' listeners hear a commit's events, and without it they reach nobody", async () => {
             class NoteArchivedEvent extends ApplicationEvent {}
 

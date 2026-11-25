@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
@@ -83,7 +82,6 @@ beforeAll(async () =>
     });
     const settings = SessionSettings.fromConfig({ enabled: true, driver: "database", userIdType: SessionUserIdType.Bigint, cookie: { name: "user_session" } });
 
-    container.registerFrameworkSingleton(DatabaseManager as unknown as ServiceConstructor<DatabaseManager>, manager, "DatabaseManager");
     await new SessionTableInstaller(manager.connection(), "sessions", SessionUserIdType.Bigint).install();
 
     databaseManager = manager;

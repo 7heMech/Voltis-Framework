@@ -19,6 +19,15 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 const MODULES_DIRECTORY = fileURLToPath(new URL("../../../", import.meta.url));
 const HARNESS_CONSTRUCTION = /new LiveDatabaseHarness\(\{ fileTag: "([^"]*)"/g;
 
+/**
+ * An import of something that opens a database connection: a harness, a
+ * live app, a live manager or a database driver. The live gate only
+ * reading whether it is open does not count. A live file with none of
+ * these, such as the Mail tier's tests of its local mail server, talks to
+ * no database, so it needs no harness and no schema of its own.
+ */
+const DATABASE_REACHING_IMPORT = /from "@voltis\/modules\/(?:Testing\/Internal\/Database\/(?!LiveDatabaseGate")[^"]+|Database\/Drivers\/[^"]+|Testing\/Internal\/[A-Za-z]+\/[A-Za-z]*LiveApp)"/;
+
 function captureFailure(work: () => unknown): Error
 {
     try
@@ -191,19 +200,30 @@ describe("LiveDatabaseHarness — lifecycle without a start", () => {
 });
 
 describe("the live tiers' file tags", () => {
-    test("every live file in every module builds its harness with a tag, and no two harnesses across the tiers share one", () => {
+    test("every live file in every module that reaches the database builds its harness with a tag, and no two harnesses across the tiers share one", () => {
         const liveFiles = liveTestFiles();
-        const tagsByFile = liveFiles.map((filePath) => ({
-            filePath: filePath,
-            tags: [...readFileSync(joinPath(MODULES_DIRECTORY, filePath), "utf-8").matchAll(HARNESS_CONSTRUCTION)].map((match) => match[1]),
-        }));
+        const tagsByFile = liveFiles.map((filePath) =>
+        {
+            const source = readFileSync(joinPath(MODULES_DIRECTORY, filePath), "utf-8");
+
+            return {
+                filePath: filePath,
+                tags: [...source.matchAll(HARNESS_CONSTRUCTION)].map((match) => match[1]),
+                reachesTheDatabase: DATABASE_REACHING_IMPORT.test(source),
+            };
+        });
         const everyTag = tagsByFile.flatMap((file) => file.tags);
 
-        // Anti-vacuous: the scan reaches both tiers and finds their harnesses.
+        // Anti-vacuous: the scan reaches every tier and finds their harnesses.
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Database", "tests", "Live"))).length).toBeGreaterThan(20);
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Queue", "tests", "Live"))).length).toBeGreaterThan(0);
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Session", "tests", "Live"))).length).toBeGreaterThan(0);
-        expect(tagsByFile.filter((file) => file.tags.length === 0).map((file) => file.filePath)).toEqual([]);
+        expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Mail", "tests", "Live"))).length).toBeGreaterThan(0);
+        expect(tagsByFile.filter((file) => file.tags.length === 0 && file.reachesTheDatabase).map((file) => file.filePath)).toEqual([]);
+        // A file that builds a harness reaches the database by definition,
+        // so the import pattern must see it: if it did not, the line above
+        // would excuse a file that forgot its harness.
+        expect(tagsByFile.filter((file) => file.tags.length > 0 && file.reachesTheDatabase === false).map((file) => file.filePath)).toEqual([]);
         expect(everyTag.filter((tag, position) => everyTag.indexOf(tag) !== position)).toEqual([]);
     });
 });
