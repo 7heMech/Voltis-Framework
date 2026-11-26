@@ -30,9 +30,10 @@ export class MailTextRules
      *
      * A line break in a header is how a value adds a header of its own,
      * so none may stay. Replacing it keeps the words, where refusing it
-     * would fail a mail over a stray line break in somebody's name. The
-     * mail server's library does the same when it writes a header, so the
-     * value recorded here is the value sent.
+     * would fail a mail over a stray line break in somebody's name. A
+     * driver is handed the text as this method returns it, with every
+     * line break already replaced, so the value the module records is the
+     * value sent.
      */
     public static normaliseHeaderText(headerText: string): string
     {

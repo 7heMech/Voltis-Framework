@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { Duration } from "@voltis/modules/DateTime/Duration";
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
@@ -27,6 +29,18 @@ export type ProcessOutput = {
     readonly standardError: string;
 };
 
+/** The queue's tables that hold one row for each job, each row naming the job's queue. */
+export type JobRowTable = "jobs" | "failed_jobs" | "finished_jobs";
+
+/** What `applicationRowsOf()` reads of each row, and in what order. */
+export type ApplicationRowsQuery = {
+    /** Each a column, or an expression with its alias (`payload #>> '{mail,props,note}' as note`). */
+    readonly columns: readonly string[];
+
+    /** The ORDER BY list (`failed_at, id`), so rows come back in the same order on every run. */
+    readonly orderBy: string;
+};
+
 /**
  * The queue's live fixture, `Queue/tests/fixtures/queue-live-app`: an app
  * whose `database` queue connection runs on the database connection a case
@@ -37,7 +51,9 @@ export type ProcessOutput = {
  * whichever worker process ran it.
  *
  * A case composes a root, boots it in-process through `LiveApp.boot()` to
- * queue jobs, and spawns workers from the same root. Job classes are
+ * queue jobs, spawns workers from the same root, from its source or from
+ * the bundle `LiveApp.buildMinified()` builds there, and reads back the rows of
+ * the jobs it queued with `applicationRowsOf()`. Job classes are
  * imported from the composed root (`jobClass()`), never from the committed
  * tree: the in-process boot scans the composed copy, and a class imported
  * from another path would be a different class to it.
@@ -61,6 +77,12 @@ export class QueueLiveApp
      * case's in-process boot does.
      */
     public static readonly CONSOLE_LOGGING: Readonly<Record<string, string>> = { PROBE_LOG_OUTPUT: "console" };
+
+    /** How close to the turn of the hour a case may start before `waitUntilClearOfTheHourTurn()` waits the turn out. */
+    public static readonly HOUR_TURN_MARGIN_MS: number = Duration.ofSeconds(20).toMilliseconds();
+
+    /** The longest `waitUntilClearOfTheHourTurn()` waits, which a case's timeout makes room for. */
+    public static readonly LONGEST_HOUR_TURN_WAIT_MS: number = QueueLiveApp.HOUR_TURN_MARGIN_MS + Duration.ofSeconds(1).toMilliseconds();
 
     /**
      * Composes the fixture with one database connection, `primary`, on the
@@ -119,6 +141,45 @@ export class QueueLiveApp
     }
 
     /**
+     * Waits out the turn of the hour when it is close. Every worker serves
+     * the framework's own queue, where the hourly prunes (of finished jobs,
+     * and of the mail history when it is on) are queued at the turn on the
+     * wall clock, so a case whose workers ran across the turn would find a
+     * prune beside the jobs it is about, and a worker started with
+     * `--max-jobs` would spend one of its jobs on it. A case that starts
+     * less than {@link HOUR_TURN_MARGIN_MS} before the turn waits until a
+     * second past it; any other case does not wait.
+     */
+    public static async waitUntilClearOfTheHourTurn(): Promise<void>
+    {
+        const waitMs = QueueLiveApp.millisecondsToWaitForTheHourTurn(Date.now());
+
+        if (waitMs > 0)
+        {
+            await Bun.sleep(waitMs);
+        }
+    }
+
+    /**
+     * How long `waitUntilClearOfTheHourTurn()` waits when called at
+     * `epochMilliseconds`: until a second past the turn of the hour when
+     * the turn is less than {@link HOUR_TURN_MARGIN_MS} away, and 0
+     * otherwise.
+     */
+    public static millisecondsToWaitForTheHourTurn(epochMilliseconds: number): number
+    {
+        const millisecondsPerHour = Duration.ofHours(1).toMilliseconds();
+        const millisecondsToTheTurn = millisecondsPerHour - (epochMilliseconds % millisecondsPerHour);
+
+        if (millisecondsToTheTurn < QueueLiveApp.HOUR_TURN_MARGIN_MS)
+        {
+            return millisecondsToTheTurn + Duration.ofSeconds(1).toMilliseconds();
+        }
+
+        return 0;
+    }
+
+    /**
      * Every record a spawned process has logged as a JSON line so far: its
      * standard output's, then its standard error's, since the console
      * transport writes warnings and errors to the second. Only complete
@@ -150,6 +211,29 @@ export class QueueLiveApp
         }
 
         return workerId;
+    }
+
+    /**
+     * The rows of `table`, in the harness's schema, of the jobs on the
+     * application's own queues, read through the harness's admin
+     * connection with the columns and the order `query` names. Rows on the
+     * framework's own queue are left out: every worker serves it, and
+     * takes the hourly prune of finished jobs (and of the mail history,
+     * when it is on) there as it comes due, so a case that read every row
+     * could find one of the framework's jobs beside its own.
+     */
+    public static async applicationRowsOf(
+        harness: LiveDatabaseHarness,
+        table: JobRowTable,
+        query: ApplicationRowsQuery
+    ): Promise<readonly Readonly<Record<string, unknown>>[]>
+    {
+        const result = await harness.adminExecute(
+            `select ${query.columns.join(", ")} from ${harness.qualifiedName(table)} where queue <> $1 order by ${query.orderBy}`,
+            [QueueValueDomain.INTERNAL_QUEUE_NAME]
+        );
+
+        return result.rows;
     }
 
     /** Every note the probe jobs wrote to `noteFile`, oldest first; none before the first. */

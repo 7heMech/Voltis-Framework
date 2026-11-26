@@ -1,13 +1,20 @@
 import { MailError } from "@voltis/modules/Mail/Errors/MailError";
 
 /**
- * Thrown when a mail could not be handed to the mail server: the server
- * could not be reached or found, the encrypted connection could not be
- * made, the server did not answer in time, or it refused the login.
+ * Thrown when a send ended without the mail server accepting or refusing
+ * the mail: the server could not be reached or found, the encrypted
+ * connection could not be made, the server refused the connection when
+ * it greeted the client, it did not answer in time, or it refused the
+ * login; the connection closed during the send; a pooled mailer was
+ * closed while the send waited for a free connection; or the caller's
+ * abort signal stopped the send.
  *
- * None of these says anything about the mail itself, so the same mail may
- * be accepted later. A queued mail that asked for more than one attempt is
- * tried again after one of these.
+ * None of these is the server's judgement of the mail, so the same mail
+ * may be accepted later. A queued mail that asked for more than one
+ * attempt is tried again after one of these. A send that stopped after
+ * the server had taken the mail's data, through a timeout, a closed
+ * connection or the abort signal, may still have been accepted by the
+ * server, so a mail tried again after one can arrive twice.
  *
  * `transportCode` is the driver's own short code for what happened, such
  * as `ETIMEDOUT`, or `null` when it gave none.

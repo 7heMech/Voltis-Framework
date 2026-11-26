@@ -2,6 +2,8 @@ import { afterEach } from "bun:test";
 import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 
+import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
+import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
@@ -14,6 +16,13 @@ export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGHUP" | "SIGKILL";
  *
  * - `http-server`: the framework's "HTTP server started on <host>:<port>"
  *   line, which also gives `baseUrl` the port the OS assigned.
+ * - `status-file`: the server status file the app writes as soon as it
+ *   binds (`storage/framework/server.status.json`, read through
+ *   `ServerStatusFile`), once it names this process, which gives
+ *   `baseUrl` the address it serves on. It is the record `server:start`
+ *   waits for, and an app writes it whether it calls `run()` itself or
+ *   runs `serve`, which prints its startup box in place of the server's
+ *   line.
  * - `output`: `fragment` in the app's stdout, such as a command's own line
  *   or a log line saying a worker is taking jobs.
  * - `spawned`: nothing; `start()` resolves once the process is spawned, for
@@ -21,6 +30,7 @@ export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGHUP" | "SIGKILL";
  */
 export type SubprocessReadiness =
     | { readonly kind: "http-server" }
+    | { readonly kind: "status-file" }
     | { readonly kind: "output"; readonly fragment: string }
     | { readonly kind: "spawned" };
 
@@ -40,8 +50,15 @@ export type SubprocessAppOptions = {
     readonly env?: Readonly<Record<string, string>>;
 
     /**
-     * The arguments after `main.ts`, as a command line gives them: none (the
-     * default) serves the app, and `["queue:work", "--queue=documents"]`
+     * The script `bun` runs, as a path from the application root:
+     * `main.ts` when not given, or `dist/main.compiled.js` for the bundle
+     * `voltis build` writes, run as a deploy runs it.
+     */
+    readonly entry?: string;
+
+    /**
+     * The arguments after the entry, as a command line gives them: none
+     * (the default) serves the app, and `["queue:work", "--queue=documents"]`
      * runs that command.
      */
     readonly arguments?: readonly string[];
@@ -58,7 +75,10 @@ export type SubprocessRunOptions = {
     /** Extra environment for the child, layered over the minimal environment it inherits. */
     readonly env?: Readonly<Record<string, string>>;
 
-    /** The arguments after `main.ts`, as for `start()`. */
+    /** The script `bun` runs, as a path from the application root; `main.ts` when not given, as for `start()`. */
+    readonly entry?: string;
+
+    /** The arguments after the entry, as for `start()`. */
     readonly arguments?: readonly string[];
 
     /**
@@ -76,13 +96,13 @@ export type SubprocessRunOptions = {
  * An app booted in-process cannot reach process-level behaviour — signal
  * delivery, exit codes, and the diagnostics the framework writes straight to
  * stderr moments before `process.exit`. This harness spawns a fixture's own
- * `main.ts` instead, with the command line a test gives it, and drives it
- * exactly as an operator (or an orchestrator) would: real signals in, real
- * exit code out.
+ * `main.ts` instead, or the built bundle a case names as its entry, with
+ * the command line a test gives it, and drives it exactly as an operator
+ * (or an orchestrator) would: real signals in, real exit code out.
  *
  * Two deliberate choices shape it:
  *
- * - **The fixture's `main.ts` is spawned directly** (`bun main.ts`), never via
+ * - **The fixture's entry is spawned directly** (`bun main.ts`), never via
  *   `voltis serve`. A wrapper process would die of SIGINT's own default
  *   disposition on a second press and mask the behaviour of the application
  *   underneath — the very thing these tests exist to observe.
@@ -119,6 +139,9 @@ export class SubprocessApp
     private static readonly EXITED_OUTPUT_DRAIN_TIMEOUT_MS: number = 5_000;
 
     private static readonly DEFAULT_READINESS: SubprocessReadiness = { kind: "http-server" };
+
+    /** The script `bun` runs when a case names no entry: the fixture's own `main.ts`. */
+    private static readonly DEFAULT_ENTRY: string = "main.ts";
 
     // The framework's own startup line, which also carries the OS-assigned
     // port the fixture bound (its configured `app.port` is 0). Anchored to
@@ -184,7 +207,7 @@ export class SubprocessApp
 
         const spawnedAtMs = performance.now();
         const childProcess = Bun.spawn({
-            cmd: ["bun", "main.ts", ...(options.arguments ?? [])],
+            cmd: ["bun", options.entry ?? SubprocessApp.DEFAULT_ENTRY, ...(options.arguments ?? [])],
             cwd: applicationRoot,
             env: { ...SubprocessApp.minimalSpawnEnvironment(), ...(options.env ?? {}) },
             stdin: "ignore",
@@ -220,6 +243,7 @@ export class SubprocessApp
     public static async runToExit(applicationRoot: string, options: SubprocessRunOptions = {}): Promise<SubprocessRun>
     {
         const command = await SubprocessApp.start(applicationRoot, {
+            entry: options.entry ?? SubprocessApp.DEFAULT_ENTRY,
             arguments: options.arguments ?? [],
             env: options.env ?? {},
             readiness: { kind: "spawned" },
@@ -230,7 +254,7 @@ export class SubprocessApp
 
     /**
      * The address the app serves on, known only when `start()` waited for
-     * the HTTP server line.
+     * the HTTP server line or the server status file.
      */
     public get baseUrl(): string
     {
@@ -238,7 +262,7 @@ export class SubprocessApp
         {
             throw new Error(
                 "This SubprocessApp has no address: only an app started with the http-server readiness " +
-                "(the default) reports the port it bound."
+                "(the default) or the status-file readiness reports the address it bound."
             );
         }
 
@@ -501,7 +525,11 @@ export class SubprocessApp
         switch (readiness.kind)
         {
             case "http-server":
-                await this.awaitServerReady(readyTimeoutMs);
+                await this.awaitServerAddress(readyTimeoutMs, () => this.addressInServerLine(), "a bound HTTP server");
+                return;
+
+            case "status-file":
+                await this.awaitServerAddress(readyTimeoutMs, () => this.addressInStatusFile(), "a server status file naming it");
                 return;
 
             case "output":
@@ -520,13 +548,22 @@ export class SubprocessApp
         }
     }
 
-    private async awaitServerReady(readyTimeoutMs: number): Promise<void>
+    /**
+     * Waits until `readAddress` finds the address the app serves on in
+     * its output, and keeps it as `baseUrl`. `awaitedReport` names what
+     * is waited for, in the message of a start that fails.
+     */
+    private async awaitServerAddress(
+        readyTimeoutMs: number,
+        readAddress: () => string | null,
+        awaitedReport: string
+    ): Promise<void>
     {
         const deadline = performance.now() + readyTimeoutMs;
 
         while (performance.now() < deadline)
         {
-            if (this.foundServerReadyLine())
+            if (this.keepsAddressFrom(readAddress))
             {
                 return;
             }
@@ -537,7 +574,7 @@ export class SubprocessApp
 
                 // A server that exits once it has started is reported as
                 // serving, and a later request finds it gone.
-                if (this.foundServerReadyLine())
+                if (this.keepsAddressFrom(readAddress))
                 {
                     return;
                 }
@@ -548,7 +585,22 @@ export class SubprocessApp
             await Bun.sleep(SubprocessApp.READY_POLL_INTERVAL_MS);
         }
 
-        throw new Error(this.describeStartFailure("never reported a bound HTTP server", readyTimeoutMs));
+        throw new Error(this.describeStartFailure(`never reported ${awaitedReport}`, readyTimeoutMs));
+    }
+
+    /** Whether `readAddress` found the served address, which is then kept as `baseUrl`. */
+    private keepsAddressFrom(readAddress: () => string | null): boolean
+    {
+        const address = readAddress();
+
+        if (address === null)
+        {
+            return false;
+        }
+
+        this.servedBaseUrl = address;
+
+        return true;
     }
 
     private async awaitOutputReady(fragment: string, readyTimeoutMs: number): Promise<void>
@@ -583,18 +635,29 @@ export class SubprocessApp
     }
 
     /** Whether the server's ready line has been read, recording the address it names when it has. */
-    private foundServerReadyLine(): boolean
+    /** The address the server's "HTTP server started on" line names, or `null` before that line has ended. */
+    private addressInServerLine(): string | null
     {
         const readyMatch = SubprocessApp.SERVER_READY_PATTERN.exec(this.capturedStandardOutput);
 
-        if (readyMatch === null)
+        return readyMatch === null ? null : `http://${readyMatch[1]}:${readyMatch[2]}`;
+    }
+
+    /**
+     * The address the app's server status file names, as a client opens
+     * it, or `null` while there is no valid file naming this process: a
+     * file an earlier run left names another process, and is not taken.
+     */
+    private addressInStatusFile(): string | null
+    {
+        const snapshot = new ServerStatusFile(this.applicationRootPath).read();
+
+        if (snapshot === null || snapshot.pid !== this.childProcess.pid)
         {
-            return false;
+            return null;
         }
 
-        this.servedBaseUrl = `http://${readyMatch[1]}:${readyMatch[2]}`;
-
-        return true;
+        return new URL(ReachableServerUrl.of(snapshot.url)).origin;
     }
 
     private hasExited(): boolean

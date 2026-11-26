@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
@@ -114,12 +114,6 @@ const WORKER_LOG_PATH: string = "storage/logs/supervised-workers.log";
 /** Where the `SupervisorBoot` module notes each boot, relative to the app's root. */
 const BOOT_NOTES_PATH: string = "storage/supervisor-boots.jsonl";
 
-/** The entry `queue:start --dist` runs, relative to the app's root. */
-const BUNDLE_ENTRY_PATH: string = "dist/main.compiled.js";
-
-/** The framework package, which a composed root links in as `node_modules/voltis` so a build can resolve it. */
-const FRAMEWORK_PACKAGE_PATH: string = fileURLToPath(new URL("../../../../../", import.meta.url));
-
 /**
  * How long after one signal another counts as a copy of it, as the
  * supervisor and each worker count them.
@@ -180,11 +174,6 @@ let noteFileCount: number = 0;
 function overrideFile(relativePath: string): { readonly copyFrom: string }
 {
     return { copyFrom: LiveApp.overridePath(relativePath, OVERRIDES) };
-}
-
-function qualified(tableName: string): string
-{
-    return `"${harness.schemaName}"."${tableName}"`;
 }
 
 /**
@@ -426,7 +415,7 @@ function plannedRestartDelayMsOf(slot: WorkerSlotSnapshot): number
 async function jobRows(): Promise<readonly Readonly<Record<string, unknown>>[]>
 {
     return (await harness.adminExecute(
-        `select id, job, reserved_by, attempts from ${qualified("jobs")} order by created_at, id`
+        `select id, job, reserved_by, attempts from ${harness.qualifiedName("jobs")} order by created_at, id`
     )).rows;
 }
 
@@ -443,7 +432,7 @@ async function waitForEmptyJobsTable(): Promise<void>
 
 async function failedRowCount(): Promise<number>
 {
-    const result = await harness.adminExecute(`select count(*)::int as row_count from ${qualified("failed_jobs")}`);
+    const result = await harness.adminExecute(`select count(*)::int as row_count from ${harness.qualifiedName("failed_jobs")}`);
 
     return (result.rows[0] as { readonly row_count: number }).row_count;
 }
@@ -1089,20 +1078,16 @@ describe("the queue supervisor as a process", () =>
         {
             const app = await bootApp({ overrides: { [BOOT_NOTES_MODULE]: overrideFile(BOOT_NOTES_MODULE) } });
 
-            // A deploy's own `bun install` gives the bundle the framework to
-            // resolve; a composed root has no node_modules of its own.
-            mkdirSync(joinPath(app.composedRoot, "node_modules"), { recursive: true });
-            symlinkSync(FRAMEWORK_PACKAGE_PATH, joinPath(app.composedRoot, "node_modules", "voltis"));
-            (await runCommand(app.composedRoot, ["build", "--minify"])).expectExitCode(0, showingCaptureLogOf(app.composedRoot));
+            await LiveApp.buildMinified(app.composedRoot);
 
             const run = await runCommand(app.composedRoot, ["queue:start", "--dist", "--workers=2", "--connection=database"]);
 
             run.expectExitCode(0, showingCaptureLogOf(app.composedRoot));
-            expect(run.standardOutput).toContain(`Entry: ${BUNDLE_ENTRY_PATH}`);
+            expect(run.standardOutput).toContain(`Entry: ${LiveApp.BUNDLE_ENTRY}`);
 
             const started = QueueInstanceFiles.requireStatusOf(app.composedRoot);
             const workerPids = QueueInstanceFiles.workerPidsOf(started);
-            const bundlePath = realpathSync(joinPath(app.composedRoot, BUNDLE_ENTRY_PATH));
+            const bundlePath = realpathSync(joinPath(app.composedRoot, LiveApp.BUNDLE_ENTRY));
 
             expect(withRealEntryPath(RunningProcesses.commandWordsOf(started.pid))).toEqual([
                 process.execPath, bundlePath, "queue:start", "--supervise", "--no-ansi", "--workers=2", "--connection=database",

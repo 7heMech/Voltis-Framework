@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
@@ -21,10 +21,26 @@ import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/Subproce
 /**
  * A stand-in for an app's `main.ts`: it reports its arguments and the one
  * variable a case sets, writes a line to stderr and sleeps when asked to,
- * then serves, exits or waits as its arguments say.
+ * then serves, exits or waits as its arguments say. Asked to, it writes
+ * the server status file an app writes once it binds, in the shape the
+ * framework's reader accepts.
  */
 const PROBE_MAIN = `
+import { mkdirSync, writeFileSync } from "node:fs";
+
 const commandLine = process.argv.slice(2);
+
+function writeServerStatusFile(pid, url, port)
+{
+    const now = new Date().toISOString();
+
+    mkdirSync("storage/framework", { recursive: true });
+    writeFileSync("storage/framework/server.status.json", JSON.stringify({
+        pid: pid, startedAt: now, heartbeatAt: now, hostname: "127.0.0.1", port: port, url: url,
+        appName: "probe", environment: "testing", requestsServed: 0, activeRequests: 0,
+        resolvedShutdownTimeoutMs: 1000, entry: "main.ts", logFiles: [],
+    }));
+}
 
 console.log("argv:" + JSON.stringify(commandLine));
 console.log("probe-variable:" + (process.env.VOLTIS_SUBPROCESS_PROBE ?? "<unset>"));
@@ -67,7 +83,19 @@ if (lateLineArgument !== undefined)
     process.exit(0);
 }
 
-if (commandLine.includes("--serve"))
+if (commandLine.includes("--serve-with-status-file"))
+{
+    // A status file an earlier run left, naming another process, then this
+    // process's own, with the address written as a server listening on
+    // every address records it. The probe prints no server line.
+    writeServerStatusFile(1, "http://127.0.0.1:4321/", 4321);
+    await Bun.sleep(300);
+
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("served") });
+
+    writeServerStatusFile(process.pid, "http://0.0.0.0:" + server.port + "/", server.port);
+}
+else if (commandLine.includes("--serve"))
 {
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("served") });
 
@@ -85,6 +113,19 @@ process.on("SIGTERM", () =>
 });
 
 setInterval(() => {}, 1_000);
+`;
+
+/** Where the probe app keeps a second script, as an app keeps the bundle `voltis build` writes. */
+const PROBE_BUNDLE_ENTRY: string = "dist/probe-bundle.js";
+
+/**
+ * A stand-in for a built app's bundle: it says which script ran, from
+ * which folder and with which arguments, then exits.
+ */
+const PROBE_BUNDLE = `
+console.log("entry:probe-bundle");
+console.log("cwd:" + process.cwd());
+console.log("argv:" + JSON.stringify(process.argv.slice(2)));
 `;
 
 let fixturesRootPath: string;
@@ -105,6 +146,7 @@ beforeAll(async () =>
     });
 
     await writeFixtureFile(joinPath(fixturesRootPath, "probe-app", "main.ts"), PROBE_MAIN);
+    await writeFixtureFile(joinPath(fixturesRootPath, "probe-app", PROBE_BUNDLE_ENTRY), PROBE_BUNDLE);
 });
 
 afterAll(async () =>
@@ -127,6 +169,31 @@ describe("SubprocessApp", () =>
             expect(await response.text()).toBe("served");
         });
 
+        test("the status-file readiness waits for the status file naming this process, passing over one an earlier run left, and serves from the address it names, for an app that prints no server line", async () =>
+        {
+            const app = await SubprocessApp.start(await composer.compose("probe-app"), {
+                arguments: ["--serve-with-status-file"],
+                readiness: { kind: "status-file" },
+            });
+            const response = await app.fetch("/");
+
+            expect(app.standardOutput).not.toContain("HTTP server started");
+            expect(app.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/u);
+            expect(app.baseUrl).not.toBe("http://127.0.0.1:4321");
+            expect(await response.text()).toBe("served");
+        });
+
+        test("a status-file readiness the app exits before writing it fails start(), saying it exited before it served", async () =>
+        {
+            const start = SubprocessApp.start(await composer.compose("probe-app"), {
+                arguments: ["--exit=3"],
+                readiness: { kind: "status-file" },
+            });
+
+            await expect(start).rejects.toThrow("The spawned fixture app exited before it started serving");
+            await expect(start).rejects.toThrow("exiting");
+        });
+
         test("the arguments follow main.ts on the command line, in order", async () =>
         {
             const app = await SubprocessApp.start(await composer.compose("probe-app"), {
@@ -135,6 +202,22 @@ describe("SubprocessApp", () =>
             });
 
             expect(app.standardOutput).toContain('argv:["queue:work","--queue=documents,default","--max-jobs=1"]');
+        });
+
+        test("an entry runs that script in place of main.ts, from the application root, with the arguments after it", async () =>
+        {
+            const applicationRoot = await composer.compose("probe-app");
+            const app = await SubprocessApp.start(applicationRoot, {
+                entry: PROBE_BUNDLE_ENTRY,
+                arguments: ["queue:work", "--max-jobs=1"],
+                readiness: { kind: "output", fragment: "entry:probe-bundle" },
+            });
+
+            expect(await app.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
+            expect(app.standardOutput).toContain(`cwd:${realpathSync(applicationRoot)}`);
+            expect(app.standardOutput).toContain('argv:["queue:work","--max-jobs=1"]');
+            // main.ts writes this line first, so its absence shows main.ts never ran.
+            expect(app.standardOutput).not.toContain("probe-variable:");
         });
 
         test("an output readiness resolves once its fragment is written, and gives the app no address", async () =>
@@ -274,6 +357,19 @@ describe("SubprocessApp", () =>
             expect(childNames.filter((name) => allowedNames.includes(name) === false)).toEqual([]);
             expect(childNames).toContain("PATH");
             expect(childNames).toContain("VOLTIS_SUBPROCESS_PROBE");
+        });
+
+        test("runToExit() passes its entry on, so a run of a built bundle spawns that script and hands back what it wrote", async () =>
+        {
+            const run = await SubprocessApp.runToExit(await composer.compose("probe-app"), {
+                entry: PROBE_BUNDLE_ENTRY,
+                arguments: ["mail:prune"],
+            });
+
+            expect(run.exit).toEqual({ exitCode: 0, signalCode: null });
+            expect(run.standardOutput).toContain("entry:probe-bundle");
+            expect(run.standardOutput).toContain('argv:["mail:prune"]');
+            expect(run.standardOutput).not.toContain("probe-variable:");
         });
 
         test("the elapsed time runs from the spawn to the drained exit, so it covers everything the process did", async () =>

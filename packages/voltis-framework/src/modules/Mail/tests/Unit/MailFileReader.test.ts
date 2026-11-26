@@ -136,6 +136,19 @@ describe("MailFileReader.read — a path outside the application's root folder",
         expect(content.fileName).toBe("report.pdf");
     });
 
+    test("an absolute path holding .. segments is judged where they lead: out of the root is refused as outside, and back in is read", async () =>
+    {
+        // Each starts with the root's own path, so only resolving the ..
+        // segments before the root lock tells the two apart.
+        const reader = new MailFileReader(applicationRoot);
+        const climbingOut = await refusalOf(reader, `${applicationRoot}/../outside/secret.txt`);
+        const climbingBackIn = await reader.read(`${applicationRoot}/storage/../storage/report.pdf`, "attachment", MailFilePlacement.InsideApplicationRoot);
+
+        expect(climbingOut.problem).toBe(MailAttachmentProblem.OutsideApplicationRoot);
+        expect(climbingBackIn.fileName).toBe("report.pdf");
+        expect(new TextDecoder().decode(climbingBackIn.bytes)).toBe("%PDF-1.4 report");
+    });
+
     test("an application root reached through a link counts as inside, by its real path and by the path it was started from", async () =>
     {
         const linkedRoot = joinPath(folder, "current");

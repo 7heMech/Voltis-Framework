@@ -79,6 +79,12 @@ export class SmtpMailDriver implements MailDriver
 
         try
         {
+            // No `encoding` is set on purpose. The library writes each body
+            // as UTF-8, stating `charset=utf-8`, and picks its transfer
+            // encoding by what it holds: `7bit` for plain ASCII,
+            // `quoted-printable` for mostly Latin text and `base64` for
+            // mostly non-Latin text, where it is far smaller. Setting one
+            // would force it on every body.
             const sendingInfo = await transport.sendMail({
                 messageId: mail.messageId,
                 from: SmtpMailDriver.addressOf(mail.from),
@@ -91,9 +97,6 @@ export class SmtpMailDriver implements MailDriver
                 ...(mail.html === null ? {} : { html: mail.html }),
                 headers: Object.fromEntries(mail.headers.map((header) => [header.name, header.value])),
                 attachments: mail.attachments.map(SmtpMailDriver.attachmentOf),
-                // Every string handed over is JavaScript text, written to
-                // the wire as UTF-8.
-                encoding: "utf-8",
                 disableFileAccess: true,
                 disableUrlAccess: true,
                 ...(signal === undefined ? {} : { signal: signal }),

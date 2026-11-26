@@ -95,15 +95,10 @@ function installerOver(names: ResolvedQueueTableNames, queueConnectionName: stri
     return new QueueTableInstaller(queueConnectionName, openStore().connection, names);
 }
 
-function qualified(tableName: string, schemaName: string = harness.schemaName): string
-{
-    return `${QueueSchemaSql.quoteIdentifier(schemaName)}.${QueueSchemaSql.quoteIdentifier(tableName)}`;
-}
-
 /** Whether a relation of `tableName` exists in the file's own schema. */
 async function existsInFileSchema(tableName: string): Promise<boolean>
 {
-    const result = await harness.adminExecute("select to_regclass($1)::text as found", [qualified(tableName)]);
+    const result = await harness.adminExecute("select to_regclass($1)::text as found", [harness.qualifiedName(tableName)]);
 
     return result.rows[0]?.["found"] !== null;
 }
@@ -113,7 +108,7 @@ async function columnsOf(tableName: string, schemaName: string = harness.schemaN
 {
     const result = await harness.adminExecute(
         "select attname::text as name from pg_attribute where attrelid = to_regclass($1) and attnum > 0 and not attisdropped order by attnum",
-        [qualified(tableName, schemaName)]
+        [harness.qualifiedName(tableName, schemaName)]
     );
 
     return result.rows.map((row) => String(row["name"]));
@@ -158,14 +153,14 @@ async function catalogueOf(names: ResolvedQueueTableNames): Promise<Readonly<Rec
 async function createAppTable(tableName: string, schemaName: string = harness.schemaName): Promise<void>
 {
     await harness.adminExecuteRaw(
-        `create table ${qualified(tableName, schemaName)} (id bigint primary key, title text);` +
-        `insert into ${qualified(tableName, schemaName)} (id, title) values (1, 'the app''s own row');`
+        `create table ${harness.qualifiedName(tableName, schemaName)} (id bigint primary key, title text);` +
+        `insert into ${harness.qualifiedName(tableName, schemaName)} (id, title) values (1, 'the app''s own row');`
     );
 }
 
 async function appRowsOf(tableName: string, schemaName: string = harness.schemaName): Promise<readonly unknown[]>
 {
-    return (await harness.adminExecute(`select id::int as id, title from ${qualified(tableName, schemaName)} order by id`)).rows;
+    return (await harness.adminExecute(`select id::int as id, title from ${harness.qualifiedName(tableName, schemaName)} order by id`)).rows;
 }
 
 /** A store whose database connection cannot be reached, by the options given. */
@@ -242,7 +237,7 @@ describe("install(): the four tables, made at once and safe to make again", () =
         const names = namesWithPrefix("partial");
 
         await installerOver(names).install();
-        await harness.adminExecuteRaw(`drop table ${qualified(names.schedules)}`);
+        await harness.adminExecuteRaw(`drop table ${harness.qualifiedName(names.schedules)}`);
 
         expect(await installerOver(names).install()).toEqual({
             createdTables: [names.schedules],
@@ -271,7 +266,7 @@ describe("install(): the four tables, made at once and safe to make again", () =
         // come first in the SQL.
         const names = namesWithPrefix("atomic");
 
-        await harness.adminExecuteRaw(`create domain ${qualified(names.finished)} as integer`);
+        await harness.adminExecuteRaw(`create domain ${harness.qualifiedName(names.finished)} as integer`);
 
         const failure = await FailureCapture.rejection(async () => await installerOver(names).install(), QueryExecutionError);
 
@@ -403,7 +398,7 @@ describe("install(): a table the queue did not make is never taken over", () =>
         const names = namesWithPrefix("older");
 
         await installerOver(names).install();
-        await harness.adminExecuteRaw(`alter table ${qualified(names.jobs)} drop column wait_ms`);
+        await harness.adminExecuteRaw(`alter table ${harness.qualifiedName(names.jobs)} drop column wait_ms`);
 
         const failure = await FailureCapture.rejection(async () => await installerOver(names).install(), QueueTableMismatchError);
 
@@ -416,7 +411,7 @@ describe("install(): a table the queue did not make is never taken over", () =>
         const names = namesWithPrefix("extended");
 
         await installerOver(names).install();
-        await harness.adminExecuteRaw(`alter table ${qualified(names.jobs)} add column tenant text`);
+        await harness.adminExecuteRaw(`alter table ${harness.qualifiedName(names.jobs)} add column tenant text`);
 
         expect(await installerOver(names).install()).toEqual({ createdTables: [], existingTables: Object.values(names) });
 
@@ -502,7 +497,7 @@ describe("requireReady(): what a worker asks of the tables before it starts", ()
     {
         await withReadinessStore("absent", async (readiness) =>
         {
-            await harness.adminExecuteRaw(`drop table ${qualified(readiness.names.failed)}; drop table ${qualified(readiness.names.schedules)}`);
+            await harness.adminExecuteRaw(`drop table ${harness.qualifiedName(readiness.names.failed)}; drop table ${harness.qualifiedName(readiness.names.schedules)}`);
 
             const failure = await FailureCapture.rejection(async () => await readiness.driver.requireReady(), QueueTablesMissingError);
 
@@ -519,7 +514,7 @@ describe("requireReady(): what a worker asks of the tables before it starts", ()
     {
         await withReadinessStore("foreign", async (readiness) =>
         {
-            await harness.adminExecuteRaw(`drop table ${qualified(readiness.names.jobs)}; drop table ${qualified(readiness.names.failed)}`);
+            await harness.adminExecuteRaw(`drop table ${harness.qualifiedName(readiness.names.jobs)}; drop table ${harness.qualifiedName(readiness.names.failed)}`);
             await createAppTable(readiness.names.failed);
 
             const failure = await FailureCapture.rejection(async () => await readiness.driver.requireReady(), QueueTableMismatchError);
@@ -536,7 +531,7 @@ describe("requireReady(): what a worker asks of the tables before it starts", ()
         {
             const driverWithoutFinishedJobs = readiness.anotherDriver({ keepsFinishedJobs: false });
 
-            await harness.adminExecuteRaw(`drop table ${qualified(readiness.names.finished)}`);
+            await harness.adminExecuteRaw(`drop table ${harness.qualifiedName(readiness.names.finished)}`);
 
             const missing = await FailureCapture.rejection(async () => await readiness.driver.requireReady(), QueueTablesMissingError);
 

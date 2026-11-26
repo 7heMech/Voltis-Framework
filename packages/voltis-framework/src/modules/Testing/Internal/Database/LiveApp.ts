@@ -1,4 +1,5 @@
 import { afterEach, beforeEach } from "bun:test";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,6 +8,7 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Application } from "@voltis/modules/System/Application";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
@@ -38,7 +40,10 @@ export type LiveAppBase = {
  *
  *     const application = await LiveApp.serve(composedRoot);
  *
- * A composed root is also what a spawned process boots from. Every
+ * A composed root is also what a spawned process boots from, from its
+ * source or, once `buildMinified()` has built it with `voltis build
+ * --minify` as a deploy does, from the bundle at {@link BUNDLE_ENTRY}:
+ * any module's live tier can run its fixture minified this way. Every
  * application booted through here is tracked, and `installTeardown()`
  * settles each one's shutdown after every case, so no pool, socket or
  * signal listener outlives the case that opened it, then removes every
@@ -55,6 +60,15 @@ export class LiveApp
         fixturesRootPath: fileURLToPath(new URL("../../../Database/tests/fixtures", import.meta.url)),
         fixtureName: "live-app",
     };
+
+    /** The bundle `voltis build` writes, as a path from the app's root: the entry a built app is run from. */
+    public static readonly BUNDLE_ENTRY: string = "dist/main.compiled.js";
+
+    /** How long `buildMinified()` lets the build run when a case names no limit. */
+    private static readonly DEFAULT_BUILD_TIMEOUT_MS: number = 30_000;
+
+    /** The framework package, which `buildMinified()` links into a composed root as `node_modules/voltis`. */
+    private static readonly FRAMEWORK_PACKAGE_PATH: string = fileURLToPath(new URL("../../../../../", import.meta.url));
 
     /** One composer per directory of fixtures, made the first time a base there is composed. */
     private static readonly composersByFixturesRoot = new Map<string, FixtureComposer>();
@@ -140,6 +154,34 @@ export class LiveApp
         application.run();
 
         return application;
+    }
+
+    /**
+     * Builds the app at `composedRoot` with `voltis build --minify`, as a
+     * deploy builds one, and fails, showing what the build wrote, when it
+     * exits with another code than 0 or leaves no bundle at
+     * {@link BUNDLE_ENTRY}. A composed root has no `node_modules` of its
+     * own, where a deploy's `bun install` would put the framework, so the
+     * framework package is linked in as `node_modules/voltis` first. A
+     * case then runs the bundle through `SubprocessApp` with
+     * `entry: LiveApp.BUNDLE_ENTRY`.
+     */
+    public static async buildMinified(composedRoot: string, buildTimeoutMs: number = LiveApp.DEFAULT_BUILD_TIMEOUT_MS): Promise<void>
+    {
+        mkdirSync(joinPath(composedRoot, "node_modules"), { recursive: true });
+        symlinkSync(LiveApp.FRAMEWORK_PACKAGE_PATH, joinPath(composedRoot, "node_modules", "voltis"));
+
+        const build = await SubprocessApp.runToExit(composedRoot, { arguments: ["build", "--minify"], exitTimeoutMs: buildTimeoutMs });
+
+        build.expectExitCode(0);
+
+        if (existsSync(joinPath(composedRoot, LiveApp.BUNDLE_ENTRY)) === false)
+        {
+            throw new Error(
+                `The build of ${composedRoot} exited with code 0 but wrote no ${LiveApp.BUNDLE_ENTRY}.\n` +
+                `--- stdout ---\n${build.standardOutput}\n--- stderr ---\n${build.standardError}`
+            );
+        }
     }
 
     /**

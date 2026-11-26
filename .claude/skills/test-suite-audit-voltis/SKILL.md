@@ -78,11 +78,12 @@ Read, in order, before judging anything:
 
 **E2E delta (always):** read `apps/example-app/scripts/e2e-build-smoke-test.ts` (the numbered
 checks in its header are its contract; `bun run test:e2e:build` runs it, but it is a heavy
-minified-build check — do not run it unless evidence genuinely requires it). Answer two
-questions: (a) do any existing checks need **updating** because of this change? (b) does the
-change warrant a **new** check? The admission bar is deliberately brutal: most changes add
-zero; at most 1–3 when the assembled, minified surface gains something critical that no
-existing check exercises. Recommend in the report only — never edit the script.
+minified-build check — do not run it unless evidence genuinely requires it). The script is
+frozen until VOLT-939 (see the internal testing rules), so answer two questions: (a) do any
+existing checks need **updating** because of this change, to keep the script passing? (b)
+does the change need a check under minification that nothing gives it? If so, recommend it
+in the owning module's live tier, built with `LiveApp.buildMinified()`, never as a new step
+in the smoke. Recommend in the report only — never edit the script.
 
 **Drift (always):** compare the audited suite against 2–3 adjacent existing suites (same
 module or nearest neighbour) on the same lenses. The comparison is made fresh from the tree

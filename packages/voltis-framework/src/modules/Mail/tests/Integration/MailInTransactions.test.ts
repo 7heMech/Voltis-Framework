@@ -590,13 +590,18 @@ describe("queue() — the calls that are refused", () =>
         expectNothingSentOrDispatched(wiring);
     });
 
-    test("with a beginTransaction() handle open in the request, the queue refuses the mail, and stores nothing", async () =>
+    // Handles are tracked per request, so a handle on a connection the
+    // queue never writes through is refused as well.
+    test.each([
+        ["the connection the queue writes through", "primary"],
+        ["another connection", "archive"],
+    ] as const)("with a beginTransaction() handle open in the request on %s, the queue refuses the mail, naming the framework job that carries it, and stores nothing", async (_label, handleConnectionName) =>
     {
         const database = boundDatabase();
         const { mail, driver } = await bootMailWithDatabaseQueueOver(database);
         const refusal = await runInTestRequestScope(async () =>
         {
-            const handle = await database.manager.connection().beginTransaction();
+            const handle = await database.manager.connection(handleConnectionName).beginTransaction();
 
             try
             {
@@ -611,43 +616,69 @@ describe("queue() — the calls that are refused", () =>
             }
         });
 
-        expect(refusal.className).toBe("DeliverQueuedMailOnceJob");
-        expect(refusal.message).toContain("cannot be queued while a beginTransaction() handle is open in the request");
+        expect(refusal).toMatchObject({ className: "DeliverQueuedMailOnceJob", kind: "framework" });
+        expect(refusal.message).toContain("Job 'DeliverQueuedMailOnceJob' cannot be queued while a beginTransaction() handle is open in the request");
         expect(jobInsertsOn(database)).toEqual([]);
         expect(driver.sentMails).toEqual([]);
     });
 
-    test("from work a settled transaction left running, the queue refuses the mail as a push that came too late, and stores nothing", async () =>
+    test.each([
+        ["committed"],
+        ["rolled back"],
+    ] as const)("from work a settled transaction left running once it %s, the queue refuses the mail as a push that came too late, naming that transaction's connection, and stores nothing", async (settledOutcome) =>
     {
         const database = boundDatabase();
         const { mail, driver } = await bootMailWithDatabaseQueueOver(database);
         const transactionSettled = Promise.withResolvers<void>();
-        const leftRunning = await database.manager.connection().transaction(async () => LeftRunningWork.startAfter(
-            transactionSettled.promise,
-            async () => await FailureCapture.rejection(
-                async () => await mail.to("ada@example.test").queue({ subject: "Left running", text: "body" }),
-                TransactionSettledError
-            )
-        ));
+        const startedInside: LeftRunningWork<unknown>[] = [];
+        const startQueueingLeftRunning = async (): Promise<void> =>
+        {
+            startedInside.push(LeftRunningWork.startAfter(
+                transactionSettled.promise,
+                async () => await FailureCapture.rejection(
+                    async () => await mail.to("ada@example.test").queue({ subject: "Left running", text: "body" }),
+                    TransactionSettledError
+                )
+            ));
+
+            if (settledOutcome === "rolled back")
+            {
+                throw new Error("the transaction's own work failed");
+            }
+        };
+
+        if (settledOutcome === "committed")
+        {
+            await database.manager.connection().transaction(startQueueingLeftRunning);
+        }
+        else
+        {
+            await FailureCapture.rejection(async () => await database.manager.connection().transaction(startQueueingLeftRunning));
+        }
 
         transactionSettled.resolve();
 
-        const refusal = await leftRunning.settled;
-
-        expect(refusal.work).toBe("queue push");
-        expect(refusal.settledOutcome).toBe("committed");
+        expect(startedInside).toHaveLength(1);
+        expect(await startedInside[0]?.settled).toMatchObject({ connectionName: "primary", settledOutcome: settledOutcome, work: "queue push" });
         expect(jobInsertsOn(database)).toEqual([]);
         expect(driver.sentMails).toEqual([]);
     });
 
-    test("the same application queues a mail when no transaction is open, so the two refusals above are the queue's and not a fault of its wiring", async () =>
+    test("the same application queues a mail when no transaction is open, and in a request once its handle has settled, so the refusals above are the queue's and not a fault of its wiring", async () =>
     {
         const database = boundDatabase();
         const { mail, driver } = await bootMailWithDatabaseQueueOver(database);
 
         await mail.to("ada@example.test").queue({ subject: "Queued", text: "body" });
+        await runInTestRequestScope(async () =>
+        {
+            const handle = await database.manager.connection().beginTransaction();
 
-        expect(jobInsertsOn(database)).toHaveLength(1);
+            await handle.rollback();
+            await mail.to("ada@example.test").queue({ subject: "After the handle", text: "body" });
+        });
+
+        expect(jobInsertsOn(database)).toHaveLength(2);
         expect(driver.sentMails).toEqual([]);
     });
 });

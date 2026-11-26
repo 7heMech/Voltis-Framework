@@ -258,9 +258,13 @@ export class MailFrameworkModule extends FrameworkModule
 
     /**
      * The mail history is kept in a database, so an app that turns it on
-     * needs the connection it names: a history that could never be
-     * written should fail the boot, not be found out from a log line
-     * after the first mail.
+     * needs a connection to keep it on. No connection named, or one that
+     * config/database.ts does not declare, fails the boot, since no row
+     * could be written until the config was changed and the app
+     * restarted. The table is not checked: `mail:install-table` can
+     * create it while the app runs, and until it does, each row that
+     * cannot be written is logged, naming that command, and the mail it
+     * describes is not affected.
      */
     private static async requireHistoryConnection(container: ServiceContainer, settings: MailSettings): Promise<void>
     {

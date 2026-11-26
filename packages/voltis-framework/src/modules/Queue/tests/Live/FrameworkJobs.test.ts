@@ -138,11 +138,6 @@ function workerOverrides(): FixtureOverrides
     };
 }
 
-function qualified(tableName: string): string
-{
-    return `"${harness.schemaName}"."${tableName}"`;
-}
-
 /**
  * Composes and boots the app in this process, installs both database
  * queue connections' tables in the file's schema, and empties them, so
@@ -159,7 +154,7 @@ async function bootApp(overrides: FixtureOverrides): Promise<BootedApp>
         await (await queues.tableInstallerFor(connectionName)).install();
     }
 
-    await harness.adminExecuteRaw(`truncate ${QUEUE_TABLE_NAMES.map((tableName) => qualified(tableName)).join(", ")}`);
+    await harness.adminExecuteRaw(`truncate ${QUEUE_TABLE_NAMES.map((tableName) => harness.qualifiedName(tableName)).join(", ")}`);
 
     return {
         composedRoot: composedRoot,
@@ -206,7 +201,7 @@ function freezeClockAt(instant: Instant): void
 async function seedFinishedJobs(tableName: string, count: number, newestFinishedAt: Instant): Promise<void>
 {
     await harness.adminExecute(
-        `insert into ${qualified(tableName)} (id, queue, kind, job, payload, attempts, max_attempts, timeout_ms, backoff,
+        `insert into ${harness.qualifiedName(tableName)} (id, queue, kind, job, payload, attempts, max_attempts, timeout_ms, backoff,
             on_lease_lost, run_once, available_at, wait_ms, created_at, duration_ms, finished_at)
         select gen_random_uuid(), 'default', 'job', $2, null, 1, 3, null, '{"kind":"fixed","everyMs":1000}'::jsonb,
             'retry', false, seeded.finished_at, 0, seeded.finished_at, 5, seeded.finished_at
@@ -220,7 +215,7 @@ async function seedFinishedJobs(tableName: string, count: number, newestFinished
 async function seedFinishedJobsAgo(tableName: string, count: number, age: string): Promise<void>
 {
     await harness.adminExecute(
-        `insert into ${qualified(tableName)} (id, queue, kind, job, payload, attempts, max_attempts, timeout_ms, backoff,
+        `insert into ${harness.qualifiedName(tableName)} (id, queue, kind, job, payload, attempts, max_attempts, timeout_ms, backoff,
             on_lease_lost, run_once, available_at, wait_ms, created_at, duration_ms, finished_at)
         select gen_random_uuid(), 'default', 'job', $1, null, 1, 3, null, '{"kind":"fixed","everyMs":1000}'::jsonb,
             'retry', false, now(), 0, now(), 5, now() - $2::interval
@@ -232,14 +227,14 @@ async function seedFinishedJobsAgo(tableName: string, count: number, age: string
 /** How many rows of `tableName` match `condition`. */
 async function countOf(tableName: string, condition: string = "true"): Promise<number>
 {
-    const result = await harness.adminExecute(`select count(*)::int as row_count from ${qualified(tableName)} where ${condition}`);
+    const result = await harness.adminExecute(`select count(*)::int as row_count from ${harness.qualifiedName(tableName)} where ${condition}`);
 
     return Number(result.rows[0]?.["row_count"]);
 }
 
 async function rowsOf(tableName: string, condition: string = "true"): Promise<readonly Readonly<Record<string, unknown>>[]>
 {
-    return (await harness.adminExecute(`select * from ${qualified(tableName)} where ${condition} order by id`)).rows;
+    return (await harness.adminExecute(`select * from ${harness.qualifiedName(tableName)} where ${condition} order by id`)).rows;
 }
 
 /**
@@ -250,34 +245,34 @@ async function rowsOf(tableName: string, condition: string = "true"): Promise<re
 async function recordDeleteStatementsOn(tableName: string): Promise<void>
 {
     await harness.adminExecuteRaw(`
-        create table if not exists ${qualified("prune_statement_log")} (
+        create table if not exists ${harness.qualifiedName("prune_statement_log")} (
             position bigserial primary key,
             table_name text not null,
             deleted_count integer not null
         );
-        truncate ${qualified("prune_statement_log")};
-        create or replace function ${qualified("log_prune_statement")}() returns trigger language plpgsql as $$
+        truncate ${harness.qualifiedName("prune_statement_log")};
+        create or replace function ${harness.qualifiedName("log_prune_statement")}() returns trigger language plpgsql as $$
         begin
-            insert into ${qualified("prune_statement_log")} (table_name, deleted_count)
+            insert into ${harness.qualifiedName("prune_statement_log")} (table_name, deleted_count)
             select tg_table_name, count(*) from removed_rows;
             return null;
         end
         $$;
-        drop trigger if exists log_prune_statement on ${qualified(tableName)};
-        create trigger log_prune_statement after delete on ${qualified(tableName)}
-            referencing old table as removed_rows for each statement execute function ${qualified("log_prune_statement")}();
+        drop trigger if exists log_prune_statement on ${harness.qualifiedName(tableName)};
+        create trigger log_prune_statement after delete on ${harness.qualifiedName(tableName)}
+            referencing old table as removed_rows for each statement execute function ${harness.qualifiedName("log_prune_statement")}();
     `);
 }
 
 async function stopRecordingDeleteStatementsOn(tableName: string): Promise<void>
 {
-    await harness.adminExecuteRaw(`drop trigger if exists log_prune_statement on ${qualified(tableName)}`);
+    await harness.adminExecuteRaw(`drop trigger if exists log_prune_statement on ${harness.qualifiedName(tableName)}`);
 }
 
 /** The rows each recorded DELETE statement removed, in order. */
 async function deleteStatementCounts(): Promise<readonly number[]>
 {
-    const result = await harness.adminExecute(`select deleted_count from ${qualified("prune_statement_log")} order by position`);
+    const result = await harness.adminExecute(`select deleted_count from ${harness.qualifiedName("prune_statement_log")} order by position`);
 
     return result.rows.map((row) => Number(row["deleted_count"]));
 }
@@ -286,20 +281,20 @@ async function deleteStatementCounts(): Promise<readonly number[]>
 async function refusePruning(): Promise<void>
 {
     await harness.adminExecuteRaw(`
-        create or replace function ${qualified("refuse_prune")}() returns trigger language plpgsql as $$
+        create or replace function ${harness.qualifiedName("refuse_prune")}() returns trigger language plpgsql as $$
         begin
             raise exception '${REFUSAL_TEXT}';
         end
         $$;
-        drop trigger if exists refuse_prune on ${qualified("finished_jobs")};
-        create trigger refuse_prune before delete on ${qualified("finished_jobs")}
-            for each statement execute function ${qualified("refuse_prune")}();
+        drop trigger if exists refuse_prune on ${harness.qualifiedName("finished_jobs")};
+        create trigger refuse_prune before delete on ${harness.qualifiedName("finished_jobs")}
+            for each statement execute function ${harness.qualifiedName("refuse_prune")}();
     `);
 }
 
 async function allowPruning(): Promise<void>
 {
-    await harness.adminExecuteRaw(`drop trigger if exists refuse_prune on ${qualified("finished_jobs")}`);
+    await harness.adminExecuteRaw(`drop trigger if exists refuse_prune on ${harness.qualifiedName("finished_jobs")}`);
 }
 
 /** The warnings the booted app logged on the `Queue` channel that say pruning has fallen behind. */
@@ -308,23 +303,6 @@ async function fallenBehindWarningsOf(app: BootedApp): Promise<readonly Readonly
     return (await recordsCapturedOnChannel(app.logs, "Queue"))
         .filter((record) => record.message === FinishedJobPruning.FALLEN_BEHIND_MESSAGE)
         .map((record) => record.context);
-}
-
-/**
- * Waits out the turn of the hour when it is close. A spawned worker arms
- * the prune's hourly entry on the wall clock, so a case that ran across
- * the turn would see a second prune queued by the timer, beside the one
- * the case is about. Only a case starting within the margin waits.
- */
-async function startingClearOfTheHourTurn(): Promise<void>
-{
-    const millisecondsPerHour = Duration.ofHours(1).toMilliseconds();
-    const millisecondsToTheTurn = millisecondsPerHour - (Date.now() % millisecondsPerHour);
-
-    if (millisecondsToTheTurn < Duration.ofSeconds(20).toMilliseconds())
-    {
-        await Bun.sleep(millisecondsToTheTurn + Duration.ofSeconds(1).toMilliseconds());
-    }
 }
 
 /** The prune entry the booted app declared on `connectionName`, failing when there is not exactly one. */
@@ -456,11 +434,11 @@ describe("FrameworkJobs", () =>
 
             const queuedPrunes = await harness.adminExecute(
                 `select kind, queue, job, payload is null as payload_is_sql_null, attempts, max_attempts, timeout_ms
-                from ${qualified("jobs")}`
+                from ${harness.qualifiedName("jobs")}`
             );
             const record = await harness.adminExecute(
                 `select to_char(last_run_due_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as due_at
-                from ${qualified("job_schedules")} where task = $1`,
+                from ${harness.qualifiedName("job_schedules")} where task = $1`,
                 [pruneEntry.taskKey]
             );
 
@@ -483,10 +461,10 @@ describe("FrameworkJobs", () =>
             const app = await bootApp(workerOverrides());
             const pruneEntry = pruneEntryOf(app, "database");
 
-            await startingClearOfTheHourTurn();
+            await QueueLiveApp.waitUntilClearOfTheHourTurn();
             // The last prune queued was two hours before the hour just gone.
             await harness.adminExecute(
-                `insert into ${qualified("job_schedules")} (task, job, last_run_due_at)
+                `insert into ${harness.qualifiedName("job_schedules")} (task, job, last_run_due_at)
                 values ($1, $2, date_trunc('hour', now()) - interval '2 hours')`,
                 [pruneEntry.taskKey, PRUNE_JOB_KEY]
             );
@@ -609,7 +587,7 @@ describe("FrameworkJobs", () =>
             {
                 await lockHolder.executeRaw("begin");
                 await lockHolder.execute({
-                    text: `select id from ${qualified("finished_jobs")} order by finished_at limit 1 for update`,
+                    text: `select id from ${harness.qualifiedName("finished_jobs")} order by finished_at limit 1 for update`,
                     parameters: [],
                 });
 
@@ -739,7 +717,7 @@ describe("FrameworkJobs", () =>
         {
             const app = await bootApp(workerOverrides());
 
-            await startingClearOfTheHourTurn();
+            await QueueLiveApp.waitUntilClearOfTheHourTurn();
             // Old enough that pruning counts as fallen behind.
             await seedFinishedJobsAgo("finished_jobs", 3, "8 days");
             await app.frameworkJobQueue.push(PruneFinishedJobsJob, null, { connection: "database" });
@@ -825,7 +803,7 @@ describe("FrameworkJobs", () =>
             const retiredJobId = TestJobEnvelopes.idAt(1);
             const driver = await app.queues.workableDriverFor("database");
 
-            await startingClearOfTheHourTurn();
+            await QueueLiveApp.waitUntilClearOfTheHourTurn();
             await driver.push(TestJobEnvelopes.of({
                 id: retiredJobId,
                 kind: "framework",

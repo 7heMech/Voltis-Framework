@@ -38,9 +38,21 @@ describe("QueuedMailExceptionHandler — which failures end a queued mail at onc
         expect(await handler.render(refusal(451, false))).toBeNull();
     });
 
-    test("a failure to reach the server is passed on, as before", async () =>
+    test("a failure to reach the server is passed on, so the next layer retries it while the mail has attempts", async () =>
     {
         expect(await handler.render(new MailTransportError("smtp", "ECONNECTION", "connection refused"))).toBeNull();
+    });
+
+    test("a failure that is not a refusal is passed on even when it carries isPermanent: true, since only the mail server's refusal is final", async () =>
+    {
+        const transportFailureSayingPermanent = Object.assign(
+            new MailTransportError("smtp", "ECONNECTION", "connection refused"),
+            { isPermanent: true }
+        );
+        const appErrorSayingPermanent = Object.assign(new Error("the template could not be found"), { isPermanent: true });
+
+        expect(await handler.render(transportFailureSayingPermanent)).toBeNull();
+        expect(await handler.render(appErrorSayingPermanent)).toBeNull();
     });
 
     test("a refusal made by another copy of the framework is judged by its fields: code and isPermanent", async () =>

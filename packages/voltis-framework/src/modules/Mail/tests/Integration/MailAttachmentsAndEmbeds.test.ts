@@ -28,7 +28,8 @@ import { RenderingFilesMail } from "../fixtures/mail-classes-app/modules/Renderi
  * disk when the mail is sent, so the driver receives bytes and never a
  * path. An embedded file is carried once however many times the HTML
  * shows it, under the id the HTML names it by, and ahead of the
- * attachments.
+ * attachments. A name taken from a file on the disk is held to the same
+ * rule as a name the mail gives, so one holding a line break is refused.
  */
 
 const MAIL_CLASSES_APP_PATH: string = fileURLToPath(new URL("../fixtures/mail-classes-app", import.meta.url));
@@ -219,6 +220,23 @@ describe("a file a mail view embeds", () =>
         expect(wiring.driver().sentMails).toEqual([]);
     });
 
+    test("a file named on the disk with a line break and a Bcc line is refused as an invalid name when the mail is sent, since its name is taken from the file, and nothing is sent", async () =>
+    {
+        const wiring = await wiringOverFolder();
+        const fileName = "logo\nBcc: intruder@example.test.png";
+
+        writeFileSync(joinPath(folder, fileName), LOGO_BYTES);
+
+        const refused = await FailureCapture.rejection(
+            async () => await wiring.manager.to("ada@example.test").send({ subject: "Named", html: new ImagesMailView({ paths: [fileName] }) }),
+            MailAttachmentError
+        );
+
+        expect(refused.problem).toBe(MailAttachmentProblem.InvalidName);
+        expect(refused.message).toContain("A line break in it would start another header of the email.");
+        expect(wiring.driver().sentMails).toEqual([]);
+    });
+
     test.each([
         ["beside other text in the attribute", "beside-text", "Can't write what embed() returns beside other text in 'src'"],
         ["between tags", "between-tags", "Can't write what embed() returns in MisplacedEmbedMailView.render"],
@@ -333,6 +351,34 @@ describe("a file a mail attaches", () =>
         expect(refused.message).toStartWith("The attachment ");
         expect(refused.message).toContain("nothing.pdf");
         expect(wiring.driver().sentMails).toEqual([]);
+    });
+
+    test("by a path whose file is named on the disk with a line break and a Bcc line, it is refused as an invalid name when the mail is sent, since the name is taken from the file, and the same file attached under a name of its own is sent", async () =>
+    {
+        const wiring = await wiringOverFolder();
+        const fileName = "report\nBcc: intruder@example.test.txt";
+
+        writeFileSync(joinPath(folder, fileName), REPORT_TEXT, "utf-8");
+
+        const refused = await FailureCapture.rejection(
+            async () => await wiring.manager.to("ada@example.test").send({ subject: "Named", text: "t", attachments: [MailAttachment.fromPath(fileName)] }),
+            MailAttachmentError
+        );
+
+        expect(refused.problem).toBe(MailAttachmentProblem.InvalidName);
+        expect(refused.message).toContain("A line break in it would start another header of the email.");
+        expect(refused.message).not.toContain("intruder");
+        expect(wiring.driver().sentMails).toEqual([]);
+
+        await wiring.manager.to("ada@example.test").send({
+            subject: "Named",
+            text: "t",
+            attachments: [MailAttachment.fromPath(fileName, { name: "report.txt" })],
+        });
+
+        expect(describeFiles(wiring.driver().sentMails[0]?.attachments ?? [])).toEqual([
+            `report.txt | text/plain | ${REPORT_TEXT.length} bytes | attached`,
+        ]);
     });
 
     test.each([

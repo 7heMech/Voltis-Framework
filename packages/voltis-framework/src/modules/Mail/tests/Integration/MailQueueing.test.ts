@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -859,6 +859,35 @@ describe("a delivery — building and sending a stored mail", () =>
         expect(wiring.events.namesHeard()).toEqual([]);
     });
 
+    test("a stored key that loads a mail class filed under another key, as a stale class registry could, is refused as no-longer-found, and the class it loaded is never built", async () =>
+    {
+        const { wiring, dispatcher } = await mailOverJobRuntime();
+        const digestKey = mailClassesTree.classKeyOf("QueueingDigestMail");
+        const receiptMail = await wiring.container.loadConstructorByClassKey(mailClassesTree.classKeyOf("QueueingReceiptMail"));
+        const loadByClassKey = wiring.container.loadConstructorByClassKey.bind(wiring.container);
+        const loadingSpy = spyOn(wiring.container, "loadConstructorByClassKey").mockImplementation(async (classKey: string) =>
+        {
+            return classKey === digestKey ? receiptMail : await loadByClassKey(classKey);
+        });
+
+        try
+        {
+            const refusal = await FailureCapture.rejection(
+                async () => await dispatcher.deliverQueuedMail(storedMailClass("QueueingDigestMail", { orderId: "A-7" }), attemptNumbered(1)),
+                InvalidMailClassError
+            );
+
+            expect(refusal.reason).toBe("no-longer-found");
+            expect(refusal.className).toBe("QueueingDigestMail");
+            expect(QueueingBuildLog.builds).toEqual([]);
+            expect(wiring.driver().sentMails).toEqual([]);
+        }
+        finally
+        {
+            loadingSpy.mockRestore();
+        }
+    });
+
     test("a stored key that loads a class that is not a mail class is refused by the guard a queue() call passes, since the key comes from a row", async () =>
     {
         const { wiring, dispatcher } = await mailOverJobRuntime();
@@ -1252,7 +1281,7 @@ describe("a real queue's sync connection — inside a database transaction", () 
         ]);
     });
 
-    test("a mail queued outside any transaction, in an app with a database, is sent at once", async () =>
+    test("a mail queued outside any transaction, in an app with a database, is sent at once, and the sync connection sends the database no statement", async () =>
     {
         const database = newFakeDatabase();
         const { wiring } = await mailOverSyncQueue(database);
@@ -1260,5 +1289,6 @@ describe("a real queue's sync connection — inside a database transaction", () 
         await wiring.manager.to("ada@example.test").queue({ subject: "No transaction", text: "body" });
 
         expect(wiring.driver().sentMails).toHaveLength(1);
+        expect(database.statements()).toEqual([]);
     });
 });

@@ -241,6 +241,19 @@ export class LiveDatabaseHarness
         return extraSchemaName;
     }
 
+    /**
+     * The table `tableName` in the file's own schema, or in `schemaName`
+     * (one of the file's extra schemas), written as a statement names it:
+     * the schema's name and the table's, each in double quotes with any
+     * double quote inside it doubled, so a name that needs quoting stays
+     * one name. For a hand-written statement on the admin connection,
+     * which reaches a table whatever its search path.
+     */
+    public qualifiedName(tableName: string, schemaName: string = this.schemaName): string
+    {
+        return `${LiveDatabaseHarness.quoteSchemaName(schemaName)}.${LiveDatabaseHarness.quoteSchemaName(tableName)}`;
+    }
+
     /** Run one parameterised statement on the admin connection. */
     public async adminExecute(
         sqlText: string,
@@ -576,9 +589,10 @@ export class LiveDatabaseHarness
     }
 
     /**
-     * Single-segment identifier quoting. Deliberately NOT the SQL
-     * layer's `escapeIdentifier`, which splits on dots — a schema
-     * literally named `a.b` must stay one segment here.
+     * Single-segment identifier quoting, for a schema's name and a
+     * table's. Deliberately NOT the SQL layer's `escapeIdentifier`, which
+     * splits on dots — a schema literally named `a.b` must stay one
+     * segment here.
      */
     private static quoteSchemaName(schemaName: string): string
     {

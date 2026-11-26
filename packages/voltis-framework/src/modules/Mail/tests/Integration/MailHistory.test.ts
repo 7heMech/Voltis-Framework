@@ -206,7 +206,10 @@ async function mailChannelErrors(): Promise<readonly { readonly message: string;
  * Runs the framework's prune job through the job runtime, which finds it
  * by its registered key, over `wiring`'s manager, and answers how the
  * attempt ended. `abortSignal` is the attempt's own, or `null` for an
- * attempt nothing can stop.
+ * attempt nothing can stop. An attempt that ends on its signal ends at
+ * once, with the job's code still running, so this waits for that code
+ * too: a case then counts every statement the job sent, including any it
+ * sent after its attempt had ended.
  */
 async function runPruneJobOver(wiring: MailTestWiring, abortSignal: AbortSignal | null): Promise<string>
 {
@@ -228,6 +231,11 @@ async function runPruneJobOver(wiring: MailTestWiring, abortSignal: AbortSignal 
         maxAttempts: 1,
         abortSignal: abortSignal,
     }));
+
+    if (result.outcome !== "finished" && result.unsettledWork !== null)
+    {
+        await result.unsettledWork;
+    }
 
     return result.outcome;
 }
@@ -824,8 +832,7 @@ describe("PruneMailHistoryJob — the framework's hourly prune", () =>
             return { rows: [], affectedCount: remainingDeletedCounts.shift() ?? 0 };
         });
 
-        await runPruneJobOver(wiring, stopRequest.signal);
-
+        expect(await runPruneJobOver(wiring, stopRequest.signal)).toBe("interrupted");
         expect(pruneDeletesOn(fakeDatabase)).toHaveLength(1);
     });
 });

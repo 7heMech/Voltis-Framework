@@ -8,8 +8,9 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
  * The harness behaviours that need NO server: the wrong-database
  * refusal (which must fire BEFORE any socket opens — the guard is what
  * makes the harness safe to point at shared infrastructure), the
- * file tag and the names derived from it, the refusal of a name
- * Postgres would truncate, the search path every connection carries,
+ * file tag and the names derived from it, a table's name qualified by
+ * the file's schema, the refusal of a name Postgres would truncate, the
+ * search path every connection carries,
  * the inert-when-never-started `stop()` contract that live files lean
  * on from `afterAll`, and the fail-loud admin surface. Everything that
  * genuinely talks to PostgreSQL lives in the live tier's own mechanics
@@ -121,6 +122,27 @@ describe("LiveDatabaseHarness — the file tag and the names it gives", () => {
         expect(harness.extraSchemaName("s".repeat(roomForSuffix))).toHaveLength(LiveDatabaseHarness.MAX_NAME_BYTES);
         expect(captureFailure(() => harness.extraSchemaName("s".repeat(roomForSuffix + 1))).message)
             .toContain("refuses the schema name");
+    });
+});
+
+describe("LiveDatabaseHarness — a table named for a hand-written statement", () => {
+    const harness = new LiveDatabaseHarness({ fileTag: "unit" });
+
+    test("a table is named in the file's own schema when no schema is given, each name in double quotes", () => {
+        expect(harness.qualifiedName("failed_jobs")).toBe('"voltis_live_unit"."failed_jobs"');
+    });
+
+    test("a table in one of the file's extra schemas is named in that schema", () => {
+        expect(harness.qualifiedName("jobs", harness.extraSchemaName("app"))).toBe('"voltis_live_unit__app"."jobs"');
+    });
+
+    // A dot or a space inside a quoted name is part of the name, and a
+    // double quote inside one is doubled, so the name cannot end early
+    // and let the rest of it be read as SQL.
+    test("a table name holding a dot, a space or a double quote stays one quoted name", () => {
+        expect(harness.qualifiedName("app.jobs")).toBe('"voltis_live_unit"."app.jobs"');
+        expect(harness.qualifiedName("job queue")).toBe('"voltis_live_unit"."job queue"');
+        expect(harness.qualifiedName('jobs"; drop table jobs; --')).toBe('"voltis_live_unit"."jobs""; drop table jobs; --"');
     });
 });
 
