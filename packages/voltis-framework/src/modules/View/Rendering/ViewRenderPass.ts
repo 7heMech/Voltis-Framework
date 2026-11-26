@@ -78,6 +78,15 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
     // What a blocked URL is written as: a URL every browser treats as an
     // error page, so the link or form goes nowhere.
+    /** How a template leaves out a URL attribute whose value may be missing, for the refusal of an empty one. */
+    private static readonly LEAVE_OUT_A_WRITTEN_URL_ATTRIBUTE: string =
+        "To leave the attribute out when there is no address, write it with attributes(), as in " +
+        "<a ${ this.attributes({ href: url }) }>, which writes nothing for null or undefined.";
+
+    /** How a value given to `attributes()` leaves its attribute out, for the refusal of an empty one. */
+    private static readonly LEAVE_OUT_A_URL_FROM_ATTRIBUTES: string =
+        "Give null or undefined to leave the attribute out.";
+
     private static readonly BLOCKED_URL_REPLACEMENT: string = "about:invalid";
 
     private static readonly TEMPLATE_ORIGIN: string = "a template";
@@ -337,6 +346,29 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
     }
 
     /**
+     * In an email an empty address is a link that goes nowhere, and it
+     * is most often a value that is missing (`null`, `undefined` or empty
+     * text) rather than one meant to be empty. So it is refused with its
+     * own message, saying how to leave the attribute out, before the rule
+     * for a relative address would refuse it as a path. A page's empty
+     * link points at the page itself, so nothing is refused there.
+     */
+    private refuseEmptyUrlInMail(writtenValue: string, attributeName: string, nearbyText: string, howToLeaveItOut: string): void
+    {
+        if (writtenValue.trim() !== "" || this.binding.context.kind !== RenderKind.Mail)
+        {
+            return;
+        }
+
+        throw new UnrenderableValueError(
+            `Can't write an empty address into '${attributeName}' in an email`,
+            `The value is missing or empty, and an empty address in an email is a link that goes nowhere. ${howToLeaveItOut}`,
+            this.describeOrigin(),
+            nearbyText
+        );
+    }
+
+    /**
      * In an email a link has no page to be read against, so a URL with
      * no scheme, such as a path, can never work. It is refused where it
      * is written, never sent as a link that goes nowhere. A page's link
@@ -558,6 +590,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
         if (verdict.outcome === "allowed")
         {
+            this.refuseEmptyUrlInMail(escapedUrl, attributeName, nearbyText, ViewRenderPass.LEAVE_OUT_A_WRITTEN_URL_ATTRIBUTE);
             this.refuseRelativeUrlInMail(UrlSchemeGuard.writtenValueHasScheme(escapedUrl), attributeName, nearbyText);
             this.writtenParts.push(escapedUrl);
             return;
@@ -717,6 +750,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
                 return;
             }
 
+            this.refuseEmptyUrlInMail(valueText, lowerCaseName, nearbyText, ViewRenderPass.LEAVE_OUT_A_URL_FROM_ATTRIBUTES);
             this.refuseRelativeUrlInMail(UrlSchemeGuard.hasScheme(valueText), lowerCaseName, nearbyText);
         }
 

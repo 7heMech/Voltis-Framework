@@ -1,5 +1,6 @@
 import { MailAttachmentRules } from "@voltis/modules/Mail/Composition/MailAttachmentRules";
 import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
 import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
 import type { MailAttachmentOptions } from "@voltis/modules/Mail/Types/MailAttachmentOptions";
 import type { MailAttachmentSource } from "@voltis/modules/Mail/Types/MailAttachmentSource";
@@ -55,9 +56,16 @@ export class MailAttachment
      * folder or an absolute one. Its name and media type are read from
      * the file unless `options` gives them.
      *
-     * A path that names a directory or a symbolic link, or that leads
-     * through a symbolic link, is refused when the mail is sent, with
-     * `MailAttachmentError`.
+     * The file must be inside the application's root folder, unless
+     * `options.allowOutsideApplicationRoot` is `true`:
+     *
+     *   ```ts
+     *   MailAttachment.fromPath("/var/exports/report.pdf", { allowOutsideApplicationRoot: true })
+     *   ```
+     *
+     * A path outside it, one that names a directory or a symbolic link,
+     * and one that leads through a symbolic link are each refused when
+     * the mail is sent, with `MailAttachmentError`.
      */
     public static fromPath(path: string, options?: MailAttachmentOptions): MailAttachment
     {
@@ -70,7 +78,13 @@ export class MailAttachment
         }
 
         return new MailAttachment(
-            { kind: "path", path: path },
+            {
+                kind: "path",
+                path: path,
+                placement: options?.allowOutsideApplicationRoot === true
+                    ? MailFilePlacement.Anywhere
+                    : MailFilePlacement.InsideApplicationRoot,
+            },
             options?.name === undefined ? null : MailAttachmentRules.normaliseName(options.name),
             options?.mediaType === undefined ? null : MailAttachmentRules.normaliseMediaType(options.mediaType)
         );

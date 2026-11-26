@@ -137,17 +137,12 @@ describe("StyleDeclarations.fromMap() — the values it refuses", () =>
     test.each([
         ["an opening comment", "red /* x", "/*"],
         ["a closing comment", "red */ x", "*/"],
-        ["url( in lower case", "url(https://evil.test/x)", "url("],
-        ["url( in upper case", "URL(https://evil.test/x)", "url("],
-        ["url( in mixed case", "uRl(https://evil.test/x)", "url("],
-        ["expression( in lower case", "expression(alert(1))", "expression("],
-        ["expression( in upper case", "EXPRESSION(alert(1))", "expression("],
-    ])("a value holding %s is refused, naming the sequence", (_label, value, sequence) =>
+    ])("a value holding %s is refused, naming the mark", (_label, value, commentMark) =>
     {
         const refused = refusalOf({ background: value });
 
         expect(refused.propertyName).toBe("background");
-        expect(refused.message).toContain(`its value holds '${sequence}'`);
+        expect(refused.message).toContain(`its value holds '${commentMark}'`);
     });
 
     test.each([
@@ -214,6 +209,185 @@ describe("StyleDeclarations.fromMap() — the values it refuses", () =>
         const refused = refusalOf({ color: "red", padding: "0; margin: 0", border: "0" });
 
         expect(refused.propertyName).toBe("padding");
+    });
+});
+
+describe("StyleDeclarations.fromMap() — the CSS functions a value may call", () =>
+{
+    // One call of every function on the allowed list, each in a property it
+    // belongs to, so removing a name from the list fails a case.
+    test.each([
+        ["rgb", "color", "rgb(255 0 0)"],
+        ["rgba", "color", "rgba(255, 0, 0, 0.5)"],
+        ["hsl", "color", "hsl(120deg 50% 50%)"],
+        ["hsla", "color", "hsla(120, 50%, 50%, 0.5)"],
+        ["hwb", "color", "hwb(120 10% 10%)"],
+        ["lab", "color", "lab(50% 40 59.5)"],
+        ["lch", "color", "lch(52% 72 56)"],
+        ["oklab", "color", "oklab(59% 0.1 0.1)"],
+        ["oklch", "color", "oklch(60% 0.15 50)"],
+        ["color", "color", "color(display-p3 1 0.5 0)"],
+        ["color-mix", "color", "color-mix(in srgb, red 40%, blue)"],
+        ["light-dark", "color", "light-dark(#000, #fff)"],
+        ["calc", "width", "calc(100% - 2 * 12px)"],
+        ["min", "width", "min(600px, 100%)"],
+        ["max", "width", "max(320px, 50%)"],
+        ["clamp", "fontSize", "clamp(14px, 2vw, 18px)"],
+        ["round", "width", "round(up, 101px, 10px)"],
+        ["mod", "width", "mod(18px, 5px)"],
+        ["rem", "width", "rem(18px, 5px)"],
+        ["abs", "width", "abs(-12px)"],
+        ["sign", "width", "calc(sign(-3) * 10px)"],
+        ["sin", "width", "calc(sin(30deg) * 100px)"],
+        ["cos", "width", "calc(cos(60deg) * 100px)"],
+        ["tan", "width", "calc(tan(45deg) * 100px)"],
+        ["asin", "rotate", "asin(0.5)"],
+        ["acos", "rotate", "acos(0.5)"],
+        ["atan", "rotate", "atan(1)"],
+        ["atan2", "rotate", "atan2(1, 1)"],
+        ["pow", "width", "calc(pow(2, 3) * 1px)"],
+        ["sqrt", "width", "calc(sqrt(16) * 1px)"],
+        ["hypot", "width", "hypot(3px, 4px)"],
+        ["log", "width", "calc(log(8) * 1px)"],
+        ["exp", "width", "calc(exp(1) * 1px)"],
+        ["var", "color", "var(--brand-colour, #3b82f6)"],
+        ["env", "paddingTop", "env(safe-area-inset-top, 12px)"],
+        ["linear-gradient", "backgroundImage", "linear-gradient(to right, #fff, #000)"],
+        ["radial-gradient", "backgroundImage", "radial-gradient(circle, red, blue)"],
+        ["conic-gradient", "backgroundImage", "conic-gradient(red, blue)"],
+        ["repeating-linear-gradient", "backgroundImage", "repeating-linear-gradient(45deg, red 0 10px, blue 10px 20px)"],
+        ["repeating-radial-gradient", "backgroundImage", "repeating-radial-gradient(red 0 5px, blue 5px 10px)"],
+        ["repeating-conic-gradient", "backgroundImage", "repeating-conic-gradient(red 0 10%, blue 10% 20%)"],
+        ["translate", "transform", "translate(10px, 20px)"],
+        ["translateX", "transform", "translateX(10px)"],
+        ["translateY", "transform", "translateY(10px)"],
+        ["translateZ", "transform", "translateZ(10px)"],
+        ["translate3d", "transform", "translate3d(1px, 2px, 3px)"],
+        ["scale", "transform", "scale(1.5)"],
+        ["scaleX", "transform", "scaleX(2)"],
+        ["scaleY", "transform", "scaleY(2)"],
+        ["scaleZ", "transform", "scaleZ(2)"],
+        ["scale3d", "transform", "scale3d(1, 2, 3)"],
+        ["rotate", "transform", "rotate(45deg)"],
+        ["rotateX", "transform", "rotateX(45deg)"],
+        ["rotateY", "transform", "rotateY(45deg)"],
+        ["rotateZ", "transform", "rotateZ(45deg)"],
+        ["rotate3d", "transform", "rotate3d(1, 1, 0, 45deg)"],
+        ["skew", "transform", "skew(10deg, 5deg)"],
+        ["skewX", "transform", "skewX(10deg)"],
+        ["skewY", "transform", "skewY(10deg)"],
+        ["matrix", "transform", "matrix(1, 0, 0, 1, 0, 0)"],
+        ["matrix3d", "transform", "matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)"],
+        ["perspective", "transform", "perspective(500px)"],
+        ["blur", "filter", "blur(2px)"],
+        ["brightness", "filter", "brightness(1.2)"],
+        ["contrast", "filter", "contrast(1.2)"],
+        ["drop-shadow", "filter", "drop-shadow(0 1px 2px rgb(0 0 0 / 0.2))"],
+        ["grayscale", "filter", "grayscale(1)"],
+        ["hue-rotate", "filter", "hue-rotate(90deg)"],
+        ["invert", "filter", "invert(1)"],
+        ["opacity", "filter", "opacity(0.5)"],
+        ["saturate", "filter", "saturate(2)"],
+        ["sepia", "filter", "sepia(1)"],
+        ["inset", "clipPath", "inset(10px round 4px)"],
+        ["circle", "clipPath", "circle(50% at center)"],
+        ["ellipse", "clipPath", "ellipse(40% 50%)"],
+        ["polygon", "clipPath", "polygon(0 0, 100% 0, 50% 100%)"],
+        ["path", "clipPath", "path('M 0 0 L 10 10')"],
+        ["rect", "clipPath", "rect(0 10px 10px 0)"],
+        ["xywh", "clipPath", "xywh(0 0 10px 10px)"],
+        ["repeat", "gridTemplateColumns", "repeat(3, 1fr)"],
+        ["minmax", "gridTemplateColumns", "minmax(100px, 1fr)"],
+        ["fit-content", "width", "fit-content(300px)"],
+        ["cubic-bezier", "transitionTimingFunction", "cubic-bezier(0.4, 0, 0.2, 1)"],
+        ["steps", "transitionTimingFunction", "steps(4, end)"],
+        ["linear", "transitionTimingFunction", "linear(0, 0.25, 1)"],
+        ["counter", "content", "counter(section)"],
+        ["counters", "content", "counters(section, '.')"],
+    ])("%s() is allowed", (_functionName, propertyName, value) =>
+    {
+        expect(StyleDeclarations.fromMap({ [propertyName]: value }).cssText).toContain(value);
+    });
+
+    test("calls nested in one another, and plain parentheses inside calc(), are allowed", () =>
+    {
+        const nested = "calc((100% - var(--gutter, 12px)) / 2)";
+
+        expect(StyleDeclarations.fromMap({ width: nested }).cssText).toBe(`width: ${nested};`);
+    });
+
+    test("a function's name is read without regard to case, as CSS reads it", () =>
+    {
+        expect(StyleDeclarations.fromMap({ color: "RGB(0, 0, 0)" }).cssText).toBe("color: RGB(0, 0, 0);");
+        expect(StyleDeclarations.fromMap({ backgroundImage: "Linear-Gradient(red, blue)" }).cssText).toContain("Linear-Gradient(");
+    });
+
+    test("a vendor prefix on an allowed function is allowed, as older mail clients still need it", () =>
+    {
+        for (const prefixed of ["-webkit-linear-gradient(top, #fff, #000)", "-moz-linear-gradient(top, #fff, #000)"])
+        {
+            expect(StyleDeclarations.fromMap({ backgroundImage: prefixed }).cssText).toContain(prefixed);
+        }
+    });
+
+    test("a prefix that is not one a browser used, on an allowed function, is refused, since only the known prefixes name the same function", () =>
+    {
+        expect(refusalOf({ backgroundImage: "-khtml-linear-gradient(red, blue)" }).message)
+            .toContain("its value calls -khtml-linear-gradient()");
+    });
+
+    test("a function's name inside a quoted string is text, not a call, so a font named like one is allowed", () =>
+    {
+        expect(StyleDeclarations.fromMap({ fontFamily: "\"url(not a call)\", sans-serif" }).cssText)
+            .toBe("font-family: \"url(not a call)\", sans-serif;");
+    });
+
+    // Regression: only url( and expression( were refused, so a value that
+    // loads an address through another function, such as image-set(),
+    // was written into the style.
+    test.each([
+        ["url", "background", "url(https://evil.test/x.png)"],
+        ["image-set", "backgroundImage", "image-set(\"https://evil.test/x.png\" 1x)"],
+        ["-webkit-image-set", "backgroundImage", "-webkit-image-set('https://evil.test/x.png' 1x)"],
+        ["image", "backgroundImage", "image('https://evil.test/x.png')"],
+        ["cross-fade", "backgroundImage", "cross-fade(50%, red, blue)"],
+        ["element", "backgroundImage", "element(#secret)"],
+        ["paint", "backgroundImage", "paint(worklet)"],
+        ["attr", "content", "attr(data-secret)"],
+        ["expression", "width", "expression(alert(1))"],
+        ["src", "background", "src('https://evil.test/x.png')"],
+        ["local", "fontFamily", "local(Helvetica)"],
+    ])("%s() is refused, naming it, since it loads an address, reads from the document or runs script", (functionName, propertyName, value) =>
+    {
+        const refused = refusalOf({ [propertyName]: value });
+
+        expect(refused.propertyName).toBe(propertyName);
+        expect(refused.message).toContain(`its value calls ${functionName}(), which is not one of the CSS functions`);
+    });
+
+    test.each([
+        ["in upper case", "URL(https://evil.test/x)", "URL"],
+        ["in mixed case", "uRl(https://evil.test/x)", "uRl"],
+        ["inside an allowed function", "linear-gradient(red, url(https://evil.test/x))", "url"],
+        ["after an allowed function", "rgb(0 0 0) url(https://evil.test/x)", "url"],
+        ["after a quoted string", "\"Helvetica\" url(https://evil.test/x)", "url"],
+        ["written in full-width letters", "\uFF55\uFF52\uFF4C(https://evil.test/x)", "\uFF55\uFF52\uFF4C"],
+    ])("url() written %s is refused all the same", (_label, value, writtenName) =>
+    {
+        expect(refusalOf({ background: value }).message).toContain(`its value calls ${writtenName}()`);
+    });
+
+    test("a function no list names, such as one a future version of CSS adds, is refused until it is added", () =>
+    {
+        expect(refusalOf({ width: "anchor-size(width)" }).message).toContain("its value calls anchor-size()");
+    });
+
+    test("a refused function's name is repeated cut to 64 characters", () =>
+    {
+        const message = refusalOf({ width: `${"f".repeat(300)}(1)` }).message;
+
+        expect(message).toContain(`its value calls ${"f".repeat(64)}()`);
+        expect(message).not.toContain("f".repeat(65));
     });
 });
 

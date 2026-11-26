@@ -91,11 +91,46 @@ describe("MailTextRules.normaliseHeaderText — text made safe for a header peop
         expect(MailTextRules.normaliseHeaderText(greeting)).toBe(greeting);
     });
 
-    test("a format character is not a control: a zero-width space and a bidirectional override are kept, and a no-break space is kept inside the text", () =>
+    test("a format character that is not a direction control is kept: a zero-width space, and a no-break space inside the text", () =>
     {
-        const withFormatCharacters = `left${ZERO_WIDTH_SPACE}${RIGHT_TO_LEFT_OVERRIDE}right${NO_BREAK_SPACE}end`;
+        const withFormatCharacters = `left${ZERO_WIDTH_SPACE}right${NO_BREAK_SPACE}end`;
 
         expect(MailTextRules.normaliseHeaderText(withFormatCharacters)).toBe(withFormatCharacters);
+    });
+
+    // Regression: direction controls passed through, so a sender's name
+    // holding a right-to-left override showed in a mail client as text it
+    // was not given.
+    test.each([
+        ["the right-to-left override", "\u202E"],
+        ["the left-to-right override", "\u202D"],
+        ["the right-to-left embedding", "\u202B"],
+        ["the left-to-right embedding", "\u202A"],
+        ["the pop directional formatting", "\u202C"],
+        ["the right-to-left isolate", "\u2067"],
+        ["the left-to-right isolate", "\u2066"],
+        ["the first strong isolate", "\u2068"],
+        ["the pop directional isolate", "\u2069"],
+        ["the right-to-left mark", "\u200F"],
+        ["the left-to-right mark", "\u200E"],
+        ["the Arabic letter mark", "\u061C"],
+    ])("%s is removed, leaving no space where it was", (_label, directionControl) =>
+    {
+        expect(MailTextRules.normaliseHeaderText(`Ada${directionControl}Lovelace`)).toBe("AdaLovelace");
+    });
+
+    test("text that holds only direction controls and white space comes back empty, for the caller to judge as an empty value", () =>
+    {
+        expect(MailTextRules.normaliseHeaderText(`${RIGHT_TO_LEFT_OVERRIDE} \u2066 \u200F`)).toBe("");
+    });
+
+    test("text in a right-to-left script, and an emoji joined by a zero-width joiner, are kept whole", () =>
+    {
+        const hebrew = "\u05E9\u05DC\u05D5\u05DD";
+        const arabic = "\u0645\u0631\u062D\u0628\u0627";
+        const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+
+        expect(MailTextRules.normaliseHeaderText(`${hebrew} ${arabic} ${family}`)).toBe(`${hebrew} ${arabic} ${family}`);
     });
 
     test("a very long text with a control in every tenth place is normalised whole", () =>
@@ -223,5 +258,18 @@ describe("MailTextRules.excerptForMessage — text made fit to repeat in a messa
     {
         expect(MailTextRules.excerptForMessage("", 80)).toBe("");
         expect(MailTextRules.excerptForMessage("abc", 0)).toBe("");
+    });
+});
+
+describe("MailTextRules.removeDirectionControls — text that reads only as it was given", () =>
+{
+    test("a right-to-left override that hides an .exe behind .pdf is removed, so the name reads as it is", () =>
+    {
+        expect(MailTextRules.removeDirectionControls(`invoice${RIGHT_TO_LEFT_OVERRIDE}fdp.exe`)).toBe("invoicefdp.exe");
+    });
+
+    test("only direction controls are removed: line breaks, controls and white space are left for the other rules", () =>
+    {
+        expect(MailTextRules.removeDirectionControls(`a${RIGHT_TO_LEFT_OVERRIDE}\r\n${NUL} b`)).toBe(`a\r\n${NUL} b`);
     });
 });

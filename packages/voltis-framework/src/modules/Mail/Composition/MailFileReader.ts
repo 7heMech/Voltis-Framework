@@ -1,8 +1,9 @@
-import { basename, isAbsolute, join, normalize } from "node:path";
+import { basename, isAbsolute, join, normalize, sep } from "node:path";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { MailAttachmentRules } from "@voltis/modules/Mail/Composition/MailAttachmentRules";
 import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
 import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
 import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
 import type { MailFileContent } from "@voltis/modules/Mail/Types/MailFileContent";
 import { LocalFile } from "@voltis/modules/Storage/LocalFile";
@@ -12,8 +13,11 @@ import { LocalFile } from "@voltis/modules/Storage/LocalFile";
  * by its path, or an image a mail view embeds.
  *
  * The path is the application's own code's to give, never a visitor's.
- * A relative one is read from the application's root folder. What is
- * read must be a regular file reached with no symbolic link on the way:
+ * A relative one is read from the application's root folder, and a file
+ * outside that folder is read only when the call that named it allowed
+ * that, so a path built from a value, such as `../` from a user's input,
+ * cannot reach a file elsewhere on the host by default. What is read
+ * must be a regular file reached with no symbolic link on the way:
  * a directory, a link, and a path that leads through a link are each
  * refused, so a link put where a file was expected cannot attach the
  * file it points to. The application's root folder may itself be reached
@@ -37,8 +41,12 @@ export class MailFileReader
 
     public constructor(private readonly applicationBasePath: string) {}
 
-    /** `usage` names what the file is for in a refusal: "attachment" or "embedded image". */
-    public async read(path: unknown, usage: string): Promise<MailFileContent>
+    /**
+     * `usage` names what the file is for in a refusal: "attachment" or
+     * "embedded image". `placement` says whether the file may be outside
+     * the application's root folder.
+     */
+    public async read(path: unknown, usage: string, placement: MailFilePlacement): Promise<MailFileContent>
     {
         if (typeof path !== "string" || path.trim() === "" || path.includes("\0"))
         {
@@ -49,6 +57,19 @@ export class MailFileReader
         }
 
         const absolutePath = isAbsolute(path) ? normalize(path) : join(await this.realPathOfApplication(), path);
+
+        // Judged before the disk is touched, so a refused path learns
+        // nothing about what is at it.
+        if (placement === MailFilePlacement.InsideApplicationRoot && await this.isInsideApplication(absolutePath) === false)
+        {
+            throw new MailAttachmentError(
+                MailAttachmentProblem.OutsideApplicationRoot,
+                `The ${usage} ${MailAttachmentRules.quotePathForMessage(path)} cannot be read: its path is outside the ` +
+                "application's root folder. To read a file from elsewhere on purpose, pass " +
+                "{ allowOutsideApplicationRoot: true } to MailAttachment.fromPath() or embed()."
+            );
+        }
+
         const file = new LocalFile(absolutePath);
         const description = await MailFileReader.translatingDiskError(path, usage, async () => await file.describe());
 
@@ -102,6 +123,24 @@ export class MailFileReader
                 { cause: diskError }
             );
         }
+    }
+
+    /**
+     * Whether `absolutePath` is inside the application's root folder,
+     * named by its real path or by the path the application was started
+     * from. A path inside the second that leads through its link is
+     * refused afterwards, as any link on the way is.
+     */
+    private async isInsideApplication(absolutePath: string): Promise<boolean>
+    {
+        const rootFolders = [await this.realPathOfApplication(), normalize(this.applicationBasePath)];
+
+        return rootFolders.some((rootFolder) =>
+        {
+            const folderWithSeparator = rootFolder.endsWith(sep) ? rootFolder : `${rootFolder}${sep}`;
+
+            return absolutePath === rootFolder || absolutePath.startsWith(folderWithSeparator);
+        });
     }
 
     private async realPathOfApplication(): Promise<string>

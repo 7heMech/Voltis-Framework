@@ -5,6 +5,7 @@ import { dirname as dirnamePath, join as joinPath } from "node:path";
 
 import { MailFileReader } from "@voltis/modules/Mail/Composition/MailFileReader";
 import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
 import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 
@@ -45,9 +46,14 @@ function writeFixtureFile(absolutePath: string, contents: string | Uint8Array): 
 }
 
 /** The refusal reading `path` gives, failing the case when the file is read. */
-async function refusalOf(reader: MailFileReader, path: unknown, usage: string = "attachment"): Promise<MailAttachmentError>
+async function refusalOf(
+    reader: MailFileReader,
+    path: unknown,
+    usage: string = "attachment",
+    placement: MailFilePlacement = MailFilePlacement.InsideApplicationRoot
+): Promise<MailAttachmentError>
 {
-    const outcome = await reader.read(path, usage).then(
+    const outcome = await reader.read(path, usage, placement).then(
         () => null,
         (refusal: unknown) => refusal
     );
@@ -75,30 +81,106 @@ afterEach(() =>
     rmSync(folder, { recursive: true, force: true });
 });
 
+describe("MailFileReader.read — a path outside the application's root folder", () =>
+{
+    // Regression: a relative path could climb out of the application's root
+    // folder, so a path built from a value, such as "../" from a user's
+    // input, read any file the process could read.
+    test.each([
+        ["a relative path that climbs out with ..", "../outside/secret.txt"],
+        ["a relative path that climbs out from deeper in", "storage/../../outside/secret.txt"],
+        ["an absolute path elsewhere on the host", "OUTSIDE_ABSOLUTE"],
+        ["a folder beside the root whose name begins with the root's", "../app-other/report.pdf"],
+    ])("%s is refused as outside the root, naming the option that allows it", async (_label, givenPath) =>
+    {
+        writeFixtureFile(joinPath(folder, "app-other", "report.pdf"), "beside the application");
+
+        const path = givenPath === "OUTSIDE_ABSOLUTE" ? joinPath(folder, "outside", "secret.txt") : givenPath;
+        const refusal = await refusalOf(new MailFileReader(applicationRoot), path);
+
+        expect(refusal.problem).toBe(MailAttachmentProblem.OutsideApplicationRoot);
+        expect(refusal.message).toContain("its path is outside the application's root folder");
+        expect(refusal.message).toContain("{ allowOutsideApplicationRoot: true }");
+    });
+
+    test("a path outside the root that names nothing is refused as outside, never as missing, so a refused path says nothing of what is there", async () =>
+    {
+        const refusal = await refusalOf(new MailFileReader(applicationRoot), "../no-such-file.txt");
+
+        expect(refusal.problem).toBe(MailAttachmentProblem.OutsideApplicationRoot);
+    });
+
+    test("with the placement anywhere, a file outside the root is read, by a relative path and an absolute one", async () =>
+    {
+        const reader = new MailFileReader(applicationRoot);
+        const relative = await reader.read("../outside/secret.txt", "attachment", MailFilePlacement.Anywhere);
+        const absolute = await reader.read(joinPath(folder, "outside", "secret.txt"), "attachment", MailFilePlacement.Anywhere);
+
+        expect(new TextDecoder().decode(relative.bytes)).toBe("outside the application");
+        expect(absolute.fileName).toBe("secret.txt");
+    });
+
+    test("with the placement anywhere, the link checks still hold outside the root", async () =>
+    {
+        symlinkSync(joinPath(folder, "outside", "secret.txt"), joinPath(folder, "outside", "link-to-secret.txt"));
+
+        const refusal = await refusalOf(new MailFileReader(applicationRoot), "../outside/link-to-secret.txt", "attachment", MailFilePlacement.Anywhere);
+
+        expect(refusal.problem).toBe(MailAttachmentProblem.Missing);
+    });
+
+    test("a path that climbs out and back in again is inside, and read", async () =>
+    {
+        const content = await new MailFileReader(applicationRoot).read("../app/storage/report.pdf", "attachment", MailFilePlacement.InsideApplicationRoot);
+
+        expect(content.fileName).toBe("report.pdf");
+    });
+
+    test("an application root reached through a link counts as inside, by its real path and by the path it was started from", async () =>
+    {
+        const linkedRoot = joinPath(folder, "current");
+
+        symlinkSync(applicationRoot, linkedRoot);
+
+        const reader = new MailFileReader(linkedRoot);
+        const relative = await reader.read("storage/report.pdf", "attachment", MailFilePlacement.InsideApplicationRoot);
+        const byRealPath = await reader.read(joinPath(applicationRoot, "storage", "report.pdf"), "attachment", MailFilePlacement.InsideApplicationRoot);
+        // Named through the link, it is inside, and refused for the link on the way, as before.
+        const throughLink = await refusalOf(reader, joinPath(linkedRoot, "storage", "report.pdf"));
+
+        expect(relative.fileName).toBe("report.pdf");
+        expect(byRealPath.fileName).toBe("report.pdf");
+        expect(throughLink.problem).toBe(MailAttachmentProblem.ReachedThroughLink);
+    });
+});
+
 describe("MailFileReader.read — a regular file", () =>
 {
     test("a relative path is read from the application's root folder, with the file's own name and the media type of its extension", async () =>
     {
-        const content = await new MailFileReader(applicationRoot).read("storage/report.pdf", "attachment");
+        const content = await new MailFileReader(applicationRoot).read("storage/report.pdf", "attachment", MailFilePlacement.InsideApplicationRoot);
 
         expect(new TextDecoder().decode(content.bytes)).toBe("%PDF-1.4 report");
         expect(content.fileName).toBe("report.pdf");
         expect(content.mediaType).toBe("application/pdf");
     });
 
-    test("an absolute path is read as it is, whatever the application's root folder is", async () =>
+    test("an absolute path inside the application's root folder is read as it is", async () =>
     {
-        const content = await new MailFileReader(applicationRoot).read(joinPath(folder, "outside", "secret.txt"), "attachment");
+        const content = await new MailFileReader(applicationRoot).read(
+            joinPath(applicationRoot, "storage", "report.pdf"),
+            "attachment",
+            MailFilePlacement.InsideApplicationRoot
+        );
 
-        expect(new TextDecoder().decode(content.bytes)).toBe("outside the application");
-        expect(content.fileName).toBe("secret.txt");
+        expect(new TextDecoder().decode(content.bytes)).toBe("%PDF-1.4 report");
     });
 
     test("a path with .. in it is resolved before it is read, for a relative path and an absolute one", async () =>
     {
         const reader = new MailFileReader(applicationRoot);
-        const relative = await reader.read("public/../storage/./report.pdf", "attachment");
-        const absolute = await reader.read(joinPath(applicationRoot, "public", "..", "storage", "report.pdf"), "attachment");
+        const relative = await reader.read("public/../storage/./report.pdf", "attachment", MailFilePlacement.InsideApplicationRoot);
+        const absolute = await reader.read(joinPath(applicationRoot, "public", "..", "storage", "report.pdf"), "attachment", MailFilePlacement.InsideApplicationRoot);
 
         expect(relative.fileName).toBe("report.pdf");
         expect(new TextDecoder().decode(absolute.bytes)).toBe("%PDF-1.4 report");
@@ -106,7 +188,7 @@ describe("MailFileReader.read — a regular file", () =>
 
     test("the bytes are the file's own, a binary file's unchanged", async () =>
     {
-        const content = await new MailFileReader(applicationRoot).read("public/img/logo.png", "embedded image");
+        const content = await new MailFileReader(applicationRoot).read("public/img/logo.png", "embedded image", MailFilePlacement.InsideApplicationRoot);
 
         expect([...content.bytes]).toEqual([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
         expect(content.mediaType).toBe("image/png");
@@ -120,16 +202,16 @@ describe("MailFileReader.read — a regular file", () =>
 
         const reader = new MailFileReader(applicationRoot);
 
-        expect((await reader.read("storage/notes.txt", "attachment")).mediaType).toBe("text/plain");
-        expect((await reader.read("storage/data.voltisunknown", "attachment")).mediaType).toBe("application/octet-stream");
-        expect((await reader.read("storage/no-extension", "attachment")).mediaType).toBe("application/octet-stream");
+        expect((await reader.read("storage/notes.txt", "attachment", MailFilePlacement.InsideApplicationRoot)).mediaType).toBe("text/plain");
+        expect((await reader.read("storage/data.voltisunknown", "attachment", MailFilePlacement.InsideApplicationRoot)).mediaType).toBe("application/octet-stream");
+        expect((await reader.read("storage/no-extension", "attachment", MailFilePlacement.InsideApplicationRoot)).mediaType).toBe("application/octet-stream");
     });
 
     test("an empty file is read as no bytes, not refused", async () =>
     {
         writeFixtureFile(joinPath(applicationRoot, "storage", "empty.txt"), "");
 
-        const content = await new MailFileReader(applicationRoot).read("storage/empty.txt", "attachment");
+        const content = await new MailFileReader(applicationRoot).read("storage/empty.txt", "attachment", MailFilePlacement.InsideApplicationRoot);
 
         expect(content.bytes.byteLength).toBe(0);
         expect(content.fileName).toBe("empty.txt");
@@ -141,7 +223,7 @@ describe("MailFileReader.read — a regular file", () =>
 
         writeFixtureFile(joinPath(applicationRoot, "storage", fileName), "invoice");
 
-        const content = await new MailFileReader(applicationRoot).read(`storage/${fileName}`, "attachment");
+        const content = await new MailFileReader(applicationRoot).read(`storage/${fileName}`, "attachment", MailFilePlacement.InsideApplicationRoot);
 
         expect(content.fileName).toBe(fileName);
         expect(new TextDecoder().decode(content.bytes)).toBe("invoice");
@@ -151,9 +233,9 @@ describe("MailFileReader.read — a regular file", () =>
     {
         const reader = new MailFileReader(applicationRoot);
         const names = [
-            (await reader.read("storage/report.pdf", "attachment")).fileName,
-            (await reader.read("public/img/logo.png", "embedded image")).fileName,
-            (await reader.read("storage/report.pdf", "attachment")).fileName,
+            (await reader.read("storage/report.pdf", "attachment", MailFilePlacement.InsideApplicationRoot)).fileName,
+            (await reader.read("public/img/logo.png", "embedded image", MailFilePlacement.InsideApplicationRoot)).fileName,
+            (await reader.read("storage/report.pdf", "attachment", MailFilePlacement.InsideApplicationRoot)).fileName,
         ];
 
         expect(names).toEqual(["report.pdf", "logo.png", "report.pdf"]);
@@ -167,7 +249,7 @@ describe("MailFileReader.read — a regular file", () =>
         largeContent[LARGE_FILE_BYTES - 1] = 0x45;
         writeFixtureFile(joinPath(applicationRoot, "storage", "large.bin"), largeContent);
 
-        const content = await new MailFileReader(applicationRoot).read("storage/large.bin", "attachment");
+        const content = await new MailFileReader(applicationRoot).read("storage/large.bin", "attachment", MailFilePlacement.InsideApplicationRoot);
 
         expect(content.bytes.byteLength).toBe(LARGE_FILE_BYTES);
         expect(content.bytes[0]).toBe(0x4C);
@@ -316,7 +398,7 @@ describe("MailFileReader.read — symbolic links", () =>
 
         symlinkSync(applicationRoot, linkedRoot);
 
-        const content = await new MailFileReader(linkedRoot).read("storage/report.pdf", "attachment");
+        const content = await new MailFileReader(linkedRoot).read("storage/report.pdf", "attachment", MailFilePlacement.InsideApplicationRoot);
 
         expect(new TextDecoder().decode(content.bytes)).toBe("%PDF-1.4 report");
     });

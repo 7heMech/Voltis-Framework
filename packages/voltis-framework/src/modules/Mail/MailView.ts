@@ -1,6 +1,7 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
 import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
+import type { MailEmbedOptions } from "@voltis/modules/Mail/Types/MailEmbedOptions";
 import type { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
 import { MailViewRenderContext } from "@voltis/modules/Mail/Rendering/MailViewRenderContext";
 import type { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
@@ -107,9 +108,12 @@ export abstract class MailView<PropsType extends object = NoViewProps> extends R
      *
      * Property names are written in camelCase. A value is text or a
      * number, and `null`, `undefined` and `false` leave a declaration
-     * out. A value that could end its declaration, start another, or load
-     * an address is refused with `InvalidStyleDeclarationError`. Fixed
-     * styles need none of this: write them in the template's own text.
+     * out. A value may call the CSS functions for colours, maths,
+     * gradients, transforms, filters, shapes, grid tracks and timing, and
+     * no other. A value that could end its declaration, start another, or
+     * load an address is refused with `InvalidStyleDeclarationError`.
+     * Fixed styles need none of this: write them in the template's own
+     * text.
      */
     protected styles(styleMap: StyleMap): StyleDeclarations
     {
@@ -124,16 +128,17 @@ export abstract class MailView<PropsType extends object = NoViewProps> extends R
      *   html`<img src="${ this.embed("public/img/logo.png") }" alt="Acme" width="120">`
      *   ```
      *
-     * `path` is from the application's root folder, or absolute. The
-     * file is read when the mail is sent, so on a queued mail it must be
-     * on the host the queue worker runs on. What this returns is written
-     * only as the whole value of an attribute that holds an address,
-     * such as `src`. A file embedded more than once in one email is
-     * carried once.
+     * `path` is from the application's root folder, or absolute, and
+     * the file must be inside that folder unless
+     * `options.allowOutsideApplicationRoot` is `true`. The file is read
+     * when the mail is sent, so on a queued mail it must be on the host
+     * the queue worker runs on. What this returns is written only as the
+     * whole value of an attribute that holds an address, such as `src`.
+     * A file embedded more than once in one email is carried once.
      */
-    protected embed(path: string): EmbeddedContent
+    protected embed(path: string, options?: MailEmbedOptions): EmbeddedContent
     {
-        return this.mailRenderContext("embed").embeds.embed(path);
+        return this.mailRenderContext("embed").embeds.embed(path, options);
     }
 
     private linksOfRender(helperName: string): MailLinks

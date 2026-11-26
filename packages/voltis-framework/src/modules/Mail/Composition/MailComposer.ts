@@ -314,7 +314,7 @@ export class MailComposer
 
         for (const embeddedFile of embeddedFiles)
         {
-            const fileContent = await this.fileReader.read(embeddedFile.path, "embedded image");
+            const fileContent = await this.fileReader.read(embeddedFile.path, "embedded image", embeddedFile.placement);
 
             embeddedAttachments.push({
                 name: MailAttachmentRules.normaliseName(fileContent.fileName),
@@ -382,7 +382,7 @@ export class MailComposer
             };
         }
 
-        const fileContent = await this.fileReader.read(attachment.source.path, "attachment");
+        const fileContent = await this.fileReader.read(attachment.source.path, "attachment", attachment.source.placement);
 
         return {
             name: MailAttachmentRules.normaliseName(attachment.name ?? fileContent.fileName),

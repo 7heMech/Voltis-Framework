@@ -85,6 +85,22 @@ describe("MailAttachmentRules.normaliseName — the name a recipient sees", () =
         }
     });
 
+    // Regression: a right-to-left override in a name made "invoice", the
+    // override and "fdp.exe" show as invoiceexe.pdf, hiding the file's type.
+    test("direction controls are removed from a name, so it reads as the file it is", () =>
+    {
+        expect(MailAttachmentRules.normaliseName("invoice\u202Efdp.exe")).toBe("invoicefdp.exe");
+        expect(MailAttachmentRules.normaliseName("\u2067report\u2069.pdf")).toBe("report.pdf");
+    });
+
+    test("a name of direction controls alone is empty once they are removed, and refused by the emptiness check", () =>
+    {
+        const refusal = refusalOf(() => MailAttachmentRules.normaliseName("\u202E\u2066 "));
+
+        expect(refusal.problem).toBe(MailAttachmentProblem.InvalidName);
+        expect(refusal.message).toBe(EMPTY_NAME_PHRASE);
+    });
+
     test("a name holding any kind of line break is refused, never changed, since it would start another header of the email", () =>
     {
         const lineBreaks: readonly string[] = ["\r", "\n", "\r\n", NEXT_LINE, LINE_SEPARATOR, PARAGRAPH_SEPARATOR];

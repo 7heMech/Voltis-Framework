@@ -27,6 +27,7 @@ export { text } from "@voltis/modules/Mail/Helpers/text";
 export { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
 export type { MailAttachmentOptions } from "@voltis/modules/Mail/Types/MailAttachmentOptions";
 export type { MailBytesAttachmentOptions } from "@voltis/modules/Mail/Types/MailBytesAttachmentOptions";
+export type { MailEmbedOptions } from "@voltis/modules/Mail/Types/MailEmbedOptions";
 
 // What became of a mail, to listen to in a module's `events()` hook
 export { MailSentEvent } from "@voltis/modules/Mail/Events/MailSentEvent";

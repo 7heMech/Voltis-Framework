@@ -335,13 +335,50 @@ describe("an address with no scheme, in an email's render", () =>
         ["a path with no leading slash", "orders/1"],
         ["a query alone", "?page=2"],
         ["a fragment alone", "#top"],
-        ["an empty value", ""],
     ])("%s written as a link's value is refused, naming the attribute and the helpers that build a full URL", (_label, address) =>
     {
         const refused = unrenderableInMail(html`<a href="${ address }">x</a>`);
 
         expect(refused.message).toStartWith("Can't write a relative address into 'href' in an email");
         expect(refused.message).toContain("Build it with route(), url() or a signed route helper");
+    });
+
+    // Regression: a missing value was refused as "a relative address",
+    // which named the wrong mistake and not how to leave the link out.
+    test.each([
+        ["null", null],
+        ["undefined", undefined],
+        ["empty text", ""],
+        ["white space", "  "],
+    ])("a link whose value is %s is refused as an empty address, saying how attributes() leaves the attribute out", (_label, address) =>
+    {
+        const refused = unrenderableInMail(html`<a href="${ address }">x</a>`);
+
+        expect(refused.message).toStartWith("Can't write an empty address into 'href' in an email");
+        expect(refused.message).toContain("The value is missing or empty");
+        expect(refused.message).toContain("write it with attributes(), as in <a ${ this.attributes({ href: url }) }>");
+        expect(refused.message).not.toContain("relative address");
+    });
+
+    test("an empty value given to attributes() is refused as an empty address, saying null leaves the attribute out", () =>
+    {
+        const refused = unrenderableInMail(new MailKindLinkView({ href: "" }));
+
+        expect(refused.message).toStartWith("Can't write an empty address into 'href' in an email");
+        expect(refused.message).toContain("Give null or undefined to leave the attribute out.");
+    });
+
+    test("a link that is only sometimes there is written with attributes(), which leaves out the attribute for null and writes a full URL whole", () =>
+    {
+        expect(renderInMail(new MailKindLinkView({ href: null }))).toBe("<a >x</a>");
+        expect(renderInMail(new MailKindLinkView({ href: undefined as unknown as string }))).toBe("<a >x</a>");
+        expect(renderInMail(new MailKindLinkView({ href: "https://app.example.test/orders/1" })))
+            .toBe("<a  href=\"https://app.example.test/orders/1\">x</a>");
+    });
+
+    test("in a page's render an empty link is still written, since it points at the page itself", () =>
+    {
+        expect(renderer.render(html`<a href="${ null }">x</a>`)).toBe("<a href=\"\">x</a>");
     });
 
     test("a path the template starts and a value completes is refused too, since the whole value is what is judged", () =>

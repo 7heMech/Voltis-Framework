@@ -32,10 +32,14 @@ export class MailAttachmentRules
      */
     private static readonly ELLIPSIS: string = "\u2026";
 
-    /** A file's name as an email can carry it, or the reason it cannot. */
+    /**
+     * A file's name as an email can carry it, or the reason it cannot.
+     * Direction controls are removed first, so a name cannot be made to
+     * read as another, such as one that hides an `.exe` behind `.pdf`.
+     */
     public static normaliseName(name: unknown): string
     {
-        if (typeof name !== "string" || name.trim() === "")
+        if (typeof name !== "string")
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.InvalidName,
@@ -43,7 +47,20 @@ export class MailAttachmentRules
             );
         }
 
-        if (MailTextRules.isWellFormed(name) === false || MailTextRules.holdsControlOrLineBreak(name))
+        const nameWithoutDirectionControls = MailTextRules.removeDirectionControls(name);
+
+        if (nameWithoutDirectionControls.trim() === "")
+        {
+            throw new MailAttachmentError(
+                MailAttachmentProblem.InvalidName,
+                "An attachment's name must be text, and not empty."
+            );
+        }
+
+        if (
+            MailTextRules.isWellFormed(nameWithoutDirectionControls) === false
+            || MailTextRules.holdsControlOrLineBreak(nameWithoutDirectionControls)
+        )
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.InvalidName,
@@ -52,7 +69,7 @@ export class MailAttachmentRules
             );
         }
 
-        return name.trim();
+        return nameWithoutDirectionControls.trim();
     }
 
     /** A media type as an email can carry it, or the reason it cannot. */

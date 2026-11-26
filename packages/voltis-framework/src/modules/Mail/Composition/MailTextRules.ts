@@ -5,7 +5,10 @@
  * A control character here is any character of Unicode's `Cc` category:
  * the C0 controls, DEL and the C1 controls. A line break is a carriage
  * return or a line feed, which are controls, and the line and paragraph
- * separators (U+2028 and U+2029), which are not.
+ * separators (U+2028 and U+2029), which are not. A direction control is
+ * one of the invisible characters that change which way the text after
+ * them reads (Unicode's `Bidi_Control` characters, such as U+202E, the
+ * right-to-left override).
  */
 export class MailTextRules
 {
@@ -15,10 +18,15 @@ export class MailTextRules
 
     private static readonly CONTROL_OR_LINE_BREAK: RegExp = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 
+    private static readonly DIRECTION_CONTROL: RegExp = /\p{Bidi_Control}/gu;
+
     /**
      * Text made safe for a header that people read, a subject or a
-     * display name: each run of control characters and line breaks
-     * becomes one space, and the ends are trimmed.
+     * display name: direction controls are removed, each run of control
+     * characters and line breaks becomes one space, and the ends are
+     * trimmed. Text that held nothing else comes back empty, which the
+     * caller judges as it judges any empty value: an empty subject is
+     * refused, and an empty display name is left out.
      *
      * A line break in a header is how a value adds a header of its own,
      * so none may stay. Replacing it keeps the words, where refusing it
@@ -28,7 +36,22 @@ export class MailTextRules
      */
     public static normaliseHeaderText(headerText: string): string
     {
-        return headerText.replace(MailTextRules.CONTROL_OR_LINE_BREAK_RUN, " ").trim();
+        return MailTextRules.removeDirectionControls(headerText)
+            .replace(MailTextRules.CONTROL_OR_LINE_BREAK_RUN, " ")
+            .trim();
+    }
+
+    /**
+     * Text with every direction control removed. A right-to-left override
+     * in a sender's name or an attachment's name makes what follows it
+     * read backwards, so `invoice\u202Efdp.exe` shows as `invoiceexe.pdf`,
+     * and a mail client shows text it was not given. Text in a
+     * right-to-left script, such as Arabic or Hebrew, needs none of them:
+     * a mail client lays it out by the script's own direction.
+     */
+    public static removeDirectionControls(text: string): string
+    {
+        return text.replace(MailTextRules.DIRECTION_CONTROL, "");
     }
 
     /**

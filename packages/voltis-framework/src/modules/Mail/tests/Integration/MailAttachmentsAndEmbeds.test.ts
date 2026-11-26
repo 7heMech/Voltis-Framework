@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as joinPath } from "node:path";
+import { basename, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
 import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
 import { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
 import { MailView } from "@voltis/modules/Mail/MailView";
@@ -63,6 +64,15 @@ class MisplacedEmbedMailView extends MailView<{ readonly path: string; readonly 
     }
 }
 
+/** A mail view whose HTML is one image, embedded with the options it is given. */
+class OptionedImageMailView extends MailView<{ readonly path: string; readonly allowsOutsideRoot: readonly boolean[] }>
+{
+    public override render(): Template
+    {
+        return html`<p>${ this.props.allowsOutsideRoot.map((allows) => html`<img src="${ this.embed(this.props.path, { allowOutsideApplicationRoot: allows }) }">`) }</p>`;
+    }
+}
+
 class HandWrittenCidMailView extends MailView
 {
     public override render(): Template
@@ -73,6 +83,22 @@ class HandWrittenCidMailView extends MailView
 
 let folder: string;
 let mailClassesTree: ScannedFixtureTree;
+
+/** A folder beside the app's root, for the files outside it. */
+let outsideFolder: string;
+
+/** What sending `work` threw, failing the case when it was sent. */
+async function attachmentRefusalOf(work: Promise<unknown>): Promise<MailAttachmentError>
+{
+    const outcome = await work.then(() => null, (failure: unknown) => failure);
+
+    if (outcome instanceof MailAttachmentError)
+    {
+        return outcome;
+    }
+
+    throw new Error(`Expected MailAttachmentError, and got ${outcome === null ? "a sent mail" : String(outcome)}.`);
+}
 
 /** A wiring whose app's root folder is the case folder, so a relative path is read from there. */
 async function wiringOverFolder(): Promise<MailTestWiring>
@@ -94,12 +120,17 @@ beforeAll(async () =>
     writeFileSync(joinPath(folder, "badge.png"), Uint8Array.of(9, 8, 7, 6));
     writeFileSync(joinPath(folder, "report.pdf"), REPORT_TEXT, "utf-8");
 
+    outsideFolder = realpathSync(mkdtempSync(joinPath(tmpdir(), "voltis-mail-files-outside-")));
+    writeFileSync(joinPath(outsideFolder, "export.pdf"), REPORT_TEXT, "utf-8");
+    writeFileSync(joinPath(outsideFolder, "logo.png"), LOGO_BYTES);
+
     mailClassesTree = await ScannedFixtureTree.scan(MAIL_CLASSES_APP_PATH);
 });
 
 afterAll(() =>
 {
     rmSync(folder, { recursive: true, force: true });
+    rmSync(outsideFolder, { recursive: true, force: true });
 });
 
 describe("a file a mail view embeds", () =>
@@ -374,5 +405,94 @@ describe("a mail class that carries files", () =>
         expect(sentMail?.html).toContain(`<img id="content-badge" src="cid:${badge?.contentId}" alt="Badge">`);
         expect(new TextDecoder().decode(notice?.content)).toBe("The notice a mail attaches by its path.\n");
         expect(new TextDecoder().decode(report?.content)).toBe("a,b\n1,2\n");
+    });
+});
+
+describe("a file outside the application's root folder", () =>
+{
+    test("an attachment by a path outside the root is refused unless the call allows it, and the driver is handed nothing", async () =>
+    {
+        const wiring = await wiringOverFolder();
+        const outsidePath = joinPath(outsideFolder, "export.pdf");
+        const refusal = await attachmentRefusalOf(wiring.manager.to("ada@example.test").send({
+            subject: "Export",
+            text: "Attached.",
+            attachments: [MailAttachment.fromPath(outsidePath)],
+        }));
+
+        expect(refusal.problem).toBe(MailAttachmentProblem.OutsideApplicationRoot);
+        expect(wiring.driver().sentMails).toEqual([]);
+
+        await wiring.manager.to("ada@example.test").send({
+            subject: "Export",
+            text: "Attached.",
+            attachments: [MailAttachment.fromPath(outsidePath, { allowOutsideApplicationRoot: true })],
+        });
+
+        expect(describeFiles(wiring.driver().sentMails[0]?.attachments ?? [])).toEqual([
+            `export.pdf | application/pdf | ${REPORT_TEXT.length} bytes | attached`,
+        ]);
+    });
+
+    test("a relative path that climbs out of the root with .. is refused the same way", async () =>
+    {
+        const wiring = await wiringOverFolder();
+        const climbingPath = joinPath("..", basename(outsideFolder), "export.pdf");
+        const refusal = await attachmentRefusalOf(wiring.manager.to("ada@example.test").send({
+            subject: "Export",
+            text: "Attached.",
+            attachments: [MailAttachment.fromPath(climbingPath)],
+        }));
+
+        expect(refusal.problem).toBe(MailAttachmentProblem.OutsideApplicationRoot);
+    });
+
+    test("an embedded image outside the root is refused unless embed() allows it", async () =>
+    {
+        const wiring = await wiringOverFolder();
+        const outsideLogo = joinPath(outsideFolder, "logo.png");
+        const refusal = await attachmentRefusalOf(wiring.manager.to("ada@example.test").send({
+            subject: "Logo",
+            text: "Logo.",
+            html: new ImagesMailView({ paths: [outsideLogo] }),
+        }));
+
+        expect(refusal.problem).toBe(MailAttachmentProblem.OutsideApplicationRoot);
+
+        await wiring.manager.to("ada@example.test").send({
+            subject: "Logo",
+            text: "Logo.",
+            html: new OptionedImageMailView({ path: outsideLogo, allowsOutsideRoot: [true] }),
+        });
+
+        expect(describeFiles(wiring.driver().sentMails[0]?.attachments ?? [])).toEqual([
+            `logo.png | image/png | ${LOGO_BYTES.byteLength} bytes | embedded`,
+        ]);
+    });
+
+    test("one file embedded twice, once with the option and once without, is carried once and read, since one call allowed it", async () =>
+    {
+        const wiring = await wiringOverFolder();
+
+        await wiring.manager.to("ada@example.test").send({
+            subject: "Logo",
+            text: "Logo.",
+            html: new OptionedImageMailView({ path: joinPath(outsideFolder, "logo.png"), allowsOutsideRoot: [false, true] }),
+        });
+
+        expect(wiring.driver().sentMails[0]?.attachments).toHaveLength(1);
+    });
+
+    test("fromPath() reads the file from inside the root unless the option is exactly true, so a value that only looks like a yes allows nothing", () =>
+    {
+        expect(MailAttachment.fromPath("report.pdf").source).toEqual({
+            kind: "path", path: "report.pdf", placement: MailFilePlacement.InsideApplicationRoot,
+        });
+        expect(MailAttachment.fromPath("report.pdf", { allowOutsideApplicationRoot: true }).source).toEqual({
+            kind: "path", path: "report.pdf", placement: MailFilePlacement.Anywhere,
+        });
+        expect(MailAttachment.fromPath("report.pdf", { allowOutsideApplicationRoot: "yes" as unknown as boolean }).source).toEqual({
+            kind: "path", path: "report.pdf", placement: MailFilePlacement.InsideApplicationRoot,
+        });
     });
 });

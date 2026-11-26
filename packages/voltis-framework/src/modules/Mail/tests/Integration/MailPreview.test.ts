@@ -34,12 +34,16 @@ const MAIL_CLASSES_APP_PATH: string = fileURLToPath(new URL("../fixtures/mail-cl
 
 const LOGO_BYTES: Uint8Array = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 1, 2, 3);
 
-/** A mail view that shows the logo at `logoPath` under a greeting. */
+/**
+ * A mail view that shows the logo at `logoPath` under a greeting. The
+ * logo is in a temporary folder outside the application's root, so the
+ * view allows that, as an application's view would.
+ */
 class LogoMailView extends MailView<{ readonly logoPath: string }>
 {
     public override render(): Template
     {
-        return html`<p style="margin: 0;">Hello</p><img src="${ this.embed(this.props.logoPath) }">`;
+        return html`<p style="margin: 0;">Hello</p><img src="${ this.embed(this.props.logoPath, { allowOutsideApplicationRoot: true }) }">`;
     }
 }
 

@@ -176,7 +176,12 @@ describe("MailAddressRules.normalise — an address given as { address, name }",
             .toEqual({ address: "ada@example.test", name: "Ada Lovelace" });
     });
 
-    test("a name that is missing, undefined, null, empty or only white space is no name", () =>
+    test("a name with a right-to-left override in it reads as it was given, the override removed", () =>
+    {
+        expect(MailAddressRules.normalise({ address: "ada@example.test", name: "Ada\u202E ecalovel" }, "to").name).toBe("Ada ecalovel");
+    });
+
+    test("a name that is missing, undefined, null, empty, only white space or only direction controls is no name", () =>
     {
         const withoutAName: readonly unknown[] = [
             { address: "ada@example.test" },
@@ -184,6 +189,7 @@ describe("MailAddressRules.normalise — an address given as { address, name }",
             { address: "ada@example.test", name: null },
             { address: "ada@example.test", name: "" },
             { address: "ada@example.test", name: "   " },
+            { address: "ada@example.test", name: "\u202E \u2066\u200F" },
         ];
 
         for (const addressInput of withoutAName)

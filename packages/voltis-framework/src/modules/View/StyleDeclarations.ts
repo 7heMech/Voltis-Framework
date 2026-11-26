@@ -15,6 +15,14 @@ import type { StyleMap } from "@voltis/modules/View/Types/StyleMap";
  * declaration is checked when the set is made, and the renderer writes
  * nothing else into that attribute.
  *
+ * A value may call only the CSS functions on a fixed list: colours,
+ * maths, gradients, transforms, filters, shapes, grid tracks, timing
+ * functions, counters and custom properties. A function that loads an
+ * address, reads an attribute or runs script, such as `url()`,
+ * `image-set()`, `cross-fade()`, `attr()` or `expression()`, is not on
+ * it, and neither is any function the list does not name, so a function
+ * a future version of CSS adds is refused until it is added here.
+ *
  * Application code is given this as a type and never as a class, so the
  * only way to make one is `styles()`.
  */
@@ -32,15 +40,62 @@ export class StyleDeclarations
 
     private static readonly UPPER_CASE_LETTER: RegExp = /[A-Z]/g;
 
+    /** How much of a refused function's name an error repeats. */
+    private static readonly MAXIMUM_QUOTED_NAME_LENGTH: number = 64;
+
     // Each of these could end the declaration, start a block or a tag,
     // or escape the next character.
     private static readonly STRUCTURAL_CHARACTERS: RegExp = /[;{}<>\\]/;
 
     private static readonly CONTROL_CHARACTERS: RegExp = /[\p{Cc}\u2028\u2029]/u;
 
-    // A comment could hide what follows it, and these two functions load
-    // an address or run script in the clients that still read them.
-    private static readonly REFUSED_SEQUENCES: readonly string[] = ["/*", "*/", "url(", "expression("];
+    // A comment could hide what follows it.
+    private static readonly COMMENT_MARKS: readonly string[] = ["/*", "*/"];
+
+    // A quoted string, which CSS reads as text and never as a call, so a
+    // function's name inside one is not looked for.
+    private static readonly QUOTED_STRING: RegExp = /"[^"]*"|'[^']*'/g;
+
+    // The name written right before an opening parenthesis: a function
+    // call. An empty name is a plain parenthesis, as inside calc().
+    private static readonly FUNCTION_CALL: RegExp = /([^\s(),"'+*/]*)\(/g;
+
+    // The prefix a browser once required on some functions, which names
+    // the same function.
+    private static readonly VENDOR_PREFIX: RegExp = /^-(?:webkit|moz|ms|o)-/;
+
+    /**
+     * The functions a value may call, in lower case, since CSS reads a
+     * function's name without regard to case. None loads an address,
+     * reads from the document or runs script.
+     */
+    private static readonly ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set<string>([
+        // Colours.
+        "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark",
+        // Maths.
+        "calc", "min", "max", "clamp", "round", "mod", "rem", "abs", "sign", "sin", "cos", "tan", "asin", "acos",
+        "atan", "atan2", "pow", "sqrt", "hypot", "log", "exp",
+        // Custom properties and the environment's own values, such as a device's safe area.
+        "var", "env",
+        // Gradients.
+        "linear-gradient", "radial-gradient", "conic-gradient",
+        "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient",
+        // Transforms.
+        "translate", "translatex", "translatey", "translatez", "translate3d",
+        "scale", "scalex", "scaley", "scalez", "scale3d",
+        "rotate", "rotatex", "rotatey", "rotatez", "rotate3d",
+        "skew", "skewx", "skewy", "matrix", "matrix3d", "perspective",
+        // Filters.
+        "blur", "brightness", "contrast", "drop-shadow", "grayscale", "hue-rotate", "invert", "opacity", "saturate", "sepia",
+        // Shapes, for clip-path and shape-outside.
+        "inset", "circle", "ellipse", "polygon", "path", "rect", "xywh",
+        // Grid tracks.
+        "repeat", "minmax", "fit-content",
+        // Timing functions.
+        "cubic-bezier", "steps", "linear",
+        // Counters, for generated content.
+        "counter", "counters",
+    ]);
 
     /** The declarations as CSS text, such as `background-color: #fff; padding: 12px;`. Not yet escaped. */
     public readonly cssText: string;
@@ -147,16 +202,14 @@ export class StyleDeclarations
             );
         }
 
-        const lowerCaseValue = trimmedValue.toLowerCase();
-
-        for (const refusedSequence of StyleDeclarations.REFUSED_SEQUENCES)
+        for (const commentMark of StyleDeclarations.COMMENT_MARKS)
         {
-            if (lowerCaseValue.includes(refusedSequence))
+            if (trimmedValue.includes(commentMark))
             {
                 throw new InvalidStyleDeclarationError(
                     propertyName,
-                    `its value holds '${refusedSequence}', which a style written from a value may not: a comment could ` +
-                    "hide what follows it, and url() and expression() load an address or run script."
+                    `its value holds '${commentMark}', which a style written from a value may not: a comment could ` +
+                    "hide what follows it."
                 );
             }
         }
@@ -169,7 +222,49 @@ export class StyleDeclarations
             );
         }
 
+        const refusedFunction = StyleDeclarations.firstFunctionNotAllowed(trimmedValue);
+
+        if (refusedFunction !== null)
+        {
+            throw new InvalidStyleDeclarationError(
+                propertyName,
+                `its value calls ${refusedFunction}(), which is not one of the CSS functions a style written from a ` +
+                "value may call. A function that loads an address, reads from the document or runs script, such as " +
+                "url(), image-set() or attr(), is never allowed. Write a style that needs one in the template's own text."
+            );
+        }
+
         return trimmedValue;
+    }
+
+    /**
+     * The name of the first function `value` calls that is not on the
+     * allowed list, as it was written, or `null` when every call is
+     * allowed. Quoted strings are left out first: a quote is always
+     * paired by then, and a name inside one is text.
+     */
+    private static firstFunctionNotAllowed(value: string): string | null
+    {
+        const valueOutsideStrings = value.replace(StyleDeclarations.QUOTED_STRING, "\"\"");
+
+        for (const functionCall of valueOutsideStrings.matchAll(StyleDeclarations.FUNCTION_CALL))
+        {
+            const writtenName = functionCall[1] ?? "";
+
+            if (writtenName === "")
+            {
+                continue;
+            }
+
+            const functionName = writtenName.toLowerCase().replace(StyleDeclarations.VENDOR_PREFIX, "");
+
+            if (StyleDeclarations.ALLOWED_FUNCTIONS.has(functionName) === false)
+            {
+                return writtenName.slice(0, StyleDeclarations.MAXIMUM_QUOTED_NAME_LENGTH);
+            }
+        }
+
+        return null;
     }
 
     private static hasUnpairedQuote(value: string): boolean

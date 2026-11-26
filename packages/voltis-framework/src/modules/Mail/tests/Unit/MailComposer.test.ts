@@ -328,6 +328,7 @@ describe("MailComposer — the subject", () =>
         ["empty", ""],
         ["spaces alone", "   "],
         ["line breaks and control characters alone", "\r\n\t\x00"],
+        ["direction controls alone", "\u202E\u2066 \u200F"],
     ])("a subject that is %s is refused as empty", async (_label, subject) =>
     {
         const refused = await contentRefusalOf({ subject: subject, text: "t" });

@@ -1,6 +1,8 @@
 import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
 import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
 import type { EmbeddedFile } from "@voltis/modules/Mail/Types/EmbeddedFile";
+import type { MailEmbedOptions } from "@voltis/modules/Mail/Types/MailEmbedOptions";
 import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
 
 /**
@@ -11,15 +13,18 @@ import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
  *
  * A path embedded more than once in one email is carried once, under one
  * id, so a logo in a layout and in a component is one part of the email.
+ * It is read from outside the application's root folder when any of the
+ * calls that embedded it allowed that.
  */
 export class MailEmbeds
 {
     public static readonly displayName: string = "MailEmbeds";
 
-    private readonly embeddedByPath: Map<string, EmbeddedContent> = new Map<string, EmbeddedContent>();
+    private readonly embeddedByPath: Map<string, { readonly content: EmbeddedContent; placement: MailFilePlacement }> =
+        new Map<string, { readonly content: EmbeddedContent; placement: MailFilePlacement }>();
 
     /** Notes a file to carry, and answers what a mail view writes into its HTML for it. */
-    public embed(path: unknown): EmbeddedContent
+    public embed(path: unknown, options?: MailEmbedOptions): EmbeddedContent
     {
         if (typeof path !== "string" || path.trim() === "")
         {
@@ -29,16 +34,24 @@ export class MailEmbeds
             );
         }
 
+        const placement = options?.allowOutsideApplicationRoot === true
+            ? MailFilePlacement.Anywhere
+            : MailFilePlacement.InsideApplicationRoot;
         const alreadyEmbedded = this.embeddedByPath.get(path);
 
         if (alreadyEmbedded !== undefined)
         {
-            return alreadyEmbedded;
+            if (placement === MailFilePlacement.Anywhere)
+            {
+                alreadyEmbedded.placement = MailFilePlacement.Anywhere;
+            }
+
+            return alreadyEmbedded.content;
         }
 
         const embeddedContent = EmbeddedContent.create();
 
-        this.embeddedByPath.set(path, embeddedContent);
+        this.embeddedByPath.set(path, { content: embeddedContent, placement: placement });
 
         return embeddedContent;
     }
@@ -46,9 +59,9 @@ export class MailEmbeds
     /** Every file noted, in the order first embedded. */
     public files(): readonly EmbeddedFile[]
     {
-        return [...this.embeddedByPath].map(([path, embeddedContent]) =>
+        return [...this.embeddedByPath].map(([path, embedded]) =>
         {
-            return { path: path, contentId: embeddedContent.contentId };
+            return { path: path, placement: embedded.placement, contentId: embedded.content.contentId };
         });
     }
 }
