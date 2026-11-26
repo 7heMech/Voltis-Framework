@@ -22,6 +22,16 @@ export class MailAttachmentRules
     /** How much of a refused value a message repeats. */
     private static readonly MAXIMUM_QUOTED_LENGTH: number = 80;
 
+    /** How much of a long path's end a message repeats. */
+    private static readonly MAXIMUM_QUOTED_PATH_LENGTH: number = 160;
+
+    /**
+     * The ellipsis character (…), written before a long path in an error
+     * message to show that the path's start was cut off. The message keeps
+     * the path's end, which names the file, as in "…/reports/march.pdf".
+     */
+    private static readonly ELLIPSIS: string = "\u2026";
+
     /** A file's name as an email can carry it, or the reason it cannot. */
     public static normaliseName(name: unknown): string
     {
@@ -68,8 +78,27 @@ export class MailAttachmentRules
             return `a value of type ${typeof value}`;
         }
 
-        return JSON.stringify(
-            MailTextRules.normaliseHeaderText(value).slice(0, MailAttachmentRules.MAXIMUM_QUOTED_LENGTH)
-        );
+        return JSON.stringify(MailTextRules.excerptForMessage(value, MailAttachmentRules.MAXIMUM_QUOTED_LENGTH));
+    }
+
+    /**
+     * A path as a message repeats it, on one line. A path longer than 160
+     * characters keeps only its end, after an ellipsis, since the end
+     * names the file and the start only the folders above it.
+     */
+    public static quotePathForMessage(path: string): string
+    {
+        const pathOnOneLine = MailTextRules.normaliseHeaderText(path);
+
+        if (pathOnOneLine.length <= MailAttachmentRules.MAXIMUM_QUOTED_PATH_LENGTH)
+        {
+            return JSON.stringify(pathOnOneLine);
+        }
+
+        const pathEnd = pathOnOneLine.slice(-MailAttachmentRules.MAXIMUM_QUOTED_PATH_LENGTH);
+        const firstCodeUnit = pathEnd.charCodeAt(0);
+        const startsWithHalfACharacter = firstCodeUnit >= 0xDC00 && firstCodeUnit <= 0xDFFF;
+
+        return JSON.stringify(`${MailAttachmentRules.ELLIPSIS}${startsWithHalfACharacter ? pathEnd.slice(1) : pathEnd}`);
     }
 }

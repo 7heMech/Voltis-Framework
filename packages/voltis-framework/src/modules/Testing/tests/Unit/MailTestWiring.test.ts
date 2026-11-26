@@ -7,6 +7,7 @@ import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigIn
 import { MailInTransactionError } from "@voltis/modules/Mail/Errors/MailInTransactionError";
 import { MailQueueUnavailableError } from "@voltis/modules/Mail/Errors/MailQueueUnavailableError";
 import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
+import type { MailManager } from "@voltis/modules/Mail/MailManager";
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -84,6 +85,29 @@ describe("MailTestWiring — the module it assembles", () =>
 
         expect(named.settings.applicationHost).toBe("named.example.test");
         expect(unnamed.settings.applicationHost).toBe(new URL(MailTestWiring.DEFAULT_APPLICATION_URL).hostname);
+    });
+
+    test("with configuresSender off, the config has no mail.from at all, so a mail takes the sender its call names and its id the app's host", async () =>
+    {
+        const wiring = await MailTestWiring.create({ configuresSender: false, applicationUrl: "https://shop.example.test" });
+
+        await wiring.manager.to("ada@example.test").from("billing@elsewhere.example.test").send({ subject: "From the call", text: "body" });
+
+        expect(wiring.settings.defaultSender).toBeNull();
+        expect(wiring.driver().sentMails[0]?.from).toEqual({ address: "billing@elsewhere.example.test", name: null });
+    });
+
+    test("configuresSender off beside a mail.from is refused, never silently resolved one way", async () =>
+    {
+        await expect(MailTestWiring.create({ configuresSender: false, mail: { from: { address: "hello@example.test" } } }))
+            .rejects.toThrow("the two contradict each other");
+    });
+
+    test("the manager is on the container under the type name the Mail module registers it by, so a class the container builds is given this one", async () =>
+    {
+        const wiring = await MailTestWiring.create();
+
+        expect(await wiring.container.resolve<MailManager>("MailManager")).toBe(wiring.manager);
     });
 
     test("with replacesDrivers off, the configured log driver sends, and driver() refuses, naming the option", async () =>

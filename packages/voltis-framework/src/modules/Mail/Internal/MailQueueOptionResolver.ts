@@ -1,3 +1,4 @@
+import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
 import { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
 import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
 import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
@@ -26,6 +27,9 @@ type OptionOrigin = "call" | "class";
 export class MailQueueOptionResolver
 {
     public static readonly displayName: string = "MailQueueOptionResolver";
+
+    /** How much of an option name that is not one of a queued mail's an error repeats. */
+    private static readonly MAXIMUM_QUOTED_NAME_LENGTH: number = 64;
 
     private static readonly CALL_OPTION_NAMES: ReadonlySet<string> = new Set<string>([
         "delay",
@@ -102,7 +106,7 @@ export class MailQueueOptionResolver
             {
                 throw new InvalidMailQueueOptionError(
                     mailLabel,
-                    optionName.slice(0, 64),
+                    MailTextRules.excerptForMessage(optionName, MailQueueOptionResolver.MAXIMUM_QUOTED_NAME_LENGTH),
                     "is not an option of a queued mail. queue() takes delay, queue, connection, maxAttempts and backoff."
                 );
             }

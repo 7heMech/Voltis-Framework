@@ -82,4 +82,47 @@ describe("QueuedMailExceptionHandler — what a failed attempt logs", () =>
         expect(report.message).toContain("will be retried");
         expect(report.message).toContain("refused a mail (451), and said the refusal is temporary");
     });
+
+    test("a permanent refusal's report carries the refusal's message and its stack, as the default's reports do", () =>
+    {
+        const permanentRefusal = refusal(550, true);
+        const report = handler.report(permanentRefusal, firstOfThree);
+
+        expect(report.context).toEqual({ error: permanentRefusal.message, stack: permanentRefusal.stack });
+        expect(report.isSuppressed).toBe(false);
+    });
+
+    test("a failure to reach the server is logged in the default's words: a warning while the mail has attempts, an error on its last", () =>
+    {
+        const transportFailure = new MailTransportError("smtp", "ECONNECTION", "connection refused");
+        const lastOfThree = TestJobContexts.of({ jobName: "DeliverQueuedMailJob", attempt: 3, maxAttempts: 3 });
+        const whileAttemptsRemain = handler.report(transportFailure, firstOfThree);
+        const onTheLastAttempt = handler.report(transportFailure, lastOfThree);
+
+        expect(whileAttemptsRemain.level).toBe("warn");
+        expect(whileAttemptsRemain.message).toBe(
+            `Job 'DeliverQueuedMailJob' failed on attempt 1 of 3, so it will be retried: ${transportFailure.message}`
+        );
+        expect(onTheLastAttempt.level).toBe("error");
+        expect(onTheLastAttempt.message).toBe(
+            `Job 'DeliverQueuedMailJob' failed on its last attempt, 3 of 3, so it will not be retried: ${transportFailure.message}`
+        );
+    });
+
+    test("a temporary refusal on the mail's last attempt is logged as the default logs a last attempt, never as refused permanently", () =>
+    {
+        const onlyAttempt = TestJobContexts.of({ jobName: "DeliverQueuedMailOnceJob", attempt: 1, maxAttempts: 1 });
+        const report = handler.report(refusal(451, false), onlyAttempt);
+
+        expect(report.level).toBe("error");
+        expect(report.message).toStartWith("Job 'DeliverQueuedMailOnceJob' failed on its last attempt, 1 of 1, so it will not be retried:");
+        expect(report.message).not.toContain("permanently");
+    });
+
+    test("a thrown value that is not an error is passed on and logged in the default's words", async () =>
+    {
+        expect(await handler.render("a thrown string")).toBeNull();
+        expect(await handler.render(null)).toBeNull();
+        expect(handler.report("a thrown string", firstOfThree).message).toContain("so it will be retried: a thrown string");
+    });
 });

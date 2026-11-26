@@ -62,6 +62,17 @@ export class EmbeddedContent
      */
     public hasWritableContentId(): boolean
     {
-        return typeof this.contentId === "string" && EmbeddedContent.CONTENT_ID_PATTERN.test(this.contentId);
+        return EmbeddedContent.holdsWritableContentId(this);
+    }
+
+    /**
+     * The same check for a value known only by its brand, which may be a
+     * plain object with no methods: the id is read off the value itself.
+     */
+    public static holdsWritableContentId(candidate: EmbeddedContent): boolean
+    {
+        const contentId: unknown = Reflect.get(candidate, "contentId");
+
+        return typeof contentId === "string" && EmbeddedContent.CONTENT_ID_PATTERN.test(contentId);
     }
 }

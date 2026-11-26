@@ -29,6 +29,13 @@ export type MailTestWiringOptions = {
      */
     readonly mail?: Partial<MailConfigShape>;
 
+    /**
+     * Whether the config names a sender, `mail.from`. It does unless a
+     * case turns this off, for the cases about a mail whose sender comes
+     * from the call or the mail class alone.
+     */
+    readonly configuresSender?: boolean;
+
     /** `app.url`, which a message id's domain and every full link are made from. */
     readonly applicationUrl?: string | null;
 
@@ -88,10 +95,11 @@ export type RecordedFrameworkPush = {
 /**
  * A Mail module wired as a booted app wires it: the config validated and
  * read into settings, the history, the outcome reporter and the
- * dispatcher, and the manager over them. A real view renderer is on the
- * container, so mail views render; every mailer sends through an
- * in-memory driver unless a case asks for the configured ones; and the
- * mail events reach a recorder.
+ * dispatcher, and the manager over them, registered on the container
+ * under the type name `MailManager`, so a class the container builds can
+ * be given it. A real view renderer is on the container, so mail views
+ * render; every mailer sends through an in-memory driver unless a case
+ * asks for the configured ones; and the mail events reach a recorder.
  *
  * The default config has two mailers, `primary` (the default) and
  * `secondary`, both `log` mailers, and a sender, `hello@example.test`.
@@ -103,14 +111,19 @@ export class MailTestWiring
     /** `app.url` when a case names none. */
     public static readonly DEFAULT_APPLICATION_URL: string = "https://app.example.test";
 
-    /** The config the wiring starts from. */
-    public static readonly DEFAULT_MAIL_CONFIG: MailConfigShape = {
+    /** The default config's two mailers, with no sender. */
+    private static readonly DEFAULT_MAILERS_CONFIG: MailConfigShape = {
         default: "primary",
-        from: { address: "hello@example.test", name: "Example" },
         mailers: {
             primary: { driver: "log" },
             secondary: { driver: "log" },
         },
+    };
+
+    /** The config the wiring starts from. */
+    public static readonly DEFAULT_MAIL_CONFIG: MailConfigShape = {
+        ...MailTestWiring.DEFAULT_MAILERS_CONFIG,
+        from: { address: "hello@example.test", name: "Example" },
     };
 
     public readonly settings: MailSettings;
@@ -127,7 +140,7 @@ export class MailTestWiring
 
     private constructor(options: MailTestWiringOptions)
     {
-        const mailConfig: MailConfigShape = { ...MailTestWiring.DEFAULT_MAIL_CONFIG, ...options.mail };
+        const mailConfig = MailTestWiring.mailConfigFor(options);
 
         MailConfigValidator.validate(mailConfig);
 
@@ -152,6 +165,14 @@ export class MailTestWiring
             this.settings,
             new MailDispatcher(this.container, this.settings, new MailOutcomeReporter(this.events.frameworkEvents, history)),
             history
+        );
+
+        // The container only uses the class as a lookup token, as the
+        // Mail module's own registration does.
+        this.container.registerFrameworkSingleton(
+            MailManager as unknown as ServiceConstructor<MailManager>,
+            this.manager,
+            "MailManager"
         );
     }
 
@@ -191,6 +212,26 @@ export class MailTestWiring
     public get pushes(): readonly RecordedFrameworkPush[]
     {
         return [...this.recordedPushes];
+    }
+
+    /**
+     * The default config with the case's keys over it. A case that
+     * configures no sender starts from the defaults without one, so the
+     * config has no `from` key at all, and may not name one itself.
+     */
+    private static mailConfigFor(options: MailTestWiringOptions): MailConfigShape
+    {
+        if (options.configuresSender !== false)
+        {
+            return { ...MailTestWiring.DEFAULT_MAIL_CONFIG, ...options.mail };
+        }
+
+        if (options.mail?.from !== undefined)
+        {
+            throw new Error("MailTestWiring was told configuresSender: false and given a mail.from: the two contradict each other.");
+        }
+
+        return { ...MailTestWiring.DEFAULT_MAILERS_CONFIG, ...options.mail };
     }
 
     private async replaceEveryDriver(): Promise<void>

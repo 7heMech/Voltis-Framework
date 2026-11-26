@@ -4,6 +4,8 @@ import { Job } from "@voltis/modules/Application/Job";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { FrameworkJobRegistrationError } from "@voltis/modules/Job/Errors/FrameworkJobRegistrationError";
+import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
@@ -41,6 +43,22 @@ class SweepProbeJob extends Job
 }
 
 class DerivedPruneProbeJob extends PruneProbeJob {}
+
+/** An exception handler a framework job names, which only a framework factory can build in a built app. */
+class ProbeJobExceptionHandler extends JobExceptionHandler
+{
+    public static override readonly displayName: string = "ProbeJobExceptionHandler";
+}
+
+class HandledProbeJob extends Job
+{
+    public static override readonly exceptionHandler: JobExceptionHandlerConstructor = ProbeJobExceptionHandler;
+
+    public async handle(): Promise<void>
+    {
+        // Never run: the registry only records the class.
+    }
+}
 
 class NotAJob {}
 
@@ -282,6 +300,72 @@ describe("FrameworkJobRegistry — the refusals, each a bug in the framework's o
 
             refusalOf(() => new FrameworkJobRegistry().register(serviceContainer, PruneProbeJob, "PruneProbeJob"), "no-transient-factory");
         }
+    });
+
+    test("a job whose class names an exception handler with no framework factory is refused as exception-handler-not-registered, since a built app could not build the handler", () =>
+    {
+        const serviceContainer = containerWithTransientFactoriesFor([HandledProbeJob, "HandledProbeJob"]);
+        const registry = new FrameworkJobRegistry();
+
+        const refusal = refusalOf(
+            () => registry.register(serviceContainer, HandledProbeJob, "HandledProbeJob"),
+            "exception-handler-not-registered"
+        );
+
+        expect(refusal.jobName).toBe("HandledProbeJob");
+        expect(refusal.message).toContain("the exception handler its class names has no framework factory on the container.");
+        expect(registry.findByKey("voltis#HandledProbeJob")).toBeNull();
+        expect(registry.keyOf(HandledProbeJob)).toBeNull();
+    });
+
+    test("a userland binding of the handler does not stand in for its framework factory", () =>
+    {
+        const serviceContainer = containerWithTransientFactoriesFor([HandledProbeJob, "HandledProbeJob"]);
+
+        serviceContainer.bindFactory(ProbeJobExceptionHandler, () => new ProbeJobExceptionHandler());
+
+        refusalOf(
+            () => new FrameworkJobRegistry().register(serviceContainer, HandledProbeJob, "HandledProbeJob"),
+            "exception-handler-not-registered"
+        );
+    });
+
+    test("once the handler has a framework factory of any lifetime, the job registers, and a job that names no handler needs none", () =>
+    {
+        const registrations: readonly ((serviceContainer: ServiceContainer) => void)[] = [
+            (serviceContainer) => serviceContainer.registerFrameworkTransientFactory(
+                ProbeJobExceptionHandler,
+                () => new ProbeJobExceptionHandler(),
+                "ProbeJobExceptionHandler"
+            ),
+            (serviceContainer) => serviceContainer.registerFrameworkSingletonFactory(
+                ProbeJobExceptionHandler,
+                () => new ProbeJobExceptionHandler(),
+                "ProbeJobExceptionHandler"
+            ),
+        ];
+
+        for (const registerHandler of registrations)
+        {
+            const serviceContainer = containerWithTransientFactoriesFor(
+                [HandledProbeJob, "HandledProbeJob"],
+                [PruneProbeJob, "PruneProbeJob"]
+            );
+            const registry = new FrameworkJobRegistry();
+
+            registerHandler(serviceContainer);
+
+            expect(registry.register(serviceContainer, HandledProbeJob, "HandledProbeJob")).toBe("voltis#HandledProbeJob");
+            expect(registry.register(serviceContainer, PruneProbeJob, "PruneProbeJob")).toBe("voltis#PruneProbeJob");
+        }
+    });
+
+    test("the job's own factory is judged before its handler's: a job with neither is refused as no-transient-factory", () =>
+    {
+        refusalOf(
+            () => new FrameworkJobRegistry().register(createTestServiceContainer(), HandledProbeJob, "HandledProbeJob"),
+            "no-transient-factory"
+        );
     });
 
     test("a refused registration leaves nothing behind, so the same job registers cleanly once its factory is given", () =>

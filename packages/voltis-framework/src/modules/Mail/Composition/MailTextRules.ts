@@ -31,6 +31,22 @@ export class MailTextRules
         return headerText.replace(MailTextRules.CONTROL_OR_LINE_BREAK_RUN, " ").trim();
     }
 
+    /**
+     * Text made fit to repeat in an error's message, an event or a log
+     * line: on one line, as `normaliseHeaderText()` makes it, and no
+     * longer than `maximumLength` UTF-16 code units. The cut never lands
+     * between the two code units of one character, such as an emoji, so
+     * what is left can always be encoded as UTF-8.
+     */
+    public static excerptForMessage(text: string, maximumLength: number): string
+    {
+        const excerpt = MailTextRules.normaliseHeaderText(text).slice(0, maximumLength);
+        const lastCodeUnit = excerpt.charCodeAt(excerpt.length - 1);
+        const endsWithHalfACharacter = lastCodeUnit >= 0xD800 && lastCodeUnit <= 0xDBFF;
+
+        return endsWithHalfACharacter ? excerpt.slice(0, -1) : excerpt;
+    }
+
     /** Whether text holds a control character or a line break anywhere. */
     public static holdsControlOrLineBreak(text: string): boolean
     {

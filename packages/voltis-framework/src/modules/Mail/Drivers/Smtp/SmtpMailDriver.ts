@@ -153,9 +153,10 @@ export class SmtpMailDriver implements MailDriver
     private translate(sendError: unknown): MailRejectedError | MailTransportError
     {
         const transportCode = SmtpMailDriver.textFieldOf(sendError, "code");
-        const reason = MailTextRules
-            .normaliseHeaderText(ThrownValueDescriber.messageOf(sendError))
-            .slice(0, SmtpMailDriver.MAXIMUM_REASON_LENGTH);
+        const reason = MailTextRules.excerptForMessage(
+            ThrownValueDescriber.messageOf(sendError),
+            SmtpMailDriver.MAXIMUM_REASON_LENGTH
+        );
 
         if (transportCode !== null && SmtpMailDriver.REFUSAL_CODES.has(transportCode))
         {

@@ -2,8 +2,9 @@
  * Why a mail was not sent, which a `MailFailedEvent` carries:
  *
  * - `Rejected`: the mail server judged the mail and refused it, or
- *   refused every recipient. Sending it again as it is would be refused
- *   again.
+ *   refused every recipient. A permanent refusal would be given again
+ *   for the same mail; a temporary one may not be, which the error's
+ *   `isPermanent` says.
  * - `Transport`: the mail could not be handed to the mail server: the
  *   connection, the encryption, the login or a wait failed. It may
  *   succeed later.

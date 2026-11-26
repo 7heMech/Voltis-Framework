@@ -1097,6 +1097,100 @@ describe("FrameworkJobQueue.push(): one of the framework's own jobs", () =>
     });
 });
 
+describe("FrameworkJobQueue.pushToApplicationQueue(): a framework job on a queue of the application's", () =>
+{
+    test("with no queue named it goes on the default queue, still under its registered key and still as framework work", async () =>
+    {
+        const queue = fixtureQueueOverFakeDatabase();
+        const registeredKey = registerPurgeExportsJob(queue);
+
+        await queue.frameworkJobQueue.pushToApplicationQueue(PurgeExportsJob, { olderThanDays: 30 }, { connection: "database" });
+
+        expect(onlyStoredJobRow(queue.fakeDatabase)).toMatchObject({
+            queue: QueueSettings.DEFAULT_QUEUE,
+            kind: "framework",
+            job: registeredKey,
+            payload: { olderThanDays: 30 },
+            maxAttempts: 4,
+        });
+    });
+
+    test("a queue the call names is the queue its row goes on, so a worker started for that queue runs it", async () =>
+    {
+        const queue = fixtureQueueOverFakeDatabase();
+
+        registerPurgeExportsJob(queue);
+
+        await queue.frameworkJobQueue.pushToApplicationQueue(
+            PurgeExportsJob,
+            { olderThanDays: 30 },
+            { connection: "database", queue: "exports" }
+        );
+
+        expect(onlyStoredJobRow(queue.fakeDatabase)).toMatchObject({ queue: "exports", kind: "framework" });
+    });
+
+    test("the framework's own queue is refused as a name, by the rule for an application's queue, and nothing is stored", async () =>
+    {
+        const queue = fixtureQueueOverFakeDatabase();
+
+        registerPurgeExportsJob(queue);
+
+        const failure = await FailureCapture.rejection(
+            async () => await queue.frameworkJobQueue.pushToApplicationQueue(
+                PurgeExportsJob,
+                { olderThanDays: 30 },
+                { connection: "database", queue: "voltis" }
+            ),
+            QueueOptionInvalidError
+        );
+
+        expect(failure).toMatchObject({ className: "PurgeExportsJob", kind: "framework", option: "queue" });
+        expect(failure.message).toContain("not 'voltis', the queue the framework keeps for its own jobs.");
+        expect(storedJobRows(queue.fakeDatabase)).toEqual([]);
+    });
+
+    test.each([
+        ["a scanned userland job", SendInvoiceJob],
+        ["a framework job class whose module never registered it", PruneFinishedJobsJob],
+    ])("%s is refused as not one of the framework's jobs, as push() refuses it", async (_description, jobClass) =>
+    {
+        const failure = await FailureCapture.rejection(
+            async () => await fixtureQueue().frameworkJobQueue.pushToApplicationQueue(jobClass as unknown as typeof RebuildLedgerJob),
+            InvalidJobClassError
+        );
+
+        expect(failure).toMatchObject({ reason: "not-a-framework-job", role: "job" });
+    });
+
+    test("on a sync connection it runs at once, found again by its registered key", async () =>
+    {
+        const queue = fixtureQueue();
+
+        registerPurgeExportsJob(queue);
+
+        await queue.frameworkJobQueue.pushToApplicationQueue(PurgeExportsJob, { olderThanDays: 7 });
+
+        expect(QueuedWorkLog.runs.map((run) => [run.workName, run.received])).toEqual([["PurgeExportsJob", { olderThanDays: 7 }]]);
+    });
+
+    test("a closed queue refuses it, naming it as it is registered", async () =>
+    {
+        const queue = fixtureQueue();
+
+        registerPurgeExportsJob(queue);
+        queue.manager.close();
+
+        const closedFailure = await FailureCapture.rejection(
+            async () => await queue.frameworkJobQueue.pushToApplicationQueue(PurgeExportsJob, { olderThanDays: 30 }),
+            QueueClosedError
+        );
+
+        expect(closedFailure).toMatchObject({ className: "PurgeExportsJob", kind: "framework" });
+        expect(QueuedWorkLog.runs).toEqual([]);
+    });
+});
+
 describe("tableInstallerFor(): only a connection whose jobs wait for a worker has tables", () =>
 {
     test("a sync connection is refused with QueueDriverNotWorkableError, naming the connections that have tables, before the Database module is looked for", async () =>

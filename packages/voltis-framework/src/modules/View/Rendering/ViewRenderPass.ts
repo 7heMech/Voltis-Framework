@@ -606,7 +606,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
             );
         }
 
-        if (this.binding.context.kind !== RenderKind.Mail || embeddedContent.hasWritableContentId() === false)
+        if (this.binding.context.kind !== RenderKind.Mail || EmbeddedContent.holdsWritableContentId(embeddedContent) === false)
         {
             throw new UnrenderableValueError(
                 `Can't write what embed() returns into '${attributeName}'`,

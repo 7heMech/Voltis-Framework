@@ -17,6 +17,9 @@ export class MailHeaderRules
 
     private static readonly NAME_PATTERN: RegExp = /^[A-Za-z0-9-]+$/;
 
+    /** How much of a refused header name an error repeats. */
+    private static readonly MAXIMUM_QUOTED_NAME_LENGTH: number = 64;
+
     /**
      * The headers the framework writes itself, in lower case, each with
      * the way a mail sets it.
@@ -66,7 +69,12 @@ export class MailHeaderRules
     {
         if (MailHeaderRules.NAME_PATTERN.test(name) === false)
         {
-            throw new InvalidMailHeaderError(name.slice(0, 64), "a header's name is letters, digits and hyphens.");
+            // A refused name can hold anything, a line break included, so it
+            // is repeated on one line and cut short.
+            throw new InvalidMailHeaderError(
+                MailTextRules.excerptForMessage(name, MailHeaderRules.MAXIMUM_QUOTED_NAME_LENGTH),
+                "a header's name is letters, digits and hyphens."
+            );
         }
 
         const ownWayToSetIt = MailHeaderRules.FRAMEWORK_HEADERS.get(name.toLowerCase());

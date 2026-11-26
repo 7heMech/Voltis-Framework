@@ -474,6 +474,69 @@ describe("the framework's own queue", () =>
     });
 });
 
+describe("a framework job queued for an application's queue", () =>
+{
+    test("with no queue named, it goes on the default queue, as an application's job does, and never on the framework's own", () =>
+    {
+        const resolved = resolverOver().resolve({}, "DeliverQueuedMailJob", "framework", undefined, "application-queue");
+
+        expect(resolved).toEqual(RESOLVED_FROM_CONFIG);
+        expect(resolved.queue).not.toBe(QueueValueDomain.INTERNAL_QUEUE_NAME);
+    });
+
+    test("its queue is chosen as a job's is: the call's, then its class's, then the default", () =>
+    {
+        const resolver = resolverOver();
+        const fromCall = resolver.resolve({ queue: "declared" }, "DeliverQueuedMailJob", "framework", { queue: "mail" }, "application-queue");
+        const fromClass = resolver.resolve({ queue: "declared" }, "DeliverQueuedMailJob", "framework", {}, "application-queue");
+
+        expect(fromCall.queue).toBe("mail");
+        expect(fromClass.queue).toBe("declared");
+    });
+
+    test.each([
+        ["the call", {}, { queue: "voltis" }, QueueValueDomain.APP_QUEUE_NAME.requirement],
+        ["its class", { queue: "voltis" }, undefined, `${JobOptionResolver.DECLARED_ON_CLASS}${QueueValueDomain.APP_QUEUE_NAME.requirement}`],
+    ] as const)("the framework's own queue named by %s is refused by the rule for an application's queue name, not as a queue set on a framework job", (_, declaredOptions, callOptions, requirement) =>
+    {
+        const refusal = refusalOf(
+            () => resolverOver().resolve(declaredOptions, "DeliverQueuedMailJob", "framework", callOptions, "application-queue")
+        );
+
+        expect(refusal.message).toBe(`Job 'DeliverQueuedMailJob' cannot be queued: its 'queue' option ${requirement}`);
+        expect(refusal.kind).toBe("framework");
+        expect(refusal.option).toBe("queue");
+    });
+
+    test("every other option is merged and judged as on the framework's queue: a class's runOnce still forces one attempt and LeaseLost.Fail", () =>
+    {
+        const resolved = resolverOver().resolve(
+            { runOnce: true },
+            "DeliverQueuedMailOnceJob",
+            "framework",
+            { connection: "sync", delay: Duration.ofSeconds(5) },
+            "application-queue"
+        );
+
+        expect(resolved).toEqual({
+            ...RESOLVED_FROM_CONFIG,
+            connection: "sync",
+            delayMs: 5_000,
+            maxAttempts: 1,
+            onLeaseLost: LeaseLost.Fail,
+            runOnce: true,
+        });
+    });
+
+    test("the choice is read for a framework job alone: an application's job resolved with either choice goes on its own queue", () =>
+    {
+        const resolver = resolverOver();
+
+        expect(resolver.resolve({}, JOB_NAME, "job", undefined, "framework-queue").queue).toBe("reports");
+        expect(resolver.resolve({}, JOB_NAME, "job", undefined, "application-queue").queue).toBe("reports");
+    });
+});
+
 describe("runOnce — declared on the class alone", () =>
 {
     test("a class declaring runOnce gets one attempt and LeaseLost.Fail, over config's seven attempts and its default", () =>

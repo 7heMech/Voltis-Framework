@@ -1,6 +1,7 @@
 import { basename, isAbsolute, join, normalize } from "node:path";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { MailAttachmentRules } from "@voltis/modules/Mail/Composition/MailAttachmentRules";
+import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
 import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
 import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
 import type { MailFileContent } from "@voltis/modules/Mail/Types/MailFileContent";
@@ -25,8 +26,13 @@ export class MailFileReader
 {
     public static readonly displayName: string = "MailFileReader";
 
-    // The application's root folder with every link on the way to it
-    // followed, found at the first relative path and kept.
+    /** How much of the system's own message about a file an error repeats. */
+    private static readonly MAXIMUM_DISK_REASON_LENGTH: number = 300;
+
+    /**
+     * The application's root folder with every link on the way to it
+     * followed, found at the first relative path and kept.
+     */
     private realBasePath: string | null = null;
 
     public constructor(private readonly applicationBasePath: string) {}
@@ -50,7 +56,7 @@ export class MailFileReader
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.Missing,
-                `The ${usage} ${MailAttachmentRules.quoteForMessage(path)} cannot be read: no file is at that path on this ` +
+                `The ${usage} ${MailAttachmentRules.quotePathForMessage(path)} cannot be read: no file is at that path on this ` +
                 "host. A directory and a symbolic link are not read. A mail is sent by the process that sends " +
                 "it, which for a queued mail is a queue worker, so the file must be on that host."
             );
@@ -62,7 +68,7 @@ export class MailFileReader
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.ReachedThroughLink,
-                `The ${usage} ${MailAttachmentRules.quoteForMessage(path)} cannot be read: its path leads through a ` +
+                `The ${usage} ${MailAttachmentRules.quotePathForMessage(path)} cannot be read: its path leads through a ` +
                 "symbolic link, so the file read would not be the one the path names. Give the path the file is " +
                 "really at."
             );
@@ -90,8 +96,9 @@ export class MailFileReader
         {
             throw new MailAttachmentError(
                 MailAttachmentProblem.Unreadable,
-                `The ${usage} ${MailAttachmentRules.quoteForMessage(path)} cannot be read: ` +
-                `${ThrownValueDescriber.messageOf(diskError)}`,
+                `The ${usage} ${MailAttachmentRules.quotePathForMessage(path)} cannot be read: ` +
+                // The system's own message can repeat the whole path, however long.
+                `${MailTextRules.excerptForMessage(ThrownValueDescriber.messageOf(diskError), MailFileReader.MAXIMUM_DISK_REASON_LENGTH)}`,
                 { cause: diskError }
             );
         }

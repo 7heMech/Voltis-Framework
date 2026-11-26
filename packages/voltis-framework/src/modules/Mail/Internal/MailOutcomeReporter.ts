@@ -54,9 +54,10 @@ export class MailOutcomeReporter
     public async reportFailed(outcome: MailOutcome, failure: unknown): Promise<void>
     {
         const reason = MailOutcomeReporter.reasonOf(failure);
-        const errorMessage = MailTextRules
-            .normaliseHeaderText(ThrownValueDescriber.messageOf(failure))
-            .slice(0, MailOutcomeReporter.MAXIMUM_ERROR_MESSAGE_LENGTH);
+        const errorMessage = MailTextRules.excerptForMessage(
+            ThrownValueDescriber.messageOf(failure),
+            MailOutcomeReporter.MAXIMUM_ERROR_MESSAGE_LENGTH
+        );
 
         await this.history.record({
             ...outcome,
