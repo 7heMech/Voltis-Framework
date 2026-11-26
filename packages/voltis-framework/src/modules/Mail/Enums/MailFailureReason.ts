@@ -9,7 +9,8 @@
  *   connection, the encryption, the login or a wait failed. It may
  *   succeed later.
  * - `OutcomeUnknown`: the queue worker sending the mail was lost while it
- *   was being sent, so the mail may have arrived.
+ *   was being sent, or the attempt sending it passed its timeout, so the
+ *   mail may have arrived.
  * - `Error`: anything else, such as a mistake in the mail class or a file
  *   it attaches that is not there.
  */

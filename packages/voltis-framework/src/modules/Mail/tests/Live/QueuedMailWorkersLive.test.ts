@@ -421,12 +421,12 @@ describe("Queued mail, as real workers send it", () =>
             );
         }, WORKER_CASE_TIMEOUT_MS);
 
-        liveTest("a send that runs past the mail class's two-second timeout is stopped by the attempt's abort signal, which closes the connection, and the failure is recorded while the same worker goes on to send the next mail", async () =>
+        liveTest("a send that runs past the mail class's two-second timeout is stopped by the attempt's abort signal, which closes the connection, and is recorded as outcome-unknown, since the server already had the mail, while the same worker goes on to send the next mail", async () =>
         {
             await QueueLiveApp.waitUntilClearOfTheHourTurn();
 
             const server = await LocalSmtpServer.start();
-            const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-timed-out");
+            const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-timed-out", { keepsHistory: true });
             const TimingOutProbeMail = await MailLiveApp.mailClass(app.composedRoot, "TimingOutProbeMail");
             const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
 
@@ -435,20 +435,22 @@ describe("Queued mail, as real workers send it", () =>
 
             const worker = await QueueLiveApp.startWorker(app.composedRoot, ["--max-jobs=2"]);
             const [timedOut] = await MailLiveApp.waitForOutcomes(app.outcomesFile, 1, OUTCOME_WAIT_MS);
+            const timedOutMessage = "Whether the mail was sent is not known: the attempt sending it passed its timeout of " +
+                "2000ms before it finished, and the mail server may already have taken the mail.";
 
-            // A timeout is reported with the reason `error`: the reason is
-            // read from the failure's code, and the mail module maps the job
-            // runtime's timeout code to no reason of its own.
             expect(timedOut).toEqual(expect.objectContaining({
                 event: "failed",
-                reason: "error",
+                reason: "outcome-unknown",
                 pid: worker.pid,
                 mailClass: "TimingOutProbeMail",
                 subject: null,
+                errorMessage: timedOutMessage,
             }));
-            expect(String(timedOut?.["errorMessage"])).toContain("passed its timeout of 2000ms");
             // The send had reached the server and was waiting on its reply.
             expect(server.messagesAwaitingAnswer).toBe(1);
+            expect((await MailLiveApp.historyRowsOf(harness)).map((row) => [row["status"], row["mail_class"], row["error"]])).toEqual([
+                ["outcome-unknown", "TimingOutProbeMail", timedOutMessage],
+            ]);
             // The mailer's idle timeout is thirty seconds, so only the
             // attempt's abort signal closes the connection this soon.
             await server.waitForOpenConnections(0, 5_000);

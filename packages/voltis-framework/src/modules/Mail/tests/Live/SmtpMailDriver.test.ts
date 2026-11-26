@@ -432,6 +432,21 @@ describe("SmtpMailDriver — logging in", () =>
         expect(server.mails).toEqual([]);
     });
 
+    // The server refuses the session, not the mail, so the refusal is no
+    // judgement of the mail and must not stop a queued mail being tried
+    // again once the mailer's settings are put right.
+    liveTest("a mailer with no login, pointed at a server that requires one, is refused at MAIL FROM with 530, which is MailTransportError rather than a refusal of the mail, with nothing sent", async () =>
+    {
+        const server = await LocalSmtpServer.start({ encryption: MailEncryption.StartTls, certificate: certificate, login: LOGIN });
+        const refusal = await transportFailureOf(server.smtpDriver({ username: null, password: null }));
+
+        expect(refusal.transportCode).toBe("EENVELOPE");
+        expect(refusal.message).toContain("530 Error: authentication Required");
+        expect(refusal.cause).toEqual(expect.objectContaining({ command: "MAIL FROM", responseCode: 530 }));
+        expect(server.loginAttempts).toBe(0);
+        expect(server.mails).toEqual([]);
+    });
+
     liveTest("a refused login's error holds the password in no form, in its message, its stack, its fields or anything its cause carries", async () =>
     {
         const server = await LocalSmtpServer.start({ encryption: MailEncryption.StartTls, certificate: certificate, login: { ...LOGIN, password: "the-server-wants-another" } });

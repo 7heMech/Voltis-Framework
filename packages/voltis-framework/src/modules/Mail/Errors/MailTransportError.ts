@@ -4,8 +4,9 @@ import { MailError } from "@voltis/modules/Mail/Errors/MailError";
  * Thrown when a send ended without the mail server accepting or refusing
  * the mail: the server could not be reached or found, the encrypted
  * connection could not be made, the server refused the connection when
- * it greeted the client, it did not answer in time, or it refused the
- * login; the connection closed during the send; a pooled mailer was
+ * it greeted the client, it did not answer in time, it refused the
+ * login, or it wanted a login or an encrypted connection before it would
+ * take any mail; the connection closed during the send; a pooled mailer was
  * closed while the send waited for a free connection; or the caller's
  * abort signal stopped the send.
  *

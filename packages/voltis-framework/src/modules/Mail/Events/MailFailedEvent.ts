@@ -35,7 +35,11 @@ export class MailFailedEvent extends FrameworkEvent
          */
         public readonly subject: string | null,
         public readonly reason: MailFailureReason,
-        /** The failure's own message, on one line. */
+        /**
+         * The failure's own message, on one line. For a queued mail whose
+         * attempt passed its timeout, it is the module's own message,
+         * which says that whether the mail was sent is not known.
+         */
         public readonly errorMessage: string
     )
     {

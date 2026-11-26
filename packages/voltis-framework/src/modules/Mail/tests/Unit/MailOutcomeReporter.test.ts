@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 import { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
 import type { WorkerLossReason } from "@voltis/modules/Job/Types/WorkerLossReason";
 import { MailFailureReason } from "@voltis/modules/Mail/Enums/MailFailureReason";
@@ -18,8 +19,8 @@ import { MailEventRecording } from "@voltis/modules/Testing/Internal/Mail/MailEv
  * How a failed mail's reason is read, and what of the failure its event
  * carries. The reason decides what an application does next: a mail the
  * server refused is not worth sending again as it is, one that could not
- * be handed over may succeed later, and one whose worker was lost while
- * sending may have arrived. It is read from the failure's `code`, never
+ * be handed over may succeed later, and one whose worker was lost, or
+ * whose attempt passed its timeout, while sending may have arrived. It is read from the failure's `code`, never
  * its class, so a failure made by another copy of the framework reads
  * the same.
  */
@@ -106,6 +107,18 @@ describe("MailOutcomeReporter.reasonOf — a worker lost while a queued mail was
     });
 });
 
+describe("MailOutcomeReporter.reasonOf — an attempt that passed its timeout", () =>
+{
+    // The attempt's code may still be running when its timeout ends it,
+    // and the send may already have reached the server, so the mail may
+    // have arrived even though the attempt failed.
+    test("a queued mail's attempt that passed its timeout may have sent the mail: outcome-unknown", () =>
+    {
+        expect(MailOutcomeReporter.reasonOf(new JobTimedOutError("DeliverQueuedMailOnceJob", 30_000)))
+            .toBe(MailFailureReason.OutcomeUnknown);
+    });
+});
+
 describe("MailOutcomeReporter.reasonOf — failures read by their code alone", () =>
 {
     test("a failure made by another copy of the framework reads by its code, though it is no instance of this copy's classes", () =>
@@ -113,6 +126,7 @@ describe("MailOutcomeReporter.reasonOf — failures read by their code alone", (
         expect(MailOutcomeReporter.reasonOf({ code: "mail-rejected" })).toBe(MailFailureReason.Rejected);
         expect(MailOutcomeReporter.reasonOf({ code: "mail-transport" })).toBe(MailFailureReason.Transport);
         expect(MailOutcomeReporter.reasonOf({ code: "job-worker-lost", reason: "lease-lost" })).toBe(MailFailureReason.OutcomeUnknown);
+        expect(MailOutcomeReporter.reasonOf({ code: "job-timed-out", timeoutMs: 30_000 })).toBe(MailFailureReason.OutcomeUnknown);
     });
 
     test.each([
@@ -183,5 +197,34 @@ describe("MailOutcomeReporter — the failure's message a MailFailedEvent carrie
         const refusal = new MailRejectedError("smtp", ["ada@example.test"], 550, true, "No such user here");
 
         expect(await errorMessageReportedFor(refusal)).toBe("The mail server of the mailer 'smtp' refused a mail (550): No such user here");
+    });
+
+    // The job runtime's own message says only that the job ran out of
+    // time, which does not tell whoever reads the mail history why the
+    // mail is recorded as outcome-unknown rather than failed.
+    test("an attempt that passed its timeout is carried as the module's own message, which says whether the mail was sent is not known, and why", async () =>
+    {
+        const carried = await errorMessageReportedFor(new JobTimedOutError("DeliverQueuedMailOnceJob", 30_000));
+
+        expect(carried).toBe(
+            "Whether the mail was sent is not known: the attempt sending it passed its timeout of 30000ms before it " +
+            "finished, and the mail server may already have taken the mail."
+        );
+    });
+
+    test.each([
+        ["no timeout", { code: "job-timed-out" }],
+        ["a timeout that is not a number", { code: "job-timed-out", timeoutMs: "30000" }],
+        ["a timeout of zero", { code: "job-timed-out", timeoutMs: 0 }],
+        ["a negative timeout", { code: "job-timed-out", timeoutMs: -1 }],
+        ["a timeout that is not a whole number", { code: "job-timed-out", timeoutMs: 1.5 }],
+        ["a timeout beyond the safe integers", { code: "job-timed-out", timeoutMs: 1e21 }],
+        ["a timeout of NaN", { code: "job-timed-out", timeoutMs: Number.NaN }],
+    ])("a timed-out attempt made by another copy of the framework with %s is carried without a figure for the timeout", async (_label, failure) =>
+    {
+        expect(await errorMessageReportedFor(failure)).toBe(
+            "Whether the mail was sent is not known: the attempt sending it passed its timeout before it finished, " +
+            "and the mail server may already have taken the mail."
+        );
     });
 });

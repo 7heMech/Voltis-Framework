@@ -20,6 +20,9 @@ export class MailOutcomeReporter
 {
     public static readonly displayName: string = "MailOutcomeReporter";
 
+    /** The code of the job runtime's failure for an attempt that passed its timeout. */
+    private static readonly TIMED_OUT_CODE: string = "job-timed-out";
+
     /** How much of a failure's message an event carries. */
     private static readonly MAXIMUM_ERROR_MESSAGE_LENGTH: number = 500;
 
@@ -55,14 +58,15 @@ export class MailOutcomeReporter
     {
         const reason = MailOutcomeReporter.reasonOf(failure);
         const errorMessage = MailTextRules.excerptForMessage(
-            ThrownValueDescriber.messageOf(failure),
+            MailOutcomeReporter.messageOf(failure),
             MailOutcomeReporter.MAXIMUM_ERROR_MESSAGE_LENGTH
         );
 
         await this.history.record({
             ...outcome,
-            // A mail whose worker was lost while it was being sent may
-            // have arrived, so it is not recorded as failed.
+            // A mail whose worker was lost, or whose attempt passed its
+            // timeout, while it was being sent may have arrived, so it is
+            // not recorded as failed.
             status: reason === MailFailureReason.OutcomeUnknown
                 ? MailHistoryStatus.OutcomeUnknown
                 : MailHistoryStatus.Failed,
@@ -98,6 +102,10 @@ export class MailOutcomeReporter
         {
             return MailFailureReason.Transport;
         }
+        else if (code === MailOutcomeReporter.TIMED_OUT_CODE)
+        {
+            return MailFailureReason.OutcomeUnknown;
+        }
         else if (code === "job-worker-lost")
         {
             const lossReason = MailOutcomeReporter.textFieldOf(failure, "reason");
@@ -108,6 +116,30 @@ export class MailOutcomeReporter
         }
 
         return MailFailureReason.Error;
+    }
+
+    /**
+     * The message a failure is reported with: its own, except for an
+     * attempt that passed its timeout. The job runtime's message for that
+     * says only that the job ran out of time, so the module says what that
+     * means for the mail: whether it was sent is not known.
+     */
+    private static messageOf(failure: unknown): string
+    {
+        if (MailOutcomeReporter.textFieldOf(failure, "code") !== MailOutcomeReporter.TIMED_OUT_CODE)
+        {
+            return ThrownValueDescriber.messageOf(failure);
+        }
+
+        const timeoutMs: unknown = typeof failure === "object" && failure !== null
+            ? Reflect.get(failure, "timeoutMs")
+            : undefined;
+        const timeout = typeof timeoutMs === "number" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0
+            ? `its timeout of ${timeoutMs}ms`
+            : "its timeout";
+
+        return `Whether the mail was sent is not known: the attempt sending it passed ${timeout} before it ` +
+            "finished, and the mail server may already have taken the mail.";
     }
 
     private static textFieldOf(candidate: unknown, fieldName: string): string | null

@@ -6,6 +6,7 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
+import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 import { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import type { JobKernel } from "@voltis/modules/Job/JobKernel";
@@ -1043,6 +1044,7 @@ describe("a queued mail that will not be tried again — the report of its failu
         ["the mail class's own code threw", (): unknown => new QueueingSubjectFailure(), "error"],
         ["a worker was lost after the mail's one attempt had started", (): unknown => new JobWorkerLostError("DeliverQueuedMailOnceJob", "run-once-started"), "outcome-unknown"],
         ["a worker's lease was lost while it sent the mail", (): unknown => new JobWorkerLostError("DeliverQueuedMailJob", "lease-lost"), "outcome-unknown"],
+        ["the mail's last attempt passed its timeout", (): unknown => new JobTimedOutError("DeliverQueuedMailJob", 30_000), "outcome-unknown"],
         ["every worker that took it was lost before it started", (): unknown => new JobWorkerLostError("DeliverQueuedMailOnceJob", "run-once-reclaims-used"), "error"],
         ["something that is not an error was thrown", (): unknown => "a thrown string", "error"],
     ] as const)("when %s, the event's reason is %s (%s)", async (_description, makeFailure, expectedReason) =>

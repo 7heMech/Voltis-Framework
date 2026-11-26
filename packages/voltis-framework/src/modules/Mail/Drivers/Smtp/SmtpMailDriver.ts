@@ -161,16 +161,20 @@ export class SmtpMailDriver implements MailDriver
             SmtpMailDriver.MAXIMUM_REASON_LENGTH
         );
 
-        if (transportCode !== null && SmtpMailDriver.REFUSAL_CODES.has(transportCode))
+        const responseCode: unknown = typeof sendError === "object" && sendError !== null
+            ? Reflect.get(sendError, "responseCode")
+            : undefined;
+        const replyCode = typeof responseCode === "number" && Number.isSafeInteger(responseCode) ? responseCode : null;
+
+        if (
+            transportCode !== null
+            && SmtpMailDriver.REFUSAL_CODES.has(transportCode)
+            && SmtpMailDriver.isSessionRefusal(sendError, replyCode) === false
+        )
         {
-            const responseCode: unknown = typeof sendError === "object" && sendError !== null
-                ? Reflect.get(sendError, "responseCode")
-                : undefined;
             const rejected: unknown = typeof sendError === "object" && sendError !== null
                 ? Reflect.get(sendError, "rejected")
                 : undefined;
-
-            const replyCode = typeof responseCode === "number" && Number.isSafeInteger(responseCode) ? responseCode : null;
 
             return new MailRejectedError(
                 this.mailerName,
@@ -245,6 +249,19 @@ export class SmtpMailDriver implements MailDriver
         }
 
         return addresses;
+    }
+
+    /**
+     * Whether the server refused the session rather than the mail: a 530
+     * reply to `MAIL FROM`, which a server gives when it wants a login, or
+     * an encrypted connection, before it takes any mail (RFC 4954 and RFC
+     * 3207). Like a login the server refused, it says nothing about the
+     * mail, so it is a transport error, and a queued mail is tried again
+     * while it has attempts.
+     */
+    private static isSessionRefusal(sendError: unknown, replyCode: number | null): boolean
+    {
+        return replyCode === 530 && SmtpMailDriver.textFieldOf(sendError, "command") === "MAIL FROM";
     }
 
     /**

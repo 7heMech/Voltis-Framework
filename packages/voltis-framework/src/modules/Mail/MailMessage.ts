@@ -63,8 +63,9 @@ export abstract class MailMessage<PropsType extends object = NoMailProps>
     /**
      * How many attempts this mail gets when it is queued and the call
      * names none. One means it is never sent twice. With more, a mail
-     * whose worker was lost just after the mail server took it is sent
-     * again, so the mail can arrive twice.
+     * whose worker was lost, or whose attempt passed its timeout, just
+     * after the mail server took it is sent again, so the mail can arrive
+     * twice.
      */
     public static readonly maxAttempts?: number;
 

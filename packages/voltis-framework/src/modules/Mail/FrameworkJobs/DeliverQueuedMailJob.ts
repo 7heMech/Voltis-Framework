@@ -19,8 +19,8 @@ import type { QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
  * so the workers the application runs for its queues send its mail.
  *
  * With more than one attempt a mail can arrive twice: a worker can be
- * lost just after the mail server took the mail and before that was
- * recorded, and the mail is then sent again.
+ * lost, or an attempt pass its timeout, just after the mail server took
+ * the mail and before that was recorded, and the mail is then sent again.
  */
 export class DeliverQueuedMailJob extends Job<QueuedMailData>
 {

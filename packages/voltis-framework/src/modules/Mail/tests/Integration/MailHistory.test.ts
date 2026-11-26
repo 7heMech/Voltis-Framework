@@ -9,6 +9,7 @@ import { Duration } from "@voltis/modules/DateTime/Duration";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
 import { Instant } from "@voltis/modules/DateTime/Instant";
+import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
 import { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -412,6 +413,26 @@ describe("the mail history — the row each outcome writes", () =>
         );
 
         expect(onlyHistoryRowOn(fakeDatabase).status).toBe(expectedStatus);
+    });
+
+    test("a queued mail whose last attempt passed its timeout is recorded as outcome-unknown, and its row's error says why: whether the mail was sent is not known", async () =>
+    {
+        const { wiring, fakeDatabase } = await historyOverFake();
+
+        await MailManager.dispatcherOf(wiring.manager).reportQueuedMailFailure(
+            TestQueuedMails.inline(),
+            new JobTimedOutError("DeliverQueuedMailJob", 30_000),
+            3
+        );
+
+        const row = onlyHistoryRowOn(fakeDatabase);
+        const unknownOutcomeMessage = "Whether the mail was sent is not known: the attempt sending it passed its timeout " +
+            "of 30000ms before it finished, and the mail server may already have taken the mail.";
+
+        expect([row.status, row.attempts, row.error]).toEqual(["outcome-unknown", 3, unknownOutcomeMessage]);
+        expect(wiring.events.failedEvents().map((event) => [event.reason, event.errorMessage])).toEqual([
+            ["outcome-unknown", unknownOutcomeMessage],
+        ]);
     });
 
     test("emoji and other characters outside ASCII in the subject, the sender's name, a recipient's name and the error are written as they are", async () =>
