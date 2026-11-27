@@ -36,6 +36,8 @@ describe("FakeSearchPathCatalogue", () =>
             relation_kind: "r",
             found_position: 1,
             creation_position: 1,
+            search_path_setting: "app, public",
+            usable_schemas: ["app", "public"],
         }]);
         expect(CATALOGUE.answer(columnsStatementFor("jobs"))?.rows).toEqual([{ name: "id", type: "bigint" }]);
     });
@@ -48,6 +50,8 @@ describe("FakeSearchPathCatalogue", () =>
             relation_kind: "v",
             found_position: 2,
             creation_position: 1,
+            search_path_setting: "app, public",
+            usable_schemas: ["app", "public"],
         }]);
     });
 
@@ -59,8 +63,32 @@ describe("FakeSearchPathCatalogue", () =>
             relation_kind: null,
             found_position: null,
             creation_position: 1,
+            search_path_setting: "app, public",
+            usable_schemas: ["app", "public"],
         }]);
         expect(CATALOGUE.answer(columnsStatementFor("sessions"))?.rows).toEqual([]);
+    });
+
+    test("a missing schema is passed over: a relation in the next schema is reached, the next schema is the creation schema, and the setting still names the missing one", () =>
+    {
+        const catalogue = new FakeSearchPathCatalogue([
+            { schemaName: "app", tableName: "jobs", columns: [] },
+            { schemaName: "public", tableName: "jobs", columns: [] },
+        ], ["$user", "app", "public"], ["$user", "app"]);
+
+        expect(catalogue.answer(relationStatementFor("jobs"))?.rows[0]).toMatchObject({
+            creation_schema: "public",
+            found_schema: "public",
+            found_position: 1,
+            search_path_setting: "\"$user\", app, public",
+            usable_schemas: ["public"],
+        });
+    });
+
+    test("a name that is not a plain lowercase name is quoted in the setting, a quote inside it doubled", () =>
+    {
+        expect(new FakeSearchPathCatalogue([], ["My \"App\"", "public"]).answer(relationStatementFor("jobs"))?.rows[0])
+            .toMatchObject({ search_path_setting: "\"My \"\"App\"\"\", public" });
     });
 
     test("an empty search path has no creation schema", () =>

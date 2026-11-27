@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { NoCreationSchemaError } from "@voltis/modules/Database/Errors/NoCreationSchemaError";
+import { SearchPathSchemaMissingError } from "@voltis/modules/Database/Errors/SearchPathSchemaMissingError";
 import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
 import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -17,21 +18,28 @@ import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/L
  * a schema, so they reach the first relation of that name on the path; an
  * install creates in the first schema that exists. Judging only one of the
  * two lets an install create a table that hides another, or refuse with
- * advice that names no schema. The SQL itself is pinned against Postgres
- * in the live tier; these cases pin how its answers are read.
+ * advice that names no schema. Postgres passes over a schema the path names
+ * that does not exist, so the first schema the path names is read too: an
+ * install that let Postgres pass over it would create its table somewhere
+ * the application never asked for. The SQL itself is pinned against
+ * Postgres in the live tier; these cases pin how its answers are read.
  */
 
 const REQUIRED_COLUMNS: readonly string[] = ["id", "status"];
 
 const fakeDatabases: FakeDatabase[] = [];
 
-/** What `mail_history` reaches over a fake whose search path is `searchPath`, holding `relations`. */
-async function inspectionOver(relations: readonly FakeCatalogueRelation[], searchPath: readonly string[] = ["public"]): Promise<TableInspection>
+/** What `mail_history` reaches over a fake whose search path is `searchPath`, holding `relations`, with no schema named in `missingSchemas`. */
+async function inspectionOver(
+    relations: readonly FakeCatalogueRelation[],
+    searchPath: readonly string[] = ["public"],
+    missingSchemas: readonly string[] = []
+): Promise<TableInspection>
 {
     ensureTestLoggerBootstrapped();
 
     const fakeDatabase = FakeDatabase.create();
-    const catalogue = new FakeSearchPathCatalogue(relations, searchPath);
+    const catalogue = new FakeSearchPathCatalogue(relations, searchPath, missingSchemas);
 
     fakeDatabases.push(fakeDatabase);
     fakeDatabase.answerUnmatchedStatementsWith((statement) => catalogue.answer(statement));
@@ -61,7 +69,7 @@ describe("SearchPathTableInspector.inspect() — what the name reaches", () =>
 {
     test("a name that reaches nothing is absent, with the schema an install would create in", async () =>
     {
-        expect(await inspectionOver([], ["app", "public"])).toEqual({ state: "absent", tableName: "mail_history", creationSchema: "app" });
+        expect(await inspectionOver([], ["app", "public"])).toEqual({ state: "absent", tableName: "mail_history", creationSchema: "app", skippedFirstSchema: null });
     });
 
     test("a table holding every required column is installed, with its schema, its placement and its columns' types", async () =>
@@ -72,8 +80,9 @@ describe("SearchPathTableInspector.inspect() — what the name reaches", () =>
             state: "installed",
             tableName: "mail_history",
             creationSchema: "public",
+            skippedFirstSchema: null,
             schemaName: "public",
-            placement: "creation-schema",
+            placement: "in-creation-schema",
             columnTypes: new Map([["id", "text"], ["status", "text"], ["tenant_id", "text"]]),
         });
     });
@@ -113,8 +122,9 @@ describe("SearchPathTableInspector.inspect() — what the name reaches", () =>
             state: "not-a-table",
             tableName: "mail_history",
             creationSchema: "public",
+            skippedFirstSchema: null,
             schemaName: "public",
-            placement: "creation-schema",
+            placement: "in-creation-schema",
             relationKind: kindName,
         });
         expect(fakeDatabases[0]?.statements().filter((statement) => statement.text.includes("pg_attribute"))).toEqual([]);
@@ -136,24 +146,24 @@ describe("SearchPathTableInspector.inspect() — what the name reaches", () =>
 
 describe("SearchPathTableInspector.inspect() — where on the search path", () =>
 {
-    test("a table in a schema the path reaches after the creation schema is behind it", async () =>
+    test("a table in a schema the path reaches after the creation schema is after it", async () =>
     {
         const inspection = await inspectionOver([tableIn("public", ["id"])], ["app", "public"]);
 
         expect(inspection.state === "mismatched" ? [inspection.schemaName, inspection.placement, inspection.creationSchema] : null)
-            .toEqual(["public", "behind-creation-schema", "app"]);
+            .toEqual(["public", "after-creation-schema", "app"]);
     });
 
     test("of two relations of the name, the one the path reaches first is the one judged", async () =>
     {
         const inspection = await inspectionOver([tableIn("public", ["id", "status"]), tableIn("app", ["id"])], ["app", "public"]);
 
-        expect(inspection.state === "mismatched" ? [inspection.schemaName, inspection.placement] : null).toEqual(["app", "creation-schema"]);
+        expect(inspection.state === "mismatched" ? [inspection.schemaName, inspection.placement] : null).toEqual(["app", "in-creation-schema"]);
     });
 
     test("with no schema on the path that exists, a name that reaches nothing is absent with no creation schema", async () =>
     {
-        expect(await inspectionOver([], [])).toEqual({ state: "absent", tableName: "mail_history", creationSchema: null });
+        expect(await inspectionOver([], [])).toEqual({ state: "absent", tableName: "mail_history", creationSchema: null, skippedFirstSchema: null });
     });
 });
 
@@ -161,14 +171,14 @@ describe("SearchPathTableInspector.installStepFor() — what an install does", (
 {
     test("a name that reaches nothing is created in the creation schema", () =>
     {
-        expect(SearchPathTableInspector.installStepFor({ state: "absent", tableName: "mail_history", creationSchema: "app" }))
+        expect(SearchPathTableInspector.installStepFor({ state: "absent", tableName: "mail_history", creationSchema: "app", skippedFirstSchema: null }))
             .toEqual({ step: "create", schemaName: "app" });
     });
 
     test("a name that reaches nothing, with no schema to create in, is refused with NoCreationSchemaError", () =>
     {
         const refusal = FailureCapture.thrown(
-            () => SearchPathTableInspector.installStepFor({ state: "absent", tableName: "mail_history", creationSchema: null }),
+            () => SearchPathTableInspector.installStepFor({ state: "absent", tableName: "mail_history", creationSchema: null, skippedFirstSchema: null }),
             NoCreationSchemaError
         );
 
@@ -182,8 +192,9 @@ describe("SearchPathTableInspector.installStepFor() — what an install does", (
             state: "installed",
             tableName: "mail_history",
             creationSchema: "app",
+            skippedFirstSchema: null,
             schemaName: "app",
-            placement: "creation-schema",
+            placement: "in-creation-schema",
             columnTypes: new Map(),
         };
 
@@ -200,8 +211,9 @@ describe("SearchPathTableInspector.installStepFor() — what an install does", (
             state: "installed",
             tableName: "mail_history",
             creationSchema: "app",
+            skippedFirstSchema: null,
             schemaName: "public",
-            placement: "behind-creation-schema",
+            placement: "after-creation-schema",
             columnTypes: new Map(),
         };
 
@@ -209,9 +221,9 @@ describe("SearchPathTableInspector.installStepFor() — what an install does", (
     });
 
     test.each([
-        ["in the creation schema", "creation-schema" as const],
-        ["behind it, where a new table would hide it from every statement naming it without a schema", "behind-creation-schema" as const],
-        ["ahead of it, where a new table would never be reached", "ahead-of-creation-schema" as const],
+        ["in the creation schema", "in-creation-schema" as const],
+        ["after it, where a new table would hide it from every statement naming it without a schema", "after-creation-schema" as const],
+        ["before it, where a new table would never be reached", "before-creation-schema" as const],
     ])("a table of another shape, or a relation that is not a table, %s, is refused", (_label, placement) =>
     {
         const mismatched = TestTableInspections.mismatched("mail_history", ["status"], { schemaName: "elsewhere", placement: placement, creationSchema: "app" });
@@ -219,5 +231,68 @@ describe("SearchPathTableInspector.installStepFor() — what an install does", (
 
         expect(SearchPathTableInspector.installStepFor(mismatched)).toEqual({ step: "refuse", unusable: mismatched });
         expect(SearchPathTableInspector.installStepFor(view)).toEqual({ step: "refuse", unusable: view });
+    });
+});
+
+describe("SearchPathTableInspector — the first schema the search path names", () =>
+{
+    test("a first schema that does not exist is the skipped first schema, and the creation schema is the next one that exists", async () =>
+    {
+        expect(await inspectionOver([], ["app", "public"], ["app"]))
+            .toEqual({ state: "absent", tableName: "mail_history", creationSchema: "public", skippedFirstSchema: "app" });
+    });
+
+    test("$user passed over is no skipped schema, since most databases have no schema named after the role", async () =>
+    {
+        expect(await inspectionOver([], ["$user", "public"], ["$user"]))
+            .toEqual({ state: "absent", tableName: "mail_history", creationSchema: "public", skippedFirstSchema: null });
+    });
+
+    test("a schema behind $user that does not exist is the skipped first schema", async () =>
+    {
+        expect((await inspectionOver([], ["$user", "app", "public"], ["$user", "app"])).skippedFirstSchema).toBe("app");
+    });
+
+    test("a missing schema later on the path than one that exists is no skipped schema: it changes nothing an install does", async () =>
+    {
+        expect((await inspectionOver([], ["app", "archive"], ["archive"])).skippedFirstSchema).toBeNull();
+    });
+
+    test("a first schema whose name needs quotes is read back as the session writes it", async () =>
+    {
+        expect((await inspectionOver([], ["My \"App\", Schema", "public"], ["My \"App\", Schema"])).skippedFirstSchema)
+            .toBe("My \"App\", Schema");
+    });
+
+    test.each([
+        ["a name that reaches nothing", { state: "absent" as const, tableName: "mail_history", creationSchema: "public", skippedFirstSchema: "app" }],
+        ["a table that would otherwise be ensured", {
+            state: "installed" as const,
+            tableName: "mail_history",
+            creationSchema: "public",
+            skippedFirstSchema: "app",
+            schemaName: "public",
+            placement: "in-creation-schema" as const,
+            columnTypes: new Map<string, string>(),
+        }],
+        ["a table of another shape", TestTableInspections.mismatched("mail_history", ["status"], { skippedFirstSchema: "app" })],
+    ])("an install over %s, with a skipped first schema, is refused with SearchPathSchemaMissingError naming both schemas", (_label, inspection) =>
+    {
+        const refusal = FailureCapture.thrown(() => SearchPathTableInspector.installStepFor(inspection), SearchPathSchemaMissingError);
+
+        expect([refusal.tableName, refusal.schemaName, refusal.creationSchema]).toEqual(["mail_history", "app", "public"]);
+        expect(refusal.message).toContain("names the schema 'app' first");
+        expect(refusal.message).toContain("would create it in 'public' instead");
+    });
+
+    test("a skipped first schema with no schema on the path to fall back to is refused as a skipped schema, before the missing creation schema", () =>
+    {
+        const refusal = FailureCapture.thrown(
+            () => SearchPathTableInspector.installStepFor({ state: "absent", tableName: "mail_history", creationSchema: null, skippedFirstSchema: "app" }),
+            SearchPathSchemaMissingError
+        );
+
+        expect(refusal.creationSchema).toBeNull();
+        expect(refusal.message).toContain("there is no schema to create it in");
     });
 });

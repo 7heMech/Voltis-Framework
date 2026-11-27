@@ -1447,6 +1447,7 @@ const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
     "RecordNotFoundError",
     "SavepointScopeConflictError",
     "SchemaDefinitionError",
+    "SearchPathSchemaMissingError",
     "SerializationFailureError",
     "SqlCompilationError",
     "StatementTimeoutError",

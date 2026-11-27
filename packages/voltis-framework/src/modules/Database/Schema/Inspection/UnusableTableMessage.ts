@@ -39,7 +39,7 @@ export class UnusableTableMessage
     /** Why an install creates nothing, when what was found is not in the schema an install creates in. */
     private static placementNoteFor(unusable: UnusableTableInspection, description: TableOwnerDescription): string
     {
-        if (unusable.placement === "behind-creation-schema" && unusable.creationSchema !== null)
+        if (unusable.placement === "after-creation-schema" && unusable.creationSchema !== null)
         {
             return ` It is in schema '${unusable.schemaName}', which the search path reaches after ` +
                 `'${unusable.creationSchema}', where '${description.installCommand}' creates tables, so it creates ` +
@@ -47,7 +47,7 @@ export class UnusableTableMessage
                 `'${unusable.tableName}' without a schema.`;
         }
 
-        if (unusable.placement === "ahead-of-creation-schema")
+        if (unusable.placement === "before-creation-schema")
         {
             return ` It is in schema '${unusable.schemaName}', which the search path reaches before the schema ` +
                 `'${description.installCommand}' creates tables in, so a table it created there would never be reached.`;

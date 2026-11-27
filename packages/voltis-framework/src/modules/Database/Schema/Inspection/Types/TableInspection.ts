@@ -13,20 +13,27 @@ import type { SearchPathPlacement } from "@voltis/modules/Database/Schema/Inspec
  *   is not a table, named by `relationKind` (`"view"`).
  *
  * `creationSchema` is the schema a `create table` naming no schema creates
- * in, the first schema the search path names that exists, or `null` when
- * none does. `columnTypes` maps each column the table holds to its type as
- * Postgres writes it (`format_type()`), for a module that checks a type.
+ * in, the first schema on the search path that exists, or `null` when none
+ * does. `skippedFirstSchema` is the first schema the search path names,
+ * `$user` and `pg_temp` aside, when the connection cannot use it, because
+ * no schema of that name exists or the connection's role has no USAGE
+ * privilege on it, so Postgres passes over it; it is `null` when the
+ * connection can use it, or when the path names no schema but those two.
+ * `columnTypes` maps each column the table holds to its type as Postgres
+ * writes it (`format_type()`), for a module that checks a type.
  */
 export type TableInspection =
     | {
         readonly state: "absent";
         readonly tableName: string;
         readonly creationSchema: string | null;
+        readonly skippedFirstSchema: string | null;
     }
     | {
         readonly state: "installed";
         readonly tableName: string;
         readonly creationSchema: string | null;
+        readonly skippedFirstSchema: string | null;
         readonly schemaName: string;
         readonly placement: SearchPathPlacement;
         readonly columnTypes: ReadonlyMap<string, string>;
@@ -35,6 +42,7 @@ export type TableInspection =
         readonly state: "mismatched";
         readonly tableName: string;
         readonly creationSchema: string | null;
+        readonly skippedFirstSchema: string | null;
         readonly schemaName: string;
         readonly placement: SearchPathPlacement;
         readonly missingColumns: readonly string[];
@@ -44,6 +52,7 @@ export type TableInspection =
         readonly state: "not-a-table";
         readonly tableName: string;
         readonly creationSchema: string | null;
+        readonly skippedFirstSchema: string | null;
         readonly schemaName: string;
         readonly placement: SearchPathPlacement;
         readonly relationKind: string;

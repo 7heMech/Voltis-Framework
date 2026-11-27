@@ -16,13 +16,15 @@ bun voltis session:install-table
 Created the session table 'public.sessions'.
 ```
 
-It creates the table in the first schema the connection's search path names that exists, and names it with that schema. It is safe to run again. On a table that is already installed it changes nothing:
+It creates the table in the first schema the connection's [`searchPath`](../database/connections.md#searchpath) names, `public` with the shipped config, and names it with that schema. Every statement the session store runs names the table without a schema, so Postgres finds it by looking through that same list. It is safe to run again. On a table that is already installed it changes nothing:
 
 ```
 The session table 'public.sessions' is already installed.
 ```
 
-A table already installed in a later schema on the search path is left alone, with no statement run for it: a new table in the first schema would stand ahead of it, empty. When no schema the search path names exists, the command is refused with [`NoCreationSchemaError`](../database/errors.md#nocreationschemaerror).
+A table already installed in a later schema on the search path is left alone, with no statement run for it: a new, empty table in the first schema would be found ahead of it.
+
+When the first schema does not exist, or the connection's role may not use it, Postgres would pass over it and create the table in the next schema on the list, so the command is refused with [`SearchPathSchemaMissingError`](../database/errors.md#searchpathschemamissingerror) instead, and nothing is created. A list naming nothing but `$user`, with no such schema, is refused with [`NoCreationSchemaError`](../database/errors.md#nocreationschemaerror).
 
 `--print` shows the SQL instead of running it, for a migration of your own or a review. With the shipped settings:
 

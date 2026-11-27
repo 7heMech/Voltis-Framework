@@ -1,11 +1,12 @@
 import type { SearchPathPlacement } from "@voltis/modules/Database/Schema/Inspection/Types/SearchPathPlacement";
 import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 
-/** Where an unusable relation sits: its schema, its placement, and the schema an install creates in. */
+/** Where an unusable relation sits: its schema, its placement, the schema an install creates in, and a schema the search path names first that the connection cannot use. */
 export type TestPlacementOptions = {
     readonly schemaName?: string;
     readonly placement?: SearchPathPlacement;
     readonly creationSchema?: string | null;
+    readonly skippedFirstSchema?: string | null;
 };
 
 /**
@@ -28,8 +29,9 @@ export class TestTableInspections
             state: "mismatched",
             tableName: tableName,
             creationSchema: options.creationSchema === undefined ? "public" : options.creationSchema,
+            skippedFirstSchema: options.skippedFirstSchema ?? null,
             schemaName: options.schemaName ?? "public",
-            placement: options.placement ?? "creation-schema",
+            placement: options.placement ?? "in-creation-schema",
             missingColumns: missingColumns,
             columnTypes: options.columnTypes ?? new Map<string, string>([["id", "text"]]),
         };
@@ -42,8 +44,9 @@ export class TestTableInspections
             state: "not-a-table",
             tableName: tableName,
             creationSchema: options.creationSchema === undefined ? "public" : options.creationSchema,
+            skippedFirstSchema: options.skippedFirstSchema ?? null,
             schemaName: options.schemaName ?? "public",
-            placement: options.placement ?? "creation-schema",
+            placement: options.placement ?? "in-creation-schema",
             relationKind: relationKind,
         };
     }

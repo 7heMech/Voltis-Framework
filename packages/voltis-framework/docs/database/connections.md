@@ -120,7 +120,17 @@ write: { applicationName: 'shop-api (write)' },
 
 ### `searchPath`
 
-Postgres schema resolution order — PATH, but for schemas — as an array of names, e.g. `['app', 'public']`. Each name is escaped into the `SET`; `null` keeps the server's default. Only needed when you work beyond the `public` schema.
+The schemas Postgres looks in, in order, for a table a statement names without a schema, as an array of names: `['public']` in the shipped config, or `['app', 'public']`.
+
+A Postgres database keeps its tables in **schemas**, named groups of tables inside the one database. Every new database has a schema called `public`, and most applications keep every table there. A table's full name includes its schema (`public.users`), so two schemas can each hold a table called `users`. Coming from MySQL, where a schema and a database are the same thing: a Postgres database holds schemas, and the search path does the job of MySQL's `USE`, as a list.
+
+- **Finding a table.** `select * from users` names no schema, so Postgres looks for `users` in the first schema on the list, then the next, and uses the first it finds.
+- **Creating a table.** A `create table` that names no schema creates the table in the first schema on the list.
+- **A name with no schema behind it is passed over.** When no schema of that name exists, or the connection's role may not use it, Postgres skips the name without an error and goes on to the next one, for both of the above.
+
+`null` sends no search path, so the session keeps the one its role or the server sets. Unless someone has changed it, that is `"$user", public`: `$user` stands for a schema named after the role the connection signs in as, which most databases do not have, so Postgres passes over it and uses `public`. Each name is escaped into the `SET`, so it is matched exactly, capitals included.
+
+The framework's own install commands, `mail:install-table`, `queue:install-tables` and `session:install-table`, create their tables in the first schema on the list, since every statement the mail history, the queue and the session run names their tables without a schema and finds them through the same list. A first schema Postgres would pass over is refused with [`SearchPathSchemaMissingError`](./errors.md#searchpathschemamissingerror), rather than the tables going to the next schema on the list, with `$user` passed over as Postgres passes over it.
 
 ### `statementTimeoutMs`
 

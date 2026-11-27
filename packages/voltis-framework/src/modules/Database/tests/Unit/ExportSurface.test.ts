@@ -231,6 +231,7 @@ describe("voltis/database export surface", () => {
             "RowNotPersistedError",
             "SavepointScopeConflictError",
             "SchemaDefinitionError",
+            "SearchPathSchemaMissingError",
             "SerializationFailureError",
             "SessionResetMode",
             "SqlCompilationError",

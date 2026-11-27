@@ -1,13 +1,15 @@
 /**
- * Where the relation a table name reaches sits on a connection's search
- * path, beside the schema a `create table` naming no schema creates in:
+ * Where the relation a table name reaches is, compared with the creation
+ * schema: the schema a `create table` that names no schema creates its
+ * table in, which is the first schema on the connection's search path that
+ * exists.
  *
- * - `creation-schema`: in that schema.
- * - `ahead-of-creation-schema`: in a schema the search path reaches
- *   first, such as `pg_catalog` or the session's temporary schema, or in
- *   any schema when no schema the search path names exists. A table
- *   created under the same name would never be reached by it.
- * - `behind-creation-schema`: in a schema the search path reaches later.
- *   A table created under the same name would be reached instead of it.
+ * - `in-creation-schema`: in the creation schema.
+ * - `before-creation-schema`: in a schema Postgres looks in before the
+ *   creation schema. That is one it looks in without the search path naming
+ *   it, the session's temporary schema or `pg_catalog`, or any schema when
+ *   no schema the search path names exists.
+ * - `after-creation-schema`: in a schema later on the search path than the
+ *   creation schema.
  */
-export type SearchPathPlacement = "creation-schema" | "ahead-of-creation-schema" | "behind-creation-schema";
+export type SearchPathPlacement = "in-creation-schema" | "before-creation-schema" | "after-creation-schema";

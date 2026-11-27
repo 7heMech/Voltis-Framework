@@ -37,7 +37,7 @@ describe("UnusableTableMessage — a table of another shape", () =>
     test("in a schema the search path reaches later, it says why nothing is created, and the table to drop carries that schema, not the creation schema", () =>
     {
         const message = UnusableTableMessage.compose(
-            TestTableInspections.mismatched("mail_history", ["status"], { schemaName: "public", placement: "behind-creation-schema", creationSchema: "app" }),
+            TestTableInspections.mismatched("mail_history", ["status"], { schemaName: "public", placement: "after-creation-schema", creationSchema: "app" }),
             MAIL_HISTORY
         );
 
@@ -53,7 +53,7 @@ describe("UnusableTableMessage — a table of another shape", () =>
     test("in a schema the search path reaches first, such as the session's temporary schema, it says a table an install created would never be reached", () =>
     {
         const message = UnusableTableMessage.compose(
-            TestTableInspections.mismatched("mail_history", ["status"], { schemaName: "pg_temp_3", placement: "ahead-of-creation-schema", creationSchema: "app" }),
+            TestTableInspections.mismatched("mail_history", ["status"], { schemaName: "pg_temp_3", placement: "before-creation-schema", creationSchema: "app" }),
             MAIL_HISTORY
         );
 
@@ -94,7 +94,7 @@ describe("UnusableTableMessage — a relation that is not a table", () =>
     test("in a schema the search path reaches later, it says why nothing is created", () =>
     {
         const message = UnusableTableMessage.compose(
-            TestTableInspections.notATable("mail_history", "view", { schemaName: "public", placement: "behind-creation-schema", creationSchema: "app" }),
+            TestTableInspections.notATable("mail_history", "view", { schemaName: "public", placement: "after-creation-schema", creationSchema: "app" }),
             MAIL_HISTORY
         );
 

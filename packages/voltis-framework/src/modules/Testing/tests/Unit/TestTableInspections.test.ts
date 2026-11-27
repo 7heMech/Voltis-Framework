@@ -15,8 +15,9 @@ describe("TestTableInspections", () =>
             state: "mismatched",
             tableName: "jobs",
             creationSchema: "public",
+            skippedFirstSchema: null,
             schemaName: "public",
-            placement: "creation-schema",
+            placement: "in-creation-schema",
             missingColumns: ["queue"],
             columnTypes: new Map([["id", "text"]]),
         });
@@ -28,16 +29,18 @@ describe("TestTableInspections", () =>
             state: "not-a-table",
             tableName: "jobs",
             creationSchema: "public",
+            skippedFirstSchema: null,
             schemaName: "public",
-            placement: "creation-schema",
+            placement: "in-creation-schema",
             relationKind: "view",
         });
     });
 
-    test("each takes its schema, its placement and the creation schema, a null creation schema among them", () =>
+    test("each takes its schema, its placement, the creation schema and a skipped first schema, a null creation schema among them", () =>
     {
-        expect(TestTableInspections.notATable("jobs", "view", { schemaName: "pg_temp_3", placement: "ahead-of-creation-schema", creationSchema: null }))
-            .toMatchObject({ schemaName: "pg_temp_3", placement: "ahead-of-creation-schema", creationSchema: null });
+        expect(TestTableInspections.notATable("jobs", "view", { schemaName: "pg_temp_3", placement: "before-creation-schema", creationSchema: null }))
+            .toMatchObject({ schemaName: "pg_temp_3", placement: "before-creation-schema", creationSchema: null });
+        expect(TestTableInspections.notATable("jobs", "view", { skippedFirstSchema: "app" })).toMatchObject({ skippedFirstSchema: "app" });
         expect(TestTableInspections.mismatched("jobs", [], { columnTypes: new Map([["user_id", "uuid"]]) }))
             .toMatchObject({ columnTypes: new Map([["user_id", "uuid"]]) });
     });

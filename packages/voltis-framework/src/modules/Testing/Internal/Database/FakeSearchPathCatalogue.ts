@@ -15,10 +15,11 @@ export type FakeCatalogueRelation = {
 /**
  * Answers the two statements `SearchPathTableInspector` sends, as a
  * database would whose search path names `searchPath`, every schema of it
- * existing, and which holds `relations`: a name reaches the first relation
- * of that name in the search path's order, and an install creates in the
- * first schema the path names. An empty search path has no schema to
- * create in.
+ * existing but those `missingSchemas` names, and which holds `relations`:
+ * Postgres passes over a missing schema, a name reaches the first relation
+ * of that name among the schemas that exist, in the search path's order,
+ * and an install creates in the first schema that exists. A search path
+ * naming no schema that exists has no schema to create in.
  *
  * A fake-backed suite hands `answer()` to
  * `FakeDatabase.answerUnmatchedStatementsWith()`, or calls it first from an
@@ -34,7 +35,8 @@ export class FakeSearchPathCatalogue
 
     public constructor(
         private readonly relations: readonly FakeCatalogueRelation[],
-        private readonly searchPath: readonly string[] = ["public"]
+        private readonly searchPath: readonly string[] = ["public"],
+        private readonly missingSchemas: readonly string[] = []
     ) {}
 
     /** A catalogue holding one table, `tableName` in `public`, with `columnNames`, each of type `text`; or none when it names no column. */
@@ -69,23 +71,32 @@ export class FakeSearchPathCatalogue
         return null;
     }
 
-    private relationRowFor(statement: CompiledStatement): Record<string, string | number | null>
+    private relationRowFor(statement: CompiledStatement): Record<string, string | number | readonly string[] | null>
     {
-        const creationSchema = this.searchPath[0] ?? null;
+        const usableSchemas = this.usableSchemas();
+        const creationSchema = usableSchemas[0] ?? null;
         const found = this.reachedBy(FakeSearchPathCatalogue.unquotedNameOf(statement));
 
         return {
             creation_schema: creationSchema,
             found_schema: found?.schemaName ?? null,
             relation_kind: found === null ? null : found.relationKind ?? "r",
-            found_position: found === null ? null : this.searchPath.indexOf(found.schemaName) + 1,
+            found_position: found === null ? null : usableSchemas.indexOf(found.schemaName) + 1,
             creation_position: creationSchema === null ? null : 1,
+            search_path_setting: this.searchPath.map((schemaName) => FakeSearchPathCatalogue.settingFormOf(schemaName)).join(", "),
+            usable_schemas: usableSchemas,
         };
+    }
+
+    /** The schemas of the search path that exist, in its order and each once, as `current_schemas(false)` lists them. */
+    private usableSchemas(): readonly string[]
+    {
+        return [...new Set(this.searchPath.filter((schemaName) => this.missingSchemas.includes(schemaName) === false))];
     }
 
     private reachedBy(tableName: string): FakeCatalogueRelation | null
     {
-        for (const schemaName of this.searchPath)
+        for (const schemaName of this.usableSchemas())
         {
             const relation = this.relations.find((candidate) => candidate.schemaName === schemaName && candidate.tableName === tableName);
 
@@ -96,6 +107,12 @@ export class FakeSearchPathCatalogue
         }
 
         return null;
+    }
+
+    /** A schema name as `current_setting('search_path')` writes it: in double quotes when it is not a plain lowercase name. */
+    private static settingFormOf(schemaName: string): string
+    {
+        return /^[a-z_][a-z0-9_]*$/.test(schemaName) ? schemaName : `"${schemaName.replaceAll("\"", "\"\"")}"`;
     }
 
     /** The table name the statement asks about, which the inspector sends as a quoted identifier. */
