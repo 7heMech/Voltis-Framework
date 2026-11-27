@@ -504,14 +504,16 @@ Queue connection 'database' is missing one or more of its tables: jobs, failed_j
 |---|---|
 | Import | `voltis/queue` |
 | `code` | `"queue-table-mismatch"` |
-| Fields | `connectionName: string`, `tableName: string`, `missingColumns: readonly string[]` |
-| Fires when | A table exists under one of a `database` connection's table names but lacks the queue's columns, so it is not the queue's: an app's own `jobs` table is the usual cause. Met as a worker starts, by the history commands, and by `queue:install-tables`, which changes nothing |
+| Fields | `connectionName: string`, `schemaName: string`, `tableName: string`, `relationKind: string` (`table`, or `view`, `sequence` and the like), `missingColumns: readonly string[]` (none for a relation that is not a table) |
+| Fires when | One of a `database` connection's table names reaches, on the connection's search path, a table that lacks the queue's columns, or a relation that is not a table: an app's own `jobs` table is the usual cause. Met as a worker starts, by the history commands, and by `queue:install-tables`, which changes nothing |
 
 ```
-Queue connection 'database' cannot use the table 'jobs': it exists, but lacks the columns <columns>, so it is not the queue's. Nothing was changed. Give the queue another table with the setting queue.connections.database.tables.jobs.
+Queue connection 'database' cannot use 'public.jobs', which its table name 'jobs' reaches on the search path: it is not in the shape queue connection 'database' needs, since it lacks the columns <columns>. Nothing was changed. Bring the table back to that shape, which 'bun voltis queue:install-tables --connection=database --print' shows, give queue connection 'database' another table with the setting queue.connections.database.tables.jobs, or drop 'public.jobs' and run 'bun voltis queue:install-tables --connection=database' again, which loses the rows it holds.
 ```
 
-**Resolution:** give the queue another name for that table in `config/queue.ts`, as the message says, then run `queue:install-tables`.
+The message names the table with the schema it was found in, so a `drop` it advises reaches that table and no other. When that schema is not the one an install creates tables in, the message says so, and why nothing is created: a table created ahead of it on the search path would be reached instead of it by every statement naming it without a schema, the app's own among them. For a view or another relation that is not a table, it advises removing or renaming it, or another table name.
+
+**Resolution:** give the queue another name for that table in `config/queue.ts`, as the message says, then run `queue:install-tables`; or, when the table is the queue's own from an older install, bring it back to the shape `--print` shows.
 
 ### `QueueStoreUnreachableError`
 

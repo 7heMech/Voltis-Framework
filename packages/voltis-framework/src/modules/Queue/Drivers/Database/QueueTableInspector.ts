@@ -1,4 +1,5 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
 import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
 import type {
     QueueTableKey,
@@ -7,55 +8,37 @@ import type {
 import type { QueueTableState } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableState";
 
 /**
- * Reads what the database holds under the queue's table names, from the write
- * side, since a replica can lag behind an install. It looks at column names
- * alone, and a table may hold more than the queue needs.
+ * Reads what each of the queue's table names reaches on the connection's
+ * search path (`SearchPathTableInspector`), judged against the columns
+ * the queue needs in that table. It looks at column names alone, and a
+ * table may hold more than the queue needs.
  */
 export class QueueTableInspector
 {
     public static readonly displayName: string = "QueueTableInspector";
 
-    private static readonly COLUMNS_OF_TABLE_SQL: string =
-        "select attname::text as name from pg_attribute " +
-        "where attrelid = to_regclass($1) and attnum > 0 and not attisdropped";
+    private static readonly TABLE_KEYS: readonly QueueTableKey[] = ["jobs", "failed", "finished", "schedules"];
+
+    private readonly inspector: SearchPathTableInspector;
 
     public constructor(
-        private readonly connection: DatabaseConnection,
+        connection: DatabaseConnection,
         private readonly names: ResolvedQueueTableNames
-    ) {}
+    )
+    {
+        this.inspector = new SearchPathTableInspector(connection);
+    }
 
     public async inspect(): Promise<readonly QueueTableState[]>
     {
-        return await Promise.all([
-            this.inspectTable("jobs"),
-            this.inspectTable("failed"),
-            this.inspectTable("finished"),
-            this.inspectTable("schedules"),
-        ]);
+        return await Promise.all(QueueTableInspector.TABLE_KEYS.map(async (tableKey) => await this.inspectTable(tableKey)));
     }
 
     private async inspectTable(tableKey: QueueTableKey): Promise<QueueTableState>
     {
-        const tableName = this.names[tableKey];
-        const columnRows = await this.connection.write.select<{ name: string }>(
-            QueueTableInspector.COLUMNS_OF_TABLE_SQL,
-            [QueueSchemaSql.quoteIdentifier(tableName)]
-        );
-
-        if (columnRows.length === 0)
-        {
-            return { tableKey: tableKey, tableName: tableName, state: "absent", missingColumns: [] };
-        }
-
-        const presentColumns = new Set(columnRows.map((columnRow) => columnRow.name));
-        const missingColumns = QueueSchemaSql.columnNamesOf(tableKey)
-            .filter((columnName) => presentColumns.has(columnName) === false);
-
         return {
             tableKey: tableKey,
-            tableName: tableName,
-            state: missingColumns.length === 0 ? "installed" : "mismatched",
-            missingColumns: missingColumns,
+            inspection: await this.inspector.inspect(this.names[tableKey], QueueSchemaSql.columnNamesOf(tableKey)),
         };
     }
 }

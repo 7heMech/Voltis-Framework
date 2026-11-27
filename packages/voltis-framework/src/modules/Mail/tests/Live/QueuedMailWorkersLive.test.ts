@@ -381,11 +381,10 @@ describe("Queued mail, as real workers send it", () =>
             const reclaimingWorker = await QueueLiveApp.startWorker(app.composedRoot, ["--max-jobs=1"]);
 
             expect(await reclaimingWorker.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
-            // The queue counts each reservation of the job as an attempt,
-            // the reclaiming worker's included, so a mail of one attempt is
-            // recorded with two, though it was started only once.
+            // The reclaiming worker's reservation never ran the job, so the
+            // failed jobs table counts only the lost worker's attempt.
             expect(await failedMailRows()).toEqual([
-                expect.objectContaining({ job: DELIVER_ONCE_JOB_KEY, failure_kind: "outcome-unknown", error_class: "JobWorkerLostError", attempts: 2 }),
+                expect.objectContaining({ job: DELIVER_ONCE_JOB_KEY, failure_kind: "outcome-unknown", error_class: "JobWorkerLostError", attempts: 1 }),
             ]);
             expect(await waitingMailRows()).toEqual([]);
 
@@ -402,7 +401,7 @@ describe("Queued mail, as real workers send it", () =>
             expect(server.mails).toEqual([]);
 
             // The history's row says one attempt, the one the lost worker
-            // started, where the failed jobs table counts two reservations.
+            // started, as the failed jobs table does.
             const historyRows = await MailLiveApp.historyRowsOf(harness);
 
             expect(historyRows).toEqual([{

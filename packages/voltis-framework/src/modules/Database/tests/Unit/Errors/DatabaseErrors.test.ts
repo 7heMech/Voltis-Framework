@@ -18,6 +18,7 @@ import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRe
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
 import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
 import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
+import { NoCreationSchemaError } from "@voltis/modules/Database/Errors/NoCreationSchemaError";
 import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
@@ -220,6 +221,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: ManualTransactionOpenError,
         expectedCode: "database-manual-transaction-open",
         construct: (options) => new ManualTransactionOpenError("primary", options),
+    },
+    {
+        className: "NoCreationSchemaError",
+        errorClass: NoCreationSchemaError,
+        expectedCode: "database-no-creation-schema",
+        construct: (options) => new NoCreationSchemaError("mail_history", options),
     },
     {
         className: "PoolClosedError",

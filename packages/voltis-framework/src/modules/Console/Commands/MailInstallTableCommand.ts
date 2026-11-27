@@ -46,7 +46,7 @@ export class MailInstallTableCommand extends Command
         }
 
         const report = await installer.install();
-        const safeTableName = this.io.sanitise(report.tableName);
+        const safeTableName = this.io.sanitise(`${report.schemaName}.${report.tableName}`);
 
         if (report.outcome === "created")
         {

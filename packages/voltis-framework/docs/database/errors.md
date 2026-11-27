@@ -1252,6 +1252,29 @@ would let none of them go. Call commit() or discard() first.
 
 ---
 
+## Table install errors
+
+These fire from the commands that create a framework module's own table: `mail:install-table`, `queue:install-tables` and `session:install-table`.
+
+### `NoCreationSchemaError`
+
+| | |
+|---|---|
+| `code` | `"database-no-creation-schema"` |
+| Fields | `tableName: string` |
+| Fires when | The command would create the table, since its name reaches nothing on the connection's search path, but no schema the search path names exists, so a `create table` naming no schema has nowhere to create it. Nothing is changed. |
+
+```
+The table 'mail_history' cannot be created: no schema the connection's search
+path names exists, so there is no schema to create it in. Nothing was changed.
+Create the schema, or name one that exists in the connection's searchPath
+setting in config/database.ts.
+```
+
+**Resolution:** create the schema the search path names first, or set the connection's `searchPath` to schemas that exist ([Configuration](./configuration.md)).
+
+---
+
 ## Catching the whole family
 
 The family base makes the catch-all pattern clean:
@@ -1403,6 +1426,7 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `RelationIntegrityError` | `database-relation-integrity` |
 | `UpsertRaceError` | `database-upsert-race` |
 | `StagedWritesPendingError` | `database-staged-writes-pending` |
+| `NoCreationSchemaError` | `database-no-creation-schema` |
 
 The query-failure family's codes are also published as a closed union type, `DatabaseQueryFailureCode` (from `voltis/database`): `QueryExecutionError` declares its `code` as the union — a typed SQLSTATE subclass IS a `QueryExecutionError`, so the base's type admits the subclass literals — and each subclass narrows to its own literal, keeping `===` and `switch` narrowing intact for code typed against the codes. The union covers the subclasses beside the base: the class-40 retryable pair, the statement timeout, the unavailable lock and the unique violation.
 

@@ -9,6 +9,7 @@ import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
 import { QueueStoreUnreachableError } from "@voltis/modules/Queue/Errors/QueueStoreUnreachableError";
+import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 import { FinishedJobPruning } from "@voltis/modules/Queue/History/FinishedJobPruning";
@@ -1186,12 +1187,7 @@ describe("QueueWorker", () =>
         test("a mismatched table met while reserving ends the worker with the error, its thread closed and its schedule's timers cancelled", async () =>
         {
             const { harness, store, scheduleTimers } = await workerWithSchedule();
-            const mismatch = new QueueTableMismatchError("database", {
-                tableKey: "jobs",
-                tableName: "jobs",
-                state: "mismatched",
-                missingColumns: ["reserved_by"],
-            });
+            const mismatch = new QueueTableMismatchError("database", "jobs", TestTableInspections.mismatched("jobs", ["reserved_by"]));
 
             store.failNext("reserve", mismatch, 1);
 

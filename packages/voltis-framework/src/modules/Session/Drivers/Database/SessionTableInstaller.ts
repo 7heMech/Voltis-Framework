@@ -1,4 +1,5 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
 import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
 import { SessionTableInspector } from "@voltis/modules/Session/Drivers/Database/SessionTableInspector";
 import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
@@ -9,8 +10,11 @@ import type { SessionTableInstallReport } from "@voltis/modules/Session/Types/Se
  * Creates the session table. Its statements run as one, so a failure
  * leaves nothing half made.
  *
- * It refuses a table of the same name with another shape first, since
- * `create table if not exists` would silently keep it.
+ * It first reads what the table name reaches on the search path
+ * (`SessionTableInspector`). It refuses a table of another shape, or a
+ * relation that is not a table, since `create table if not exists` would
+ * silently keep it, and runs nothing for a table already installed in
+ * another schema, which a new table would hide.
  */
 export class SessionTableInstaller
 {
@@ -34,23 +38,25 @@ export class SessionTableInstaller
 
     public async install(): Promise<SessionTableInstallReport>
     {
-        const tableState = await this.inspector.inspect();
+        const installStep = SearchPathTableInspector.installStepFor(await this.inspector.inspect());
 
-        if (tableState.state === "mismatched")
+        if (installStep.step === "refuse")
         {
-            throw new SessionTableMismatchError(
-                this.tableName,
-                tableState.missingColumns,
-                tableState.userIdColumnType,
-                SessionSchemaSql.userIdColumnTypeOf(this.userIdType)
-            );
+            throw new SessionTableMismatchError(installStep.unusable, SessionSchemaSql.userIdColumnTypeOf(this.userIdType));
+        }
+
+        if (installStep.step === "keep")
+        {
+            return { tableName: this.tableName, schemaName: installStep.schemaName, outcome: "already-installed" };
         }
 
         await this.connection.write.unsafeRaw(this.schemaSql());
 
-        return {
-            tableName: this.tableName,
-            outcome: tableState.state === "absent" ? "created" : "already-installed",
-        };
+        if (installStep.step === "ensure")
+        {
+            return { tableName: this.tableName, schemaName: installStep.schemaName, outcome: "already-installed" };
+        }
+
+        return { tableName: this.tableName, schemaName: installStep.schemaName, outcome: "created" };
     }
 }

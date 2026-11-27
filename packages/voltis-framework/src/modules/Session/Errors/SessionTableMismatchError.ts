@@ -1,10 +1,18 @@
+import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import { UnusableTableMessage } from "@voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
+import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
 import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
 
 /**
- * Thrown when a table with the session table's name has another shape:
- * it lacks columns the session writes, or its `user_id` column is not of
- * the type `session.userIdType` asks for. Nothing is changed, since
- * `create table if not exists` would silently keep such a table.
+ * Thrown when the session table's name reaches something the session
+ * cannot use: a table that lacks columns the session writes, or whose
+ * `user_id` column is not of the type `session.userIdType` asks for, or a
+ * relation that is not a table. Nothing is changed: `create table if not
+ * exists` would silently keep a table of another shape, and a table
+ * created in another schema would either never be reached or hide what was
+ * found. The message names the schema what was found is in, and every name
+ * it advises acting on carries that schema.
  */
 export class SessionTableMismatchError extends SessionError
 {
@@ -14,52 +22,54 @@ export class SessionTableMismatchError extends SessionError
 
     public readonly tableName: string;
 
+    /** The schema the table name reaches it in. */
+    public readonly schemaName: string;
+
+    /** What the table name reaches: `table` for a table of another shape, or a `view`, a `sequence` and the like. */
+    public readonly relationKind: string;
+
     public readonly missingColumns: readonly string[];
 
-    /** The type the table's `user_id` column has, or `null` when the column is missing. */
+    /** The type the table's `user_id` column has, or `null` when the column is missing or the relation is not a table. */
     public readonly userIdColumnType: string | null;
 
-    public constructor(
-        tableName: string,
-        missingColumns: readonly string[],
-        userIdColumnType: string | null,
-        expectedUserIdColumnType: string,
-        options?: { cause?: unknown }
-    )
+    public constructor(unusable: UnusableTableInspection, expectedUserIdColumnType: string, options?: { cause?: unknown })
     {
-        super(
-            SessionTableMismatchError.describe(tableName, missingColumns, userIdColumnType, expectedUserIdColumnType),
-            options
-        );
+        const userIdColumnType = unusable.state === "mismatched"
+            ? unusable.columnTypes.get(SessionSchemaSql.USER_ID_COLUMN) ?? null
+            : null;
+
+        super(SessionTableMismatchError.describe(unusable, userIdColumnType, expectedUserIdColumnType), options);
         this.name = "SessionTableMismatchError";
-        this.tableName = tableName;
-        this.missingColumns = missingColumns;
+        this.tableName = unusable.tableName;
+        this.schemaName = unusable.schemaName;
+        this.relationKind = SearchPathTableInspector.relationKindOf(unusable);
+        this.missingColumns = unusable.state === "mismatched" ? unusable.missingColumns : [];
         this.userIdColumnType = userIdColumnType;
     }
 
     private static describe(
-        tableName: string,
-        missingColumns: readonly string[],
+        unusable: UnusableTableInspection,
         userIdColumnType: string | null,
         expectedUserIdColumnType: string
     ): string
     {
-        const closing =
-            " Nothing was changed. Give the session another table with the setting session.table, " +
-            "or drop this one and run 'bun voltis session:install-table' again, which signs every visitor out.";
+        const description = {
+            owner: "the session",
+            installCommand: "bun voltis session:install-table",
+            tableSetting: "session.table",
+            dropConsequence: "which signs every visitor out",
+        };
 
-        if (missingColumns.length > 0)
+        if (unusable.state === "not-a-table" || unusable.missingColumns.length > 0)
         {
-            return (
-                `A table named '${tableName}' exists but is not the session's: it lacks the columns ` +
-                `${missingColumns.join(", ")}.${closing}`
-            );
+            return UnusableTableMessage.compose(unusable, description);
         }
 
-        return (
-            `The session table '${tableName}' has a user_id column of type '${String(userIdColumnType)}', ` +
-            `but session.userIdType asks for '${expectedUserIdColumnType}'. Change the setting to match the table, ` +
-            `or install the table again.${closing}`
-        );
+        const typeProblem = `it is not in the shape the session needs, since its user_id column has the type ` +
+            `'${String(userIdColumnType)}', where the setting session.userIdType asks for '${expectedUserIdColumnType}'`;
+
+        return `${UnusableTableMessage.compose(unusable, description, typeProblem)} Or change session.userIdType to ` +
+            "match the table.";
     }
 }

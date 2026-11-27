@@ -25,6 +25,7 @@ import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/Comm
 import type { CommandRunOutcome } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { FakeSearchPathCatalogue } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
 
@@ -69,12 +70,22 @@ function newFakeDatabase(): FakeDatabase
 
 /**
  * A Mail module over a fake database whose history table reads back
- * with the columns `presentColumns` names, or as absent when it names
- * none, and whose deletes report `deletedCounts`, one for each chunk of
+ * in the `public` schema with the columns `presentColumns` names, or as
+ * absent when it names none, and whose deletes report `deletedCounts`, one for each chunk of
  * a prune, then none.
  */
 async function mailOverFakeTable(
     presentColumns: readonly string[],
+    history: MailHistoryConfig = {},
+    deletedCounts: readonly number[] = []
+): Promise<MailOverFakeDatabase>
+{
+    return await mailOverCatalogue(FakeSearchPathCatalogue.withTable(history.table ?? "mail_history", presentColumns), history, deletedCounts);
+}
+
+/** A Mail module over a fake database whose catalogue is `catalogue`, as `mailOverFakeTable()` builds one. */
+async function mailOverCatalogue(
+    catalogue: FakeSearchPathCatalogue,
     history: MailHistoryConfig = {},
     deletedCounts: readonly number[] = []
 ): Promise<MailOverFakeDatabase>
@@ -84,9 +95,11 @@ async function mailOverFakeTable(
 
     fakeDatabase.answerUnmatchedStatementsWith((statement) =>
     {
-        if (statement.text.includes("from pg_attribute"))
+        const catalogueAnswer = catalogue.answer(statement);
+
+        if (catalogueAnswer !== null)
         {
-            return { rows: presentColumns.map((columnName) => ({ name: columnName })), affectedCount: null };
+            return catalogueAnswer;
         }
 
         if (statement.text.startsWith("delete from"))
@@ -197,6 +210,10 @@ function holdsRawControl(text: string): boolean
 function managerWithUncheckedTableName(tableName: string): MailOverFakeDatabase
 {
     const fakeDatabase = newFakeDatabase();
+    const catalogue = new FakeSearchPathCatalogue([]);
+
+    fakeDatabase.answerUnmatchedStatementsWith((statement) => catalogue.answer(statement));
+
     const settings = MailSettings.fromConfig(
         { default: "log", mailers: { log: { driver: "log" } }, history: { enabled: true, table: tableName } },
         null
@@ -238,7 +255,7 @@ describe("mail:install-table", () =>
         const run = await runInstallTable(applicationOver(manager));
 
         expect(run.outcome).toEqual({ outcome: "exited", exitCode: 0 });
-        expect(run.stdout).toContain("Created the mail history table 'mail_history'.");
+        expect(run.stdout).toContain("Created the mail history table 'public.mail_history'.");
         expect(rawRunsOn(fakeDatabase)).toEqual([MailHistorySchemaSql.render("mail_history")]);
     });
 
@@ -248,7 +265,7 @@ describe("mail:install-table", () =>
         const run = await runInstallTable(applicationOver(manager));
 
         expect(run.outcome).toEqual({ outcome: "exited", exitCode: 0 });
-        expect(run.stdout).toContain("The mail history table 'mail_history' is already installed.");
+        expect(run.stdout).toContain("The mail history table 'public.mail_history' is already installed.");
         expect(run.stdout).not.toContain("Created");
         expect(rawRunsOn(fakeDatabase)).toEqual([MailHistorySchemaSql.render("mail_history")]);
     });
@@ -258,7 +275,7 @@ describe("mail:install-table", () =>
         const { manager } = await mailOverFakeTable([...MailHistorySchemaSql.columnNames(), "tenant_id"]);
         const run = await runInstallTable(applicationOver(manager));
 
-        expect(run.stdout).toContain("The mail history table 'mail_history' is already installed.");
+        expect(run.stdout).toContain("The mail history table 'public.mail_history' is already installed.");
     });
 
     test("a table of the same name that lacks columns the history writes is refused with MailHistoryTableMismatchError, naming them, and nothing is run on it", async () =>
@@ -269,9 +286,38 @@ describe("mail:install-table", () =>
             MailHistoryTableMismatchError
         );
 
-        expect(refusal.tableName).toBe("mail_history");
+        expect([refusal.schemaName, refusal.tableName, refusal.relationKind]).toEqual(["public", "mail_history", "table"]);
         expect(refusal.missingColumns).toEqual(["mailer", "status", "mail_class", "sender", "recipients", "attempts", "error", "recorded_at"]);
         expect(refusal.message).toContain("Nothing was changed.");
+        expect(rawRunsOn(fakeDatabase)).toEqual([]);
+    });
+
+    test("a table installed in a schema the search path reaches after the one an install creates in is kept: reported in its own schema, with nothing run", async () =>
+    {
+        const catalogue = new FakeSearchPathCatalogue([{
+            schemaName: "public",
+            tableName: "mail_history",
+            columns: MailHistorySchemaSql.columnNames().map((columnName) => ({ name: columnName, type: "text" })),
+        }], ["app", "public"]);
+        const { manager, fakeDatabase } = await mailOverCatalogue(catalogue);
+        const run = await runInstallTable(applicationOver(manager));
+
+        expect(run.outcome).toEqual({ outcome: "exited", exitCode: 0 });
+        expect(run.stdout).toContain("The mail history table 'public.mail_history' is already installed.");
+        expect(rawRunsOn(fakeDatabase)).toEqual([]);
+    });
+
+    test("a table of another shape in a schema the search path reaches later is refused, naming that schema and why nothing is created ahead of it", async () =>
+    {
+        const catalogue = new FakeSearchPathCatalogue([
+            { schemaName: "public", tableName: "mail_history", columns: [{ name: "id", type: "bigint" }] },
+        ], ["app", "public"]);
+        const { manager, fakeDatabase } = await mailOverCatalogue(catalogue);
+        const refusal = await FailureCapture.rejection(async () => await runInstallTable(applicationOver(manager)), MailHistoryTableMismatchError);
+
+        expect(refusal.schemaName).toBe("public");
+        expect(refusal.message).toContain("It is in schema 'public', which the search path reaches after 'app'");
+        expect(refusal.message).toContain("or drop 'public.mail_history' and run");
         expect(rawRunsOn(fakeDatabase)).toEqual([]);
     });
 
@@ -280,7 +326,7 @@ describe("mail:install-table", () =>
         const { manager, fakeDatabase } = await mailOverFakeTable([], { enabled: false, table: "sent_mail" });
         const run = await runInstallTable(applicationOver(manager));
 
-        expect(run.stdout).toContain("Created the mail history table 'sent_mail'.");
+        expect(run.stdout).toContain("Created the mail history table 'public.sent_mail'.");
         expect(rawRunsOn(fakeDatabase)).toEqual([MailHistorySchemaSql.render("sent_mail")]);
     });
 

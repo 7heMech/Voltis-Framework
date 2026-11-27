@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
 
 import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
@@ -48,12 +49,7 @@ type ErrorCatalogueEntry = {
 
 const JOB_ID = "01970000-0000-7000-8000-00000000002a";
 
-const TABLE_STATE = {
-    tableKey: "jobs",
-    tableName: "jobs",
-    state: "mismatched",
-    missingColumns: ["reserved_by", "lease_expires_at"],
-} as const;
+const UNUSABLE_JOBS_TABLE = TestTableInspections.mismatched("jobs", ["reserved_by", "lease_expires_at"]);
 
 const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
     {
@@ -143,7 +139,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         className: "QueueTableMismatchError",
         errorClass: QueueTableMismatchError,
         expectedCode: "queue-table-mismatch",
-        construct: (options) => new QueueTableMismatchError("database", TABLE_STATE, options),
+        construct: (options) => new QueueTableMismatchError("database", "jobs", UNUSABLE_JOBS_TABLE, options),
     },
     {
         className: "QueueTablesMissingError",
@@ -753,16 +749,20 @@ describe("Queue module errors", () =>
             expect([error.connectionName, error.tableNames]).toEqual(["database", ["jobs", "failed_jobs"]]);
         });
 
-        test("QueueTableMismatchError names the table, the columns it lacks and the setting to change", () =>
+        test("QueueTableMismatchError names the table with its schema, the columns it lacks, the setting to change and the table to drop", () =>
         {
-            const error = new QueueTableMismatchError("database", TABLE_STATE);
+            const error = new QueueTableMismatchError("database", "jobs", UNUSABLE_JOBS_TABLE);
 
             expect(error.message).toBe(
-                "Queue connection 'database' cannot use the table 'jobs': it exists, but lacks the columns reserved_by, " +
-                "lease_expires_at, so it is not the queue's. Nothing was changed. Give the queue another table with the " +
-                "setting queue.connections.database.tables.jobs."
+                "Queue connection 'database' cannot use 'public.jobs', which its table name 'jobs' reaches on the search " +
+                "path: it is not in the shape queue connection 'database' needs, since it lacks the columns reserved_by, " +
+                "lease_expires_at. Nothing was changed. Bring the table back to that shape, which 'bun voltis " +
+                "queue:install-tables --connection=database --print' shows, give queue connection 'database' another " +
+                "table with the setting queue.connections.database.tables.jobs, or drop 'public.jobs' and run 'bun voltis " +
+                "queue:install-tables --connection=database' again, which loses the rows it holds."
             );
-            expect([error.connectionName, error.tableName, error.missingColumns]).toEqual(["database", "jobs", ["reserved_by", "lease_expires_at"]]);
+            expect([error.connectionName, error.schemaName, error.tableName, error.relationKind, error.missingColumns])
+                .toEqual(["database", "public", "jobs", "table", ["reserved_by", "lease_expires_at"]]);
         });
 
         test("InvalidJobRowError names the job and its connection, then the problem with its columns", () =>

@@ -71,14 +71,9 @@ export class DatabaseSessionDriver implements SessionDriver
             throw new SessionTableMissingError(this.tableName);
         }
 
-        if (tableState.state === "mismatched")
+        if (tableState.state === "mismatched" || tableState.state === "not-a-table")
         {
-            throw new SessionTableMismatchError(
-                this.tableName,
-                tableState.missingColumns,
-                tableState.userIdColumnType,
-                SessionSchemaSql.userIdColumnTypeOf(this.userIdType)
-            );
+            throw new SessionTableMismatchError(tableState, SessionSchemaSql.userIdColumnTypeOf(this.userIdType));
         }
     }
 

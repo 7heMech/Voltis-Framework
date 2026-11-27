@@ -21,6 +21,7 @@ import type { CommandRunOutcome } from "@voltis/modules/Testing/Internal/Console
 import { ScriptedConsoleIo } from "@voltis/modules/Testing/Internal/Console/ScriptedConsoleIo";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { FakeSearchPathCatalogue } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { SessionTestWiringOptions } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
@@ -142,10 +143,24 @@ function failureOf(run: SessionCommandRun): { readonly exitCode: number; readonl
 }
 
 /**
- * A wiring over a fake database whose sessions table reads back with
- * `columnRows`, or as absent when there are none, for the install command.
+ * A wiring over a fake database whose sessions table reads back in the
+ * `public` schema with `columnRows`, or as absent when there are none, for
+ * the install command.
  */
 function wiringOverFakeTable(columnRows: readonly { readonly name: string; readonly type: string }[], options: SessionTestWiringOptions = {}): {
+    readonly wiring: SessionTestWiring;
+    readonly fakeDatabase: FakeDatabase;
+}
+{
+    const catalogue = new FakeSearchPathCatalogue(columnRows.length === 0
+        ? []
+        : [{ schemaName: "public", tableName: options.session?.table ?? "sessions", columns: columnRows }]);
+
+    return wiringOverCatalogue(catalogue, options);
+}
+
+/** A wiring over a fake database whose catalogue is `catalogue`, as `wiringOverFakeTable()` builds one. */
+function wiringOverCatalogue(catalogue: FakeSearchPathCatalogue, options: SessionTestWiringOptions = {}): {
     readonly wiring: SessionTestWiring;
     readonly fakeDatabase: FakeDatabase;
 }
@@ -155,10 +170,7 @@ function wiringOverFakeTable(columnRows: readonly { readonly name: string; reado
     const fakeDatabase = FakeDatabase.create();
 
     fakeDatabases.push(fakeDatabase);
-    fakeDatabase.answerUnmatchedStatementsWith((statement) =>
-    {
-        return statement.text.includes("from pg_attribute") ? { rows: [...columnRows], affectedCount: null } : null;
-    });
+    fakeDatabase.answerUnmatchedStatementsWith((statement) => catalogue.answer(statement));
 
     return { wiring: SessionTestWiring.create({ ...options, databaseManager: fakeDatabase.manager }), fakeDatabase: fakeDatabase };
 }
@@ -402,7 +414,7 @@ describe("session:install-table", () =>
         const { wiring, fakeDatabase } = wiringOverFakeTable([]);
         const run = await runInstallTable(applicationOver(wiring));
 
-        expect(run.stdout).toContain("Created the session table 'sessions'.");
+        expect(run.stdout).toContain("Created the session table 'public.sessions'.");
         expect(rawRunsOn(fakeDatabase)).toEqual([SessionSchemaSql.render("sessions", SessionUserIdType.Bigint)]);
     });
 
@@ -412,7 +424,7 @@ describe("session:install-table", () =>
         const run = await runInstallTable(applicationOver(wiring));
 
         expect(run.outcome).toEqual({ outcome: "exited", exitCode: 0 });
-        expect(run.stdout).toContain("The session table 'sessions' is already installed.");
+        expect(run.stdout).toContain("The session table 'public.sessions' is already installed.");
     });
 
     test("a table whose user_id type differs from session.userIdType is refused with SessionTableMismatchError, and nothing is run on it", async () =>
@@ -424,11 +436,21 @@ describe("session:install-table", () =>
         expect(rawRunsOn(fakeDatabase)).toEqual([]);
     });
 
+    test("a table installed in a schema the search path reaches later is kept: reported in its own schema, with nothing run", async () =>
+    {
+        const catalogue = new FakeSearchPathCatalogue([{ schemaName: "public", tableName: "sessions", columns: installedColumns("bigint") }], ["app", "public"]);
+        const { wiring, fakeDatabase } = wiringOverCatalogue(catalogue);
+        const run = await runInstallTable(applicationOver(wiring));
+
+        expect(run.stdout).toContain("The session table 'public.sessions' is already installed.");
+        expect(rawRunsOn(fakeDatabase)).toEqual([]);
+    });
+
     test("it runs with sessions turned off, on the table the settings name", async () =>
     {
         const { wiring } = wiringOverFakeTable([], { session: { enabled: false, table: "user_sessions" } });
         const run = await runInstallTable(applicationOver(wiring));
 
-        expect(run.stdout).toContain("Created the session table 'user_sessions'.");
+        expect(run.stdout).toContain("Created the session table 'public.user_sessions'.");
     });
 });

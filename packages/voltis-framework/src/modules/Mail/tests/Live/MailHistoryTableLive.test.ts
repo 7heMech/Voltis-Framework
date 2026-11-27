@@ -221,7 +221,7 @@ describe("mail:install-table on real Postgres", () =>
         const run = await SubprocessApp.runToExit(app.composedRoot, { arguments: ["mail:install-table"], exitTimeoutMs: COMMAND_EXIT_TIMEOUT_MS });
 
         run.expectExitCode(0);
-        expect(run.standardOutput).toContain(`Created the mail history table '${MailLiveApp.HISTORY_TABLE}'.`);
+        expect(run.standardOutput).toContain(`Created the mail history table '${harness.schemaName}.${MailLiveApp.HISTORY_TABLE}'.`);
         await expectInstalledShape(MailLiveApp.HISTORY_TABLE);
     }, CASE_TIMEOUT_MS);
 
@@ -235,7 +235,7 @@ describe("mail:install-table on real Postgres", () =>
         const secondRun = await SubprocessApp.runToExit(app.composedRoot, { arguments: ["mail:install-table"], exitTimeoutMs: COMMAND_EXIT_TIMEOUT_MS });
 
         secondRun.expectExitCode(0);
-        expect(secondRun.standardOutput).toContain(`The mail history table '${MailLiveApp.HISTORY_TABLE}' is already installed.`);
+        expect(secondRun.standardOutput).toContain(`The mail history table '${harness.schemaName}.${MailLiveApp.HISTORY_TABLE}' is already installed.`);
         expect(secondRun.standardOutput).not.toContain("Created the mail history table");
         await expectInstalledShape(MailLiveApp.HISTORY_TABLE);
         expect(await messageIdsIn(MailLiveApp.HISTORY_TABLE)).toEqual(["<kept@example.test>"]);
@@ -260,7 +260,7 @@ describe("mail:install-table on real Postgres", () =>
         const installRun = await SubprocessApp.runToExit(app.composedRoot, { arguments: ["mail:install-table"], exitTimeoutMs: COMMAND_EXIT_TIMEOUT_MS });
 
         installRun.expectExitCode(0);
-        expect(installRun.standardOutput).toContain(`The mail history table '${MailLiveApp.HISTORY_TABLE}' is already installed.`);
+        expect(installRun.standardOutput).toContain(`The mail history table '${harness.schemaName}.${MailLiveApp.HISTORY_TABLE}' is already installed.`);
     }, CASE_TIMEOUT_MS);
 });
 
@@ -286,7 +286,7 @@ describe("mail:install-table and a table of that name with another shape", () =>
             MailHistoryTableMismatchError
         );
 
-        expect(refusal.tableName).toBe(MailLiveApp.HISTORY_TABLE);
+        expect([refusal.schemaName, refusal.tableName]).toEqual([harness.schemaName, MailLiveApp.HISTORY_TABLE]);
         expect(refusal.missingColumns).toEqual(["message_id", "mailer", "status", "mail_class", "subject", "sender", "attempts", "error", "recorded_at"]);
 
         const run = await SubprocessApp.runToExit(app.composedRoot, { arguments: ["mail:install-table"], exitTimeoutMs: COMMAND_EXIT_TIMEOUT_MS });
@@ -294,7 +294,9 @@ describe("mail:install-table and a table of that name with another shape", () =>
         run.expectExitCode(1);
         expect(run.terminalText).toContain("MailHistoryTableMismatchError");
         expect(run.terminalText).toContain(
-            `A table named '${MailLiveApp.HISTORY_TABLE}' exists but is not the mail history's: it lacks the columns message_id, mailer, status, mail_class, subject, sender, attempts, error, recorded_at.`
+            `The mail history cannot use '${harness.schemaName}.${MailLiveApp.HISTORY_TABLE}', which its table name ` +
+            `'${MailLiveApp.HISTORY_TABLE}' reaches on the search path: it is not in the shape the mail history needs, since ` +
+            "it lacks the columns message_id, mailer, status, mail_class, subject, sender, attempts, error, recorded_at."
         );
         expect((await columnsOf(MailLiveApp.HISTORY_TABLE)).map((column) => column.name)).toEqual(["id", "recipients", "note"]);
 
@@ -344,7 +346,7 @@ describe("mail.history.table at the longest name Postgres keeps whole in the ind
         const run = await SubprocessApp.runToExit(app.composedRoot, { arguments: ["mail:install-table"], exitTimeoutMs: COMMAND_EXIT_TIMEOUT_MS });
 
         run.expectExitCode(0);
-        expect(run.standardOutput).toContain(`Created the mail history table '${LONGEST_TABLE_NAME}'.`);
+        expect(run.standardOutput).toContain(`Created the mail history table '${harness.schemaName}.${LONGEST_TABLE_NAME}'.`);
         await expectInstalledShape(LONGEST_TABLE_NAME);
 
         const application = await LiveApp.boot(app.composedRoot);

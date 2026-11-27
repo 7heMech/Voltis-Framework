@@ -112,7 +112,7 @@ An unknown outcome means the job's worker was lost after the job may have starte
 
 The full error, its stack and the payload are in the row, for a query to read.
 
-**Attempts can pass `max_attempts` by one.** A reclaim from a lost worker counts as an attempt, so a job whose worker was lost on its last attempt shows 4 attempts out of 3, and a `runOnce` job's attempts count each reclaim ([Failures and retries — It can run more than once](./failures-and-retries.md#it-can-run-more-than-once)).
+**A failed job's attempts are the ones its workers took it for.** A worker that reclaims a job from a lost worker only to fail it without running it adds no attempt, so a job whose worker was lost on its last attempt shows 3 attempts out of 3, and a `runOnce` job's attempts count the workers lost while they held it ([Failures and retries — It can run more than once](./failures-and-retries.md#it-can-run-more-than-once)).
 
 ---
 

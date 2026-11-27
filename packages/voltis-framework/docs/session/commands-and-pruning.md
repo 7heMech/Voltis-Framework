@@ -13,14 +13,16 @@ bun voltis session:install-table
 ```
 
 ```
-Created the session table 'sessions'.
+Created the session table 'public.sessions'.
 ```
 
-It is safe to run again. On a table that is already installed it changes nothing:
+It creates the table in the first schema the connection's search path names that exists, and names it with that schema. It is safe to run again. On a table that is already installed it changes nothing:
 
 ```
-The session table 'sessions' is already installed.
+The session table 'public.sessions' is already installed.
 ```
+
+A table already installed in a later schema on the search path is left alone, with no statement run for it: a new table in the first schema would stand ahead of it, empty. When no schema the search path names exists, the command is refused with [`NoCreationSchemaError`](../database/errors.md#nocreationschemaerror).
 
 `--print` shows the SQL instead of running it, for a migration of your own or a review. With the shipped settings:
 
@@ -50,7 +52,7 @@ create index if not exists "sessions_last_activity_at_idx" on "sessions" ("last_
 
 `user_id` is a `uuid` column when `session.userIdType` is `'uuid'`.
 
-**A table of another shape is refused, and left as it is.** When a table with the session table's name lacks a column the session writes, or its `user_id` column is not of the type `session.userIdType` asks for, the command fails with a `SessionTableMismatchError` naming what differs. Point `session.table` at another name, or drop the table and install it again.
+**A table of another shape is refused, and left as it is.** When the session table's name reaches, on the search path, a table that lacks a column the session writes, or whose `user_id` column is not of the type `session.userIdType` asks for, or a view or other relation that is not a table, the command fails with a [`SessionTableMismatchError`](./errors.md#sessiontablemismatcherror) naming it with its schema and what differs. Point `session.table` at another name, bring the table back to the shape `--print` shows, or drop the table the message names and install it again.
 
 **Until migrations exist, a changed table is dropped and installed again.** That deletes every session, so it signs every visitor out, and loses nothing else: a session holds nothing a visitor cannot make again by signing in.
 

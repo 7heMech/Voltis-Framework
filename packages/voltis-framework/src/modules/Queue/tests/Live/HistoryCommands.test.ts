@@ -270,6 +270,12 @@ function expectNoControlCharacters(run: SubprocessRun): void
     expect(run.standardError).not.toMatch(CONTROL_CHARACTER_PATTERN);
 }
 
+/** A comma-separated list of table names, each named with the file's schema, as `queue:install-tables` reports them. */
+function inFileSchema(tableList: string): string
+{
+    return tableList.split(", ").map((tableName) => `${harness.schemaName}.${tableName}`).join(", ");
+}
+
 /** A stream's lines, each trimmed, without the empty ones the warnings are set off with. */
 function nonEmptyLinesOf(text: string): readonly string[]
 {
@@ -420,6 +426,7 @@ async function failThroughDriver(
             errorClass: failure.errorClass ?? "ParcelLabelError",
             errorMessage: failure.errorMessage ?? "The parcel's label could not be printed.",
             errorStack: null,
+            countAttempt: true,
         })).toBe("settled");
     });
 }
@@ -601,10 +608,11 @@ describe("HistoryCommands", () =>
 
             run.expectExitCode(1);
             expect(run.standardError).toContain(
-                "QueueTableMismatchError: Queue connection 'database' cannot use the table 'failed_jobs': it exists, " +
-                "but lacks the columns"
+                `QueueTableMismatchError: Queue connection 'database' cannot use '${harness.schemaName}.failed_jobs', which its ` +
+                "table name 'failed_jobs' reaches on the search path: it is not in the shape queue connection 'database' " +
+                "needs, since it lacks the columns"
             );
-            expect(run.standardError).toContain("Give the queue another table with the setting queue.connections.database.tables.failed.");
+            expect(run.standardError).toContain("give queue connection 'database' another table with the setting queue.connections.database.tables.failed,");
             expect(await applicationRowsOf("failed_jobs")).toEqual([{ id: 1, title: "the application's own row" }]);
         }, CASE_TIMEOUT_MS);
     });
@@ -1690,10 +1698,10 @@ describe("HistoryCommands", () =>
             const secondRun = await runCommand(app.composedRoot, ["queue:install-tables", "--connection=database"]);
 
             firstRun.expectExitCode(0);
-            expect(firstRun.standardOutput).toBe(`Created on queue connection 'database': ${DATABASE_TABLES}\n`);
+            expect(firstRun.standardOutput).toBe(`Created on queue connection 'database': ${inFileSchema(DATABASE_TABLES)}\n`);
             expect(tablesAfterFirstRun).toEqual(["failed_jobs", "finished_jobs", "job_schedules", "jobs"]);
             secondRun.expectExitCode(0);
-            expect(secondRun.standardOutput).toBe(`Already on queue connection 'database': ${DATABASE_TABLES}\n`);
+            expect(secondRun.standardOutput).toBe(`Already on queue connection 'database': ${inFileSchema(DATABASE_TABLES)}\n`);
         }, CASE_TIMEOUT_MS);
 
         liveTest("with one table missing it creates that one and names the others as already there, in one run", async () =>
@@ -1706,8 +1714,8 @@ describe("HistoryCommands", () =>
 
             run.expectExitCode(0);
             expect(nonEmptyLinesOf(run.standardOutput)).toEqual([
-                "Created on queue connection 'database': failed_jobs",
-                "Already on queue connection 'database': jobs, finished_jobs, job_schedules",
+                `Created on queue connection 'database': ${inFileSchema("failed_jobs")}`,
+                `Already on queue connection 'database': ${inFileSchema("jobs, finished_jobs, job_schedules")}`,
             ]);
         }, CASE_TIMEOUT_MS);
 
@@ -1717,7 +1725,7 @@ describe("HistoryCommands", () =>
             const run = await runCommand(app.composedRoot, ["queue:install-tables", "--connection=reports"]);
 
             run.expectExitCode(0);
-            expect(run.standardOutput).toBe(`Created on queue connection 'reports': ${REPORTS_TABLES}\n`);
+            expect(run.standardOutput).toBe(`Created on queue connection 'reports': ${inFileSchema(REPORTS_TABLES)}\n`);
             expect(await tablesInSchema()).toEqual([
                 "hist_reports_failed_jobs",
                 "hist_reports_finished_jobs",
@@ -1761,9 +1769,11 @@ describe("HistoryCommands", () =>
 
             run.expectExitCode(1);
             expect(run.standardError).toContain(
-                "QueueTableMismatchError: Queue connection 'database' cannot use the table 'failed_jobs': it exists, but lacks the columns"
+                `QueueTableMismatchError: Queue connection 'database' cannot use '${harness.schemaName}.failed_jobs', which its ` +
+                "table name 'failed_jobs' reaches on the search path: it is not in the shape queue connection 'database' " +
+                "needs, since it lacks the columns"
             );
-            expect(run.standardError).toContain("Give the queue another table with the setting queue.connections.database.tables.failed.");
+            expect(run.standardError).toContain("give queue connection 'database' another table with the setting queue.connections.database.tables.failed,");
             expect(run.standardOutput).toBe("");
             expect(await tablesInSchema()).toEqual(["failed_jobs"]);
             expect(await applicationRowsOf("failed_jobs")).toEqual([{ id: 1, title: "the application's own row" }]);

@@ -1,54 +1,47 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
 import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import type { SessionTableState } from "@voltis/modules/Session/Types/SessionTableState";
 
 /**
- * Reads the session table's shape from the database, on the write side,
- * since a replica can lag behind an install. It looks at the names of the
- * columns the session writes and at the type of `user_id`: an extra
- * column an app added is its own business.
+ * Reads what the session table's name reaches on the connection's search
+ * path (`SearchPathTableInspector`), judged against the columns the
+ * session writes and the type of `user_id`: a table whose `user_id` is not
+ * of the type `session.userIdType` asks for is `mismatched`, though it
+ * lacks no column. An extra column an app added is its own business.
  */
 export class SessionTableInspector
 {
     public static readonly displayName: string = "SessionTableInspector";
 
-    private static readonly COLUMNS_OF_TABLE_SQL: string =
-        "select attname::text as name, format_type(atttypid, atttypmod) as type from pg_attribute " +
-        "where attrelid = to_regclass($1) and attnum > 0 and not attisdropped";
+    private readonly inspector: SearchPathTableInspector;
 
     public constructor(
-        private readonly connection: DatabaseConnection,
+        connection: DatabaseConnection,
         private readonly tableName: string,
         private readonly userIdType: SessionUserIdType
-    ) {}
-
-    public async inspect(): Promise<SessionTableState>
+    )
     {
-        const columnRows = await this.connection.write.select<{ name: string; type: string }>(
-            SessionTableInspector.COLUMNS_OF_TABLE_SQL,
-            [SessionSchemaSql.quoteIdentifier(this.tableName)]
-        );
+        this.inspector = new SearchPathTableInspector(connection);
+    }
 
-        if (columnRows.length === 0)
+    public async inspect(): Promise<TableInspection>
+    {
+        const inspection = await this.inspector.inspect(this.tableName, SessionSchemaSql.columnNames());
+
+        if (inspection.state !== "installed")
         {
-            return { state: "absent", tableName: this.tableName };
+            return inspection;
         }
 
-        const columnTypesByName = new Map(columnRows.map((columnRow) => [columnRow.name, columnRow.type]));
-        const missingColumns = SessionSchemaSql.columnNames().filter((columnName) => columnTypesByName.has(columnName) === false);
-        const userIdColumnType = columnTypesByName.get(SessionSchemaSql.USER_ID_COLUMN) ?? null;
+        const userIdColumnType = inspection.columnTypes.get(SessionSchemaSql.USER_ID_COLUMN) ?? null;
 
-        if (missingColumns.length > 0 || userIdColumnType !== SessionSchemaSql.userIdColumnTypeOf(this.userIdType))
+        if (userIdColumnType === SessionSchemaSql.userIdColumnTypeOf(this.userIdType))
         {
-            return {
-                state: "mismatched",
-                tableName: this.tableName,
-                missingColumns: missingColumns,
-                userIdColumnType: userIdColumnType,
-            };
+            return inspection;
         }
 
-        return { state: "installed", tableName: this.tableName };
+        return { ...inspection, state: "mismatched", missingColumns: [] };
     }
 }

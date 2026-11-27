@@ -105,7 +105,7 @@ Carry ids, and load what the job works on inside `handle()`: a row read when the
 |---|---|---|
 | `jobName` | The job class's name, as its source declares it, which a production build does not change | Log lines and messages |
 | `jobId` | The job's id, the same on every attempt, and kept when `queue:retry` puts a failed job back | An idempotency key: a payment provider, or a table of your own, can refuse a second run of the same job |
-| `attempt` | This attempt's number, the first being 1 | Deciding what to do on a later attempt. In `failed()`, after a worker was lost on the last attempt, it can be one past `maxAttempts` ([Failures and retries](./failures-and-retries.md#it-can-run-more-than-once)) |
+| `attempt` | This attempt's number, the first being 1 | Deciding what to do on a later attempt. In `failed()` after a worker was lost, it is the attempt that worker was running ([Failures and retries](./failures-and-retries.md#it-can-run-more-than-once)) |
 | `maxAttempts` | How many attempts the job has | Telling whether this attempt is the last |
 | `queue` | The queue the job was taken from | Log lines |
 | `connection` | The queue connection it was taken from | Log lines |

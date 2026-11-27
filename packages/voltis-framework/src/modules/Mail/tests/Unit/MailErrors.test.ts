@@ -27,6 +27,7 @@ import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportErr
 import { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
 import { UnknownMailerError } from "@voltis/modules/Mail/Errors/UnknownMailerError";
 import { UnqueueableMailError } from "@voltis/modules/Mail/Errors/UnqueueableMailError";
+import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
 
 /**
  * Every error the Mail module throws, as a catalogue: each extends
@@ -52,7 +53,7 @@ const CATALOGUE: readonly (readonly [fileName: string, error: MailError, code: s
     ["MailConfigMissingError", new MailConfigMissingError("mail.default", { cause: CAUSE }), "mail-config-missing"],
     ["MailContentError", new MailContentError(MailContentProblem.NoBody, "The mail 'WelcomeMail'", "it has no body.", { cause: CAUSE }), "mail-content"],
     ["MailHelperUnavailableError", new MailHelperUnavailableError("route", "no route is known here.", { cause: CAUSE }), "mail-helper-unavailable"],
-    ["MailHistoryTableMismatchError", new MailHistoryTableMismatchError("mail_history", ["error"], { cause: CAUSE }), "mail-history-table-mismatch"],
+    ["MailHistoryTableMismatchError", new MailHistoryTableMismatchError(TestTableInspections.mismatched("mail_history", ["error"]), { cause: CAUSE }), "mail-history-table-mismatch"],
     ["MailHistoryTableMissingError", new MailHistoryTableMissingError("mail_history", { cause: CAUSE }), "mail-history-table-missing"],
     ["MailInTransactionError", new MailInTransactionError("The mail 'WelcomeMail'", "inside-transaction", { cause: CAUSE }), "mail-in-transaction"],
     ["MailQueueUnavailableError", new MailQueueUnavailableError("The mail 'WelcomeMail'", { cause: CAUSE }), "mail-queue-unavailable"],
@@ -159,12 +160,28 @@ describe("the Mail module's errors — what each one carries for code that catch
         expect(new UnknownMailerError("postmark", []).message).toContain("config/mail.ts declares: (none).");
     });
 
-    test("a history table error carries the table, and a mismatch the columns it lacks", () =>
+    test("a history table error carries the table, and a mismatch its schema, what it is and the columns it lacks", () =>
     {
-        const mismatch = new MailHistoryTableMismatchError("sent_mail", ["attempts", "error"]);
+        const mismatch = new MailHistoryTableMismatchError(TestTableInspections.mismatched("sent_mail", ["attempts", "error"], { schemaName: "app", creationSchema: "app" }));
 
         expect(new MailHistoryTableMissingError("sent_mail").tableName).toBe("sent_mail");
-        expect([mismatch.tableName, mismatch.missingColumns]).toEqual(["sent_mail", ["attempts", "error"]]);
-        expect(mismatch.message).toContain("it lacks the columns attempts, error.");
+        expect([mismatch.schemaName, mismatch.tableName, mismatch.relationKind, mismatch.missingColumns])
+            .toEqual(["app", "sent_mail", "table", ["attempts", "error"]]);
+        expect(mismatch.message).toBe(
+            "The mail history cannot use 'app.sent_mail', which its table name 'sent_mail' reaches on the search path: " +
+            "it is not in the shape the mail history needs, since it lacks the columns attempts, error. Nothing was " +
+            "changed. Bring the table back to that shape, which 'bun voltis mail:install-table --print' shows, give the " +
+            "mail history another table with the setting mail.history.table, or drop 'app.sent_mail' and run 'bun voltis " +
+            "mail:install-table' again, which loses the rows it holds."
+        );
+    });
+
+    test("a history table name that reaches a view is refused naming the view, with no columns and no advice to drop it", () =>
+    {
+        const refusal = new MailHistoryTableMismatchError(TestTableInspections.notATable("mail_history", "view"));
+
+        expect([refusal.relationKind, refusal.missingColumns]).toEqual(["view", []]);
+        expect(refusal.message).toContain("'public.mail_history', which its table name 'mail_history' reaches on the search path: it is a view, not a table.");
+        expect(refusal.message).not.toContain("drop");
     });
 });

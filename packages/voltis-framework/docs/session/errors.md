@@ -141,10 +141,14 @@ The session table 'sessions' does not exist. Create it with 'bun voltis session:
 | | |
 |---|---|
 | `code` | `"session-table-mismatch"` |
-| Fields | `tableName: string`, `missingColumns: readonly string[]`, `userIdColumnType: string \| null` — the type the table's `user_id` column has, or `null` when it is missing |
-| Fires when | `session:install-table` finds a table of the session table's name with another shape: columns missing, or a `user_id` of another type |
+| Fields | `schemaName: string`, `tableName: string`, `relationKind: string` (`table`, or `view`, `sequence` and the like), `missingColumns: readonly string[]`, `userIdColumnType: string \| null` — the type the table's `user_id` column has, or `null` when it is missing or the relation is not a table |
+| Fires when | The session table's name reaches, on the connection's search path, a table of another shape (columns missing, or a `user_id` of another type) or a relation that is not a table. Met by `session:install-table`, which changes nothing |
 
-Nothing is changed. Point `session.table` at another name, or drop the table and install it again, which signs every visitor out.
+```
+The session cannot use 'public.sessions', which its table name 'sessions' reaches on the search path: it is not in the shape the session needs, since its user_id column has the type 'uuid', where the setting session.userIdType asks for 'bigint'. Nothing was changed. Bring the table back to that shape, which 'bun voltis session:install-table --print' shows, give the session another table with the setting session.table, or drop 'public.sessions' and run 'bun voltis session:install-table' again, which signs every visitor out. Or change session.userIdType to match the table.
+```
+
+Nothing is changed. The message names the table with the schema it was found in, so a `drop` it advises reaches that table and no other, and says why nothing is created when that schema is not the one an install creates tables in.
 
 ---
 

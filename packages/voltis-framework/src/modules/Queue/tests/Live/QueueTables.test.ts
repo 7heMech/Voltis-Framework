@@ -89,6 +89,12 @@ function namesWithPrefix(prefix: string): ResolvedQueueTableNames
     };
 }
 
+/** `tableNames`, each named with the file's schema, as an install report names a table. */
+function inFileSchema(tableNames: readonly string[]): readonly string[]
+{
+    return tableNames.map((tableName) => `${harness.schemaName}.${tableName}`);
+}
+
 /** An installer over the file's store connection, as `QueueManager.tableInstallerFor()` builds one. */
 function installerOver(names: ResolvedQueueTableNames, queueConnectionName: string = "database"): QueueTableInstaller
 {
@@ -193,7 +199,7 @@ describe("install(): the four tables, made at once and safe to make again", () =
         const names = namesWithPrefix("fresh");
         const report = await installerOver(names).install();
 
-        expect(report).toEqual({ createdTables: Object.values(names), existingTables: [] });
+        expect(report).toEqual({ createdTables: inFileSchema(Object.values(names)), existingTables: [] });
 
         const expectedIndexes = expectedIndexNamesOf(names);
 
@@ -222,7 +228,7 @@ describe("install(): the four tables, made at once and safe to make again", () =
             const catalogueBefore = await catalogueOf(names);
             const report = await installer.install();
 
-            expect(report).toEqual({ createdTables: [], existingTables: Object.values(names) });
+            expect(report).toEqual({ createdTables: [], existingTables: inFileSchema(Object.values(names)) });
             expect(await catalogueOf(names)).toEqual(catalogueBefore);
             expect(await queueStore.countOf("jobs")).toBe(1);
         }
@@ -240,8 +246,8 @@ describe("install(): the four tables, made at once and safe to make again", () =
         await harness.adminExecuteRaw(`drop table ${harness.qualifiedName(names.schedules)}`);
 
         expect(await installerOver(names).install()).toEqual({
-            createdTables: [names.schedules],
-            existingTables: [names.jobs, names.failed, names.finished],
+            createdTables: inFileSchema([names.schedules]),
+            existingTables: inFileSchema([names.jobs, names.failed, names.finished]),
         });
         expect(await existsInFileSchema(names.schedules)).toBe(true);
     });
@@ -296,7 +302,7 @@ describe("the app's own names: custom, quoted and at the length limit", () =>
         expect(await indexNamesOf(names.jobs)).toEqual(expectedIndexNamesOf(names).jobs);
 
         // Looked for by their quoted names, they are found again as they were made.
-        expect(await installerOver(names).install()).toEqual({ createdTables: [], existingTables: Object.values(names) });
+        expect(await installerOver(names).install()).toEqual({ createdTables: [], existingTables: inFileSchema(Object.values(names)) });
     });
 
     liveTest("names at the 43-character limit install whole: every index name fits in the 63 bytes Postgres keeps, so none is cut", async () =>
@@ -342,6 +348,7 @@ describe("the app's own names: custom, quoted and at the length limit", () =>
                 kind: JobFailureKind.Failed,
                 errorClass: "CustomTableError",
                 errorMessage: "failed under a custom name",
+                countAttempt: true,
                 errorStack: null,
             })).toBe("settled");
             expect(await driver.beginSchedule(TestJobEnvelopes.scheduledRunClaim({
@@ -382,7 +389,9 @@ describe("install(): a table the queue did not make is never taken over", () =>
         expect(failure.tableName).toBe(names[tableKey]);
         expect(failure.missingColumns).toEqual(QueueSchemaSql.columnNamesOf(tableKey).filter((columnName) => columnName !== "id"));
         expect(failure.message).toContain("Nothing was changed.");
-        expect(failure.message).toContain(`Give the queue another table with the setting queue.connections.reports.tables.${tableKey}.`);
+        expect(failure.schemaName).toBe(harness.schemaName);
+        expect(failure.message).toContain(`give queue connection 'reports' another table with the setting queue.connections.reports.tables.${tableKey},`);
+        expect(failure.message).toContain(`or drop '${harness.schemaName}.${names[tableKey]}'`);
 
         for (const otherKey of TABLE_KEYS.filter((key) => key !== tableKey))
         {
@@ -413,7 +422,7 @@ describe("install(): a table the queue did not make is never taken over", () =>
         await installerOver(names).install();
         await harness.adminExecuteRaw(`alter table ${harness.qualifiedName(names.jobs)} add column tenant text`);
 
-        expect(await installerOver(names).install()).toEqual({ createdTables: [], existingTables: Object.values(names) });
+        expect(await installerOver(names).install()).toEqual({ createdTables: [], existingTables: inFileSchema(Object.values(names)) });
 
         const queueStore = await LiveQueueStore.open(harness, { applicationName: "voltis-live-queue-tables-extended", tableNames: names });
 
@@ -430,7 +439,7 @@ describe("install(): a table the queue did not make is never taken over", () =>
         }
     });
 
-    liveTest("an app's table of the name in a later schema on the search path is refused too: a queue table made in the first schema would hide it from every unqualified query", async () =>
+    liveTest("an app's table of the name in a later schema on the search path is refused too, naming that schema: a queue table made in the first schema would hide it from every unqualified query", async () =>
     {
         const appSchema = harness.extraSchemaName("app");
         const names = namesWithPrefix("shadow");
@@ -448,13 +457,58 @@ describe("install(): a table the queue did not make is never taken over", () =>
             const installer = new QueueTableInstaller("database", manager.connection(LiveQueueStore.DATABASE_CONNECTION_NAME), names);
             const failure = await FailureCapture.rejection(async () => await installer.install(), QueueTableMismatchError);
 
-            expect(failure.tableName).toBe(names.jobs);
+            expect([failure.schemaName, failure.tableName]).toEqual([appSchema, names.jobs]);
+            expect(failure.message).toContain(
+                `It is in schema '${appSchema}', which the search path reaches after '${harness.schemaName}', where ` +
+                "'bun voltis queue:install-tables --connection=database' creates tables, so it creates none"
+            );
+            expect(failure.message).toContain(`or drop '${appSchema}.${names.jobs}'`);
             expect(await existsInFileSchema(names.jobs)).toBe(false);
             expect(await appRowsOf(names.jobs, appSchema)).toEqual([{ id: 1, title: "the app's own row" }]);
         }
         finally
         {
             await manager.shutdown();
+        }
+    });
+
+    // Regression: an install ran `create table if not exists` for every
+    // table, so over tables installed in a later schema it made empty ones
+    // in the first, and the queue's statements moved to the empty ones.
+    liveTest("queue tables installed in a later schema on the search path are kept: an install creates none in the first schema, and reports them in theirs", async () =>
+    {
+        const laterSchema = harness.extraSchemaName("installed");
+        const names = namesWithPrefix("kept");
+        const laterOnly = wireLiveManager(harness, {
+            applicationName: "voltis-live-queue-tables-kept-a",
+            withEncryption: false,
+            connectionOverrides: { searchPath: [laterSchema] },
+        });
+        const bothSchemas = wireLiveManager(harness, {
+            applicationName: "voltis-live-queue-tables-kept-b",
+            withEncryption: false,
+            connectionOverrides: { searchPath: [harness.schemaName, laterSchema] },
+        });
+
+        await harness.adminExecuteRaw(`create schema ${QueueSchemaSql.quoteIdentifier(laterSchema)}`);
+
+        try
+        {
+            await new QueueTableInstaller("database", laterOnly.manager.connection(LiveQueueStore.DATABASE_CONNECTION_NAME), names).install();
+
+            const report = await new QueueTableInstaller("database", bothSchemas.manager.connection(LiveQueueStore.DATABASE_CONNECTION_NAME), names).install();
+
+            expect(report).toEqual({ createdTables: [], existingTables: Object.values(names).map((tableName) => `${laterSchema}.${tableName}`) });
+
+            for (const tableKey of TABLE_KEYS)
+            {
+                expect({ tableKey: tableKey, inFileSchema: await existsInFileSchema(names[tableKey]) }).toEqual({ tableKey: tableKey, inFileSchema: false });
+            }
+        }
+        finally
+        {
+            await laterOnly.manager.shutdown();
+            await bothSchemas.manager.shutdown();
         }
     });
 });
@@ -521,7 +575,7 @@ describe("requireReady(): what a worker asks of the tables before it starts", ()
 
             expect(failure.code).toBe("queue-table-mismatch");
             expect(failure.tableName).toBe(readiness.names.failed);
-            expect(failure.message).toContain("queue.connections.reports.tables.failed.");
+            expect(failure.message).toContain("queue.connections.reports.tables.failed,");
         });
     });
 
@@ -567,7 +621,7 @@ describe("requireReady(): what a worker asks of the tables before it starts", ()
 
             await driver.requireReady();
             expect(await new QueueTableInstaller("database", connection, names).install())
-                .toEqual({ createdTables: [], existingTables: Object.values(names) });
+                .toEqual({ createdTables: [], existingTables: inFileSchema(Object.values(names)) });
         }
         finally
         {

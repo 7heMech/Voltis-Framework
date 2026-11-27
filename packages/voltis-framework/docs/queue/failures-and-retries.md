@@ -205,13 +205,13 @@ Another worker reclaims the job once its lease lapses. When the job's attempts a
 
 So write `failed()` to be safe to run twice, keyed by `this.context.jobId`: the job's id is the same on every attempt, in each run of the hook, and after `queue:retry`.
 
-**The attempt number can pass `maxAttempts`.** A reclaim counts as an attempt, so in `failed()` after the worker running a job's last attempt was lost, `this.context.attempt` is one more than `this.context.maxAttempts`: a job with 3 attempts sees attempt 4. The failed jobs table records the same count. A `runOnce` job always sees attempt 1.
+**The attempt number never passes `maxAttempts`.** A worker that reclaims a job only to fail it without running it adds no attempt, so in `failed()` after the worker running a job's last attempt was lost, `this.context.attempt` is that last attempt: a job with 3 attempts sees attempt 3. The failed jobs table records the same count. A `runOnce` job always sees attempt 1.
 
 ---
 
 ## When a worker is lost
 
-A worker holds the job it runs by a lease, `worker.lease` (60 seconds by default), which the worker's lease thread renews while the job runs ([Workers — The lease and the lease thread](./workers.md#the-lease-and-the-lease-thread)). A worker that crashes, is killed, or cannot reach the database stops renewing. Once the lease lapses, the next worker looking for a job reclaims it, and the reclaim counts as an attempt. Nobody knows how far the job got, so the reclaiming worker decides by the job's options, in this order:
+A worker holds the job it runs by a lease, `worker.lease` (60 seconds by default), which the worker's lease thread renews while the job runs ([Workers — The lease and the lease thread](./workers.md#the-lease-and-the-lease-thread)). A worker that crashes, is killed, or cannot reach the database stops renewing. Once the lease lapses, the next worker looking for a job reclaims it. A reclaim that runs the job again counts as its next attempt, and one that fails it without running it adds none. Nobody knows how far the job got, so the reclaiming worker decides by the job's options, in this order:
 
 | The job | The worker that reclaims it |
 |---|---|

@@ -220,6 +220,7 @@ describe("voltis/database export surface", () => {
             "LockOutsideTransactionError",
             "LockStrength",
             "ManualTransactionOpenError",
+            "NoCreationSchemaError",
             "PoolClosedError",
             "QueryBuildError",
             "QueryExecutionError",

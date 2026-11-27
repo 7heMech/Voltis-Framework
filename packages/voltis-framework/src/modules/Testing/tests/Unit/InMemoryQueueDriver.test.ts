@@ -28,6 +28,7 @@ const FAILURE = {
     errorClass: "JobWorkerLostError",
     errorMessage: "the worker was lost",
     errorStack: null,
+    countAttempt: true,
 } as const;
 
 class StoreUnreachableError extends Error
@@ -144,6 +145,19 @@ describe("InMemoryQueueDriver", () =>
                     failedAt: START.plus(Duration.ofMilliseconds(750)),
                 },
             ]);
+        });
+
+        test("a failure with countAttempt false is kept with one fewer attempt than its reservation counted, as the database driver records it", async () =>
+        {
+            const driver = new InMemoryQueueDriver();
+
+            await driver.push(TestJobEnvelopes.of({ id: TestJobEnvelopes.idAt(1), attempts: 1 }));
+            const reservation = TestJobEnvelopes.reservationOf(await driver.reserve(EVERY_QUEUE, "worker-a", LEASE));
+
+            await driver.fail(reservation.lease, { ...FAILURE, countAttempt: false });
+
+            expect(reservation.envelope.attempts).toBe(2);
+            expect(driver.failedJobs().map((failedJob) => failedJob.envelope.attempts)).toEqual([1]);
         });
 
         test("a dropped job leaves no record in either history", async () =>
