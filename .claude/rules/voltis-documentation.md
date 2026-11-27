@@ -94,6 +94,19 @@ Code examples are critical for both developers and AI tools.
 
 Skip the check for pseudo-code, fragments without imports, type signatures shown for reference, or any block where the prose makes "this is illustrative, not runnable" obvious. When a block IS a fragment, a one-line leading comment (`// Illustrative — assumes a User entity`) keeps that visible to readers. When a working canonical pattern already exists in the codebase, mirror its shape rather than reinventing.
 
+### Examples follow the app's structure (DDD and MVC)
+
+Every userland example teaches where code goes as much as what it does: a reader copies its file-path comment and its imports along with its body. So every example follows the structure in [`voltis-userland-app-structure.md`](./voltis-userland-app-structure.md) and `docs/architecture/module-structure.md` exactly, however short it is. A compile check does not enforce this: it checks the types, not the layers, so it is read for.
+
+- **The file-path comment names the right layer and folder.** A contract is in `Application/Contracts/`, a DTO in `Application/DTOs/`, a handler in `Application/Actions/<Name>/` or `Application/Queries/<Name>/`, a listener in `Application/Listeners/`, a mail class in `Application/Mail/`, a repository or read model in `Infrastructure/Persistence/`, and a controller in `Interface/Controllers/`.
+- **Dependencies point inward.** Code in `Application/` (a handler, listener, job, service or mail class) imports contracts from its own `Application/Contracts/` and never a class from `Infrastructure/`. Code in `Domain/` imports nothing that does IO.
+- **Reads go through a read model; writes go through a repository and the unit of work.** Code that only reads, such as a query handler or a listener that needs a user's address, takes a read-model contract (`<Name>ReadModelInterface`) that returns DTOs. Code that changes state stages through a repository contract and calls `this.commit()`. SQL, `db()` and the query builder appear only in `Infrastructure/`, or on the tier-1 path in `Interface/` (a route, controller or command), never in `Application/` or `Domain/`.
+- **An example of the pattern shows the whole pattern.** A read model or repository example shows its contract, the DTO it returns and the class that `implements` the contract, each under its own path. A bare `Infrastructure/` class with no contract, or one that hands raw rows with snake_case columns to the application layer, teaches the wrong layering. The mail history page's `MailOutcomeReadModel` was first written that way and had to be redone.
+- **Names follow the naming conventions.** Contracts take the `Interface` suffix, DTOs the `DTO` suffix, and a read model is `<Name>ReadModel`, the one place "Model" appears in a class name. A table's rows or an entity are never a `Model` class.
+- **Mirror a canonical example before writing a new one:** `OrderSummaryReadModel` and its handler in `module-structure.md` and `core-concepts/application-layer.md`, the repositories in `database/orm/`, and the controllers in `core-concepts/controllers.md`.
+- **A fragment without a path comment still keeps its calls in the right layer:** no `db()` inside a handler, and no `Infrastructure/` import in a listener.
+- **When sweeping a page,** read every example's path comment and imports against the dependency table in the app-structure rules, then compile it through `GeneratedStubTypeChecker` under that same path.
+
 ## Writing style
 
 Documentation should be:

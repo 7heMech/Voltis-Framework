@@ -195,4 +195,5 @@ The example app's `RecordMailOutcome` (`modules/Activity/Application/Listeners/`
 - [The mail history](./mail-history.md) — the row written for each outcome before its event.
 - [Registering](../events/registering.md) — the `events()` hook a listener is registered in.
 - [Dispatching — Framework events](../events/dispatching.md#framework-events) — what every framework event's listener can rely on.
+- [Framework events](../events/framework-events.md) — every framework event, the mail's and the session's, in one list.
 - [Errors](./errors.md) — the errors a failed mail's `errorMessage` comes from.

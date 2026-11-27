@@ -418,3 +418,70 @@ describe("QueuedMailPayload — what a stored address becomes", () =>
         expect(refusalOf(storedWith({ version: 9 })).message).toContain("The data is not what queue() writes");
     });
 });
+
+describe("QueuedMailPayload.readReportFacts() — what a failed queued mail is reported with", () =>
+{
+    test("from data queue() wrote, it reads the same facts a full read gives: the id, the mailer, the class's name, the recipients and the sender", () =>
+    {
+        const fullRead = QueuedMailPayload.read(STORED_CLASS_MAIL);
+        const facts = QueuedMailPayload.readReportFacts(STORED_CLASS_MAIL);
+
+        expect(facts.ok).toBe(true);
+        if (facts.ok === false) throw new Error("unreachable");
+        expect(facts.value).toEqual({
+            messageId: fullRead.messageId,
+            mailer: fullRead.mailer,
+            mailClassName: "WelcomeMail",
+            recipients: { to: fullRead.to, cc: fullRead.cc, bcc: fullRead.bcc },
+            sender: fullRead.from,
+        });
+    });
+
+    test("an inline mail is reported with no class's name, and the sender the call named", () =>
+    {
+        const facts = QueuedMailPayload.readReportFacts(STORED_INLINE_MAIL);
+
+        if (facts.ok === false) throw new Error("unreachable");
+        expect(facts.value.mailClassName).toBeNull();
+        expect(facts.value.sender).toEqual({ address: "sender@example.test", name: "Sender" });
+    });
+
+    test.each([
+        ["a version this framework does not read", storedWithClassMail({}), { version: 2 }],
+        ["props that are not an object", storedWithClassMail({ props: "not an object" }), {}],
+        ["a class key that is not a name", storedWithClassMail({ classKey: "" }), {}],
+        ["an inline mail's empty text", storedWithInlineMail({ text: "" }), {}],
+        ["a reply address that is not an address", STORED_INLINE_MAIL, { replyTo: [{ address: "not an address", name: null }] }],
+    ] as const)("data a full read refuses for %s still gives the facts, since the report carries none of it", (_description, stored, overrides) =>
+    {
+        const payload = { ...stored, ...overrides };
+
+        expect(() => QueuedMailPayload.read(payload)).toThrow(QueuedMailPayloadError);
+        expect(QueuedMailPayload.readReportFacts(payload).ok).toBe(true);
+    });
+
+    test.each([
+        ["a message id", storedWith({ messageId: "no brackets" }), "messageId"],
+        ["a mailer", storedWith({ mailer: "" }), "mailer"],
+        ["a kind of mail", storedWithInlineMail({ kind: "rendered" }), "mail.kind"],
+        ["a class's name", storedWithClassMail({ className: "not a name" }), "mail.className"],
+        ["a recipient", storedWith({ bcc: [{ address: "not an address", name: null }] }), "bcc"],
+        ["a sender", storedWith({ from: { address: "not an address", name: null } }), "from"],
+    ] as const)("data without %s it can read is an error result naming the field, never a throw", (_description, payload, field) =>
+    {
+        const facts = QueuedMailPayload.readReportFacts(payload);
+
+        expect(facts.ok).toBe(false);
+        if (facts.ok === true) throw new Error("unreachable");
+        expect(facts.error).toBeInstanceOf(QueuedMailPayloadError);
+        expect(facts.error.field).toBe(field);
+    });
+
+    test("something that is not an object at all is an error result naming the payload", () =>
+    {
+        const facts = QueuedMailPayload.readReportFacts("a string");
+
+        if (facts.ok === true) throw new Error("unreachable");
+        expect(facts.error.field).toBe("payload");
+    });
+});

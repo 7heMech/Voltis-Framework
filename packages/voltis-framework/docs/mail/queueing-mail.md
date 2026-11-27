@@ -110,7 +110,9 @@ The call's options are typed as `MailQueueOptions`, from `voltis/mail`. A call t
 The mail 'InvoiceMail' cannot be queued: its 'maxAttempts' option (declared on its class) must be a whole number from 1 to 2147483646.
 ```
 
-Two values pass these checks and are refused by the queue as it stores the mail, in the queue's own words: a `connection` name that `config/queue.ts` does not declare ([`UnknownQueueConnectionError`](../queue/errors.md#unknownqueueconnectionerror)), and a `delay` or `backoff` that would end later than the latest time the queue can store, which names the delivery job rather than the mail ([`QueueOptionInvalidError`](../queue/errors.md#queueoptioninvaliderror)).
+A `connection` name that `config/queue.ts` does not declare passes these checks, which look only at the name's shape, and is refused by the queue as it looks the connection up, still inside the call. That refusal is given back as `InvalidMailQueueOptionError` too, naming the mail and the connections that are declared, with the queue's [`UnknownQueueConnectionError`](../queue/errors.md#unknownqueueconnectionerror) as its `cause`.
+
+One value passes these checks and is refused by the queue as it stores the mail, in the queue's own words: a `delay` or `backoff` that would end later than the latest time the queue can store, which names the delivery job rather than the mail ([`QueueOptionInvalidError`](../queue/errors.md#queueoptioninvaliderror)).
 
 What each option does once the mail is queued is the queue's: [Queueing — Options](../queue/queueing.md#options) owns the rules.
 

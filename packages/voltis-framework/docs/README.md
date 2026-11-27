@@ -241,6 +241,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Domain events](./events/domain-events.md) — recording one, its release at commit, `getAggregateId()`, and what withholds a release.
 - [Publishing](./events/publishing.md) — how modules react to each other: `publish()`, `from()`, publishers and the naming rule.
 - [Events after a commit](./events/events-after-a-commit.md) — `commit({ events })` and `transactional(work, { events })`: arrays and functions, the hook order, rollbacks and failures.
+- [Framework events](./events/framework-events.md) — every event the framework dispatches, the session's and the mail's, with a line on each and a link to its module's page.
 - [Where deliveries run](./events/where-deliveries-run.md) — the scope a listener gets, what an event should carry, work that outlives its request, listeners that commit, boot and shutdown.
 - [Testing](./events/testing.md) — what an aggregate recorded, handlers with nothing booted, listeners, and a whole flow through a booted app.
 - [Errors](./events/errors.md) — the `EventsError` family, every refusal, and names in production builds.

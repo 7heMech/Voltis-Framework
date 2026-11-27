@@ -124,6 +124,7 @@ The mail's props are plain values copied from the event, never the event itself.
 
 - [Events](../events/index.md) — events and listeners in Voltis, and the `events()` hook.
 - [Dispatching — Framework events](../events/dispatching.md#framework-events) — what every framework event shares.
+- [Framework events](../events/framework-events.md) — every framework event, the session's and the mail's, in one list.
 - [Users and devices](./users-and-devices.md) — the methods whose changes these events report.
 - [Managing sessions](./managing-sessions.md) — the revocations behind `SessionsRevokedEvent`.
 - [Queueing](../queue/queueing.md) — queueing a job from a listener.

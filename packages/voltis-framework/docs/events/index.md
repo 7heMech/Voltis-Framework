@@ -15,7 +15,7 @@ A listener runs in-process, inside the request or command that caused the event,
 - **A domain event reaches its listeners only through the commit that writes its aggregate,** once that commit has stood. See [Domain events](./domain-events.md).
 - **Modules react to each other through application events,** and a module publishes a domain event as one. See [Publishing](./publishing.md).
 - **`commit({ events })` and `transactional(work, { events })` announce something once its writes stand.** See [Events after a commit](./events-after-a-commit.md).
-- **The framework announces what it does with framework events,** such as the session's, which any module can listen to and none can dispatch. See [Dispatching — Framework events](./dispatching.md#framework-events) and [Session events](../session/events.md).
+- **The framework announces what it does with framework events,** such as the session's and the mail's, which any module can listen to and none can dispatch. [Framework events](./framework-events.md) lists every one; see also [Dispatching — Framework events](./dispatching.md#framework-events).
 
 ---
 
@@ -223,9 +223,10 @@ Also *Not yet implemented*: generators for event, listener and subscriber files,
 5. [Domain events](./domain-events.md) — recording one, its release at commit, its aggregate id, and what withholds a release.
 6. [Publishing](./publishing.md) — how modules react to each other: `publish()`, `from()`, publishers and the naming rule.
 7. [Events after a commit](./events-after-a-commit.md) — `commit({ events })` and `transactional(work, { events })`.
-8. [Where deliveries run](./where-deliveries-run.md) — scopes, delivery frames, payloads, boot and shutdown.
-9. [Testing](./testing.md) — what an application's tests can do today.
-10. [Errors](./errors.md) — the `EventsError` family, every refusal, and names in production builds.
+8. [Framework events](./framework-events.md) — every event the framework dispatches, with a line on each.
+9. [Where deliveries run](./where-deliveries-run.md) — scopes, delivery frames, payloads, boot and shutdown.
+10. [Testing](./testing.md) — what an application's tests can do today.
+11. [Errors](./errors.md) — the `EventsError` family, every refusal, and names in production builds.
 
 ---
 
