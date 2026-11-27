@@ -337,10 +337,10 @@ The message says what to do for each `placement`. **Resolution:** queue the mail
 |---|---|
 | `code` | `"mail-closed"` |
 | Fields | `mailName: string` |
-| Fires when | A mail is sent or queued after the application has begun to shut down, and the Mail module has closed its connections |
+| Fires when | A mail is sent, queued or previewed after the application has begun to shut down, and the Mail module has closed its connections |
 
 ```
-The mail 'WelcomeMail' cannot be sent or queued: the application is shutting down, and the Mail module has closed its connections to the mail server.
+The mail 'WelcomeMail' cannot be sent, queued or previewed: the application is shutting down, and the Mail module has closed its connections to the mail server.
 ```
 
 **Resolution:** send mail from work the application awaits, so it finishes before the shutdown closes the mailers ([Shutdown](../system/shutdown.md)).
@@ -377,6 +377,14 @@ The mail 'InvoiceMail' cannot be queued: its 'maxAttempts' option (declared on i
 
 `(declared on its class)` appears when the value is the mail class's own.
 
+A `connection` whose name `config/queue.ts` does not declare is refused by the queue as it looks the connection up, still inside the `queue()` call. The refusal names the mail, the name it was given and the connections that are declared, and holds the queue's own `UnknownQueueConnectionError` as its `cause`:
+
+```
+The mail 'InvoiceMail' cannot be queued: its 'connection' option names a connection config/queue.ts does not declare. No queue connection named 'reprots' is configured. Configured connections: database, sync.
+```
+
+`mail.queue.connection` in `config/mail.ts` is checked against `config/queue.ts` at boot instead, with [`MailConfigInvalidError`](#mailconfiginvaliderror).
+
 ### `UnqueueableMailError`
 
 | | |
@@ -410,7 +418,9 @@ An inline mail cannot be queued: an inline mail with an HTML body cannot be stor
 A queued mail cannot be sent: 'version' in its stored data is not a form this version of the framework reads. The data is not what queue() writes, so other code wrote the row, it was edited by hand, or a newer version of the application queued it.
 ```
 
-The job fails as any other does, and its row stays in the failed jobs table. **Resolution:** deploy the same code to every process that queues mail and every worker, and queue the mail again.
+The job fails as any other does, and its row stays in the failed jobs table. When the mail will not be tried again, it is still reported as a failed mail, with a `MailFailedEvent` and a history row, if the facts that name it can be read: its message id, its mailer, its class's name, its recipients and its sender. When one of those cannot be read either, nothing can name the mail, so it is logged instead, once, as an error on the `Mail` channel naming the job's id and the field, and no event is dispatched and no history row is written.
+
+**Resolution:** deploy the same code to every process that queues mail and every worker, and queue the mail again.
 
 ---
 

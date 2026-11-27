@@ -444,9 +444,11 @@ describe("send() — after the application has shut down", () =>
         );
 
         expect(classRefusal.mailName).toBe("The mail 'WelcomeMail'");
-        expect(classRefusal.message).toStartWith("The mail 'WelcomeMail' cannot be sent or queued: the application is shutting down");
+        expect(classRefusal.message).toStartWith(
+            "The mail 'WelcomeMail' cannot be sent, queued or previewed: the application is shutting down"
+        );
         expect(inlineRefusal.mailName).not.toBe(classRefusal.mailName);
-        expect(inlineRefusal.message).toContain("cannot be sent or queued: the application is shutting down");
+        expect(inlineRefusal.message).toContain("cannot be sent, queued or previewed: the application is shutting down");
         expect(wiring.driver().sentMails).toEqual([]);
         // The mail class was never built: a refusal comes before any of the mail's own code runs.
         expect(GreetingWording.builtCount).toBe(0);

@@ -1282,8 +1282,39 @@ export class TemplateCompiler
             throw this.refusal(TemplatePositionReason.AttributeDecidesHowContentIsRead);
         }
 
+        this.dropSpaceBeforeTagSlot();
         this.placeSlotOperation(slotIndex, SlotPosition.TagAttributes);
         this.tagSlotAwaitsSeparator = true;
+    }
+
+    /**
+     * Each attribute a set writes carries the space before it, so the
+     * space the template writes before the set is left out of what is
+     * written: `<a ${ attributes }>` is written `<a>` when the set holds
+     * nothing, and `<a href="…">` when it holds one attribute, never
+     * `<a >` or `<a  href="…">`. Only HTML's whitespace is left out, and
+     * only the run just before the set.
+     */
+    private dropSpaceBeforeTagSlot(): void
+    {
+        this.flushStaticText();
+
+        const lastIndex = this.operations.length - 1;
+        const lastOperation = this.operations[lastIndex];
+
+        if (lastOperation === undefined || lastOperation.kind !== "static")
+        {
+            return;
+        }
+
+        let keptLength = lastOperation.text.length;
+
+        while (keptLength > 0 && TemplateCompiler.WHITESPACE.has(lastOperation.text.charAt(keptLength - 1)))
+        {
+            keptLength -= 1;
+        }
+
+        this.operations[lastIndex] = { kind: "static", text: lastOperation.text.slice(0, keptLength) };
     }
 
     private placeSlotOperation(slotIndex: number, position: SlotPosition): void

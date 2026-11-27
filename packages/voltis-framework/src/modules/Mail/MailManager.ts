@@ -101,9 +101,9 @@ export class MailManager
     }
 
     /**
-     * Closes the connections the mailers hold, after which a send is
-     * refused. The Mail module calls it as the application shuts down;
-     * application code never does.
+     * Closes the connections the mailers hold, after which a send, a
+     * queueing and a preview are refused. The Mail module calls it as
+     * the application shuts down; application code never does.
      */
     public async close(): Promise<void>
     {

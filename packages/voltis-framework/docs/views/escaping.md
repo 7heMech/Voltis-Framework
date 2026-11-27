@@ -130,6 +130,7 @@ html`<button ${ this.attributes({ type: 'submit', disabled: this.props.isLocked,
 - A name starts with a letter and holds only letters, digits, `-`, `_`, `.` and `:`. So the `@click` and `:href` shorthands of client-side libraries are refused: write those out in the template.
 - A set is never written into a `<script>`, `<style>`, `<link>`, `<base>` or `<meta>`, or an SVG animation element, whose attributes decide what the browser loads and runs.
 - `${ }` between attributes must be followed by a space or the end of the tag.
+- Each attribute the set writes carries its own space, so the space before `${ }` is left out of what is written: `<button ${ this.attributes({ type: 'submit', disabled: true }) }>` is written `<button type="submit" disabled>`, and a set that writes nothing leaves `<button>`.
 
 ---
 

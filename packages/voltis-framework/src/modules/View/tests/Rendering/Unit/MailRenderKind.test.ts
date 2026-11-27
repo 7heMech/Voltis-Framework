@@ -381,10 +381,10 @@ describe("an address with no scheme, in an email's render", () =>
 
     test("a link that is only sometimes there is written with attributes(), which leaves out the attribute for null and writes a full URL whole", () =>
     {
-        expect(renderInMail(new MailKindLinkView({ href: null }))).toBe("<a >x</a>");
-        expect(renderInMail(new MailKindLinkView({ href: undefined as unknown as string }))).toBe("<a >x</a>");
+        expect(renderInMail(new MailKindLinkView({ href: null }))).toBe("<a>x</a>");
+        expect(renderInMail(new MailKindLinkView({ href: undefined as unknown as string }))).toBe("<a>x</a>");
         expect(renderInMail(new MailKindLinkView({ href: "https://app.example.test/orders/1" })))
-            .toBe("<a  href=\"https://app.example.test/orders/1\">x</a>");
+            .toBe("<a href=\"https://app.example.test/orders/1\">x</a>");
     });
 
     test("in a page's render an empty link is still written, since it points at the page itself", () =>
@@ -417,7 +417,7 @@ describe("an address with no scheme, in an email's render", () =>
     {
         expect(renderInMail(html`<a href="${ address }">x</a>`)).toBe(`<a href="${address}">x</a>`);
         // A set of attributes is written with a space ahead of each one.
-        expect(renderInMail(new MailKindLinkView({ href: address }))).toBe(`<a  href="${address}">x</a>`);
+        expect(renderInMail(new MailKindLinkView({ href: address }))).toBe(`<a href="${address}">x</a>`);
     });
 
     test("a full address the template starts and a value completes is written", () =>
@@ -456,7 +456,7 @@ describe("a scheme a view may not link to, in an email's render", () =>
 
     test("a javascript: address handed to attributes() is replaced the same way, before the rule for relative addresses is reached", async () =>
     {
-        expect(renderInMail(new MailKindLinkView({ href: "javascript:alert(1)" }))).toBe("<a  href=\"about:invalid\">x</a>");
+        expect(renderInMail(new MailKindLinkView({ href: "javascript:alert(1)" }))).toBe("<a href=\"about:invalid\">x</a>");
         expect(await warningsCapturedBy(logTransport)).toHaveLength(1);
     });
 });

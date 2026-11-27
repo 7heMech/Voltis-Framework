@@ -86,8 +86,8 @@ describe("MailQueueOptionResolver — where each option comes from", () =>
 {
     test("with nothing said anywhere, the queue is told nothing, and the mail gets the one attempt of the job that runs once", () =>
     {
-        expect(resolve(null, undefined)).toEqual({ runsOnce: true, queueOptions: {} });
-        expect(resolve(mailClassDeclaring({}), {})).toEqual({ runsOnce: true, queueOptions: {} });
+        expect(resolve(null, undefined)).toEqual({ runsOnce: true, connectionOrigin: null, queueOptions: {} });
+        expect(resolve(mailClassDeclaring({}), {})).toEqual({ runsOnce: true, connectionOrigin: null, queueOptions: {} });
     });
 
     test("the call's own options are each passed on", () =>
@@ -96,6 +96,7 @@ describe("MailQueueOptionResolver — where each option comes from", () =>
 
         expect(resolved).toEqual({
             runsOnce: false,
+            connectionOrigin: "call",
             queueOptions: { queue: "mail", connection: "database", delay: CALL_DELAY, backoff: CALL_BACKOFF, maxAttempts: 3 },
         });
     });
@@ -106,6 +107,7 @@ describe("MailQueueOptionResolver — where each option comes from", () =>
 
         expect(resolve(mailClass, undefined)).toEqual({
             runsOnce: false,
+            connectionOrigin: "class",
             queueOptions: { queue: "class-queue", connection: "class-connection", delay: CLASS_DELAY, backoff: CLASS_BACKOFF, maxAttempts: 5 },
         });
     });
@@ -116,6 +118,7 @@ describe("MailQueueOptionResolver — where each option comes from", () =>
 
         expect(resolve(mailClassDeclaring({}), undefined, settings)).toEqual({
             runsOnce: false,
+            connectionOrigin: "config",
             queueOptions: { queue: "config-queue", connection: "config-connection", backoff: CONFIG_BACKOFF, maxAttempts: 4 },
         });
     });
@@ -207,16 +210,16 @@ describe("MailQueueOptionResolver — one attempt picks the job that runs once",
 
     test("two attempts, from any source, are carried by the job that retries, with the number passed on", () =>
     {
-        expect(resolve(null, { maxAttempts: 2 })).toEqual({ runsOnce: false, queueOptions: { maxAttempts: 2 } });
-        expect(resolve(mailClassDeclaring({ maxAttempts: 2 }), undefined)).toEqual({ runsOnce: false, queueOptions: { maxAttempts: 2 } });
-        expect(resolve(null, undefined, settingsWith({ maxAttempts: 2 }))).toEqual({ runsOnce: false, queueOptions: { maxAttempts: 2 } });
+        expect(resolve(null, { maxAttempts: 2 })).toEqual({ runsOnce: false, connectionOrigin: null, queueOptions: { maxAttempts: 2 } });
+        expect(resolve(mailClassDeclaring({ maxAttempts: 2 }), undefined)).toEqual({ runsOnce: false, connectionOrigin: null, queueOptions: { maxAttempts: 2 } });
+        expect(resolve(null, undefined, settingsWith({ maxAttempts: 2 }))).toEqual({ runsOnce: false, connectionOrigin: null, queueOptions: { maxAttempts: 2 } });
     });
 
     test("a mail that runs once still has its other options passed on", () =>
     {
         const resolved = resolve(null, { maxAttempts: 1, queue: "mail", delay: CALL_DELAY });
 
-        expect(resolved).toEqual({ runsOnce: true, queueOptions: { queue: "mail", delay: CALL_DELAY } });
+        expect(resolved).toEqual({ runsOnce: true, connectionOrigin: null, queueOptions: { queue: "mail", delay: CALL_DELAY } });
     });
 });
 
@@ -260,9 +263,9 @@ describe("MailQueueOptionResolver — what the call passes is refused, naming th
         ["queue", "", "must be a non-empty name"],
         ["queue", "two words", "must be a non-empty name"],
         ["queue", null, "must be a non-empty name"],
-        ["connection", "", "must be the name of a queue connection that config/queue.ts declares."],
-        ["connection", "   ", "must be the name of a queue connection that config/queue.ts declares."],
-        ["connection", 5, "must be the name of a queue connection that config/queue.ts declares."],
+        ["connection", "", "must be a queue connection's name: text that is not empty."],
+        ["connection", "   ", "must be a queue connection's name: text that is not empty."],
+        ["connection", 5, "must be a queue connection's name: text that is not empty."],
         ["delay", 5_000, "must be a Duration of a fixed length"],
         ["delay", Duration.ofMonths(1), "must be a Duration of a fixed length"],
         ["delay", Duration.ofSeconds(-1), "and not negative."],

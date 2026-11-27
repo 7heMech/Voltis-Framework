@@ -97,6 +97,7 @@ Why it is built this way:
 - **It builds the mail as `send()` does.** The mail class is built by the container, with its dependencies; its methods run; its view renders; every file it attaches or embeds is read from the disk. So a mail that cannot be built throws from `preview()` what it would throw from `send()`: an attachment that is not there, a header the mail class gives that is refused, a value a view cannot write.
 - **It is allowed inside a database transaction,** since nothing could need taking back ([Mail and transactions](./mail-and-transactions.md)).
 - **It is refused from work that outlived its request,** with `RequestScopeEndedError`, as a send is: the request the mail class would be built in has gone.
+- **It is refused once the Mail module has closed,** late in shutdown, with `MailClosedError`, as a send is: the services the mail class is built from may be shutting down too.
 
 ---
 

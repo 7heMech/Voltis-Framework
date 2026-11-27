@@ -179,30 +179,61 @@ With the history on, the boot fails with a [`MailConfigInvalidError`](./errors.m
 
 ## Reading the history
 
-The table is an ordinary table of the app's database, so an app reads it with SQL. Voltis has no API of its own for reading it. A read model in the module that shows mail outcomes:
+The table is an ordinary table of the app's database, so an app reads it with SQL. Voltis has no API of its own for reading it. A module that shows mail outcomes reads them through a read model, as any query does ([Module structure — Contracts belong to the Application layer](../architecture/module-structure.md#contracts-belong-to-the-application-layer)): a contract and a DTO in its Application layer, and the class that runs the SQL in its Infrastructure layer.
+
+```typescript
+// modules/Support/Application/DTOs/MailOutcomeDTO.ts
+import type { Instant } from 'voltis/datetime';
+import type { MailHistoryStatus } from 'voltis/mail';
+
+export interface MailOutcomeDTO
+{
+    readonly status: MailHistoryStatus;
+    readonly error: string | null;
+    readonly recordedAt: Instant;
+}
+```
+
+```typescript
+// modules/Support/Application/Contracts/MailOutcomeReadModelInterface.ts
+import type { MailOutcomeDTO } from '@modules/Support/Application/DTOs/MailOutcomeDTO';
+
+export interface MailOutcomeReadModelInterface
+{
+    outcomesOf(messageId: string): Promise<readonly MailOutcomeDTO[]>;
+}
+```
 
 ```typescript
 // modules/Support/Infrastructure/Persistence/MailOutcomeReadModel.ts
 import { db } from 'voltis/database';
 import type { Instant } from 'voltis/datetime';
+import type { MailHistoryStatus } from 'voltis/mail';
 
-type MailOutcomeRow = {
-    readonly status: string;
+import type { MailOutcomeReadModelInterface } from '@modules/Support/Application/Contracts/MailOutcomeReadModelInterface';
+import type { MailOutcomeDTO } from '@modules/Support/Application/DTOs/MailOutcomeDTO';
+
+type MailHistoryRow = {
+    readonly status: MailHistoryStatus;
     readonly error: string | null;
     readonly recorded_at: Instant;
 };
 
-export class MailOutcomeReadModel
+export class MailOutcomeReadModel implements MailOutcomeReadModelInterface
 {
-    public async outcomesOf(messageId: string): Promise<readonly MailOutcomeRow[]>
+    public async outcomesOf(messageId: string): Promise<readonly MailOutcomeDTO[]>
     {
-        return await db().select<MailOutcomeRow>(
+        const rows = await db().select<MailHistoryRow>(
             'select status, error, recorded_at from mail_history where message_id = $1 order by recorded_at desc',
             [messageId]
         );
+
+        return rows.map((row) => ({ status: row.status, error: row.error, recordedAt: row.recorded_at }));
     }
 }
 ```
+
+The module's service provider binds the contract to the class, and a query handler asks for the contract ([Module structure — Where contracts are bound](../architecture/module-structure.md#where-contracts-are-bound)).
 
 The message id is the one `send()` resolved with (`messageId` on what it returns) and the one [`MailSentEvent` and `MailFailedEvent`](./events.md) carry. `status` holds one of the values of `MailHistoryStatus`, a type exported from `voltis/mail`. When `mail.history.table` or `mail.history.connection` is changed, read the table it names, on the connection it names.
 

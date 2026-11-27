@@ -114,7 +114,7 @@ On a `sync` queue connection the worker is the process that called `queue()`, so
 
 ## Calls that dispatch nothing
 
-- **A call refused before its mail is built** dispatches nothing: a `send()` inside a transaction, a send or queueing once the Mail module has closed its connections late in shutdown, a mail class that is not one, props `queue()` cannot store, an option out of its domain. Each throws at the call, and the call is all there is to report.
+- **A call refused before its mail is built** dispatches nothing: a `send()` inside a transaction, a send, a queueing or a preview once the Mail module has closed its connections late in shutdown, a mail class that is not one, props `queue()` cannot store, an option out of its domain. Each throws at the call, and the call is all there is to report.
 - **A queued mail's attempt that will be tried again** dispatches nothing. Only the outcome is reported, once.
 - **`preview()`** builds a mail and sends nothing, so it dispatches nothing.
 - **Nothing is dispatched inside a transaction that is still open.** A `send()` there is refused, and a queued mail is sent by a job that runs in a clean context of its own.

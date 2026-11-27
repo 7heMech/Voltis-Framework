@@ -80,7 +80,7 @@ describe("AttributeSet", () =>
     {
         const written = renderer.render(html`<a ${ AttributeSet.fromMap({ href: "javascript:alert(1)", "data-x": "javascript:ok" }) }>x</a>`);
 
-        expect(written).toBe("<a  href=\"about:invalid\" data-x=\"javascript:ok\">x</a>");
+        expect(written).toBe("<a href=\"about:invalid\" data-x=\"javascript:ok\">x</a>");
     });
 
     test("isAttributeSet() knows a set made by fromMap(), and refuses a plain object or a copy shaped like one", () =>
@@ -97,6 +97,6 @@ describe("AttributeSet", () =>
     {
         const written = renderer.renderWithContext(html`<p ${ AttributeSet.fromMap({ title: "\"><script>" }) }>x</p>`, new ScriptedViewRenderContext());
 
-        expect(written).toBe("<p  title=\"&quot;&gt;&lt;script&gt;\">x</p>");
+        expect(written).toBe("<p title=\"&quot;&gt;&lt;script&gt;\">x</p>");
     });
 });

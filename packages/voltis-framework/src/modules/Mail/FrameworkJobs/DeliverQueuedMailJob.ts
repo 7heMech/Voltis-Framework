@@ -48,6 +48,6 @@ export class DeliverQueuedMailJob extends Job<QueuedMailData>
      */
     public override async failed(error: unknown): Promise<void>
     {
-        await this.dispatcher.reportQueuedMailFailure(this.payload, error, this.context.attempt);
+        await this.dispatcher.reportQueuedMailFailure(this.payload, error, this.context.attempt, this.context.jobId);
     }
 }

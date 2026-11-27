@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
+import { MailClosedError } from "@voltis/modules/Mail/Errors/MailClosedError";
 import { MailContentError } from "@voltis/modules/Mail/Errors/MailContentError";
 import { MailInTransactionError } from "@voltis/modules/Mail/Errors/MailInTransactionError";
 import { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
@@ -21,6 +22,7 @@ import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/Re
 import { html } from "@voltis/modules/View/Helpers/html";
 import type { Template } from "@voltis/modules/View/Template";
 import { WelcomeMail } from "../fixtures/mail-classes-app/modules/Greetings/Application/Mail/WelcomeMail";
+import { GreetingWording } from "../fixtures/mail-classes-app/modules/Greetings/Application/Services/GreetingWording";
 
 /**
  * `preview()` builds a mail exactly as `send()` would and hands it back
@@ -255,6 +257,28 @@ describe("Mail.to(...).preview() — where it is allowed and what it refuses", (
         const refused = await previewAfterTheRequest;
 
         expect(refused).toBeInstanceOf(RequestScopeEndedError);
-        expect((refused as Error).message).toContain("The preview of an inline mail");
+        expect((refused as Error).message).toStartWith("The preview of an inline mail was refused: its request scope had already ended");
+    });
+
+    test("once the Mail module has closed, a preview is refused as a send is, before the mail class is built", async () =>
+    {
+        const wiring = await MailTestWiring.create({ container: mailClassesTree.createContainer() });
+
+        GreetingWording.resetBuiltCount();
+        await wiring.manager.close();
+
+        const classRefusal = await FailureCapture.rejection(
+            async () => await wiring.manager.to("ada@example.test").preview(WelcomeMail, { name: "Ada" }),
+            MailClosedError
+        );
+        const inlineRefusal = await FailureCapture.rejection(
+            async () => await wiring.manager.to("ada@example.test").preview({ subject: "Too late", text: "t" }),
+            MailClosedError
+        );
+
+        expect(classRefusal.message).toStartWith("The mail 'WelcomeMail' cannot be sent, queued or previewed");
+        expect(inlineRefusal.mailName).not.toBe(classRefusal.mailName);
+        // The mail class's dependency was never built: the refusal comes before any of the mail's own code.
+        expect(GreetingWording.builtCount).toBe(0);
     });
 });

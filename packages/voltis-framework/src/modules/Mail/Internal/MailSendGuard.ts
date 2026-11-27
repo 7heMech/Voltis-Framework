@@ -31,7 +31,7 @@ export class MailSendGuard
             // capital, which the middle of this one does not take.
             const labelInSentence = `${mailLabel.charAt(0).toLowerCase()}${mailLabel.slice(1)}`;
 
-            throw new RequestScopeEndedError({ serviceLabel: `The ${action} of ${labelInSentence}` });
+            throw new RequestScopeEndedError({ serviceLabel: `The ${action} of ${labelInSentence}`, access: "call" });
         }
     }
 

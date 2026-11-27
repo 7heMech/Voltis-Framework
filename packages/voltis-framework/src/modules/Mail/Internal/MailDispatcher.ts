@@ -1,4 +1,5 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { MailComposer } from "@voltis/modules/Mail/Composition/MailComposer";
 import { MailPreviewBuilder } from "@voltis/modules/Mail/Composition/MailPreviewBuilder";
@@ -8,6 +9,7 @@ import { MailDriverFactory } from "@voltis/modules/Mail/Drivers/MailDriverFactor
 import { InvalidMailClassReason } from "@voltis/modules/Mail/Enums/InvalidMailClassReason";
 import { InvalidMailClassError } from "@voltis/modules/Mail/Errors/InvalidMailClassError";
 import { MailClosedError } from "@voltis/modules/Mail/Errors/MailClosedError";
+import type { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
 import { UnknownMailerError } from "@voltis/modules/Mail/Errors/UnknownMailerError";
 import type { MailOutcomeReporter } from "@voltis/modules/Mail/Internal/MailOutcomeReporter";
 import { MailQueuer } from "@voltis/modules/Mail/Internal/MailQueuer";
@@ -151,7 +153,9 @@ export class MailDispatcher
      * cannot be built throws as it would from `send()`.
      *
      * It is allowed inside a database transaction, since there is
-     * nothing a rollback could fail to take back.
+     * nothing a rollback could fail to take back. It is refused once
+     * the module has closed, as a send is: the services the mail class
+     * is built from may be shutting down too.
      */
     public async preview(
         envelopeDraft: MailEnvelopeDraft,
@@ -161,6 +165,7 @@ export class MailDispatcher
     {
         const identifiedMail = await this.identifyMail(mail);
 
+        this.requireOpen(identifiedMail.mailLabel);
         this.sendGuard.requireLiveScope(identifiedMail.mailLabel, "preview");
 
         // A built mail carries an id. A preview is of no mail that will
@@ -288,20 +293,40 @@ export class MailDispatcher
      * from the delivery job's `failed()` hook, which holds only what was
      * queued, so the report has the mail class's name and no subject,
      * and a sender only when the call that queued the mail named one.
-     * `attemptNumber` is the last attempt the mail had.
+     * `attemptNumber` is the last attempt the mail had, and `jobId` the
+     * job that carried it.
+     *
+     * The report reads only the facts it carries, so a mail whose stored
+     * data could not be built from is still reported when those facts
+     * can be read. When one of them cannot, no event can name the mail:
+     * the failure is logged as an error instead, naming the job, whose
+     * row stays in the failed jobs table, and nothing is thrown, so the
+     * failure is logged once.
      */
-    public async reportQueuedMailFailure(payload: unknown, failure: unknown, attemptNumber: number): Promise<void>
+    public async reportQueuedMailFailure(
+        payload: unknown,
+        failure: unknown,
+        attemptNumber: number,
+        jobId: string
+    ): Promise<void>
     {
-        const queuedMail = QueuedMailPayload.read(payload);
+        const reportFacts = QueuedMailPayload.readReportFacts(payload);
+
+        if (reportFacts.ok === false)
+        {
+            MailDispatcher.logUnreportableFailure(reportFacts.error, failure, jobId);
+
+            return;
+        }
 
         await this.outcomeReporter.reportFailed(
             {
-                messageId: queuedMail.messageId,
-                mailerName: queuedMail.mailer,
-                mailClassName: queuedMail.mail.kind === "class" ? queuedMail.mail.className : null,
-                recipients: { to: queuedMail.to, cc: queuedMail.cc, bcc: queuedMail.bcc },
+                messageId: reportFacts.value.messageId,
+                mailerName: reportFacts.value.mailer,
+                mailClassName: reportFacts.value.mailClassName,
+                recipients: reportFacts.value.recipients,
                 subject: null,
-                sender: queuedMail.from,
+                sender: reportFacts.value.sender,
                 attempts: attemptNumber,
             },
             failure
@@ -324,7 +349,8 @@ export class MailDispatcher
     }
 
     /**
-     * Closes every driver that was built, after which a send is refused.
+     * Closes every driver that was built, after which a send, a queueing
+     * and a preview are refused.
      * A driver that fails to close does not stop the others closing: the
      * first failure is thrown once all have been tried.
      */
@@ -484,6 +510,21 @@ export class MailDispatcher
         this.drivers.set(mailerName, driver);
 
         return driver;
+    }
+
+    private static logUnreportableFailure(readFailure: QueuedMailPayloadError, failure: unknown, jobId: string): void
+    {
+        log().channel("Mail").error(
+            "A queued mail will not be sent, and cannot be reported as a failed mail: its stored data does not " +
+            "say which mail it was, so no MailFailedEvent is dispatched and no history row is written. The job " +
+            "stays in the failed jobs table.",
+            {
+                jobId: jobId,
+                unreadableField: readFailure.field,
+                problem: readFailure.message,
+                error: ThrownValueDescriber.messageOf(failure),
+            }
+        );
     }
 
     private static warnOfRefusedRecipients(mailerName: string, outgoingMail: OutgoingMail, rejected: readonly string[]): void

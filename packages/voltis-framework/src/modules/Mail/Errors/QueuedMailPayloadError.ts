@@ -5,7 +5,10 @@ import { MailError } from "@voltis/modules/Mail/Errors/MailError";
  * `queue()` writes, so the mail cannot be built from it: the row was
  * written by other code, edited by hand, or queued by a newer version of
  * the application. `field` names what was wrong. The job fails as any
- * other does, and its row stays in the failed jobs table.
+ * other does, and its row stays in the failed jobs table. The mail is
+ * still reported as failed when the facts that name it, its id, its
+ * mailer, its class and its recipients, can be read; when one of them
+ * cannot, the failure is logged as an error naming the job instead.
  */
 export class QueuedMailPayloadError extends MailError
 {

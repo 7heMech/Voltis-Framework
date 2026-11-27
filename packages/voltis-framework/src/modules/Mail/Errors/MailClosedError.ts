@@ -1,10 +1,11 @@
 import { MailError } from "@voltis/modules/Mail/Errors/MailError";
 
 /**
- * Thrown when a mail is sent or queued after the application has begun
- * to shut down and the Mail module has closed its drivers. Nothing is
- * listening to the result by then, and the connections a send needs are
- * gone.
+ * Thrown when a mail is sent, queued or previewed after the application
+ * has begun to shut down and the Mail module has closed its drivers.
+ * Nothing is listening to the result by then, the connections a send
+ * needs are gone, and the services a mail class is built from may be
+ * shutting down too.
  */
 export class MailClosedError extends MailError
 {
@@ -17,7 +18,7 @@ export class MailClosedError extends MailError
     public constructor(mailName: string, options?: { cause?: unknown })
     {
         super(
-            `${mailName} cannot be sent or queued: the application is shutting down, and the Mail module has ` +
+            `${mailName} cannot be sent, queued or previewed: the application is shutting down, and the Mail module has ` +
             "closed its connections to the mail server.",
             options
         );

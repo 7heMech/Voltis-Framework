@@ -533,6 +533,7 @@ export class QueueManager
                 serviceLabel: kind === "listener"
                     ? `The push of a delivery to the queued listener '${className}'`
                     : `The push of job '${className}'`,
+                access: "call",
             });
         }
     }

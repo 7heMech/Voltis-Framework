@@ -39,8 +39,10 @@ export class MailQueueOptionResolver
         "backoff",
     ]);
 
+    // Only the name's shape is checked here. Whether config/queue.ts
+    // declares it is the queue's to decide, when the mail is pushed.
     private static readonly CONNECTION_NAME: QueueValueRule = {
-        requirement: "must be the name of a queue connection that config/queue.ts declares.",
+        requirement: "must be a queue connection's name: text that is not empty.",
         accepts: (value: unknown): boolean => typeof value === "string" && value.trim() !== "",
     };
 
@@ -72,6 +74,7 @@ export class MailQueueOptionResolver
 
         return {
             runsOnce: runsOnce,
+            connectionOrigin: MailQueueOptionResolver.connectionOriginOf(fromCall, mailClass, settings),
             queueOptions: {
                 ...(queue === undefined ? {} : { queue: queue }),
                 ...(connection === undefined ? {} : { connection: connection }),
@@ -82,6 +85,28 @@ export class MailQueueOptionResolver
                 ...(runsOnce ? {} : { maxAttempts: maxAttempts }),
             },
         };
+    }
+
+    private static connectionOriginOf(
+        fromCall: QueueOptions,
+        mailClass: MailClass | null,
+        settings: MailSettings
+    ): ResolvedMailQueueOptions["connectionOrigin"]
+    {
+        if (fromCall.connection !== undefined)
+        {
+            return "call";
+        }
+        else if (mailClass?.connection !== undefined)
+        {
+            return "class";
+        }
+        else if (settings.queueConnectionName !== null)
+        {
+            return "config";
+        }
+
+        return null;
     }
 
     private static readCallOptions(callOptions: unknown, mailLabel: string): QueueOptions

@@ -99,7 +99,7 @@ Each option is taken from the first of these that gives it:
 |---|---|---|
 | `delay` | How long the mail waits before it can be sent | The call, then the class. `config/mail.ts` has no `delay` |
 | `queue` | The queue the mail goes on | The call, the class, `mail.queue.queue`, then `defaultQueue` in `config/queue.ts` |
-| `connection` | The queue connection it goes on, by its name in `config/queue.ts` | The call, the class, `mail.queue.connection`, then `default` in `config/queue.ts` |
+| `connection` | The queue connection it goes on, by its name in `config/queue.ts`. A name it does not declare is refused at the call ([`InvalidMailQueueOptionError`](./errors.md#invalidmailqueueoptionerror)), and in `mail.queue.connection` at boot | The call, the class, `mail.queue.connection`, then `default` in `config/queue.ts` |
 | `maxAttempts` | How many attempts it gets | The call, the class, then `mail.queue.maxAttempts`, which is 1 when left out. `config/queue.ts`'s `jobs.maxAttempts` does not apply to mail |
 | `backoff` | How long it waits between attempts | The call, the class, `mail.queue.backoff`, then `jobs.backoff` in `config/queue.ts` |
 | `timeout` | How long one attempt may run, or `null` for no limit | The class alone, then `jobs.timeout` in `config/queue.ts` (5 minutes in a new app) |
@@ -267,7 +267,7 @@ A queued mail is built from what was stored, by whatever code the worker runs wh
 | The mailer it names was removed from `config/mail.ts` | [`UnknownMailerError`](./errors.md) |
 | The stored data is not what `queue()` writes: edited by hand, or queued by a newer version of the app | [`QueuedMailPayloadError`](./errors.md), naming the field |
 
-Each is a failed attempt, tried again while the mail has attempts left and then failed. A renamed class and a removed mailer are reported as failed mails, with the reason `error`. A mail whose stored data cannot be read cannot be reported: the job's `failed()` hook throws, the worker logs that, and the job stays in the failed jobs table with no event and no history row.
+Each is a failed attempt, tried again while the mail has attempts left and then failed, and reported as a failed mail with the reason `error`. A mail whose stored data cannot be built from is still reported, from the facts that name it: its id, its mailer, its class's name and its recipients. When one of those cannot be read either, no event can name the mail, so it is logged once as an error on the `Mail` channel, naming the job's id and the field, and the job stays in the failed jobs table with no event and no history row.
 
 Keep a mail class at its place, and a mailer in `config/mail.ts`, until the mail queued for it has been sent, as for a job class ([Jobs — Moving or renaming a job class](../queue/jobs.md#moving-or-renaming-a-job-class)).
 

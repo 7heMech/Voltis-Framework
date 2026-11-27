@@ -13,6 +13,8 @@ import type { JobKernel } from "@voltis/modules/Job/JobKernel";
 import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
 import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
 import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import type { MailQueueConfig } from "@voltis/modules/Mail/Config/MailConfig";
 import { InvalidMailClassError } from "@voltis/modules/Mail/Errors/InvalidMailClassError";
 import { InvalidMailHeaderError } from "@voltis/modules/Mail/Errors/InvalidMailHeaderError";
@@ -43,7 +45,8 @@ import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/Fail
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
 import type { MailTestWiringOptions, RecordedFrameworkPush } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
 import { TestQueuedMails } from "@voltis/modules/Testing/Internal/Mail/TestQueuedMails";
@@ -78,6 +81,9 @@ const MAIL_CLASSES_APP_PATH: string = fileURLToPath(new URL("../fixtures/mail-cl
 const DELIVERY_JOB_KEY: string = "voltis#DeliverQueuedMailJob";
 
 const DELIVERY_ONCE_JOB_KEY: string = "voltis#DeliverQueuedMailOnceJob";
+
+/** The id of the job a report of a failed queued mail names. */
+const REPORTED_JOB_ID: string = "0190f000-0000-7000-8000-000000000001";
 
 /** Two sync connections, since one of the tree's mail classes declares the second as its own. */
 const SYNC_QUEUE_CONFIG: QueueConfigShape = {
@@ -119,6 +125,7 @@ class OrderRecord
 
 let mailClassesTree: ScannedFixtureTree;
 let restoreLogger: () => void = () => {};
+let logTransport: CapturingTransport;
 
 const fakeDatabases: FakeDatabase[] = [];
 
@@ -207,11 +214,14 @@ async function mailOverJobRuntime(options: Omit<MailTestWiringOptions, "containe
  * queues it. Given a fake database, the container holds its manager, so
  * the queue sees the transactions around a call.
  */
-async function mailOverSyncQueue(database: FakeDatabase | null = null): Promise<MailOverSyncQueue>
+async function mailOverSyncQueue(
+    database: FakeDatabase | null = null,
+    queueConfig: QueueConfigShape = SYNC_QUEUE_CONFIG
+): Promise<MailOverSyncQueue>
 {
     const container = scannedContainer();
     const frameworkJobs = new FrameworkJobRegistry();
-    const queues = new QueueManager(QueueSettings.fromConfig(SYNC_QUEUE_CONFIG, false, null), container, frameworkJobs);
+    const queues = new QueueManager(QueueSettings.fromConfig(queueConfig, false, null), container, frameworkJobs);
 
     queues.connectJobKernel(JobKernelHarness.kernelOver(container, { frameworkJobs: frameworkJobs }));
     container.registerFrameworkSingleton(FrameworkJobQueue, queues.connectFrameworkJobs(), "FrameworkJobQueue");
@@ -283,6 +293,14 @@ function attemptNumbered(attemptNumber: number, signal: AbortSignal = new AbortC
     return { number: attemptNumber, signal: signal };
 }
 
+/** The error records logged on the Mail channel since the case began, once the logger has written them. */
+async function errorRecordsOnTheMailChannel(): Promise<readonly LogRecord[]>
+{
+    await flushTestLogger();
+
+    return logTransport.records().filter((record) => record.channel === "Mail" && record.level === LogLevel.ERROR);
+}
+
 /** What `work` rejected with, or `null` when it resolved. */
 async function rejectionOf(work: () => Promise<unknown>): Promise<unknown>
 {
@@ -296,7 +314,10 @@ beforeAll(async () =>
 
 beforeEach(() =>
 {
-    restoreLogger = installCapturingLogger().restore;
+    const capturingLogger = installCapturingLogger();
+
+    restoreLogger = capturingLogger.restore;
+    logTransport = capturingLogger.transport;
     QueueingBuildLog.clear();
     QueueingAttemptNote.resetNumbering();
 });
@@ -1019,7 +1040,7 @@ describe("a queued mail that will not be tried again — the report of its failu
         const storedMail = storedMailClass("QueueingReceiptMail", { orderId: "A-7" }, { bcc: [{ address: "hidden@example.test", name: null }] });
         const failure = new MailTransportError("primary", "ETIMEDOUT", "the mail server stopped answering");
 
-        await dispatcher.reportQueuedMailFailure(storedMail, failure, 3);
+        await dispatcher.reportQueuedMailFailure(storedMail, failure, 3, REPORTED_JOB_ID);
 
         expect(wiring.events.namesHeard()).toEqual(["MailFailedEvent"]);
         expect(wiring.events.failedEvents()[0]).toMatchObject({
@@ -1051,24 +1072,43 @@ describe("a queued mail that will not be tried again — the report of its failu
     {
         const { wiring, dispatcher } = await mailOverJobRuntime();
 
-        await dispatcher.reportQueuedMailFailure(storedInlineMail(), makeFailure(), 1);
+        await dispatcher.reportQueuedMailFailure(storedInlineMail(), makeFailure(), 1, REPORTED_JOB_ID);
 
         expect(wiring.events.failedEvents().map((event) => [event.reason, event.mailClass, event.subject])).toEqual([
             [expectedReason, null, null],
         ]);
     });
 
-    test("a row that is not a queued mail cannot be reported: the report throws QueuedMailPayloadError, and no event is dispatched", async () =>
+    test("a mail whose stored data cannot be built from is still reported, from the facts that name it, when a newer version wrote the row", async () =>
     {
         const { wiring, dispatcher } = await mailOverJobRuntime();
+        const storedMail = { ...storedMailClass("QueueingReceiptMail", { orderId: "A-7" }), version: 2, mail: { kind: "class", className: "QueueingReceiptMail", props: "not an object" } };
+        const buildFailure = new QueuedMailPayloadError("version", "is not a form this version of the framework reads.");
 
-        const refusal = await FailureCapture.rejection(
-            async () => await dispatcher.reportQueuedMailFailure({ version: 1 }, new Error("failed"), 1),
-            QueuedMailPayloadError
-        );
+        await dispatcher.reportQueuedMailFailure(storedMail, buildFailure, 1, REPORTED_JOB_ID);
 
-        expect(refusal.field).toBeString();
+        expect(wiring.events.failedEvents().map((event) => [event.messageId, event.mailer, event.mailClass, event.reason, event.errorMessage])).toEqual([
+            [storedMail.messageId, "primary", "QueueingReceiptMail", "error", buildFailure.message],
+        ]);
+        expect(await errorRecordsOnTheMailChannel()).toEqual([]);
+    });
+
+    test.each([
+        ["no message id", { version: 1 }, "messageId"],
+        ["a mail of neither kind", { ...TestQueuedMails.inline(), mail: { kind: "rendered" } }, "mail.kind"],
+        ["a recipient that is not an address", { ...TestQueuedMails.inline(), to: [{ address: "not an address", name: null }] }, "to"],
+    ] as const)("a row with %s does not say which mail it was: no event is dispatched, nothing is thrown, and the failure is logged once as an error naming the job and the field", async (_description, storedData, unreadableField) =>
+    {
+        const { wiring, dispatcher } = await mailOverJobRuntime();
+        const buildFailure = new QueuedMailPayloadError(unreadableField, "is wrong.");
+
+        await dispatcher.reportQueuedMailFailure(storedData, buildFailure, 1, REPORTED_JOB_ID);
+
         expect(wiring.events.namesHeard()).toEqual([]);
+        expect((await errorRecordsOnTheMailChannel()).map((record) => [record.context["jobId"], record.context["unreadableField"], record.context["error"]])).toEqual([
+            [REPORTED_JOB_ID, unreadableField, buildFailure.message],
+        ]);
+        expect((await errorRecordsOnTheMailChannel())[0]?.message).toContain("cannot be reported as a failed mail");
     });
 });
 
@@ -1143,10 +1183,52 @@ describe("the delivery jobs — run by the job runtime", () =>
         // The hook reports from what was queued, and builds no mail.
         expect(QueueingBuildLog.builds).toEqual([]);
     });
+
+    test("the failed() hook of a mail whose row does not say which mail it was logs it once, naming the job, and the hook does not throw", async () =>
+    {
+        const { wiring, kernel } = await mailOverJobRuntime();
+        const lastAttempt = deliveryAttempt(DELIVERY_JOB_KEY, { version: 1 }, { attempt: 3, maxAttempts: 3, jobId: REPORTED_JOB_ID });
+
+        await kernel.runFailedHook(lastAttempt, new QueuedMailPayloadError("messageId", "is not a message id."));
+
+        expect(wiring.events.namesHeard()).toEqual([]);
+        expect((await errorRecordsOnTheMailChannel()).map((record) => record.context["jobId"])).toEqual([REPORTED_JOB_ID]);
+        expect(logTransport.records().filter((record) => record.message.includes("failed() hook threw"))).toEqual([]);
+    });
 });
 
 describe("a real queue's sync connection — the mail is sent in the call that queues it", () =>
 {
+    test("a connection config/queue.ts does not declare is refused where queue() is called, naming the mail and the connections it does declare", async () =>
+    {
+        const { wiring } = await mailOverSyncQueue();
+        const refusal = await FailureCapture.rejection(
+            async () => await wiring.manager.to("ada@example.test").queue(QueueingReceiptMail, { orderId: "A-1" }, { connection: "reprots" }),
+            InvalidMailQueueOptionError
+        );
+
+        expect(refusal.option).toBe("connection");
+        expect(refusal.message).toStartWith(
+            "The mail 'QueueingReceiptMail' cannot be queued: its 'connection' option names a connection config/queue.ts does not declare."
+        );
+        expect(refusal.message).toContain("Configured connections: sync, reports.");
+        expect(Reflect.get(refusal.cause as object, "code")).toBe("queue-unknown-connection");
+        expect(wiring.driver().sentMails).toEqual([]);
+        expect(wiring.events.namesHeard()).toEqual([]);
+    });
+
+    test("a connection a mail class declares that config/queue.ts does not is refused saying it is the class's", async () =>
+    {
+        const { wiring } = await mailOverSyncQueue(null, { default: "sync", connections: { sync: { driver: "sync" } } });
+        const refusal = await FailureCapture.rejection(
+            async () => await wiring.manager.to("ada@example.test").queue(QueueingDigestMail, { week: 48 }),
+            InvalidMailQueueOptionError
+        );
+
+        expect(refusal.message).toContain("its 'connection' option (declared on its class) names a connection config/queue.ts does not declare.");
+        expect(wiring.driver().sentMails).toEqual([]);
+    });
+
     test("queue() resolves once the mail has been sent, built in a job scope of its own, and reported as sent", async () =>
     {
         const { wiring } = await mailOverSyncQueue();

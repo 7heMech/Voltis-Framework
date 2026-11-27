@@ -6,4 +6,11 @@ export type ResolvedMailQueueOptions = {
     readonly runsOnce: boolean;
 
     readonly queueOptions: QueueOptions;
+
+    /**
+     * Where the connection the queue is told came from: the `queue()`
+     * call, the mail class, or `mail.queue.connection`. `null` when none
+     * names one, which leaves the queue's default connection.
+     */
+    readonly connectionOrigin: "call" | "class" | "config" | null;
 };

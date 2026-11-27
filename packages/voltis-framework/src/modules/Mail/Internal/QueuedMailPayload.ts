@@ -5,6 +5,8 @@ import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
 import { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
 import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
 import type { QueuedMailContent, QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
+import type { QueuedMailReportFacts } from "@voltis/modules/Mail/Types/QueuedMailReportFacts";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * Reads a queued mail back from the queue's row. The row is outside the
@@ -46,26 +48,99 @@ export class QueuedMailPayload
             throw new QueuedMailPayloadError("version", "is not a form this version of the framework reads.");
         }
 
-        const messageId = stored["messageId"];
-
-        if (typeof messageId !== "string" || QueuedMailPayload.MESSAGE_ID_PATTERN.test(messageId) === false)
-        {
-            throw new QueuedMailPayloadError("messageId", "is not a message id.");
-        }
-
-        const sender = stored["from"];
-
         return {
             version: QueuedMailPayload.CURRENT_VERSION,
-            messageId: messageId,
+            messageId: QueuedMailPayload.readMessageId(stored["messageId"]),
             mailer: QueuedMailPayload.readName(stored["mailer"], "mailer"),
             mail: QueuedMailPayload.readContent(stored["mail"]),
             to: QueuedMailPayload.readAddresses(stored["to"], "to"),
             cc: QueuedMailPayload.readAddresses(stored["cc"], "cc"),
             bcc: QueuedMailPayload.readAddresses(stored["bcc"], "bcc"),
             replyTo: QueuedMailPayload.readAddresses(stored["replyTo"], "replyTo"),
-            from: sender === null ? null : QueuedMailPayload.readAddress(sender, "from"),
+            from: QueuedMailPayload.readSender(stored["from"]),
         };
+    }
+
+    /**
+     * Reads only what a failed queued mail is reported with: its id, its
+     * mailer, its mail class's name, its recipients and its sender. Each
+     * is checked by the same rules `read()` uses. The parts a worker
+     * needs to build the mail, its props, an inline mail's text and
+     * headers, the reply address, and the version the data is written
+     * in, are not read, so a mail whose data cannot be built from can
+     * still be reported when the facts that name it can be read. An
+     * error result names the first of those facts that cannot.
+     */
+    public static readReportFacts(payload: unknown): Result<QueuedMailReportFacts, QueuedMailPayloadError>
+    {
+        try
+        {
+            const stored = QueuedMailPayload.readObject(payload, "payload");
+
+            return Result.ok({
+                messageId: QueuedMailPayload.readMessageId(stored["messageId"]),
+                mailer: QueuedMailPayload.readName(stored["mailer"], "mailer"),
+                mailClassName: QueuedMailPayload.readMailClassName(stored["mail"]),
+                recipients: {
+                    to: QueuedMailPayload.readAddresses(stored["to"], "to"),
+                    cc: QueuedMailPayload.readAddresses(stored["cc"], "cc"),
+                    bcc: QueuedMailPayload.readAddresses(stored["bcc"], "bcc"),
+                },
+                sender: QueuedMailPayload.readSender(stored["from"]),
+            });
+        }
+        catch (readFailure)
+        {
+            if (readFailure instanceof QueuedMailPayloadError)
+            {
+                return Result.error(readFailure);
+            }
+
+            throw readFailure;
+        }
+    }
+
+    private static readMessageId(messageId: unknown): string
+    {
+        if (typeof messageId !== "string" || QueuedMailPayload.MESSAGE_ID_PATTERN.test(messageId) === false)
+        {
+            throw new QueuedMailPayloadError("messageId", "is not a message id.");
+        }
+
+        return messageId;
+    }
+
+    private static readSender(sender: unknown): MailAddress | null
+    {
+        return sender === null ? null : QueuedMailPayload.readAddress(sender, "from");
+    }
+
+    /** The mail class's name a stored mail holds, or `null` for an inline mail. */
+    private static readMailClassName(content: unknown): string | null
+    {
+        const storedMail = QueuedMailPayload.readObject(content, "mail");
+
+        if (storedMail["kind"] === "class")
+        {
+            return QueuedMailPayload.readClassName(storedMail["className"]);
+        }
+
+        if (storedMail["kind"] === "inline")
+        {
+            return null;
+        }
+
+        throw new QueuedMailPayloadError("mail.kind", "is neither 'class' nor 'inline'.");
+    }
+
+    private static readClassName(className: unknown): string
+    {
+        if (typeof className !== "string" || QueuedMailPayload.CLASS_NAME_PATTERN.test(className) === false)
+        {
+            throw new QueuedMailPayloadError("mail.className", "is not a class's name.");
+        }
+
+        return className;
     }
 
     private static readContent(content: unknown): QueuedMailContent
@@ -74,12 +149,7 @@ export class QueuedMailPayload
 
         if (storedMail["kind"] === "class")
         {
-            const className = storedMail["className"];
-
-            if (typeof className !== "string" || QueuedMailPayload.CLASS_NAME_PATTERN.test(className) === false)
-            {
-                throw new QueuedMailPayloadError("mail.className", "is not a class's name.");
-            }
+            const className = QueuedMailPayload.readClassName(storedMail["className"]);
 
             return {
                 kind: "class",

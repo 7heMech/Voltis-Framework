@@ -1,7 +1,9 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
 import { MailComposer } from "@voltis/modules/Mail/Composition/MailComposer";
 import { UnqueueableMailReason } from "@voltis/modules/Mail/Enums/UnqueueableMailReason";
+import { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
 import { MailQueueUnavailableError } from "@voltis/modules/Mail/Errors/MailQueueUnavailableError";
 import { UnqueueableMailError } from "@voltis/modules/Mail/Errors/UnqueueableMailError";
 import { DeliverQueuedMailJob } from "@voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
@@ -13,6 +15,7 @@ import type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
 import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
 import type { PlacedMailClass } from "@voltis/modules/Mail/Types/PlacedMailClass";
 import type { QueuedMailContent, QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
+import type { ResolvedMailQueueOptions } from "@voltis/modules/Mail/Types/ResolvedMailQueueOptions";
 import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 
 /** What one `queue()` call asks to be queued, its mail class already checked. */
@@ -75,11 +78,66 @@ export class MailQueuer
             : MailQueuer.payloadOfMailClass(mailToQueue, mailToQueue.placedMailClass);
         const frameworkJobQueue = await this.serviceContainer.resolve(FrameworkJobQueue);
 
-        await frameworkJobQueue.pushToApplicationQueue(
-            resolvedOptions.runsOnce ? DeliverQueuedMailOnceJob : DeliverQueuedMailJob,
-            queuedMail,
-            resolvedOptions.queueOptions
+        try
+        {
+            await frameworkJobQueue.pushToApplicationQueue(
+                resolvedOptions.runsOnce ? DeliverQueuedMailOnceJob : DeliverQueuedMailJob,
+                queuedMail,
+                resolvedOptions.queueOptions
+            );
+        }
+        catch (pushFailure)
+        {
+            throw MailQueuer.namingTheMail(pushFailure, resolvedOptions, mailToQueue.mailLabel);
+        }
+    }
+
+    /**
+     * The queue refuses a connection `config/queue.ts` does not declare
+     * as it looks the connection up, naming only its own delivery job.
+     * That refusal is given back naming the mail and where the name came
+     * from, with the queue's own error as its cause. Every other failure
+     * is given back as it is. The queue's error is recognised by its
+     * code, never its class, so it is recognised whichever copy of the
+     * framework made it.
+     */
+    private static namingTheMail(
+        pushFailure: unknown,
+        resolvedOptions: ResolvedMailQueueOptions,
+        mailLabel: string
+    ): unknown
+    {
+        const code: unknown = typeof pushFailure === "object" && pushFailure !== null
+            ? Reflect.get(pushFailure, "code")
+            : undefined;
+
+        if (code !== "queue-unknown-connection")
+        {
+            return pushFailure;
+        }
+
+        return new InvalidMailQueueOptionError(
+            mailLabel,
+            "connection",
+            `${MailQueuer.originNoteOf(resolvedOptions.connectionOrigin)}names a connection config/queue.ts does not ` +
+            `declare. ${ThrownValueDescriber.messageOf(pushFailure)}`,
+            { cause: pushFailure }
         );
+    }
+
+    /** Where a refused connection's name came from, as a refusal says it: nothing for the call's own option. */
+    private static originNoteOf(origin: ResolvedMailQueueOptions["connectionOrigin"]): string
+    {
+        if (origin === "class")
+        {
+            return "(declared on its class) ";
+        }
+        else if (origin === "config")
+        {
+            return "(set in mail.queue.connection) ";
+        }
+
+        return "";
     }
 
     /**

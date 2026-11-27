@@ -123,6 +123,8 @@ export class MailFrameworkModule extends FrameworkModule
             await MailFrameworkModule.requireHistoryConnection(container, settings);
         }
 
+        MailFrameworkModule.requireQueueConnection(container, settings);
+
         await MailFrameworkModule.registerDeliveryJobs(container);
         await MailFrameworkModule.registerPruneJob(container, settings);
 
@@ -254,6 +256,33 @@ export class MailFrameworkModule extends FrameworkModule
             .job(PruneMailHistoryJob, null, { connection: queueConnectionName })
             .hourly()
             .timezone("UTC");
+    }
+
+    /**
+     * The queue connection `mail.queue.connection` names for every
+     * queued mail, which must be one `config/queue.ts` declares: every
+     * `queue()` that does not name its own would otherwise be refused
+     * until the config was changed and the app restarted. A kernel
+     * without the Queue module refuses `queue()` anyway, so nothing is
+     * checked there.
+     */
+    private static requireQueueConnection(container: ServiceContainer, settings: MailSettings): void
+    {
+        if (settings.queueConnectionName === null || container.has(FrameworkJobQueue) === false)
+        {
+            return;
+        }
+
+        const queueConnections = config.getOrFail<QueueConfigShape>("queue").connections;
+
+        if (Object.hasOwn(queueConnections, settings.queueConnectionName) === false)
+        {
+            throw new MailConfigInvalidError(
+                "mail.queue.connection",
+                `names '${settings.queueConnectionName}', which config/queue.ts does not declare. It declares: ` +
+                `${Object.keys(queueConnections).join(", ")}.`
+            );
+        }
     }
 
     /**

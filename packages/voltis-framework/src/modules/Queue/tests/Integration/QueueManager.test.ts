@@ -498,7 +498,8 @@ describe("push(): then the queue's state, then the request around the call", () 
 
         expect(failure).toBeInstanceOf(RequestScopeEndedError);
         expect((failure as RequestScopeEndedError).serviceLabel).toBe("The push of job 'SendInvoiceJob'");
-        expect((failure as Error).message).toContain("was read after its request scope ended");
+        expect((failure as Error).message).toStartWith("The push of job 'SendInvoiceJob' was refused: its request scope had already ended");
+        expect((failure as Error).message).toContain("This call came from work that outlived the request");
         expect(QueuedWorkLog.runs).toEqual([]);
     });
 

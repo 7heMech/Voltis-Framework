@@ -44,6 +44,9 @@ import { QueueingReceiptMail } from "../fixtures/mail-classes-app/modules/Queuei
  * or by `mail:prune`, each chunk a statement of its own.
  */
 
+/** The id of the job that carried a queued mail whose failure is reported. */
+const QUEUED_JOB_ID: string = "0190f000-0000-7000-8000-000000000002";
+
 const MAIL_CLASSES_APP_PATH: string = fileURLToPath(new URL("../fixtures/mail-classes-app", import.meta.url));
 
 /** The moment the framework clock is frozen at, which each row is recorded at. */
@@ -387,9 +390,10 @@ describe("the mail history — the row each outcome writes", () =>
         await dispatcher.reportQueuedMailFailure(
             TestQueuedMails.inline({ mail: { kind: "class", classKey: "modules/Orders/ReceiptMail.ts#ReceiptMail", className: "ReceiptMail", props: {} } }),
             failure,
-            3
+            3,
+            QUEUED_JOB_ID
         );
-        await dispatcher.reportQueuedMailFailure(TestQueuedMails.inline({ from: { address: "billing@example.test", name: null } }), failure, 1);
+        await dispatcher.reportQueuedMailFailure(TestQueuedMails.inline({ from: { address: "billing@example.test", name: null } }), failure, 1, QUEUED_JOB_ID);
 
         expect(historyRowsOn(fakeDatabase).map((row) => [row.status, row.mailClass, row.subject, row.sender, row.attempts, row.error])).toEqual([
             ["failed", "ReceiptMail", null, null, 3, failure.message],
@@ -409,7 +413,8 @@ describe("the mail history — the row each outcome writes", () =>
         await MailManager.dispatcherOf(wiring.manager).reportQueuedMailFailure(
             TestQueuedMails.inline(),
             new JobWorkerLostError("DeliverQueuedMailOnceJob", lossReason),
-            1
+            1,
+            QUEUED_JOB_ID
         );
 
         expect(onlyHistoryRowOn(fakeDatabase).status).toBe(expectedStatus);
@@ -422,7 +427,8 @@ describe("the mail history — the row each outcome writes", () =>
         await MailManager.dispatcherOf(wiring.manager).reportQueuedMailFailure(
             TestQueuedMails.inline(),
             new JobTimedOutError("DeliverQueuedMailJob", 30_000),
-            3
+            3,
+            QUEUED_JOB_ID
         );
 
         const row = onlyHistoryRowOn(fakeDatabase);
@@ -541,7 +547,7 @@ describe("the mail history — off", () =>
         await wiring.manager.to("ada@example.test").send({ subject: "Sent", text: "body" });
         wiring.driver().failNextSendWith(new MailTransportError("primary", "ECONNECTION", "refused"));
         await FailureCapture.rejection(async () => await wiring.manager.to("ada@example.test").send({ subject: "Failed", text: "body" }), MailTransportError);
-        await MailManager.dispatcherOf(wiring.manager).reportQueuedMailFailure(TestQueuedMails.inline(), new Error("failed in the worker"), 1);
+        await MailManager.dispatcherOf(wiring.manager).reportQueuedMailFailure(TestQueuedMails.inline(), new Error("failed in the worker"), 1, QUEUED_JOB_ID);
 
         expect(wiring.manager.keepsHistory).toBe(false);
         expect(fakeDatabase.statements()).toEqual([]);

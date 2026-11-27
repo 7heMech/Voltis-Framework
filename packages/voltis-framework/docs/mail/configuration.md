@@ -335,7 +335,7 @@ With `pool: false`, as shipped, each mail opens a connection to the server, send
 
 What a queued mail gets when neither the call nor its mail class says ([Queueing mail](./queueing-mail.md)):
 
-- **`connection`** is the queue connection, a name from `config/queue.ts`, or `null` for its default one.
+- **`connection`** is the queue connection, a name from `config/queue.ts`, or `null` for its default one. A name `config/queue.ts` does not declare fails the boot.
 - **`queue`** is the queue a mail goes on, or `null` for the connection's default queue. Any name but `voltis`, which the framework keeps for its own jobs.
 - **`maxAttempts`** is how many attempts a queued mail gets: `1`, so a queued mail is never sent twice unless it asks for more.
 - **`backoff`** is how long a mail waits between attempts, when it has more than one.
@@ -381,7 +381,7 @@ Every variable the shipped `config/mail.ts` reads, as the shipped `env.schema.ts
 The Mail module checks `config/mail.ts` as the app boots, so a mistake stops the boot with an error that names it, never later on the first mail.
 
 - **A missing file** fails with [`MailConfigMissingError`](./errors.md#mailconfigmissingerror). Every app ships `config/mail.ts`, and nothing stands in for it.
-- **A value that is wrong** fails with [`MailConfigInvalidError`](./errors.md#mailconfiginvaliderror), which names the setting and what is wrong with it: a `default` that names no mailer, a driver that is neither `smtp` nor `log`, a host with spaces, a port out of range, a password with no username, an encryption mode or a wait outside its domain, a `from` that is not an address, a queue option outside its domain, a table name that is not a plain identifier or is too long, a history or prune connection that `config/database.ts` or `config/queue.ts` does not declare. The message never repeats a value, apart from a connection name the other config files do not declare, so a password written under the wrong key never reaches a log through it.
+- **A value that is wrong** fails with [`MailConfigInvalidError`](./errors.md#mailconfiginvaliderror), which names the setting and what is wrong with it: a `default` that names no mailer, a driver that is neither `smtp` nor `log`, a host with spaces, a port out of range, a password with no username, an encryption mode or a wait outside its domain, a `from` that is not an address, a queue option outside its domain, a table name that is not a plain identifier or is too long, a queue, history or prune connection that `config/queue.ts` or `config/database.ts` does not declare. The message never repeats a value, apart from a connection name the other config files do not declare, so a password written under the wrong key never reaches a log through it.
 - **An empty `MAIL_*` value** fails before the config is read, when the environment is checked:
 
   ```

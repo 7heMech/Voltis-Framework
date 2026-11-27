@@ -456,6 +456,24 @@ describe("MailFrameworkModule — boot() schedules the prune of the mail history
     });
 });
 
+describe("MailFrameworkModule — boot() checks the connection queued mail goes on", () =>
+{
+    test("a mail.queue.connection config/queue.ts does not declare fails the boot, listing the ones it does, since every queue() naming none would be refused", async () =>
+    {
+        const refusal = await bootRefusal({ mail: { ...LOG_MAILER, queue: { connection: "nightly" } } });
+
+        expect(refusal.configKeyPath).toBe("mail.queue.connection");
+        expect(refusal.message).toContain("names 'nightly', which config/queue.ts does not declare. It declares: sync, database, reports.");
+    });
+
+    test("a mail.queue.connection config/queue.ts declares boots", async () =>
+    {
+        const { container } = await bootMail({ mail: { ...LOG_MAILER, queue: { connection: "reports" } } });
+
+        expect(container.has(MailManager as unknown as ServiceConstructor<MailManager>)).toBe(true);
+    });
+});
+
 describe("MailFrameworkModule — boot() warns of settings that are a mistake in production", () =>
 {
     test("in production, a default mailer on the log driver is warned of, since no mail leaves the server", async () =>
