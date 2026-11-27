@@ -78,7 +78,17 @@ Whether a mail reaches the inbox depends mostly on the provider and the sending 
 - **DKIM** publishes a public key. The provider signs each mail with the matching private key, and a receiving server checks the signature, which shows the mail came from the domain and was not changed on the way.
 - **DMARC** tells receiving servers what to do with a mail that fails those checks, such as reject it, and where to send reports about the mail they saw.
 
-Your provider gives you the value of each record. Add them in the domain's DNS, and let the provider confirm them before you send. Voltis does not sign mail itself: the provider signs it, with the key it gave you.
+Your provider gives you the value of each record. Add them in the domain's DNS, and let the provider confirm them before you send.
+
+### DKIM is done by your provider
+
+Voltis does not sign mail itself: your mail provider signs each mail as it relays it, so DKIM works with Voltis as long as these are in place:
+
+- **A provider that signs with your own domain's key.** Most do once you add your domain to them; some sign only with a shared key of their own unless you do. Check that yours supports DKIM for a custom domain.
+- **The DKIM record the provider gives you,** added to your domain's DNS: usually a TXT or CNAME record under a name such as `<selector>._domainkey.your-domain.example`. Some providers give more than one.
+- **A sender on that same domain.** `MAIL_FROM_ADDRESS`, and any `from()` a mail class returns, use the domain the provider signs for, so DMARC sees the signature match the sender.
+
+The provider's own guide has the exact records and steps. An app that sends through its own mail server, rather than a provider, needs that server to sign; signing inside the app is planned, not built.
 
 ---
 

@@ -118,7 +118,7 @@ A session was given a string as a user id, but session.userIdType is 'bigint': t
 Cannot revoke a user's sessions inside a database transaction (the database reports 'joinable'). A session write stands on its own: it never rolls back with a transaction around it. Call it after the commit, from afterCommit().
 ```
 
-[Managing sessions](./managing-sessions.md#no-write-inside-a-database-transaction) explains why, and shows the `afterCommit()` pattern.
+[Managing sessions](./managing-sessions.md#no-write-inside-a-database-transaction) explains why, and shows the `afterCommit()` pattern. Inside a `transactional()`, an `afterCommit()` callback runs only when a `commit()` inside the transaction takes it, and is dropped otherwise: put a write that follows the whole transaction in `transactional()`'s own `afterCommit` option ([The application layer — `afterCommit`](../core-concepts/application-layer.md#aftercommit)).
 
 ---
 

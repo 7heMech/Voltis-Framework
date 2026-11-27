@@ -245,6 +245,14 @@ bun voltis queue:retry 019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b --force
 
 A queued mail is one of the framework's own jobs, on the app's own queue: `voltis:DeliverQueuedMailOnceJob` for a mail with one attempt, and `voltis:DeliverQueuedMailJob` for one with more. The queue's commands and tables mark it as the framework's ([Inspecting the queue — How queued work shows](../queue/inspecting-the-queue.md#how-queued-work-shows)).
 
+**The queue's commands know a queued mail only by its delivery job, not by its mail class.** `queue:failed` shows every failed mail as `voltis:DeliverQueuedMailOnceJob` or `voltis:DeliverQueuedMailJob`, and `queue:retry --job=voltis:DeliverQueuedMailJob` puts back every failed mail of that delivery job, whatever its class. To retry one kind of mail, find its failed jobs by the class name their payload holds, and retry them by id ([Inspecting the queue — Querying them](../queue/inspecting-the-queue.md#querying-them)):
+
+```sql
+select id
+from failed_jobs
+where payload->'mail'->>'className' = 'WelcomeMail';
+```
+
 Its row's payload holds what was stored: the mailer's name, the message id, the recipients and the reply-to addresses, and either the mail class's key with its props and the sender when the call named one, or an inline mail's subject, text, headers and sender. A mail class's row holds no rendered email, no attachment and no link, so a queued mail's links never sit in the queue's tables.
 
 ---

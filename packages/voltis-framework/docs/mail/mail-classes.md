@@ -288,6 +288,7 @@ export class ReceiptMail extends MailMessage<ReceiptMailProps>
 - **The mail class is where services are used.** It prepares what its view shows, as a controller does for a page's view, and passes the result to the view as props. A mail view takes no dependencies.
 - **The props are not there yet inside the constructor.** The framework gives the mail its props once it has built it, before it calls any of the mail's methods.
 - **The class is built in the scope of the code that sends it,** so a request-scoped service is that request's own. A queued mail is built in its delivery job's own scope, in the queue worker.
+- **Its dependencies are not checked at boot.** The boot checks the classes the app binds, the listeners its modules register and the jobs they schedule, and a mail class is usually none of those: it is found when it is sent. So a dependency the container cannot build, such as a contract with no binding, fails the mail's first send, not the boot, with the container's error naming the parameter and the mail class: `Cannot resolve parameter 'money: MoneyFormatter' of 'ReceiptMail'` ([The service container — Common boot and resolve errors](../core-concepts/service-container.md#common-boot-and-resolve-errors)). A `send()` throws it and reports the mail as failed; a queued mail fails its attempt in the worker. Send each mail class once in a test, or with `preview()`, to find such a mistake before a real mail does.
 
 ### Methods that wait
 
