@@ -1,15 +1,8 @@
+import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 import type { QueueTableKey } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 
-/**
- * What the database holds under one of the queue's table names:
- *
- * - `absent`: nothing.
- * - `installed`: a table with every column the queue needs.
- * - `mismatched`: something else, lacking `missingColumns`.
- */
+/** What one of the queue's table names reaches on the connection's search path. */
 export type QueueTableState = {
     readonly tableKey: QueueTableKey;
-    readonly tableName: string;
-    readonly state: "absent" | "installed" | "mismatched";
-    readonly missingColumns: readonly string[];
+    readonly inspection: TableInspection;
 };

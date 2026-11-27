@@ -48,6 +48,7 @@ import { ScheduleRegistry } from "@voltis/modules/Queue/Scheduling/ScheduleRegis
 import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
 import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
 import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQueueOptions";
+import type { FrameworkJobQueueChoice } from "@voltis/modules/Queue/Types/FrameworkJobQueueChoice";
 import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
 import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
 import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
@@ -155,7 +156,10 @@ export class QueueManager
         this.frameworkJobsConnected = true;
 
         return new FrameworkJobQueue({
-            push: async (job, payload, options) => await this.queueFrameworkJob(job, payload, options),
+            push: async (job, payload, options) =>
+                await this.queueFrameworkJob(job, payload, options, "framework-queue"),
+            pushToApplicationQueue: async (job, payload, options) =>
+                await this.queueFrameworkJob(job, payload, options, "application-queue"),
             schedule: (declaredBy) => this.frameworkScheduleFor(declaredBy),
         });
     }
@@ -230,12 +234,18 @@ export class QueueManager
 
     /**
      * Queues one of the framework's own jobs, found by the key it is
-     * registered under, on the framework's own queue. Reached only through
-     * the `FrameworkJobQueue` this hands out.
+     * registered under, on the framework's own queue or on one of the
+     * application's. Reached only through the `FrameworkJobQueue` this
+     * hands out.
      */
-    private async queueFrameworkJob(job: JobClass, payload: unknown, options: QueueOptions | undefined): Promise<void>
+    private async queueFrameworkJob(
+        job: JobClass,
+        payload: unknown,
+        options: QueueOptions | undefined,
+        frameworkJobQueue: FrameworkJobQueueChoice
+    ): Promise<void>
     {
-        const work = this.frameworkJobWorkOf(job, payload, options);
+        const work = this.frameworkJobWorkOf(job, payload, options, frameworkJobQueue);
 
         this.requireOpenAndLiveScope(work.className, "framework");
 
@@ -251,7 +261,7 @@ export class QueueManager
         return new Schedule((job, payload, options) =>
         {
             const work = this.checkingScheduledWork(declaredBy, job, () =>
-                this.frameworkJobWorkOf(job as JobClass, payload, options)
+                this.frameworkJobWorkOf(job as JobClass, payload, options, "framework-queue")
             );
 
             // Built by its factory, so graph validation has nothing to walk.
@@ -523,6 +533,7 @@ export class QueueManager
                 serviceLabel: kind === "listener"
                     ? `The push of a delivery to the queued listener '${className}'`
                     : `The push of job '${className}'`,
+                access: "call",
             });
         }
     }
@@ -553,14 +564,15 @@ export class QueueManager
         classKey: string,
         className: string,
         payload: unknown,
-        options: QueueOptions | undefined
+        options: QueueOptions | undefined,
+        frameworkJobQueue: FrameworkJobQueueChoice = "framework-queue"
     ): QueueableWork
     {
         return {
             kind: kind,
             classKey: classKey,
             className: className,
-            options: this.optionResolver.resolve(job, className, kind, options),
+            options: this.optionResolver.resolve(job, className, kind, options, frameworkJobQueue),
             encodedPayload: JobPayloadCodec.encode(payload === undefined ? null : payload),
         };
     }
@@ -570,7 +582,12 @@ export class QueueManager
      * name come from the registry it was registered in, since the
      * container's scan knows nothing of it.
      */
-    private frameworkJobWorkOf(job: JobClass, payload: unknown, options: QueueOptions | undefined): QueueableWork
+    private frameworkJobWorkOf(
+        job: JobClass,
+        payload: unknown,
+        options: QueueOptions | undefined,
+        frameworkJobQueue: FrameworkJobQueueChoice
+    ): QueueableWork
     {
         const nameForDiagnostics = readConstructorName(job);
         const jobClass = JobClassGuard.requireRunnable(this.container, job, nameForDiagnostics);
@@ -581,7 +598,15 @@ export class QueueManager
             throw new InvalidJobClassError(nameForDiagnostics, "not-a-framework-job", "job");
         }
 
-        return this.jobWorkOf("framework", jobClass, frameworkJobKey, JobProtocol.jobNameOf(frameworkJobKey), payload, options);
+        return this.jobWorkOf(
+            "framework",
+            jobClass,
+            frameworkJobKey,
+            JobProtocol.jobNameOf(frameworkJobKey),
+            payload,
+            options,
+            frameworkJobQueue
+        );
     }
 
     /** Queues `work` now, where the transactions around the call decide its fate. */

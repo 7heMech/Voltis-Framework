@@ -205,6 +205,7 @@ describe("a view's link helpers", () =>
         {
             expect(() => hrefsUnder("", new FullLinkView())).toThrow(InvalidApplicationUrlError);
             expect(() => hrefsUnder("", new FullLinkView())).toThrow("'app.url' is empty (the opt-out value)");
+            expect(() => hrefsUnder("", new FullLinkView())).toThrow("A link in a mail is always a full URL, so an app that sends mail with links needs 'app.url' set.");
         });
 
         test("a path a browser would read as another host is made a path of this application, at the root and below a path", () =>

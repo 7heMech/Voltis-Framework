@@ -105,7 +105,7 @@ Carry ids, and load what the job works on inside `handle()`: a row read when the
 |---|---|---|
 | `jobName` | The job class's name, as its source declares it, which a production build does not change | Log lines and messages |
 | `jobId` | The job's id, the same on every attempt, and kept when `queue:retry` puts a failed job back | An idempotency key: a payment provider, or a table of your own, can refuse a second run of the same job |
-| `attempt` | This attempt's number, the first being 1 | Deciding what to do on a later attempt. In `failed()`, after a worker was lost on the last attempt, it can be one past `maxAttempts` ([Failures and retries](./failures-and-retries.md#it-can-run-more-than-once)) |
+| `attempt` | This attempt's number, the first being 1 | Deciding what to do on a later attempt. In `failed()` after a worker was lost, it is the attempt that worker was running ([Failures and retries](./failures-and-retries.md#it-can-run-more-than-once)) |
 | `maxAttempts` | How many attempts the job has | Telling whether this attempt is the last |
 | `queue` | The queue the job was taken from | Log lines |
 | `connection` | The queue connection it was taken from | Log lines |
@@ -204,7 +204,7 @@ A worker finds a job's class again from the row it reads, perhaps days later, in
 In development, the framework finds a scanned class by its name. Two different classes with the same name, anywhere under `modules/` or `shared/`, cannot be told apart that way, so queueing a job whose class shares its name with any other class there is refused with `InvalidJobClassError` (`ambiguous`), before anything is stored:
 
 ```
-'SendEmailJob' cannot run as a job: another class under modules/ or shared/ has the same name, and a worker could not tell which one to load. Rename one of them.
+'ImportJob' cannot run as a job: another class under modules/ or shared/ has the same name, and a worker could not tell which one to load. Rename one of them.
 ```
 
 The same check applies wherever the queue finds a class again by its name:
@@ -213,7 +213,7 @@ The same check applies wherever the queue finds a class again by its name:
 - **The event a queued listener hears** is refused at the dispatch, before any of the event's listeners runs.
 - **A scheduled job** fails the boot, with `ScheduleDefinitionError` (`unqueueable-job`) ([Scheduling](./scheduling.md#what-is-checked-at-boot)).
 
-For a push, a queued listener and the event it hears, the refusal comes before anything runs. One case in development is not caught: a job class declared outside `modules/` and `shared/`, which development does not scan, that shares its name with a scanned job is scheduled as that job, so its runs run the scanned job. Keep job classes under `modules/` or `shared/`. A production build finds a class by the class itself, so there the same two classes are accepted, and each runs as itself. To keep development and production alike, give jobs, queued listeners and the events they hear names that are unique across the app: `SendInvoiceEmailJob` and `SendWelcomeEmailJob`, not two `SendEmailJob`s in two modules. One job class that several modules queue is a single class, and is not affected.
+For a push, a queued listener and the event it hears, the refusal comes before anything runs. One case in development is not caught: a job class declared outside `modules/` and `shared/`, which development does not scan, that shares its name with a scanned job is scheduled as that job, so its runs run the scanned job. Keep job classes under `modules/` or `shared/`. A production build finds a class by the class itself, so there the same two classes are accepted, and each runs as itself. To keep development and production alike, give jobs, queued listeners and the events they hear names that are unique across the app: `ImportProductsJob` and `ImportCustomersJob`, not two `ImportJob`s in two modules. One job class that several modules queue is a single class, and is not affected.
 
 ### Moving or renaming a job class
 
@@ -233,33 +233,33 @@ So move or rename a job class only once no job for it is waiting: [`queue:stats`
 No framework command queues a job by name yet (`queue:push` is *Not yet implemented*). Today, write an app command whose `handle()` queues the job, taking the payload from an argument or an option, as the example app's `calendar:sync` does for its `SyncCalendarJob`:
 
 ```typescript
-// modules/Billing/Interface/Commands/ResendInvoiceCommand.ts
+// modules/Billing/Interface/Commands/RenderInvoiceCommand.ts
 import { defineSignature } from 'voltis/console';
 import type { Input } from 'voltis/console';
 
-import { SendInvoiceEmailJob } from '@modules/Billing/Application/Jobs/SendInvoiceEmailJob';
+import { RenderInvoicePdfJob } from '@modules/Billing/Application/Jobs/RenderInvoicePdfJob';
 import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
 
-export class ResendInvoiceCommand extends ConsoleCommand
+export class RenderInvoiceCommand extends ConsoleCommand
 {
-    public static readonly signature = defineSignature('billing:resend-invoice')
-        .argument('invoice', { description: 'The id of the invoice to email again' });
+    public static readonly signature = defineSignature('billing:render-invoice')
+        .argument('invoice', { description: 'The id of the invoice whose PDF to render again' });
 
-    public static readonly description = 'Queue the email of one invoice again.';
+    public static readonly description = 'Queue the PDF of one invoice to be rendered again.';
 
-    public async handle(input: Input<typeof ResendInvoiceCommand.signature>): Promise<number>
+    public async handle(input: Input<typeof RenderInvoiceCommand.signature>): Promise<number>
     {
         const invoiceId = input.argument('invoice');
 
-        await this.queue(SendInvoiceEmailJob, { invoiceId: invoiceId });
+        await this.queue(RenderInvoicePdfJob, { invoiceId: invoiceId });
 
-        return this.succeed(`The email of invoice '${this.io.sanitise(invoiceId)}' was queued.`);
+        return this.succeed(`The PDF of invoice '${this.io.sanitise(invoiceId)}' was queued to be rendered.`);
     }
 }
 ```
 
 ```bash
-bun voltis billing:resend-invoice inv_2041
+bun voltis billing:render-invoice inv_2041
 ```
 
 - **On a `sync` connection** the job runs inside the command, before `queue()` resolves, so a failure comes back to the command as the job's own exception, after its `failed()` hook has run, and the command exits through its [exception chain](../console/exception-handling.md).
@@ -277,3 +277,4 @@ To run a failed job again, `queue:retry` puts it back on its queue: it is the fr
 - [The application layer](../core-concepts/application-layer.md) — the bases a job shares its commit methods, `dispatch()` and `queue()` with.
 - [The service container](../core-concepts/service-container.md) — how a job's constructor and `handle()` dependencies are resolved, and lifetimes.
 - [Writing commands](../console/commands.md) — the command that queues a job from the command line.
+- [Mail — Queueing mail](../mail/queueing-mail.md) — a queued mail, which needs no job class of its own, and the statics a mail class shares with a job.

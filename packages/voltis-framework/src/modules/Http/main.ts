@@ -202,6 +202,10 @@ export type {
 } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
 export type { Redirector } from "@voltis/modules/Http/Redirector";
 
+// Thrown when app.url is missing or unusable at boot, and by a link helper
+// asked for a full URL while app.url is empty
+export { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
+
 // Reverse-routing errors — thrown by UrlGenerator's route() / action() (and at
 // boot for duplicate / invalid route names). Catch the whole family with one
 // handler via `{ exceptions: [RouteUrlGenerationError], handler }` (prototype-

@@ -10,7 +10,7 @@ import type { EventRegistrar } from 'voltis/events';
 
 import { PasswordChangedEvent } from '@modules/Accounts/Application/Events/PasswordChangedEvent';
 import { UserRegisteredEvent } from '@modules/Accounts/Application/Events/UserRegisteredEvent';
-import { AccountNotifications } from '@modules/Accounts/Application/Listeners/AccountNotifications';
+import { AccountAuditTrail } from '@modules/Accounts/Application/Listeners/AccountAuditTrail';
 import { CreateDefaultTeam } from '@modules/Accounts/Application/Listeners/CreateDefaultTeam';
 import { SendSecurityNotice } from '@modules/Accounts/Application/Listeners/SendSecurityNotice';
 import { SendWelcomeEmail } from '@modules/Accounts/Application/Listeners/SendWelcomeEmail';
@@ -25,7 +25,7 @@ export class AccountsModule extends Module
     {
         events.listen(PasswordChangedEvent, SendSecurityNotice);
         events.listen(UserRegisteredEvent, [SendWelcomeEmail, CreateDefaultTeam]);
-        events.subscribe(AccountNotifications);
+        events.subscribe(AccountAuditTrail);
     }
 }
 ```
@@ -84,28 +84,34 @@ A wiring mistake fails the boot, before the server accepts a request, rather tha
 **Each listener and subscriber class, below it.** The container resolves these classes at runtime, though no binding names them, so the boot's [dependency graph validation](../core-concepts/service-container.md#boot-time-dependency-graph-validation) walks them as it walks a class binding:
 
 - **A dependency the container cannot resolve fails the boot,** naming the class and the parameter.
-- **Bind a listener's dependencies in `register()`.** The check runs before any `boot()` hook, so a contract bound in `boot()` comes too late, and fails the boot with the same error:
+- **Bind a listener's dependencies in `register()`.** The check runs before any `boot()` hook, so a contract bound in `boot()` comes too late, and fails the boot with the same error. A module's service provider binds its contracts in its own `register()`, which runs within the module's:
 
   ```typescript
-  // modules/Notifications/NotificationsModule.ts
+  // modules/Loyalty/LoyaltyModule.ts
   import { Module } from 'voltis/system';
   import type { ServiceContainer } from 'voltis/container';
   import type { EventRegistrar } from 'voltis/events';
 
-  import { SmtpMailer } from '@modules/Notifications/Infrastructure/Services/SmtpMailer';
-  import { SendOrderConfirmation } from '@modules/Notifications/Application/Listeners/SendOrderConfirmation';
+  import { LoyaltyServiceProvider } from '@modules/Loyalty/Infrastructure/Providers/LoyaltyServiceProvider';
+  import { AwardLoyaltyPoints } from '@modules/Loyalty/Application/Listeners/AwardLoyaltyPoints';
   import { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
 
-  export class NotificationsModule extends Module
+  export class LoyaltyModule extends Module
   {
       public register(container: ServiceContainer): void
       {
-          container.bind('MailerInterface', SmtpMailer);   // in time: the graph is checked after this
+          // In time: the provider binds LoyaltyLedgerInterface here, and the graph is checked after.
+          this.registerServiceProviders(container, [LoyaltyServiceProvider]);
+      }
+
+      public override async boot(container: ServiceContainer): Promise<void>
+      {
+          await this.bootServiceProviders(container);
       }
 
       public override events(events: EventRegistrar): void
       {
-          events.listen(OrderPlacedEvent, SendOrderConfirmation);
+          events.listen(OrderPlacedEvent, AwardLoyaltyPoints);
       }
   }
   ```

@@ -1252,6 +1252,50 @@ would let none of them go. Call commit() or discard() first.
 
 ---
 
+## Table install errors
+
+These fire from the commands that create a framework module's own table: `mail:install-table`, `queue:install-tables` and `session:install-table`.
+
+### `NoCreationSchemaError`
+
+| | |
+|---|---|
+| `code` | `"database-no-creation-schema"` |
+| Fields | `tableName: string` |
+| Fires when | The command would create the table, since its name reaches nothing on the connection's search path, but no schema on the search path exists, so a `create table` naming no schema has nowhere to create it: the path names nothing but `$user`, the schema named after the connection's role, and the database has no such schema. A path that names a schema which does not exist is refused with [`SearchPathSchemaMissingError`](#searchpathschemamissingerror) first. Nothing is changed. |
+
+```
+The table 'mail_history' cannot be created: no schema the connection's search
+path names exists, so there is no schema to create it in. Nothing was changed.
+Create the schema, or name one that exists in the connection's searchPath
+setting in config/database.ts.
+```
+
+**Resolution:** create the schema the search path names first, or set the connection's `searchPath` to schemas that exist ([Configuration](./configuration.md)).
+
+### `SearchPathSchemaMissingError`
+
+| | |
+|---|---|
+| `code` | `"database-search-path-schema-missing"` |
+| Fields | `tableName: string`, `schemaName: string` (the schema the search path names first), `creationSchema: string \| null` (where a `create table` naming no schema would create the table instead, or `null` when no schema on the path can be used) |
+| Fires when | The first schema the connection's search path names, `$user` and `pg_temp` aside, is one the connection cannot use: no schema of that name exists, or the connection's role has no USAGE privilege on it. Postgres passes over such a schema without an error, so the table would be created in the next schema on the path, or nowhere. It fires whether or not the table is already installed, and nothing is changed. |
+
+```
+The table 'mail_history' was not installed: the connection's search path names
+the schema 'app' first, but no schema 'app' exists that the connection can use,
+so a 'create table' naming no schema would create it in 'public' instead.
+Nothing was changed. Create the schema 'app' (or grant the connection's role
+USAGE on it), or change the connection's searchPath setting in
+config/database.ts to name the schema the table belongs in first.
+```
+
+When no later schema on the path can be used either, the middle of the message reads `and no later schema on the path can be used either, so there is no schema to create it in`.
+
+**Resolution:** create the schema (`create schema app`), grant the role USAGE on it, or correct the connection's [`searchPath`](./connections.md#searchpath) so it names first the schema the table belongs in.
+
+---
+
 ## Catching the whole family
 
 The family base makes the catch-all pattern clean:
@@ -1403,6 +1447,8 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `RelationIntegrityError` | `database-relation-integrity` |
 | `UpsertRaceError` | `database-upsert-race` |
 | `StagedWritesPendingError` | `database-staged-writes-pending` |
+| `NoCreationSchemaError` | `database-no-creation-schema` |
+| `SearchPathSchemaMissingError` | `database-search-path-schema-missing` |
 
 The query-failure family's codes are also published as a closed union type, `DatabaseQueryFailureCode` (from `voltis/database`): `QueryExecutionError` declares its `code` as the union — a typed SQLSTATE subclass IS a `QueryExecutionError`, so the base's type admits the subclass literals — and each subclass narrows to its own literal, keeping `===` and `switch` narrowing intact for code typed against the codes. The union covers the subclasses beside the base: the class-40 retryable pair, the statement timeout, the unavailable lock and the unique violation.
 
@@ -1429,3 +1475,4 @@ The not-found pair follows the same pattern: `RecordNotFoundError` declares its 
 - [ORM — Optimistic locking](./orm/optimistic-locking.md) — the `versionColumn` option, `versionOf()` and `expectVersion()`: the behaviour behind `StaleEntityError`.
 - [Query builder — Soft deletes](./query-builder/soft-deletes.md) and [ORM — Soft deletes](./orm/soft-deletes.md) — the read filter, `withTrashed()` / `onlyTrashed()` and `restore()`, and the `QueryBuildError` refusals that guard them.
 - [The domain model — Errors](../core-concepts/domain-model.md#errors) — `DomainModelError` and its subclasses, the domain layer's own family beside this one.
+- [Mail — The mail history](../mail/mail-history.md) — `mail:install-table`, one of the commands the table install errors come from.

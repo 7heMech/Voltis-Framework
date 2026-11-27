@@ -1,8 +1,8 @@
 # Framework Modules — Architecture
 
 A **framework module** is how a framework-owned subsystem (Hashing, Encryption,
-DateTime, Database, and future modules like Mail) registers its services so
-they are injectable in userland. It is the framework-side counterpart to a
+DateTime, Database, Queue, Mail and the rest) registers its services so they
+are injectable in userland. It is the framework-side counterpart to a
 userland [`Module`](../core-concepts/modules.md), and it is internal: contributors
 extend it when building framework features, but it is never exported to userland.
 
@@ -153,9 +153,9 @@ export class WidgetFrameworkModule extends FrameworkModule
 
 ## A framework module's own jobs
 
-> This is framework-level wiring. An app never registers a framework job, and needs nothing from this section to run one: what an app sees of them, the prune job on the reserved `voltis` queue, marked as the framework's in the queue's tables and commands, with its settings in `config/queue.ts`, is on [Inspecting the queue](../queue/inspecting-the-queue.md#finished-jobs). Read on to see how the framework wires one in.
+> This is framework-level wiring. An app never registers a framework job, and needs nothing from this section to run one: what an app sees of them, the prune jobs on the reserved `voltis` queue and a queued mail's delivery job on the app's own queue, each marked as the framework's in the queue's tables and commands, is on [Inspecting the queue](../queue/inspecting-the-queue.md#how-queued-work-shows). Read on to see how the framework wires one in.
 
-A framework module can ship background work of its own, which an app runs with no wiring of its own. The framework ships two: the Queue module's `PruneFinishedJobsJob`, which removes rows from the finished jobs table once they pass their retention, and the Session module's `PruneExpiredSessionsJob`, which deletes expired sessions.
+A framework module can ship background work of its own, which an app runs with no wiring of its own. The framework ships these: the Queue module's `PruneFinishedJobsJob`, which removes rows from the finished jobs table once they pass their retention; the Session module's `PruneExpiredSessionsJob`, which deletes expired sessions; and the Mail module's `DeliverQueuedMailOnceJob` and `DeliverQueuedMailJob`, which send a mail queued with `queue()`, and `PruneMailHistoryJob`, which removes rows from the mail history once they pass its retention.
 
 - **The class** extends the `Job` base (`@voltis/modules/Application/Job`), declares a `displayName`, and takes its dependencies through its constructor. Its `handle()` takes no parameters: the container injects a method's parameters from scanned metadata, and the framework's classes are not scanned.
 - **Registration is two calls**, each naming the class with a string literal: a transient framework factory on the container, then the class on the `FrameworkJobRegistry`, which finds a framework job again by that name. The registry refuses a class with no transient framework factory, a name or a class registered twice, and a class that is not a job. The Queue module's own registration:
@@ -170,8 +170,10 @@ A framework module can ship background work of its own, which an app runs with n
   frameworkJobs.register(container, PruneFinishedJobsJob, "PruneFinishedJobsJob");
   ```
 
-  Another module resolves the registry from the container (typeName `"FrameworkJobRegistry"`), which the Queue module registers in its `register()`: so a module after Queue in `FrameworkModules.ts` may register its jobs in `register()`, and one before it does so in `boot()`, as the Session module does.
-- **It is queued and scheduled through `FrameworkJobQueue`** (typeName `"FrameworkJobQueue"`), never through `QueueManager.push()`. Nothing an application reaches the queue through can queue a framework job: not the `Queue` facade, the `queue()` helper, the bases' `queue()` or an injected `QueueManager`. `push(Job, payload?, options?)` queues it, always on the reserved `voltis` queue, which every worker serves, under the key `voltis#<Name>`. `schedule(declaredBy)` hands back the builder a module's `schedule()` hook gets, for entries declared before the kernel closes schedule registration, in `register()` or `boot()`. Name the time zone on such an entry rather than depend on the app's.
+  Another module resolves the registry from the container (typeName `"FrameworkJobRegistry"`), which the Queue module registers in its `register()`. Every other module comes before Queue in `FrameworkModules.ts`, and resolving from the container must be awaited, so it registers its jobs in `boot()`, as the Session and Mail modules do.
+
+  A job that names an `exceptionHandler` needs a framework factory for the handler too, registered first. The handler is a framework class, which a built app can build only from its factory, so the registry refuses a job whose handler has none.
+- **It is queued and scheduled through `FrameworkJobQueue`** (typeName `"FrameworkJobQueue"`), never through `QueueManager.push()`. Nothing an application reaches the queue through can queue a framework job: not the `Queue` facade, the `queue()` helper, the bases' `queue()` or an injected `QueueManager`. `push(Job, payload?, options?)` queues it on the reserved `voltis` queue, which every worker serves, under the key `voltis#<Name>`, and refuses a `queue` option. `pushToApplicationQueue(Job, payload?, options?)` queues it on a queue of the application's instead, chosen as an app's job's is (the call, the class, then `defaultQueue`): it is for work the application asked for, such as a queued mail, so the workers the app runs for its own queues run it. `schedule(declaredBy)` hands back the builder a module's `schedule()` hook gets, for entries declared before the kernel closes schedule registration, in `register()` or `boot()`. Name the time zone on such an entry rather than depend on the app's.
 - **Its settings live in `config/queue.ts`**, or in the owning module's config file: the framework declares its jobs in its own code, never in an app's kernel files or hooks.
 - **Otherwise it is a job like any other.** It goes through the job channel's exception chain, the app's `JobKernel` mappings included, with `failed()` and `onLeaseLost`, and it appears in the queue's tables and commands marked as the framework's ([Inspecting the queue](../queue/inspecting-the-queue.md)).
 
@@ -179,7 +181,7 @@ A framework module can ship background work of its own, which an app runs with n
 
 > This is framework-level wiring. An app listens to a framework event like any other, and needs nothing from this section to do so: see [Dispatching — Framework events](../events/dispatching.md#framework-events).
 
-A framework module can announce what it does with events of its own, such as the session's `SessionUserAttachedEvent`. Each extends `FrameworkEvent` from the Events module, and application code can listen to one but never dispatch one.
+A framework module can announce what it does with events of its own, such as the session's `SessionUserAttachedEvent` and the mail module's `MailSentEvent`. Each extends `FrameworkEvent` from the Events module, and application code can listen to one but never dispatch one.
 
 - **The dispatcher comes from a seam that closes.** A framework module takes a `FrameworkEventDispatcher` from the event dispatcher's `connectFrameworkEvents()` in its `register()`. The system kernel closes the seam once the last framework module has registered, before any userland module loads, so a later call is refused and application code can never obtain one. It is not registered on the container.
 - **A module that needs it registers after Events** in `FrameworkModules.ts`, since the seam belongs to the Events module's dispatcher. A kernel built without the Events module hands the module `FrameworkEventDispatcher.withoutDispatcher()`, which delivers to nobody.
@@ -211,3 +213,4 @@ only.
 - [Loading sequence](../config/loading-sequence.md) — the config-tree view, including what `register()` may and may not read.
 - [Production builds](../deployment/production-builds.md) — why every framework registration needs an explicit `typeName` string literal.
 - [Jobs and Queues](../queue/index.md) — the queue a framework job runs on, its workers, and the `voltis` queue every worker serves.
+- [Mail](../mail/index.md) — the module whose delivery jobs go on the app's own queues and whose events this page's sections describe.

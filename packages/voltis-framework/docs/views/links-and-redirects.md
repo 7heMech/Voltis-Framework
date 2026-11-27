@@ -84,6 +84,12 @@ A redirect is a full URL built on `app.url`, so it leads to that address. Open t
 
 ---
 
+## Links in a mail
+
+A mail view's link helpers work differently, since a mail is read in an inbox, with no page a path could be read against. `this.route()`, `this.url()`, `this.signedRoute()` and `this.temporarySignedRoute()` always give a full URL on `app.url`, take no `absolute` option, and read no request, so they work in a queue worker as in a request. An address written into a link in a mail view must be a full URL: a path such as `/users/1`, or an empty address, is refused when the mail is built ([Mail views](../mail/mail-views.md)).
+
+---
+
 ## Related
 
 - [URL generation](../core-concepts/url-generation.md) — `UrlGenerator`, signed URLs, and the full set of URL builders.
@@ -91,3 +97,4 @@ A redirect is a full URL built on `app.url`, so it leads to that address. Open t
 - [Escaping — URLs](./escaping.md#urls) — the scheme check every URL a view writes passes through.
 - [Security headers — Referrer-Policy](../core-concepts/http/security-headers.md#referrer-policy) — the policies that hide the path `back()` reads.
 - [Assets and Vite](../frontend/assets-and-vite.md) — the front end, and why an app with one is served at the root.
+- [Mail views](../mail/mail-views.md) — the link helpers of a mail view, which always give a full URL.

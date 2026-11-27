@@ -7,11 +7,14 @@ import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/Fail
 import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
 import { ScriptedViewRenderContext } from "@voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
 import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
+import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
 import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
+import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { html } from "@voltis/modules/View/Helpers/html";
 import { raw } from "@voltis/modules/View/Helpers/raw";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
 import type { Template } from "@voltis/modules/View/Template";
 import { View } from "@voltis/modules/View/View";
 
@@ -70,6 +73,43 @@ describe("ViewRenderer", () =>
         expect(renderer.renderWithContext(html`<script>1</script>`, new ScriptedViewRenderContext({ nonce: "n-1" })))
             .toBe("<script nonce=\"n-1\">1</script>");
         expect(renderer.render(html`<script>1</script>`)).toBe("<script>1</script>");
+    });
+
+    describe("a value in a style attribute", () =>
+    {
+        // The browser reads a style attribute as CSS, so escaping does not
+        // make a value safe there: `red; background: url(//evil.test/x)`
+        // holds nothing HTML escaping changes.
+        test.each([
+            ["text", "red"],
+            ["text that would start a second declaration", "red; background: url(//evil.test/x)"],
+            ["a number", 12],
+            ["a template", html`<b>x</b>`],
+            ["trusted HTML", raw("red")],
+            ["an object shaped like the declarations", { cssText: "color: red;" }],
+        ])("%s is refused as a value in that place, since only what styles() checked is written there", (_label, value) =>
+        {
+            const refusal = FailureCapture.thrown(
+                () => renderer.render(html`<p style="margin: 0; ${ value }">x</p>`),
+                TemplatePositionError
+            );
+
+            expect(refusal.reason).toBe(TemplatePositionReason.StyleAttribute);
+        });
+
+        test("the declarations styles() checked are written, escaped, beside the template's own", () =>
+        {
+            const declarations = StyleDeclarations.fromMap({ backgroundColor: "#ffffff", fontFamily: "\"Helvetica Neue\", Arial" });
+
+            expect(renderer.render(html`<p style="margin: 0; ${ declarations }">x</p>`)).toBe(
+                "<p style=\"margin: 0; background-color: #ffffff; font-family: &quot;Helvetica Neue&quot;, Arial;\">x</p>"
+            );
+        });
+
+        test("null, undefined and false write nothing, so a style can be there only some of the time", () =>
+        {
+            expect(renderer.render(html`<p style="margin: 0;${ null }${ undefined }${ false }">x</p>`)).toBe("<p style=\"margin: 0;\">x</p>");
+        });
     });
 
     describe.each([

@@ -41,6 +41,7 @@ export default tseslint.config(
         ignores: [
             '**/node_modules/**',
             '**/dist/**',
+            '**/storage/**',
             '**/*.d.ts',
         ],
     },

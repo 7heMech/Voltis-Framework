@@ -10,6 +10,7 @@ import { Duration } from "@voltis/modules/DateTime/Duration";
 import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
 import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
 import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
@@ -155,12 +156,6 @@ function fixtureFile(fileName: string): { readonly copyFrom: string }
     return { copyFrom: joinPath(FIXTURE_ROOT, fileName) };
 }
 
-/** A queue table qualified by this file's schema, quoted. */
-function qualified(tableName: string): string
-{
-    return `"${harness.schemaName}"."${tableName}"`;
-}
-
 /**
  * Composes and boots the fixture over this file's database, installs the
  * queue's tables (once, for every case after it) and empties them, so
@@ -174,11 +169,24 @@ async function bootQueueApp(applicationName: string, overrides: FixtureOverrides
 
     await (await queues.tableInstallerFor("database")).install();
 
-    const tables = ["jobs", "failed_jobs", "finished_jobs", "job_schedules"].map((tableName) => qualified(tableName));
+    const tables = ["jobs", "failed_jobs", "finished_jobs", "job_schedules"].map((tableName) => harness.qualifiedName(tableName));
 
     await harness.adminExecuteRaw(`truncate ${tables.join(", ")}`);
 
     return { composedRoot: composedRoot, queues: queues };
+}
+
+/**
+ * A queue table's rows for the application's own jobs, as a FROM source.
+ * The rows on the framework's own queue are left out: a worker that is
+ * running as an hour begins queues the hourly prune of finished jobs
+ * there, and that job is not what any case in this file reads for.
+ */
+function applicationRowsIn(tableName: string): string
+{
+    const frameworkQueue = QueueValueDomain.INTERNAL_QUEUE_NAME;
+
+    return `(select * from ${harness.qualifiedName(tableName)} where queue <> '${frameworkQueue}') as application_rows`;
 }
 
 async function rowsOf(
@@ -192,7 +200,7 @@ async function rowsOf(
 /** The id of the one queued job of class `className`. */
 async function jobIdOf(className: string): Promise<string>
 {
-    const rows = await rowsOf(`select id from ${qualified("jobs")} where job like $1`, [`%#${className}`]);
+    const rows = await rowsOf(`select id from ${harness.qualifiedName("jobs")} where job like $1`, [`%#${className}`]);
     const jobId = rows.length === 1 ? rows[0]?.["id"] : undefined;
 
     if (typeof jobId !== "string")
@@ -273,7 +281,7 @@ async function reservedLeaseOn(driver: WorkableQueueDriver): Promise<JobLease>
 async function reservedUntilMsOf(jobId: string): Promise<number>
 {
     const rows = await rowsOf(
-        `select (extract(epoch from reserved_until) * 1000)::float8 as reserved_until_ms from ${qualified("jobs")} where id = $1`,
+        `select (extract(epoch from reserved_until) * 1000)::float8 as reserved_until_ms from ${harness.qualifiedName("jobs")} where id = $1`,
         [jobId]
     );
     const reservedUntilMs = rows[0]?.["reserved_until_ms"];
@@ -415,7 +423,7 @@ describe("WorkerLeaseThread", () =>
                         (extract(epoch from reserved_until) * 1000)::float8 as reserved_until_ms,
                         (extract(epoch from clock_timestamp()) * 1000)::float8 as sampled_at_ms,
                         reserved_until > clock_timestamp() as is_live
-                    from ${qualified("jobs")}`
+                    from ${applicationRowsIn("jobs")}`
                 );
                 const row = rows[0];
 
@@ -452,8 +460,8 @@ describe("WorkerLeaseThread", () =>
             expect(notes.map((note) => note.pid)).toEqual([holder.pid, holder.pid]);
             expect(notes[0]).toMatchObject({ started: true, attempt: 1 });
             expect(messagesOf(otherWorker).some((message) => message.startsWith("Job 'SpinJob'"))).toBe(false);
-            expect(await rowsOf(`select attempts from ${qualified("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
-            expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select attempts from ${applicationRowsIn("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
         }, 60_000);
     });
 
@@ -509,7 +517,7 @@ describe("WorkerLeaseThread", () =>
                 [blockedWorker.pid, 1],
                 [rescuer.pid, 2],
             ]);
-            expect(await rowsOf(`select attempts from ${qualified("finished_jobs")} where id = $1`, [blockedJobId]))
+            expect(await rowsOf(`select attempts from ${harness.qualifiedName("finished_jobs")} where id = $1`, [blockedJobId]))
                 .toEqual([{ attempts: 2 }]);
 
             // The free worker ran out its 45 seconds and ended itself, never
@@ -522,7 +530,7 @@ describe("WorkerLeaseThread", () =>
                 expect.objectContaining({ job: "SleepJob", started: true }),
                 expect.objectContaining({ job: "SleepJob", aborted: true }),
             ]);
-            expect(await rowsOf(`select failure_kind from ${qualified("failed_jobs")} where job like '%#SleepJob'`))
+            expect(await rowsOf(`select failure_kind from ${harness.qualifiedName("failed_jobs")} where job like '%#SleepJob'`))
                 .toEqual([{ failure_kind: "failed" }]);
         }, 120_000);
 
@@ -542,18 +550,18 @@ describe("WorkerLeaseThread", () =>
             // which this trigger refuses while the outage lasts. The lease
             // thread's renewals update the row, so they still go through.
             await harness.adminExecuteRaw(`
-                create table ${qualified("thread_settlement_outage")} (active boolean not null);
-                insert into ${qualified("thread_settlement_outage")} values (true);
-                create function ${qualified("thread_refuse_settlement")}() returns trigger language plpgsql as $refusal$
+                create table ${harness.qualifiedName("thread_settlement_outage")} (active boolean not null);
+                insert into ${harness.qualifiedName("thread_settlement_outage")} values (true);
+                create function ${harness.qualifiedName("thread_refuse_settlement")}() returns trigger language plpgsql as $refusal$
                 begin
-                    if (select active from ${qualified("thread_settlement_outage")}) then
+                    if (select active from ${harness.qualifiedName("thread_settlement_outage")}) then
                         raise exception '${outageText}';
                     end if;
                     return old;
                 end
                 $refusal$;
-                create trigger thread_refuse_settlement before delete on ${qualified("jobs")}
-                    for each row execute function ${qualified("thread_refuse_settlement")}();
+                create trigger thread_refuse_settlement before delete on ${harness.qualifiedName("jobs")}
+                    for each row execute function ${harness.qualifiedName("thread_refuse_settlement")}();
             `);
 
             try
@@ -575,7 +583,7 @@ describe("WorkerLeaseThread", () =>
                     "the settlement has been retried for 31 seconds and waits 30 more",
                     50_000
                 );
-                await harness.adminExecute(`update ${qualified("thread_settlement_outage")} set active = false`);
+                await harness.adminExecute(`update ${harness.qualifiedName("thread_settlement_outage")} set active = false`);
 
                 expect(await worker.waitForExit(45_000)).toEqual({ exitCode: 0, signalCode: null });
                 expect(performance.now() - returnedAtMs).toBeGreaterThan(1_000 + LeaseThread.DEADLINE_GRACE_MS);
@@ -586,15 +594,15 @@ describe("WorkerLeaseThread", () =>
                 expect(retries.map((line) => line.context["retryInMs"])).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000]);
                 expect(retries.every((line) => String(line.context["reason"]).includes(outageText))).toBe(true);
                 expect(messagesOf(worker)).toContain("Job 'QuickFinishJob' finished.");
-                expect(await rowsOf(`select attempts from ${qualified("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
-                expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+                expect(await rowsOf(`select attempts from ${applicationRowsIn("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
+                expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
             }
             finally
             {
                 await harness.adminExecuteRaw(`
-                    drop trigger if exists thread_refuse_settlement on ${qualified("jobs")};
-                    drop function if exists ${qualified("thread_refuse_settlement")}();
-                    drop table if exists ${qualified("thread_settlement_outage")};
+                    drop trigger if exists thread_refuse_settlement on ${harness.qualifiedName("jobs")};
+                    drop function if exists ${harness.qualifiedName("thread_refuse_settlement")}();
+                    drop table if exists ${harness.qualifiedName("thread_settlement_outage")};
                 `);
             }
         }, 150_000);
@@ -633,9 +641,9 @@ describe("WorkerLeaseThread", () =>
                 `waiting for the code of Job 'LeftoverSpinJob' (${jobId}), which kept running after its attempt ended, ` +
                 "so the worker process is being killed. The job itself was already settled.",
             ]);
-            expect(await rowsOf(`select id, failure_kind from ${qualified("failed_jobs")}`))
+            expect(await rowsOf(`select id, failure_kind from ${applicationRowsIn("failed_jobs")}`))
                 .toEqual([{ id: jobId, failure_kind: "failed" }]);
-            expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
         }, 120_000);
 
         // Regression: the thread armed a deadline, the timeout plus the
@@ -670,9 +678,9 @@ describe("WorkerLeaseThread", () =>
                 { job: "ThreadCeilingTimeoutJob", hook: "started" },
                 { job: "ThreadCeilingTimeoutJob", hook: "finished" },
             ]);
-            expect(await rowsOf(`select timeout_ms from ${qualified("finished_jobs")}`))
+            expect(await rowsOf(`select timeout_ms from ${applicationRowsIn("finished_jobs")}`))
                 .toEqual([{ timeout_ms: TIMER_CEILING_MS }]);
-            expect(await rowsOf(`select timeout_ms, error_message from ${qualified("failed_jobs")}`))
+            expect(await rowsOf(`select timeout_ms, error_message from ${applicationRowsIn("failed_jobs")}`))
                 .toEqual([{ timeout_ms: smallestOverflowingTimeoutMs, error_message: "fails into its failed() hook" }]);
         }, 60_000);
     });
@@ -718,8 +726,8 @@ describe("WorkerLeaseThread", () =>
             // What the worker logged just before its main thread blocked may
             // not have been written out before the kill, so only the
             // thread's own line, and the stored rows, are read.
-            expect(await rowsOf(`select id from ${qualified("failed_jobs")}`)).toEqual([{ id: jobId }]);
-            expect(await rowsOf(`select id from ${qualified("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("failed_jobs")}`)).toEqual([{ id: jobId }]);
+            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
         }, 120_000);
 
         liveTest("a worker that ends after a job's code outlived its wait exits 0 when nothing blocks its exit, as soon as the wait is over, the watching thread holding nothing open", async () =>
@@ -831,7 +839,7 @@ describe("WorkerLeaseThread", () =>
             expect(errorLines.map((line) => [line.channel, line.message])).toContainEqual(["Console", startFailure]);
             expect(bootsBegunIn(worker)).toBe(1);
             expect(`${worker.standardOutput}${worker.standardError}`).not.toContain("HTTP server started");
-            expect(await rowsOf(`select reserved_by, attempts from ${qualified("jobs")}`))
+            expect(await rowsOf(`select reserved_by, attempts from ${applicationRowsIn("jobs")}`))
                 .toEqual([{ reserved_by: null, attempts: 0 }]);
             expect(QueueLiveApp.notesIn(noteFile)).toEqual([]);
         }, 60_000);

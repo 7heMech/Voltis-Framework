@@ -16,6 +16,8 @@ A listener class is resolved in the request scope of the code the delivery runs 
 | Outside any request scope | No frame at all |
 | To a [queued listener](./events-and-listeners.md#queued-listeners) | A request scope of its own, on a worker or, under the `sync` driver, in the process that dispatched ([Where jobs run](../queue/where-jobs-run.md)) |
 | A session event about the request's own session, a [framework event](./dispatching.md#framework-events) | The request's own frame, as the response is finalised: after the session's save has stood, and before the response is sent ([Session events](../session/events.md#when-they-are-dispatched)) |
+| `MailSentEvent` or `MailFailedEvent` for a `send()`, a framework event | The frame of the code that called `send()`, once the mail server has answered or the send has failed, before `send()` resolves or throws ([Mail events](../mail/events.md)) |
+| `MailSentEvent` or `MailFailedEvent` for a queued mail | The delivery job's own scope, on the worker that tried to send the mail or, under the `sync` driver, in the process that queued it: the attempt's scope for a sent mail, and the scope of the job's `failed()` hook for a mail that will not be tried again ([Where jobs run](../queue/where-jobs-run.md)) |
 
 Two listeners in one scope share its request-scoped services, and two requests never do, however they interleave. A command called in-process belongs to its caller's request but has a scope of its own, so a listener dispatched from it gets the command's instances, not its caller's.
 
@@ -149,3 +151,4 @@ Once the dispatcher has closed, every dispatch and delivery is refused with [`Ev
 - [The unit of work](../database/orm/unit-of-work.md) — a commit's turn, and a transaction's ownership of its work.
 - [Where jobs run](../queue/where-jobs-run.md) — the request scope a queued listener's delivery gets, as an attempt at a job does.
 - [Session events](../session/events.md) — the framework events dispatched as a response is finalised.
+- [Mail events](../mail/events.md) — the framework events a `send()` and a queued mail dispatch.

@@ -239,16 +239,16 @@ These surface once a commit has stood, so the write is not in question.
 | Fires when | A listener fails during an after-commit delivery: a released domain event, or an event declared on a commit or a transaction. An event dispatched with `dispatch()` is never wrapped |
 
 ```
-SendOrderConfirmation failed handling OrderPlacedEvent after its commit had stood: Error: The mail server refused the message.
+AwardLoyaltyPoints failed handling OrderPlacedEvent after its commit had stood: Error: The loyalty ledger could not be reached.
 ```
 
 A thrown value that is not an `Error` is described by its type, never its value: `a thrown string, not an Error`.
 
 | The listener was | `listenerDescription` |
 |---|---|
-| A listener class | `SendOrderConfirmation` |
+| A listener class | `AwardLoyaltyPoints` |
 | A closure | `The closure modules/Orders/OrdersModule.ts registered (registration 2)` |
-| A subscriber's handler | `AccountNotifications's handler for UserRegisteredEvent` |
+| A subscriber's handler | `AccountEmails's handler for UserRegisteredEvent` |
 | A publication, whose `from()` threw | `The publication of OrderPlaced as OrderPlacedEvent` |
 
 It follows the `afterCommitHookFailure` setting: logged by default, or riding `cause` on `AfterCommitHookError` under `"throw"` ([Events after a commit](./events-after-a-commit.md#when-a-delivery-fails)).

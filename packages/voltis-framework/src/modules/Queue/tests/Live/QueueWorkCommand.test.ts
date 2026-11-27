@@ -352,10 +352,11 @@ describe("QueueWorkCommand", () =>
 
             run.expectExitCode(1);
             expect(run.standardError).toContain(
-                "QueueTableMismatchError: Queue connection 'database' cannot use the table 'jobs': it exists, but " +
+                `QueueTableMismatchError: Queue connection 'database' cannot use '${harness.schemaName}.jobs', which its table ` +
+                "name 'jobs' reaches on the search path: it is not in the shape queue connection 'database' needs, since it " +
                 "lacks the columns"
             );
-            expect(run.standardError).toContain("Give the queue another table with the setting queue.connections.database.tables.jobs.");
+            expect(run.standardError).toContain("give queue connection 'database' another table with the setting queue.connections.database.tables.jobs,");
             expect(run.terminalText).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
 
             const ownRows = await harness.adminExecute(`select id::int as id, title from ${harness.schemaName}.jobs`);

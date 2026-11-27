@@ -61,19 +61,19 @@ A handler's `dispatch()` is out of a unit test's sight. When that announcement m
 A listener is a class with a constructor and a `handle()` method. Build it with fakes and call it:
 
 ```typescript
-// modules/Notifications/tests/SendOrderConfirmation.test.ts
+// modules/Loyalty/tests/AwardLoyaltyPoints.test.ts
 import { expect, test } from 'bun:test';
 
-import { SendOrderConfirmation } from '@modules/Notifications/Application/Listeners/SendOrderConfirmation';
+import { AwardLoyaltyPoints } from '@modules/Loyalty/Application/Listeners/AwardLoyaltyPoints';
+import { InMemoryLoyaltyLedger } from '@modules/Loyalty/Infrastructure/Persistence/InMemoryLoyaltyLedger';
 import { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
-import { FakeMailer } from '@modules/Notifications/tests/FakeMailer';
 
-test('a placed order is confirmed to its customer', async () => {
-    const mailer = new FakeMailer();
+test('a placed order earns its customer loyalty points', async () => {
+    const ledger = new InMemoryLoyaltyLedger();
 
-    await new SendOrderConfirmation(mailer).handle(new OrderPlacedEvent('order-1', 7));
+    await new AwardLoyaltyPoints(ledger).handle(new OrderPlacedEvent('order-1', 7));
 
-    expect(mailer.confirmations).toEqual([{ customerId: 7, orderId: 'order-1' }]);
+    expect(ledger.awards).toEqual([{ customerId: 7, orderId: 'order-1' }]);
 });
 ```
 
@@ -87,23 +87,25 @@ A listener of a [framework event](./dispatching.md#framework-events), such as on
 
 ## The whole flow, through a booted app
 
-Which listeners are wired, the order they run in and what a commit releases are the framework's own behaviour, joined up by your modules' hooks. To assert them, boot the app and drive it, then assert on what the listeners did: a row, a singleton's state, a mail your bound fake received.
+Which listeners are wired, the order they run in and what a commit releases are the framework's own behaviour, joined up by your modules' hooks. To assert them, boot the app and drive it, then assert on what the listeners did: a row, a singleton's state, a call your bound fake recorded.
 
 ```typescript
-// Illustrative — a test that boots the app
+// Illustrative — a test that boots the app, with InMemoryLoyaltyLedger bound as a singleton
 const application = new Application({ basePath: appRoot });
 
 await application.boot();
 await Events.dispatch(new OrderPlacedEvent('order-1', 7));
 
-const mailer = await application.container.resolve(FakeMailer);
+const ledger = await application.container.resolve<InMemoryLoyaltyLedger>('LoyaltyLedgerInterface');
 
-expect(mailer.confirmations).toHaveLength(1);
+expect(ledger.awards).toHaveLength(1);
 
 await application.shutdown();
 ```
 
-Listeners cannot be added after boot, so the seam is a contract your listener injects: bind a fake for it in `register()`.
+Listeners cannot be added after boot, so the seam is a contract your listener injects: bind a fake for it, as a singleton, in `register()`.
+
+A listener that sends mail injects `MailManager`, which has no fake yet: [Mail — Testing](../mail/testing.md) has what can be checked today.
 
 ---
 
@@ -114,3 +116,4 @@ Listeners cannot be added after boot, so the seam is a contract your listener in
 - [Clock and testing](../datetime/clock-and-testing.md) — freezing the time an event is stamped with.
 - [Events and listeners](./events-and-listeners.md) — what a listener is.
 - [Application boot](../system/application-boot.md) — what `boot()` does.
+- [Mail — Testing](../mail/testing.md) — checking the mail a listener sends.

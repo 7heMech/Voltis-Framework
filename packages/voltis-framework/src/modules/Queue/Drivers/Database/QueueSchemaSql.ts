@@ -82,7 +82,14 @@ export class QueueSchemaSql
 
     public static render(names: ResolvedQueueTableNames): string
     {
+        return QueueSchemaSql.renderTables(names, QueueSchemaSql.TABLE_KEYS);
+    }
+
+    /** The statements that create `tableKeys`' tables alone, in the order `render()` writes them. */
+    public static renderTables(names: ResolvedQueueTableNames, tableKeys: readonly QueueTableKey[]): string
+    {
         return QueueSchemaSql.TABLE_KEYS
+            .filter((tableKey) => tableKeys.includes(tableKey))
             .map((tableKey) => QueueSchemaSql.renderTable(tableKey, names[tableKey]))
             .join("\n\n");
     }

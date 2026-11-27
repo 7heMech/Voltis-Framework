@@ -15,6 +15,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { Router } from "@voltis/modules/Http/main";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
+import { MailConfigMissingError } from "@voltis/modules/Mail/Errors/MailConfigMissingError";
 import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
 import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
 import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/SessionConfigMissingError";
@@ -575,6 +576,20 @@ describe("Application boot (config, feature)", () => {
             expect(error).toBeInstanceOf(SessionConfigMissingError);
             expect((error as SessionConfigMissingError).missingKey).toBe("session.driver");
             expect((error as Error).message).toContain("config/session.ts");
+        });
+
+        test("missing config/mail.ts → MailConfigMissingError naming the absent mail.default key (no mailer the app never chose)", async () => {
+            // MailFrameworkModule.register() loops its required keys and
+            // throws on the first absent one, mail.default. Without the
+            // file, a stand-in would choose where the app's mail goes, so a
+            // missing FILE is a deployment error. Booting a real Application
+            // proves the module is wired into FrameworkModules.ts, which the
+            // module tier cannot.
+            const error = await captureBootErrorWithoutConfigFile("mail.ts");
+
+            expect(error).toBeInstanceOf(MailConfigMissingError);
+            expect((error as MailConfigMissingError).missingKey).toBe("mail.default");
+            expect((error as Error).message).toContain("config/mail.ts");
         });
 
         test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {

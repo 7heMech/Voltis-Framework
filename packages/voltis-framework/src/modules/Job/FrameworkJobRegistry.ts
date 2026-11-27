@@ -17,7 +17,8 @@ import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
  * A framework job is built through the container's framework factories,
  * so its dependencies come through its constructor, and its `handle()`
  * takes no parameters: method injection reads scanned metadata, which a
- * framework class has none of.
+ * framework class has none of. An exception handler it names is a
+ * framework class too, so it must have a framework factory of its own.
  *
  * One registry serves a boot. Internal: not exported from the module's
  * barrel.
@@ -38,7 +39,8 @@ export class FrameworkJobRegistry
     /**
      * Registers `jobClass` under `jobName`, the class's name as a string
      * literal, and answers its key. The class must already have a
-     * transient framework factory on `container`, under the same name.
+     * transient framework factory on `container`, under the same name,
+     * and so must the exception handler it names, if it names one.
      */
     public register(container: ServiceContainer, jobClass: JobClass, jobName: string): string
     {
@@ -70,6 +72,13 @@ export class FrameworkJobRegistry
         if (container.findFrameworkFactoryLifetime(jobClass) !== Lifetime.TRANSIENT)
         {
             throw new FrameworkJobRegistrationError(jobName, "no-transient-factory");
+        }
+
+        const exceptionHandler = jobClass.exceptionHandler ?? null;
+
+        if (exceptionHandler !== null && container.findFrameworkFactoryLifetime(exceptionHandler) === null)
+        {
+            throw new FrameworkJobRegistrationError(jobName, "exception-handler-not-registered");
         }
 
         this.classesByKey.set(key, jobClass);

@@ -40,7 +40,7 @@ Field types for MVP: `string`, `number`, `boolean`, `enum`. Each field accepts:
 - `allowEmpty: false` — string fields only. Rejects explicit empty values such as `SECRET_KEY=`.
 - neither — required. Boot aborts with a clear banner listing every missing or invalid variable.
 
-An explicitly empty value, such as `MAIL_PASSWORD=`, is treated as a provided value by default. String fields resolve to `""`; non-string fields must still pass their type validation.
+An explicitly empty value, such as `DB_PASSWORD=`, is treated as a provided value by default. String fields resolve to `""`; non-string fields must still pass their type validation.
 
 See [env.md](./env.md) for coercion rules, `.env` file precedence, and validation error format.
 

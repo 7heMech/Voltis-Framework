@@ -6,7 +6,7 @@ A short checklist of the standards violations that keep surviving into code revi
 
 Read it **before** writing code, refer to it **during**, and sweep the finished diff against it **after** — before reporting the work done. That last pass is part of "done", not an optional extra.
 
-The sweep is eyes-on-the-diff work: read the changed hunks once with the list in hand, asking of each item whether a maintainer with no context would misread the code. Construct whatever searches help at the time — no canned commands here; they rot against the codebase's real style and go quietly blind. When something is flagged, confirm the line is genuinely this change's own — a pre-existing line that merely moved in a re-indent is not this change's to fix.
+The sweep is eyes-on-the-diff work: read the changed hunks once with the list in hand, asking of each item whether a maintainer with no context would misread the code. Construct whatever searches help at the time — no canned commands here; they rot against the codebase's real style and go quietly blind. When something is flagged, confirm the line is genuinely this change's own — a pre-existing line that merely moved in a re-indent is not this change's to fix. Read an inserted hunk with the lines around it too: a method added between another method and its docblock leaves two comments on the new one and none on the old.
 
 Keep the list short. Add to it only when a review turns up a *recurring* miss, and keep every entry concrete.
 
@@ -78,6 +78,14 @@ private notifyReleaseListeners(): void
 ```
 
 Applies to callback parameters, loop variables, and locals — not just methods. `listener` / `handler` / `callback` on their own are type names, not action names.
+
+The forms this miss keeps taking, each renamed in one review of the Mail module:
+
+- **A word the module already uses for something else.** In mail, *receive* reads as mail arriving and *domain* as an address's domain, so `receive()`, which worked out what kind of mail a call passed, became `identifyMail()`, and `requireValuesInDomain()` became `requireValidOptions()`.
+- **A verb that promises other than the body does.** `require…` only refuses; a method that checks a value and returns it reads or normalises it (`requireRecord()` became `readObject()`); `describe()`, which formats an address, became `formatForDisplay()`.
+- **A type-system word where the thing has a name of its own.** `record`, `values`, `data` became `stored`, `options`, `payloadOfMailClass()`.
+
+Aim to get the name right as the code is written: concise, but saying what happens. Before reporting work done, read each new name at a call site without opening its body, and rename any that does not read cold. A name copied from existing code is judged the same way: `requireDomain()` was copied from `JobOptionResolver`.
 
 ## 4. A name must carry scope and unit when either could be misread
 

@@ -109,7 +109,7 @@ An afterCommit hook (position 1) on 'primary' failed — the commit stood; remai
 ```
 
 ```
-SendOrderConfirmation failed handling OrderPlacedEvent after its commit had stood: Error: The mail server refused the message.
+AwardLoyaltyPoints failed handling OrderPlacedEvent after its commit had stood: Error: The loyalty ledger could not be reached.
 ```
 
 A failure after a COMMIT never runs the transaction again, whatever the listener threw. A listener that fails with a serialisation failure or a lost connection of its own is a failed delivery, not a failed transaction.

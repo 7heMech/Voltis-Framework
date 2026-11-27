@@ -3,32 +3,38 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
 import { PageAssetLinks } from "@voltis/modules/View/Assets/PageAssetLinks";
 import { AttributeSet } from "@voltis/modules/View/AttributeSet";
+import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
 import type { ViewAssetWriter } from "@voltis/modules/View/Contracts/ViewAssetWriter";
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewStackWriter } from "@voltis/modules/View/Contracts/ViewStackWriter";
+import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
+import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
 import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
 import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
 import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
+import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { ViewKindMismatchError } from "@voltis/modules/View/Errors/ViewKindMismatchError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
 import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
 import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
 import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
+import { RenderableView } from "@voltis/modules/View/RenderableView";
 import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
 import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 import { ViewStacks } from "@voltis/modules/View/Rendering/ViewStacks";
 import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 import { StackOutlet } from "@voltis/modules/View/StackOutlet";
+import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
 import { Template } from "@voltis/modules/View/Template";
 import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
 import type { TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
 import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
 import type { UrlSchemeVerdict } from "@voltis/modules/View/Types/UrlSchemeVerdict";
 import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
-import { View } from "@voltis/modules/View/View";
 
 /**
  * One render of a view or a template to a string.
@@ -72,6 +78,15 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
     // What a blocked URL is written as: a URL every browser treats as an
     // error page, so the link or form goes nowhere.
+    /** How a template leaves out a URL attribute whose value may be missing, for the refusal of an empty one. */
+    private static readonly LEAVE_OUT_A_WRITTEN_URL_ATTRIBUTE: string =
+        "To leave the attribute out when there is no address, write it with attributes(), as in " +
+        "<a ${ this.attributes({ href: url }) }>, which writes nothing for null or undefined.";
+
+    /** How a value given to `attributes()` leaves its attribute out, for the refusal of an empty one. */
+    private static readonly LEAVE_OUT_A_URL_FROM_ATTRIBUTES: string =
+        "Give null or undefined to leave the attribute out.";
+
     private static readonly BLOCKED_URL_REPLACEMENT: string = "about:invalid";
 
     private static readonly TEMPLATE_ORIGIN: string = "a template";
@@ -117,13 +132,13 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         this.binding = { context: renderContext, sanitiser: sanitiser, stacks: this, assets: this };
     }
 
-    public render(renderable: View<object> | Template): string
+    public render(renderable: RenderableView<object> | Template): string
     {
         // Typed as a view or a template, but read as unknown: a caller in
         // plain JavaScript, or past a cast, can hand over anything.
         const givenToRender: unknown = renderable;
 
-        if (View.isView(givenToRender) === false && Template.isTemplate(givenToRender) === false)
+        if (RenderableView.isRenderableView(givenToRender) === false && Template.isTemplate(givenToRender) === false)
         {
             throw new InvalidRenderableError(givenToRender);
         }
@@ -197,7 +212,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
     }
 
     /** Render a view or a template, compiled for `context`, the place it is written in. */
-    private renderNested(renderable: View<object> | Template, context: MarkupContext): void
+    private renderNested(renderable: RenderableView<object> | Template, context: MarkupContext): void
     {
         this.nestingDepth += 1;
 
@@ -206,7 +221,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
             throw new ViewNestingError(this.describeOrigin(), ViewRenderPass.MAXIMUM_NESTING_DEPTH);
         }
 
-        if (View.isView(renderable))
+        if (RenderableView.isRenderableView(renderable))
         {
             this.renderView(renderable, context);
         }
@@ -218,9 +233,15 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         this.nestingDepth -= 1;
     }
 
-    private renderView(view: View<object>, context: MarkupContext): void
+    private renderView(view: RenderableView<object>, context: MarkupContext): void
     {
         const viewName = readConstructorName(view.constructor);
+        const viewKind = RenderableView.renderKindOf(view);
+
+        if (viewKind !== this.binding.context.kind)
+        {
+            throw new ViewKindMismatchError(viewName, viewKind, this.binding.context.kind);
+        }
 
         this.viewNames.push(viewName);
 
@@ -229,9 +250,9 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
             // Typed as a template or a view, but read as unknown: a view
             // written in plain JavaScript, or past a cast, can return
             // anything, and it is named here, where the view is known.
-            const renderResult: unknown = View.renderWithBinding(view, this.binding);
+            const renderResult: unknown = RenderableView.renderWithBinding(view, this.binding);
 
-            if (Template.isTemplate(renderResult) || View.isView(renderResult))
+            if (Template.isTemplate(renderResult) || RenderableView.isRenderableView(renderResult))
             {
                 this.renderNested(renderResult, context);
             }
@@ -282,6 +303,10 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
                 ViewRenderPass.PLAIN_TEXT_EXPECTATION
             )));
         }
+        else if (operation.position === SlotPosition.StyleAttributeValue)
+        {
+            this.writeStyleValue(template.values[operation.slotIndex], operation.nearbyText);
+        }
         else if (operation.position === SlotPosition.AttributeValue)
         {
             this.writtenParts.push(HtmlEscaper.escape(this.textOf(
@@ -294,6 +319,75 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         {
             this.writeTagAttributes(template.values[operation.slotIndex], operation.nearbyText);
         }
+    }
+
+    /**
+     * Write a value into a quoted `style` attribute. The browser or mail
+     * client reads that attribute as CSS, so escaping does not make a
+     * value safe there: only the declarations `styles()` checked are
+     * written, and anything else is refused as a value in that place
+     * always was.
+     */
+    private writeStyleValue(value: unknown, nearbyText: string): void
+    {
+        this.refuseStackPlacedOutsideTags(value);
+
+        if (value === null || value === undefined || value === false)
+        {
+            return;
+        }
+
+        if (StyleDeclarations.isStyleDeclarations(value) === false)
+        {
+            throw new TemplatePositionError(TemplatePositionReason.StyleAttribute, this.describeOrigin(), nearbyText);
+        }
+
+        this.writtenParts.push(HtmlEscaper.escape(value.cssText));
+    }
+
+    /**
+     * In an email an empty address is a link that goes nowhere, and it
+     * is most often a value that is missing (`null`, `undefined` or empty
+     * text) rather than one meant to be empty. So it is refused with its
+     * own message, saying how to leave the attribute out, before the rule
+     * for a relative address would refuse it as a path. A page's empty
+     * link points at the page itself, so nothing is refused there.
+     */
+    private refuseEmptyUrlInMail(writtenValue: string, attributeName: string, nearbyText: string, howToLeaveItOut: string): void
+    {
+        if (writtenValue.trim() !== "" || this.binding.context.kind !== RenderKind.Mail)
+        {
+            return;
+        }
+
+        throw new UnrenderableValueError(
+            `Can't write an empty address into '${attributeName}' in an email`,
+            `The value is missing or empty, and an empty address in an email is a link that goes nowhere. ${howToLeaveItOut}`,
+            this.describeOrigin(),
+            nearbyText
+        );
+    }
+
+    /**
+     * In an email a link has no page to be read against, so a URL with
+     * no scheme, such as a path, can never work. It is refused where it
+     * is written, never sent as a link that goes nowhere. A page's link
+     * may be relative, so nothing is refused there.
+     */
+    private refuseRelativeUrlInMail(hasScheme: boolean, attributeName: string, nearbyText: string): void
+    {
+        if (hasScheme || this.binding.context.kind !== RenderKind.Mail)
+        {
+            return;
+        }
+
+        throw new UnrenderableValueError(
+            `Can't write a relative address into '${attributeName}' in an email`,
+            "An inbox has no page to read a path against, so every address in an email is a full URL. Build it with " +
+                "route(), url() or a signed route helper, which return one.",
+            this.describeOrigin(),
+            nearbyText
+        );
     }
 
     private writeNonceAttribute(): void
@@ -339,7 +433,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         {
             this.writeTrustedHtml(value, nearbyText, context);
         }
-        else if (Template.isTemplate(value) || View.isView(value))
+        else if (Template.isTemplate(value) || RenderableView.isRenderableView(value))
         {
             this.renderNested(value, context);
         }
@@ -464,6 +558,11 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         template: Template
     ): void
     {
+        if (this.writeEmbeddedContent(attributeName, parts, nearbyText, template))
+        {
+            return;
+        }
+
         let escapedUrl = "";
 
         for (const part of parts)
@@ -491,12 +590,69 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
 
         if (verdict.outcome === "allowed")
         {
+            this.refuseEmptyUrlInMail(escapedUrl, attributeName, nearbyText, ViewRenderPass.LEAVE_OUT_A_WRITTEN_URL_ATTRIBUTE);
+            this.refuseRelativeUrlInMail(UrlSchemeGuard.writtenValueHasScheme(escapedUrl), attributeName, nearbyText);
             this.writtenParts.push(escapedUrl);
             return;
         }
 
         this.writtenParts.push(ViewRenderPass.BLOCKED_URL_REPLACEMENT);
         this.reportBlockedUrl(attributeName, verdict);
+    }
+
+    /**
+     * Write a file a mail view embedded as the `cid:` address that names
+     * it inside the email, and answer whether one was written. That
+     * scheme is written for this one kind of value alone, and only when
+     * it is the attribute's whole value: beside any other text the
+     * address would name no part of the email. A page has no parts to
+     * name, so one is refused there.
+     */
+    private writeEmbeddedContent(
+        attributeName: string,
+        parts: readonly UrlValuePart[],
+        nearbyText: string,
+        template: Template
+    ): boolean
+    {
+        const slotParts = parts.filter((part) => part.kind === "slot");
+        const embeddedContent = slotParts
+            .map((part) => template.values[part.slotIndex])
+            .find((value) => EmbeddedContent.isEmbeddedContent(value));
+
+        if (embeddedContent === undefined)
+        {
+            return false;
+        }
+
+        const isWholeValue = slotParts.length === 1
+            && parts.every((part) => part.kind === "slot" || part.text === "");
+
+        if (isWholeValue === false)
+        {
+            throw new UnrenderableValueError(
+                `Can't write what embed() returns beside other text in '${attributeName}'`,
+                "It names a file carried inside the email, so it must be the attribute's whole value, as in " +
+                    "src=\"${ this.embed(path) }\".",
+                this.describeOrigin(),
+                nearbyText
+            );
+        }
+
+        if (this.binding.context.kind !== RenderKind.Mail || EmbeddedContent.holdsWritableContentId(embeddedContent) === false)
+        {
+            throw new UnrenderableValueError(
+                `Can't write what embed() returns into '${attributeName}'`,
+                "It names a file carried inside an email, so it is written only by a mail view, in an email's render, " +
+                    "and only when a mail view's embed() made it.",
+                this.describeOrigin(),
+                nearbyText
+            );
+        }
+
+        this.writtenParts.push(`cid:${HtmlEscaper.escape(embeddedContent.contentId)}`);
+
+        return true;
     }
 
     private reportBlockedUrl(attributeName: string, verdict: Exclude<UrlSchemeVerdict, { outcome: "allowed" }>): void
@@ -593,6 +749,9 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
                 this.reportBlockedUrl(lowerCaseName, verdict);
                 return;
             }
+
+            this.refuseEmptyUrlInMail(valueText, lowerCaseName, nearbyText, ViewRenderPass.LEAVE_OUT_A_URL_FROM_ATTRIBUTES);
+            this.refuseRelativeUrlInMail(UrlSchemeGuard.hasScheme(valueText), lowerCaseName, nearbyText);
         }
 
         this.writtenParts.push(` ${name}="${HtmlEscaper.escape(valueText)}"`);
@@ -646,7 +805,7 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         {
             return "Can't write an html template";
         }
-        else if (View.isView(value))
+        else if (RenderableView.isRenderableView(value))
         {
             return "Can't write a view";
         }
@@ -661,6 +820,10 @@ export class ViewRenderPass implements ViewStackWriter, ViewAssetWriter
         else if (AttributeSet.isAttributeSet(value))
         {
             return "Can't write a set of attributes";
+        }
+        else if (EmbeddedContent.isEmbeddedContent(value))
+        {
+            return "Can't write what embed() returns";
         }
         else if (typeof value === "object")
         {

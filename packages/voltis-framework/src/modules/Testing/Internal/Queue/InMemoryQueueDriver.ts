@@ -289,7 +289,9 @@ export class InMemoryQueueDriver implements WorkableQueueDriver
             return "lease-lost";
         }
 
-        this.failed.push({ envelope: held.envelope, failure: failure, waitMs: held.waitMs ?? 0, failedAt: Clock.now() });
+        const envelope = failure.countAttempt ? held.envelope : { ...held.envelope, attempts: held.envelope.attempts - 1 };
+
+        this.failed.push({ envelope: envelope, failure: failure, waitMs: held.waitMs ?? 0, failedAt: Clock.now() });
 
         return "settled";
     }

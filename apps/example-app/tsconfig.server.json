@@ -6,6 +6,7 @@
         "shared/resources",
         "vite.config.ts",
         "public",
+        "storage",
         "dist",
         "node_modules"
     ]

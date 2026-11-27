@@ -39,10 +39,12 @@ Without an allowlist, `request.host()` reflects whatever host the client (or a m
 // ⚠️ DANGEROUS when no trustedHosts allowlist is configured.
 // An attacker sends `Host: evil.example` and the reset link points at their server.
 const resetUrl = `https://${context.request.host()}/reset?token=${token}`;
-await mailer.sendPasswordReset(user, resetUrl);
+await Mail.to(user.email).send({ subject: 'Reset your password', text: `Reset it here: ${resetUrl}` });
 ```
 
 With a `trustedHosts` allowlist configured, the firewall rejects the malicious `Host` with a `400` before this handler ever runs — and `request.trustedHost()` lets you state the requirement explicitly so the code fails loud if the allowlist was never set up.
+
+A link a mail class or a mail view builds with `route()`, `url()` or a signed route helper is built on `app.url`, never on the request's host, so it is not exposed to this: build a reset link that way ([Mail classes](../../mail/mail-classes.md)).
 
 ---
 
@@ -159,3 +161,4 @@ See [Exception handling](../exception-handling.md) for the handler contract.
 - [Request size limits](./request-size-limits.md) — `maxBodySize`, the required request-body cap that shares `config/http.ts` with the host allowlist.
 - [Exception handling](../exception-handling.md) — mapping `UntrustedHostException` to a custom handler.
 - [Security response headers](./security-headers.md) — the sibling hardening feature in the same `config/http.ts`: the secure-by-default response-header set.
+- [Mail classes](../../mail/mail-classes.md) — the link helpers that build a mail's links on `app.url`, whatever host a request named.

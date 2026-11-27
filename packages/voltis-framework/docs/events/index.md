@@ -15,7 +15,7 @@ A listener runs in-process, inside the request or command that caused the event,
 - **A domain event reaches its listeners only through the commit that writes its aggregate,** once that commit has stood. See [Domain events](./domain-events.md).
 - **Modules react to each other through application events,** and a module publishes a domain event as one. See [Publishing](./publishing.md).
 - **`commit({ events })` and `transactional(work, { events })` announce something once its writes stand.** See [Events after a commit](./events-after-a-commit.md).
-- **The framework announces what it does with framework events,** such as the session's, which any module can listen to and none can dispatch. See [Dispatching — Framework events](./dispatching.md#framework-events) and [Session events](../session/events.md).
+- **The framework announces what it does with framework events,** such as the session's and the mail's, which any module can listen to and none can dispatch. [Framework events](./framework-events.md) lists every one; see also [Dispatching — Framework events](./dispatching.md#framework-events).
 
 ---
 
@@ -127,46 +127,53 @@ export class OrdersModule extends Module
 }
 ```
 
-The Notifications module listens, knowing nothing of orders but that application event:
+The Loyalty module listens, knowing nothing of orders but that application event, and awards the customer points for the order:
 
 ```typescript
-// modules/Notifications/Application/Listeners/SendOrderConfirmation.ts
+// modules/Loyalty/Application/Listeners/AwardLoyaltyPoints.ts
 import { Listener } from '@shared/Application/Listeners/Listener';
-import type { MailerInterface } from '@shared/Application/Contracts/MailerInterface';
+import type { LoyaltyLedgerInterface } from '@modules/Loyalty/Application/Contracts/LoyaltyLedgerInterface';
 import type { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
 
-export class SendOrderConfirmation extends Listener
+export class AwardLoyaltyPoints extends Listener
 {
-    public constructor(private readonly mailer: MailerInterface)
+    public constructor(private readonly ledger: LoyaltyLedgerInterface)
     {
         super();
     }
 
     public async handle(event: OrderPlacedEvent): Promise<void>
     {
-        await this.mailer.sendOrderConfirmation(event.customerId, event.orderId);
+        await this.ledger.awardForOrder(event.customerId, event.orderId);
     }
 }
 ```
 
 ```typescript
-// modules/Notifications/NotificationsModule.ts
+// modules/Loyalty/LoyaltyModule.ts
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import type { EventRegistrar } from 'voltis/events';
 
-import { SendOrderConfirmation } from '@modules/Notifications/Application/Listeners/SendOrderConfirmation';
+import { LoyaltyServiceProvider } from '@modules/Loyalty/Infrastructure/Providers/LoyaltyServiceProvider';
+import { AwardLoyaltyPoints } from '@modules/Loyalty/Application/Listeners/AwardLoyaltyPoints';
 import { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
 
-export class NotificationsModule extends Module
+export class LoyaltyModule extends Module
 {
-    public register(_container: ServiceContainer): void
+    public register(container: ServiceContainer): void
     {
+        this.registerServiceProviders(container, [LoyaltyServiceProvider]);
+    }
+
+    public override async boot(container: ServiceContainer): Promise<void>
+    {
+        await this.bootServiceProviders(container);
     }
 
     public override events(events: EventRegistrar): void
     {
-        events.listen(OrderPlacedEvent, SendOrderConfirmation);
+        events.listen(OrderPlacedEvent, AwardLoyaltyPoints);
     }
 }
 ```
@@ -216,9 +223,10 @@ Also *Not yet implemented*: generators for event, listener and subscriber files,
 5. [Domain events](./domain-events.md) — recording one, its release at commit, its aggregate id, and what withholds a release.
 6. [Publishing](./publishing.md) — how modules react to each other: `publish()`, `from()`, publishers and the naming rule.
 7. [Events after a commit](./events-after-a-commit.md) — `commit({ events })` and `transactional(work, { events })`.
-8. [Where deliveries run](./where-deliveries-run.md) — scopes, delivery frames, payloads, boot and shutdown.
-9. [Testing](./testing.md) — what an application's tests can do today.
-10. [Errors](./errors.md) — the `EventsError` family, every refusal, and names in production builds.
+8. [Framework events](./framework-events.md) — every event the framework dispatches, with a line on each.
+9. [Where deliveries run](./where-deliveries-run.md) — scopes, delivery frames, payloads, boot and shutdown.
+10. [Testing](./testing.md) — what an application's tests can do today.
+11. [Errors](./errors.md) — the `EventsError` family, every refusal, and names in production builds.
 
 ---
 
@@ -231,3 +239,4 @@ Also *Not yet implemented*: generators for event, listener and subscriber files,
 - [Module structure](../architecture/module-structure.md) — where events and listeners sit in a module's layers.
 - [Jobs and Queues](../queue/index.md) — the queue a queued listener's deliveries run on, and its workers.
 - [Session events](../session/events.md) — the framework events the session dispatches, and listening to them.
+- [Mail — Events](../mail/events.md) — the framework events the Mail module dispatches when a mail is sent or will not be sent.

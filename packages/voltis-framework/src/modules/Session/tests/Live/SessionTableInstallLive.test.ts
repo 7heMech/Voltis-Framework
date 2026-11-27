@@ -82,11 +82,11 @@ describe("installing the session table", () =>
     {
         const installer = installerFor("sessions", SessionUserIdType.Bigint);
 
-        expect(await installer.install()).toEqual({ tableName: "sessions", outcome: "created" });
+        expect(await installer.install()).toEqual({ tableName: "sessions", schemaName: harness.schemaName, outcome: "created" });
 
         const columnsAfterCreating = await columnsOf("sessions");
 
-        expect(await installer.install()).toEqual({ tableName: "sessions", outcome: "already-installed" });
+        expect(await installer.install()).toEqual({ tableName: "sessions", schemaName: harness.schemaName, outcome: "already-installed" });
         expect(await columnsOf("sessions")).toEqual(columnsAfterCreating);
         expect(columnsAfterCreating.map(([name]) => name)).toEqual([
             "id", "token_hash", "user_id", "payload", "ip_address", "user_agent",
@@ -107,7 +107,7 @@ describe("installing the session table", () =>
             SessionTableMismatchError
         );
 
-        expect([refusal.tableName, refusal.missingColumns, refusal.userIdColumnType]).toEqual(["sessions", [], "bigint"]);
+        expect([refusal.schemaName, refusal.tableName, refusal.missingColumns, refusal.userIdColumnType]).toEqual([harness.schemaName, "sessions", [], "bigint"]);
         expect(refusal.message).toContain("session.userIdType");
     });
 

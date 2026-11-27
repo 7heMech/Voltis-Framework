@@ -50,14 +50,18 @@ export class SessionLiveApp
         "modules/SessionProbe/Interface/Routes/session-probe.routes.ts",
     ];
 
-    /** Composes the app over the harness's coordinates, boots and serves it, and installs the session table. */
-    public static async serve(
+    /**
+     * Composes the app over the harness's coordinates and returns its
+     * root, without booting it: for a case that builds the app or spawns
+     * it as a process of its own.
+     */
+    public static async compose(
         harness: LiveDatabaseHarness,
         applicationName: string,
         extraOverrides: FixtureOverrides = {}
-    ): Promise<Application>
+    ): Promise<string>
     {
-        const composedRoot = await LiveApp.compose(
+        return await LiveApp.compose(
             {
                 default: "primary",
                 bootCheck: "off",
@@ -71,6 +75,16 @@ export class SessionLiveApp
                 ...extraOverrides,
             }
         );
+    }
+
+    /** Composes the app over the harness's coordinates, boots and serves it, and installs the session table. */
+    public static async serve(
+        harness: LiveDatabaseHarness,
+        applicationName: string,
+        extraOverrides: FixtureOverrides = {}
+    ): Promise<Application>
+    {
+        const composedRoot = await SessionLiveApp.compose(harness, applicationName, extraOverrides);
         const application = await LiveApp.serve(composedRoot);
 
         await (await (await application.container.resolve(SessionManager)).tableInstaller()).install();
@@ -81,7 +95,16 @@ export class SessionLiveApp
     /** Sends one request to the app, not following a redirect, and reads the response whole. */
     public static async send(application: Application, method: string, path: string, request: SessionLiveRequest = {}): Promise<SessionLiveAnswer>
     {
-        const response = await fetch(new URL(path, application.serverUrl), {
+        return await SessionLiveApp.sendTo(application.serverUrl, method, path, request);
+    }
+
+    /**
+     * Sends one request to the app serving at `baseUrl`, such as a built
+     * app run as a process of its own, as `send()` does.
+     */
+    public static async sendTo(baseUrl: string, method: string, path: string, request: SessionLiveRequest = {}): Promise<SessionLiveAnswer>
+    {
+        const response = await fetch(new URL(path, baseUrl), {
             method: method,
             redirect: "manual",
             ...(request.body === undefined ? {} : { body: request.body }),

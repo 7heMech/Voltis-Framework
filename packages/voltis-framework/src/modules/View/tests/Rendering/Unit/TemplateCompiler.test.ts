@@ -91,7 +91,15 @@ type RefusalCase = {
     readonly context: MarkupContext;
 };
 
-const REFUSALS: Record<TemplatePositionReason, readonly Omit<RefusalCase, "context">[] | readonly RefusalCase[]> = {
+/**
+ * The one reason the compiler never gives. A value in a quoted `style`
+ * attribute is placed, and judged by the renderer, which sees the value:
+ * it writes what `styles()` checked and refuses everything else with this
+ * reason. A set of attributes naming `style` is refused with it too.
+ */
+type ReasonJudgedAtRender = typeof TemplatePositionReason.StyleAttribute;
+
+const REFUSALS: Record<Exclude<TemplatePositionReason, ReasonJudgedAtRender>, readonly Omit<RefusalCase, "context">[] | readonly RefusalCase[]> = {
     [TemplatePositionReason.UnquotedAttribute]: [
         { label: "an unquoted attribute value", strings: text`<p class=${0}>x</p>` },
         { label: "an unquoted value after other text", strings: text`<p class=a${0}>x</p>` },
@@ -128,9 +136,6 @@ const REFUSALS: Record<TemplatePositionReason, readonly Omit<RefusalCase, "conte
     [TemplatePositionReason.EventHandlerAttribute]: [
         { label: "an event handler", strings: text`<p onclick="${0}">x</p>` },
         { label: "an event handler in capitals", strings: text`<p ONMOUSEOVER="${0}">x</p>` },
-    ],
-    [TemplatePositionReason.StyleAttribute]: [
-        { label: "a style attribute", strings: text`<p style="${0}">x</p>` },
     ],
     [TemplatePositionReason.SrcsetAttribute]: [
         { label: "srcset", strings: text`<img srcset="${0}">` },
@@ -349,12 +354,33 @@ describe("TemplateCompiler", () =>
 
     describe("where a value is refused", () =>
     {
-        test("every refusal reason has at least one case below", () =>
+        test("every refusal reason the compiler gives has at least one case below", () =>
         {
             for (const reason of Object.values(TemplatePositionReason))
             {
+                if (reason === TemplatePositionReason.StyleAttribute)
+                {
+                    continue;
+                }
+
                 expect(REFUSALS[reason].length).toBeGreaterThan(0);
             }
+        });
+
+        test("a value in a quoted style attribute is placed as a style value, for the renderer to judge when it sees the value", () =>
+        {
+            const operations = compile(text`<p style="margin: 0; ${0}">x</p>`);
+
+            expect(operations).toEqual([
+                { kind: "static", text: "<p style=\"margin: 0; " },
+                { kind: "slot", slotIndex: 0, position: SlotPosition.StyleAttributeValue, context: MarkupContexts.PAGE, nearbyText: "<p style=\"margin: 0; " },
+                { kind: "static", text: "\">x</p>" },
+            ]);
+        });
+
+        test("an unquoted style attribute is still refused when the template is compiled, as every unquoted value is", () =>
+        {
+            expect(refusalOf(text`<p style=${0}>x</p>`).reason).toBe(TemplatePositionReason.UnquotedAttribute);
         });
 
         for (const [reason, cases] of Object.entries(REFUSALS))

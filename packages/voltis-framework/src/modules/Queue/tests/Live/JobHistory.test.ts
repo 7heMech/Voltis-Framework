@@ -134,6 +134,7 @@ async function failThroughDriver(
         errorClass: "ParcelLabelError",
         errorMessage: options.errorMessage ?? "The parcel's label could not be printed.",
         errorStack: "ParcelLabelError: The parcel's label could not be printed.\n    at print",
+        countAttempt: true,
     })).toBe("settled");
 }
 
@@ -449,7 +450,7 @@ describe("retry(ids): putting named failed jobs back to wait as new", () =>
         expect(await driver.release(lease, { availableAt: beforeNow(2_700_000), lastError: "The first attempt failed.", countAttempt: true })).toBe("settled");
         freezeClockAt(beforeNow(2_700_000));
         await reserveExactly(envelope.id, "labels");
-        expect(await driver.fail(lease, { kind: JobFailureKind.Failed, errorClass: "ParcelLabelError", errorMessage: "failed", errorStack: null })).toBe("settled");
+        expect(await driver.fail(lease, { kind: JobFailureKind.Failed, errorClass: "ParcelLabelError", errorMessage: "failed", errorStack: null, countAttempt: true })).toBe("settled");
 
         const failedRow = (await requireStore().rowsOf("failed", "id"))[0] ?? {};
 

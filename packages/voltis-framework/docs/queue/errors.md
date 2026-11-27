@@ -161,6 +161,7 @@ The framework job '<job>' cannot be registered: <why> This is a bug in Voltis it
 | `duplicate-name` | `another framework job is already registered under that name.` |
 | `duplicate-class` | `its class is already registered.` |
 | `no-transient-factory` | `its class has no transient framework factory on the container. Register one with registerFrameworkTransientFactory() first, so each attempt gets a fresh instance.` |
+| `exception-handler-not-registered` | `the exception handler its class names has no framework factory on the container. Register one first, so the handler can be built in a built app as it is in development.` |
 
 **Resolution:** report it to the Voltis maintainers with the message.
 
@@ -182,7 +183,7 @@ A push checks everything before anything is stored or run, so a mistake surfaces
 The message names the class and its part, `cannot run as a job`, `cannot run as a queued listener` or `cannot be queued for a listener`, then why:
 
 ```
-'SendEmailJob' cannot run as a job: another class under modules/ or shared/ has the same name, and a worker could not tell which one to load. Rename one of them.
+'RenderInvoicePdfJob' cannot run as a job: another class under modules/ or shared/ has the same name, and a worker could not tell which one to load. Rename one of them.
 ```
 
 | `reason` | Fires when | Resolution |
@@ -503,14 +504,16 @@ Queue connection 'database' is missing one or more of its tables: jobs, failed_j
 |---|---|
 | Import | `voltis/queue` |
 | `code` | `"queue-table-mismatch"` |
-| Fields | `connectionName: string`, `tableName: string`, `missingColumns: readonly string[]` |
-| Fires when | A table exists under one of a `database` connection's table names but lacks the queue's columns, so it is not the queue's: an app's own `jobs` table is the usual cause. Met as a worker starts, by the history commands, and by `queue:install-tables`, which changes nothing |
+| Fields | `connectionName: string`, `schemaName: string`, `tableName: string`, `relationKind: string` (`table`, or `view`, `sequence` and the like), `missingColumns: readonly string[]` (none for a relation that is not a table) |
+| Fires when | One of a `database` connection's table names reaches, on the connection's search path, a table that lacks the queue's columns, or a relation that is not a table: an app's own `jobs` table is the usual cause. Met as a worker starts, by the history commands, and by `queue:install-tables`, which changes nothing |
 
 ```
-Queue connection 'database' cannot use the table 'jobs': it exists, but lacks the columns <columns>, so it is not the queue's. Nothing was changed. Give the queue another table with the setting queue.connections.database.tables.jobs.
+Queue connection 'database' cannot use 'public.jobs', which its table name 'jobs' reaches on the search path: it is not in the shape queue connection 'database' needs, since it lacks the columns <columns>. Nothing was changed. Bring the table back to that shape, which 'bun voltis queue:install-tables --connection=database --print' shows, give queue connection 'database' another table with the setting queue.connections.database.tables.jobs, or drop 'public.jobs' and run 'bun voltis queue:install-tables --connection=database' again, which loses the rows it holds.
 ```
 
-**Resolution:** give the queue another name for that table in `config/queue.ts`, as the message says, then run `queue:install-tables`.
+The message names the table with the schema it was found in, so a `drop` it advises reaches that table and no other. When that schema is not the one an install creates tables in, the message says so, and why nothing is created: a table created ahead of it on the search path would be reached instead of it by every statement naming it without a schema, the app's own among them. For a view or another relation that is not a table, it advises removing or renaming it, or another table name.
+
+**Resolution:** give the queue another name for that table in `config/queue.ts`, as the message says, then run `queue:install-tables`; or, when the table is the queue's own from an older install, bring it back to the shape `--print` shows.
 
 ### `QueueStoreUnreachableError`
 
@@ -785,4 +788,5 @@ A minifier renames classes, so nothing here reads a class's name from `.name` al
 - [Workers](./workers.md) — a worker's start, its lease thread, timeouts and entry files.
 - [Events errors](../events/errors.md) — the errors the event system raises for queued listeners.
 - [Database errors](../database/errors.md) — the transaction and unit-of-work errors a push can meet.
+- [Mail errors](../mail/errors.md) — the errors a queued mail raises, beside the queue's own.
 - [Production builds](../deployment/production-builds.md) — minification, and what it does to names.

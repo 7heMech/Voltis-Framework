@@ -40,23 +40,33 @@ A listener extends the app's shared `Listener`, lives in the module's `Applicati
 
 ```typescript
 // modules/Accounts/Application/Listeners/SendSecurityNotice.ts
+import { MailManager } from 'voltis/mail';
+
 import { Listener } from '@shared/Application/Listeners/Listener';
-import type { MailerInterface } from '@shared/Application/Contracts/MailerInterface';
+import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
 import type { PasswordChangedEvent } from '@modules/Accounts/Application/Events/PasswordChangedEvent';
+import { SecurityNoticeMail } from '@modules/Accounts/Application/Mail/SecurityNoticeMail';
 
 export class SendSecurityNotice extends Listener
 {
-    public constructor(private readonly mailer: MailerInterface)
+    public constructor(
+        private readonly contacts: UserContactReadModelInterface,
+        private readonly mail: MailManager
+    )
     {
         super();
     }
 
     public async handle(event: PasswordChangedEvent): Promise<void>
     {
-        await this.mailer.sendSecurityNotice(event.userId);
+        const contact = await this.contacts.forUser(event.userId);
+
+        await this.mail.to(contact.email).queue(SecurityNoticeMail, { name: contact.name });
     }
 }
 ```
+
+The event carries the user's id, so the listener reads the address it needs from it, and queues the mail rather than sending it there: a queued mail goes only if the transaction around the dispatch stands, and a `send()` inside a transaction is refused ([Mail and transactions](../mail/mail-and-transactions.md)).
 
 - **`handle()` may be synchronous or asynchronous.** A promise it returns is awaited before the next listener runs.
 - **The container resolves the class for each delivery,** with its constructor's dependencies, so a listener is transient unless your module binds it otherwise. It may inject anything the container can resolve, a request-scoped service included ([Where deliveries run](./where-deliveries-run.md#the-scope-a-listener-runs-in)).
@@ -72,27 +82,37 @@ A listener class declaring `queued = true` runs on the queue instead of inside t
 
 ```typescript
 // modules/Accounts/Application/Listeners/SendWelcomeEmail.ts
-import { Listener } from '@shared/Application/Listeners/Listener';
 import { Duration } from 'voltis/datetime';
-import type { MailerInterface } from '@shared/Application/Contracts/MailerInterface';
+import { MailManager } from 'voltis/mail';
+
+import { Listener } from '@shared/Application/Listeners/Listener';
+import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
 import type { UserRegisteredEvent } from '@modules/Accounts/Application/Events/UserRegisteredEvent';
+import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
 
 export class SendWelcomeEmail extends Listener
 {
     public static override queued = true;
     public static override delay = Duration.ofMinutes(5);
 
-    public constructor(private readonly mailer: MailerInterface)
+    public constructor(
+        private readonly contacts: UserContactReadModelInterface,
+        private readonly mail: MailManager
+    )
     {
         super();
     }
 
     public async handle(event: UserRegisteredEvent): Promise<void>
     {
-        await this.mailer.sendWelcome(event.userId);
+        const contact = await this.contacts.forUser(event.userId);
+
+        await this.mail.to(contact.email).send(WelcomeMail, { name: contact.name });
     }
 }
 ```
+
+The listener is itself queued, so it sends the mail with `send()`, from the worker that runs the delivery, and no second job is needed. The delivery is retried as the listener's options say, so a worker lost after the mail server took the mail sends it again. Queueing the mail from a listener that is not queued keeps it to one attempt instead ([Queueing mail](../mail/queueing-mail.md)).
 
 - **Its statics set the delivery's options,** over `config/queue.ts`, as a job's do: `queue`, `connection`, `delay`, `maxAttempts`, `timeout` and `backoff`. They are checked at boot, with the class itself, so a class a worker could not find again or an option outside its domain fails the boot ([`unqueueable-listener`](./errors.md#listenerregistrationerror)).
 - **A delivery stands or falls with the transactions around the dispatch,** as a queued job does: inside a transaction it goes in with the transaction or waits for its COMMIT, so a rollback drops it ([Queueing](../queue/queueing.md)).
@@ -233,3 +253,4 @@ It depends on how the event was delivered:
 - [Where jobs run](../queue/where-jobs-run.md) — the request scope a queued listener's delivery runs in on a worker.
 - [Failures and retries](../queue/failures-and-retries.md) — the exception chain a failed delivery goes through, and its retries.
 - [Inspecting the queue](../queue/inspecting-the-queue.md) — how a delivery shows in the queue's tables and commands.
+- [Sending mail](../mail/sending-mail.md) — sending or queueing a mail from a listener, as the examples here do.

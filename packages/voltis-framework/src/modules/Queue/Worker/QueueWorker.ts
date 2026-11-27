@@ -110,6 +110,17 @@ type JobLeftUnsettled = {
     readonly reason: string;
 };
 
+/**
+ * How a job is failed when its worker was lost or stopped: why, the kind its
+ * failed row records, and whether the reservation that fails it counts as
+ * one of its attempts, which it does only when this worker ran the job.
+ */
+type WorkerLossFailure = {
+    readonly reason: WorkerLossReason;
+    readonly kind: JobFailureKind;
+    readonly countAttempt: boolean;
+};
+
 /** What the worker does after one job: take the next, or end with a reason. */
 type NextStep =
     | { readonly action: "take-next-job" }
@@ -964,7 +975,7 @@ export class QueueWorker
 
         // Built before the retried call, so only the store's own failure is
         // taken for an outage.
-        const failureRecord = this.failureRecordOf(JobFailureKind.Failed, error);
+        const failureRecord = this.failureRecordOf(error, { kind: JobFailureKind.Failed, countAttempt: true });
         const settlement = await this.settleRetrying(
             lease,
             logContext,
@@ -1022,7 +1033,12 @@ export class QueueWorker
 
         if (envelope.runOnce)
         {
-            await this.failAsWorkerLost(request, lease, "run-once-started", JobFailureKind.OutcomeUnknown, logContext);
+            await this.failAsWorkerLost(
+                request,
+                lease,
+                { reason: "run-once-started", kind: JobFailureKind.OutcomeUnknown, countAttempt: true },
+                logContext
+            );
 
             return "not-waited";
         }
@@ -1033,7 +1049,12 @@ export class QueueWorker
 
         if (unsettledWorkWait === "still-running")
         {
-            await this.failAsWorkerLost(request, lease, "lease-lost", JobFailureKind.OutcomeUnknown, logContext);
+            await this.failAsWorkerLost(
+                request,
+                lease,
+                { reason: "lease-lost", kind: JobFailureKind.OutcomeUnknown, countAttempt: true },
+                logContext
+            );
 
             return unsettledWorkWait;
         }
@@ -1134,7 +1155,8 @@ export class QueueWorker
      * moved to the failed jobs table, both only while the job is still
      * reserved by this worker (see {@link runFailedHookHoldingLease}). A job
      * that never started is recorded as `failed`; any other may have done
-     * its work, so it is recorded as `outcome-unknown`.
+     * its work, so it is recorded as `outcome-unknown`. This worker's
+     * reservation never ran the job, so its row's attempts leave it out.
      */
     private async failJobLeftByLostWorker(
         request: JobAttemptRequest,
@@ -1147,19 +1169,18 @@ export class QueueWorker
         const failureKind = reason === "run-once-reclaims-used" ? JobFailureKind.Failed : JobFailureKind.OutcomeUnknown;
 
         await this.leaseKeeper.keepWhile(lease, jobName, this.settlementDeadline(), async () =>
-            await this.failAsWorkerLost(request, lease, reason, failureKind, logContext)
+            await this.failAsWorkerLost(request, lease, { reason: reason, kind: failureKind, countAttempt: false }, logContext)
         );
     }
 
     private async failAsWorkerLost(
         request: JobAttemptRequest,
         lease: JobLease,
-        reason: WorkerLossReason,
-        failureKind: JobFailureKind,
+        loss: WorkerLossFailure,
         logContext: JobLogContext
     ): Promise<void>
     {
-        const lossError = new JobWorkerLostError(logContext.job, reason);
+        const lossError = new JobWorkerLostError(logContext.job, loss.reason);
 
         const hookRun = await this.runFailedHookHoldingLease(request, lease, lossError, logContext);
 
@@ -1168,7 +1189,7 @@ export class QueueWorker
             return;
         }
 
-        const failureRecord = this.failureRecordOf(failureKind, lossError);
+        const failureRecord = this.failureRecordOf(lossError, { kind: loss.kind, countAttempt: loss.countAttempt });
         const settlement = await this.settleRetrying(
             lease,
             logContext,
@@ -1176,7 +1197,7 @@ export class QueueWorker
             async () => await this.dependencies.driver.fail(lease, failureRecord)
         );
 
-        this.reportSettlement(settlement, lossError.message, "warn", { ...logContext, failureKind: failureKind });
+        this.reportSettlement(settlement, lossError.message, "warn", { ...logContext, failureKind: loss.kind });
     }
 
     /**
@@ -1206,6 +1227,7 @@ export class QueueWorker
                     errorClass: InvalidJobRowError.displayName,
                     errorMessage: invalidRowError.message,
                     errorStack: null,
+                    countAttempt: false,
                 })
             )
         );
@@ -1418,13 +1440,17 @@ export class QueueWorker
         this.channel()[level](message, logContext);
     }
 
-    private failureRecordOf(kind: JobFailureKind, error: unknown): JobFailureRecord
+    private failureRecordOf(
+        error: unknown,
+        recorded: Pick<JobFailureRecord, "kind" | "countAttempt">
+    ): JobFailureRecord
     {
         return {
-            kind: kind,
+            kind: recorded.kind,
             errorClass: this.errorClassOf(error),
             errorMessage: ThrownValueDescriber.messageOf(error),
             errorStack: ThrownValueDescriber.stackOf(error) ?? null,
+            countAttempt: recorded.countAttempt,
         };
     }
 
@@ -1482,9 +1508,7 @@ export class QueueWorker
             queue: envelope.queue,
             connection: this.options.connectionName,
             queuedAt: envelope.createdAt,
-            // A runOnce job's attempts count the workers lost before it
-            // started, which never ran it: this is its one run.
-            attempt: envelope.runOnce ? 1 : envelope.attempts,
+            attempt: QueueWorker.attemptNumberOf(reservation),
             maxAttempts: envelope.maxAttempts,
             timeoutMs: envelope.timeoutMs,
             backoff: Backoff.fromPlainData(envelope.backoff),
@@ -1497,6 +1521,32 @@ export class QueueWorker
         };
     }
 
+    /**
+     * Which attempt a reservation stands for. A `runOnce` job's attempts
+     * count the workers lost before it started, which never ran it, so it
+     * is always on its first. A reservation that fails a job a lost worker
+     * left never runs the job, so it stands for the attempt that worker was
+     * running, as the failed jobs table records it: its count less this
+     * reservation, and never below the first, which only a row edited by
+     * hand could reach.
+     */
+    private static attemptNumberOf(reservation: JobReservation): number
+    {
+        const { envelope, disposition } = reservation;
+
+        if (envelope.runOnce)
+        {
+            return 1;
+        }
+
+        if (disposition.action === "fail")
+        {
+            return Math.max(1, envelope.attempts - 1);
+        }
+
+        return envelope.attempts;
+    }
+
     private jobLogContextOf(reservation: JobReservation, jobName: string): JobLogContext
     {
         return {
@@ -1504,7 +1554,7 @@ export class QueueWorker
             job: jobName,
             jobId: reservation.lease.jobId,
             queue: reservation.envelope.queue,
-            attempt: reservation.envelope.runOnce ? 1 : reservation.envelope.attempts,
+            attempt: QueueWorker.attemptNumberOf(reservation),
             waitMs: reservation.waitMs,
         };
     }

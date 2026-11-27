@@ -1,6 +1,6 @@
 # Jobs and Queues
 
-Some work should not happen inside the request that asks for it: sending a receipt, rendering a report, calling a slow provider. A **job** says what should happen, with the plain data it needs. The **queue** decides when and where it runs: at once, inside the call, or later, in a separate worker process that takes jobs one at a time and retries the ones that fail.
+Some work should not happen inside the request that asks for it: booking a delivery with a courier, rendering a report, calling a slow provider. A **job** says what should happen, with the plain data it needs. The **queue** decides when and where it runs: at once, inside the call, or later, in a separate worker process that takes jobs one at a time and retries the ones that fail.
 
 Delivery is at least once. A worker can crash, or lose its hold on a job, after the job's work is done and before that is recorded, so another worker runs it again. Write a job so that running it twice does no harm, or declare it `runOnce`, which trades that for at most once ([Failures and retries — Running at most once](./failures-and-retries.md#running-at-most-once-runonce)).
 
@@ -16,6 +16,7 @@ Delivery is at least once. A worker can crash, or lose its hold on a job, after 
 - **A failed attempt is retried** while the job has attempts left, then the job lands in the failed jobs table, where `queue:retry` can put it back. See [Failures and retries](./failures-and-retries.md).
 - **Scheduled jobs run once per run,** however many workers are running. See [Scheduling — How runs are queued](./scheduling.md#how-runs-are-queued).
 - **Each attempt runs as a request of its own,** with its own scope and unit of work, and its reads go to the write side, since a job is usually queued because of a write. See [Where jobs run](./where-jobs-run.md).
+- **An email needs no job class.** The Mail module's `queue()` queues a mail as a job of the framework's own, on the app's queue. See [Mail — Queueing mail](../mail/queueing-mail.md).
 
 ---
 
@@ -36,23 +37,23 @@ A new app's `config/queue.ts` uses `sync` by default and reads `QUEUE_CONNECTION
 
 ## A quick tour
 
-A job sends an order's receipt:
+A job books an order's delivery with the courier, whose API can be slow:
 
 ```typescript
-// modules/Orders/Application/Jobs/SendOrderReceiptJob.ts
+// modules/Orders/Application/Jobs/BookOrderDeliveryJob.ts
 import { Job } from '@shared/Application/Jobs/Job';
-import type { ReceiptMailerInterface } from '@modules/Orders/Application/Contracts/ReceiptMailerInterface';
+import type { CourierInterface } from '@modules/Orders/Application/Contracts/CourierInterface';
 
-export class SendOrderReceiptJob extends Job<{ orderId: string }>
+export class BookOrderDeliveryJob extends Job<{ orderId: string }>
 {
-    public constructor(private readonly receipts: ReceiptMailerInterface)
+    public constructor(private readonly courier: CourierInterface)
     {
         super();
     }
 
     public async handle(): Promise<void>
     {
-        await this.receipts.send(this.payload.orderId, this.context.signal);
+        await this.courier.bookDelivery(this.payload.orderId, this.context.signal);
     }
 }
 ```
@@ -64,10 +65,10 @@ The handler that places the order queues it once the order is written:
 this.orders.stage(order);
 await this.commit();
 
-await this.queue(SendOrderReceiptJob, { orderId: order.getId() });
+await this.queue(BookOrderDeliveryJob, { orderId: order.getId() });
 ```
 
-Under `sync` the receipt goes out before `queue()` resolves. To run it in the background instead, create the queue's tables once, point the app at the `database` connection, and start a worker:
+Under `sync` the delivery is booked before `queue()` resolves. To run it in the background instead, create the queue's tables once, point the app at the `database` connection, and start a worker:
 
 ```bash
 bun voltis queue:install-tables --connection=database
@@ -112,9 +113,9 @@ modules/Orders/
   OrdersModule.ts                   ← schedule(): the module's scheduled jobs
   Application/
     Jobs/
-      SendOrderReceiptJob.ts        ← jobs, named <Name>Job
+      BookOrderDeliveryJob.ts       ← jobs, named <Name>Job
       Exceptions/
-        ReceiptJobExceptionHandler.ts  ← a job's own exception handler
+        DeliveryJobExceptionHandler.ts ← a job's own exception handler
 ```
 
 A job class extends `shared/Application/Jobs/Job.ts`, never the framework's `Job` directly, so app-wide job conventions have one home. Every new app ships it ([Project structure](../getting-started/project-structure.md)).
@@ -164,3 +165,4 @@ Each of these is *Not yet implemented*, with what to do today:
 - [Kernels](../system/kernels.md) — the `JobKernel` file, where the job channel's exception handlers are mapped.
 - [Modules](../core-concepts/modules.md) — the lifecycle the `schedule()` hook is part of.
 - [Transactions](../database/transactions.md) — the transactions a queued job stands or falls with.
+- [Mail — Queueing mail](../mail/queueing-mail.md) — queueing a mail, which the Mail module runs as a job of its own.

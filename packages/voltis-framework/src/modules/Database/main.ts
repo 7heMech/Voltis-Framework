@@ -111,6 +111,8 @@ export { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityErr
 export { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
 export { CommitInReadOnlyTransactionError } from "@voltis/modules/Database/Errors/CommitInReadOnlyTransactionError";
 export { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
+export { NoCreationSchemaError } from "@voltis/modules/Database/Errors/NoCreationSchemaError";
+export { SearchPathSchemaMissingError } from "@voltis/modules/Database/Errors/SearchPathSchemaMissingError";
 export { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
 export { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
 export { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";

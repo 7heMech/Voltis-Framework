@@ -248,7 +248,7 @@ describe("View", () =>
                 }
             }
 
-            expect(renderer.render(new LinkView())).toBe("<a  href=\"/x\" aria-current=\"page\">x</a>");
+            expect(renderer.render(new LinkView())).toBe("<a href=\"/x\" aria-current=\"page\">x</a>");
         });
     });
 });

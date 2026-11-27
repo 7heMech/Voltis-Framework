@@ -20,9 +20,10 @@ This page covers what ships built in, when to reach for one instead of construct
 | `db()` / `DB` | `voltis/database` | The default `DatabaseConnection` (or a named one via `db('analytics')`) — `DB.select`, `DB.transaction`, `DB.sql`, `DB.stats`, and the [query builder's](../database/query-builder/index.md) entry points `DB.from`, `DB.insert(table)`, `DB.update(table)`, `DB.delete(table)`, `DB.with`, `DB.merge`, `DB.truncate`, … |
 | `events()` / `Events` | `voltis/events` | The `EventDispatcher` — `Events.dispatch`, `Events.hasListeners` ([Dispatching](../events/dispatching.md)). |
 | `queue()` / `Queue` | `voltis/queue` | The `QueueManager` — `Queue.push(Job, payload, options)` queues a job ([Queueing](../queue/queueing.md)). |
+| `mail()` / `Mail` | `voltis/mail` | The `MailManager` — `Mail.to(address).send(WelcomeMail, props)`, `.queue(...)`, `.preview(...)`, and `Mail.mailer(name)` for a mailer other than the default ([Sending mail](../mail/sending-mail.md)). |
 | `v` | `voltis/validation` | The schema-building namespace — `v.string()`, `v.schema({ ... })`, … |
 
-A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`, `Events` ↔ `events()`, `Queue` ↔ `queue()`).
+A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`, `Events` ↔ `events()`, `Queue` ↔ `queue()`, `Mail` ↔ `mail()`).
 
 ## When to use one
 
@@ -472,3 +473,4 @@ test('the visit token is stable within one scope', async () => {
 - [The Lockbox facade](../encryption/lockbox.md) — the richest built-in facade surface.
 - [Clock and testing](../datetime/clock-and-testing.md) — the `Clock` facade's freeze / travel / restore story.
 - [Queueing](../queue/queueing.md) — the `Queue` facade and `queue()` helper beside `this.queue()` and an injected `QueueManager`.
+- [Sending mail](../mail/sending-mail.md) — the `Mail` facade and `mail()` helper beside an injected `MailManager`, and which layer uses which.

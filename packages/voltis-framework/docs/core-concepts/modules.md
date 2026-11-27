@@ -110,11 +110,11 @@ Do **not** resolve services in `register()`. Services from other modules may not
 `events(events)` is where a module wires its reactions to events: which listeners hear what, which subscribers it runs, and which of its domain events it publishes to other modules. It runs once, after every module's `register()` and before any `boot()`, and must not be `async`.
 
 ```typescript
-// Illustrative — in a NotificationsModule
+// Illustrative — in a LoyaltyModule
 public override events(events: EventRegistrar): void
 {
-    events.listen(OrderPlacedEvent, SendOrderConfirmation);
-    events.subscribe(AccountNotifications);
+    events.listen(OrderPlacedEvent, AwardLoyaltyPoints);
+    events.subscribe(LoyaltyMilestones);
 }
 ```
 

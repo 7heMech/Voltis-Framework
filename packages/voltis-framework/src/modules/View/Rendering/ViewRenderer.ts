@@ -5,6 +5,7 @@ import { StandaloneViewRenderContext } from "@voltis/modules/View/Rendering/Stan
 import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
 import { ViewRenderPass } from "@voltis/modules/View/Rendering/ViewRenderPass";
 import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { RenderableView } from "@voltis/modules/View/RenderableView";
 import type { Template } from "@voltis/modules/View/Template";
 import type { CompiledTemplate } from "@voltis/modules/View/Types/CompiledTemplate";
 import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
@@ -62,7 +63,7 @@ export class ViewRenderer
      * channel calls: the HTTP response gives each render the context of
      * its request.
      */
-    public renderWithContext(renderable: View<object> | Template, renderContext: ViewRenderContext): string
+    public renderWithContext(renderable: RenderableView<object> | Template, renderContext: ViewRenderContext): string
     {
         return new ViewRenderPass(this, renderContext, this.sanitiser, this.assetTagRenderer).render(renderable);
     }

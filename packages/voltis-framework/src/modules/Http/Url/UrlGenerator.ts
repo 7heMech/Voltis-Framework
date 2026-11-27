@@ -376,7 +376,8 @@ export class UrlGenerator
             // accepts "" as the opt-out; this is its matching use-time guard.)
             throw new InvalidApplicationUrlError(
                 "Cannot build an absolute URL: 'app.url' is empty (the opt-out value). " +
-                "Set 'app.url' to your public URL, or pass { absolute: false } for a relative URL."
+                "Set 'app.url' to your public URL, or pass { absolute: false } for a relative URL. A link in a mail " +
+                "is always a full URL, so an app that sends mail with links needs 'app.url' set."
             );
         }
 

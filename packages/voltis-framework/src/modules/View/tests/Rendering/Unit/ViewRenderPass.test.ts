@@ -199,8 +199,36 @@ describe("ViewRenderPass", () =>
             const attributes = AttributeSet.fromMap({ id: "<main>", hidden: true, disabled: false, title: null, tabindex: 0 });
 
             // Each attribute is written with the space before it, so the
-            // space the template already has before the value stays too.
-            expect(await renderedHtml(html`<div ${ attributes }>x</div>`)).toBe("<div  id=\"&lt;main&gt;\" hidden tabindex=\"0\">x</div>");
+            // space the template writes before the value is left out.
+            expect(await renderedHtml(html`<div ${ attributes }>x</div>`)).toBe("<div id=\"&lt;main&gt;\" hidden tabindex=\"0\">x</div>");
+        });
+
+        test("a set that writes nothing leaves no space behind, whether it is null, empty or holds only absent values", async () =>
+        {
+            const nothingWritten = AttributeSet.fromMap({ href: null, disabled: false });
+
+            expect(await renderedHtml(html`<a ${ nothingWritten }>x</a>`)).toBe("<a>x</a>");
+            expect(await renderedHtml(html`<a ${ AttributeSet.fromMap({}) }>x</a>`)).toBe("<a>x</a>");
+            expect(await renderedHtml(html`<a ${ null }>x</a>`)).toBe("<a>x</a>");
+        });
+
+        test("between other attributes, only the space just before the set is left out, so the attributes after it keep theirs", async () =>
+        {
+            const attributes = AttributeSet.fromMap({ id: "main" });
+            const nothingWritten = AttributeSet.fromMap({ id: null });
+
+            expect(await renderedHtml(html`<div class="a" ${ attributes } title="t">x</div>`)).toBe("<div class=\"a\" id=\"main\" title=\"t\">x</div>");
+            expect(await renderedHtml(html`<div class="a" ${ nothingWritten } title="t">x</div>`)).toBe("<div class=\"a\" title=\"t\">x</div>");
+            expect(await renderedHtml(html`<input ${ attributes } />`)).toBe("<input id=\"main\" />");
+        });
+
+        test("a set on a line of its own drops the line break and indent before it, and two sets in one tag each write their own space", async () =>
+        {
+            const first = AttributeSet.fromMap({ id: "main" });
+            const second = AttributeSet.fromMap({ hidden: true });
+
+            expect(await renderedHtml(html`<div\n    class="a"\n    ${ first }\n>x</div>`)).toBe("<div\n    class=\"a\" id=\"main\"\n>x</div>");
+            expect(await renderedHtml(html`<div ${ first } ${ second }>x</div>`)).toBe("<div id=\"main\" hidden>x</div>");
         });
 
         test.each([

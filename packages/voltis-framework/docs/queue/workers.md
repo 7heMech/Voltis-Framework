@@ -18,7 +18,7 @@ The worker runs in the foreground, with its log lines on the terminal, until it 
 |---|---|
 | `--connection=<name>` | The queue connection to take jobs from. Defaults to `queue.default`, which a new app reads from `QUEUE_CONNECTION` |
 | `--queue=<names>` | The queues to take jobs from, as a comma list in priority order. Defaults to every queue |
-| `--max-jobs=<n>` | Exits once it has taken this many jobs, so whatever runs it can start a fresh worker. A whole number of at least 1 |
+| `--max-jobs=<n>` | Exits once it has taken this many jobs, so whatever runs it can start a fresh worker. The framework's own jobs count, as an app's do ([The `voltis` queue](#the-voltis-queue)). A whole number of at least 1 |
 | `--max-seconds=<n>` | Exits once it has run this many seconds, after its running job has finished. A whole number from 1 to 2147483 (about 24 days) |
 | `--check` | Checks that a worker could start, then exits without taking a job ([Checking a worker can start](#checking-a-worker-can-start)) |
 
@@ -81,6 +81,10 @@ In practice, a busy high-priority queue can keep a worker from ever reaching a l
 - A worker of every queue takes `voltis` jobs among the rest, by age.
 
 No application may name it ([Queueing — The `voltis` queue](./queueing.md#the-voltis-queue)), so `--queue=voltis` is refused, with exit code `2`.
+
+**A job on the `voltis` queue counts towards `--max-jobs`,** as an app's job does. Under the supervisor nothing is lost, since the worker that replaces one takes the app's next job. A worker run by hand with `--max-jobs=1` to work one job can take a framework job instead, most likely as an hour begins, when the hourly prunes come due.
+
+**A queued mail is not on the `voltis` queue.** The mail was asked for by the app, so it goes on the app's own queue: the app's default queue unless the call, the mail class or `mail.queue.queue` names another ([Mail — Queueing mail](../mail/queueing-mail.md)). A worker started with `--queue` sends mail only when it serves the mail's queue: `--queue=documents` alone leaves mail on `default` waiting.
 
 A worker also queues its connection's scheduled jobs as they come due, from the moment it is taking jobs until it is told to stop, whatever `--queue` says ([Scheduling — How runs are queued](./scheduling.md#how-runs-are-queued)).
 
@@ -335,3 +339,4 @@ Each worker is a process of its own, with its own database pools, plus one conne
 - [Connections and drivers](./connections-and-drivers.md) — the `worker.*` settings and the tables a worker takes jobs from.
 - [Inspecting the queue](./inspecting-the-queue.md) — what is waiting, running and failed, and how long the oldest job has waited.
 - [Transports](../logging/transports.md) — the log files workers share with the server.
+- [Mail — Queueing mail](../mail/queueing-mail.md) — the queue a queued mail goes on, and the worker that sends it.

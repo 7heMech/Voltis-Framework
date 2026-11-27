@@ -7,6 +7,7 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 export type DatabaseManagerTestWiringOptions = {
     /** The `database.*` tree the manager reads. */
@@ -46,8 +47,11 @@ export type WiredDatabaseManager = {
 /**
  * Builds a `DatabaseManager` over a container holding what a booted
  * app's holds for the database — the request-scoped
- * `DatabaseRequestState` and, when given, the `EncryptionManager` — so
- * a test states its scenario, not its wiring. The one place the fake
+ * `DatabaseRequestState`, the `EncryptionManager` when given, and the
+ * manager itself, under the typeName the Database module registers it
+ * by — so a test states its scenario, not its wiring. Code that asks the
+ * container whether a transaction is open, as the session store and the
+ * Mail module do, finds the manager there. The one place the fake
  * database and the live tier's managers are assembled.
  */
 export class DatabaseManagerTestWiring
@@ -70,6 +74,14 @@ export class DatabaseManagerTestWiring
             options.fallbackApplicationName,
             options.driver,
             options.paginationSettings ?? makePaginationSettings()
+        );
+
+        // The container only uses the class as a lookup token, as the
+        // Database module's own registration does.
+        container.registerFrameworkSingleton(
+            DatabaseManager as unknown as ServiceConstructor<DatabaseManager>,
+            manager,
+            "DatabaseManager"
         );
 
         return { manager: manager, container: container };

@@ -1,7 +1,9 @@
 import type { Router } from 'voltis/http';
-import { HttpGroup, NotFoundException } from 'voltis/http';
+import { HttpGroup, HttpStatus, NotFoundException } from 'voltis/http';
 import { Hash, Hasher, HashAlgorithm } from 'voltis/hashing';
 import { ApplicationEnvironment, config } from 'voltis/config';
+import { Mail } from 'voltis/mail';
+import { EventReminderMail } from '@modules/Calendar/Application/Mail/EventReminderMail';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { CalendarMiddlewareGroup } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareGroups';
 import { CalendarThrottleMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarThrottleMiddleware';
@@ -95,6 +97,59 @@ export function registerCalendarApiRoutes(router: Router): void
                     blake3: Hasher.blake3('smoke'),
                 },
             });
+        });
+
+        // Sends the event reminder through the default mailer: a mail class
+        // built by the framework, with a service injected, an HTML body from
+        // a mail view and a text body. With MAIL_MAILER=log, the default, it
+        // is written to the app's log and nothing is sent:
+        //   curl -X POST .../api/calendar/mail/reminder  -> 200, the message's id
+        //
+        // Gated to APP_ENV=development: it takes no login and no rate limit,
+        // so anywhere else it would let anybody make the app send mail.
+        group.post('/mail/reminder', async (context) =>
+        {
+            if (config<ApplicationEnvironment>('app.environment') !== ApplicationEnvironment.DEVELOPMENT)
+            {
+                throw new NotFoundException();
+            }
+
+            const sentMail = await Mail.to({ address: 'ada@example.com', name: 'Ada Lovelace' }).send(EventReminderMail, {
+                eventId: '42',
+                title: 'Design review',
+                minutesUntilStart: 45,
+            });
+
+            return context.response.json({
+                route: 'calendar.mail-reminder',
+                messageId: sentMail.messageId,
+                accepted: sentMail.accepted,
+                rejected: sentMail.rejected,
+            });
+        });
+
+        // Queues the same mail, so a queue worker sends it and this request
+        // does not wait for the mail server. The queue stores the mail class
+        // and its props, and the worker builds the mail when it sends it.
+        // Under the sync queue connection, the default, it is sent before
+        // the response:
+        //   curl -X POST .../api/calendar/mail/reminder/queued  -> 202
+        //
+        // Gated to APP_ENV=development, as the route above is.
+        group.post('/mail/reminder/queued', async (context) =>
+        {
+            if (config<ApplicationEnvironment>('app.environment') !== ApplicationEnvironment.DEVELOPMENT)
+            {
+                throw new NotFoundException();
+            }
+
+            await Mail.to({ address: 'ada@example.com', name: 'Ada Lovelace' }).queue(EventReminderMail, {
+                eventId: '42',
+                title: 'Design review',
+                minutesUntilStart: 45,
+            });
+
+            return context.response.json({ route: 'calendar.mail-reminder-queued', queued: true }, HttpStatus.ACCEPTED);
         });
 
         group.delete('/:id', CalendarController.destroy);

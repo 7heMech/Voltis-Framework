@@ -343,7 +343,9 @@ async function issueResetLink(emailAddress: string): Promise<void>
         expiresAt: Clock.now().plus(Duration.ofHours(1)),
     });
 
-    await mailer.send('password-reset', user.emailAddress, { token });
+    // send(), not queue(): a queued mail's props are written to the queue's
+    // tables, and the raw token must never be stored.
+    await Mail.to(user.emailAddress).send(PasswordResetMail, { token });
 }
 
 // Consuming the reset link

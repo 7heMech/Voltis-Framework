@@ -20,7 +20,7 @@ In a minified build, a view's class name is mangled, so a message names it by it
 | Error | Code | Thrown when |
 | --- | --- | --- |
 | `TemplatePositionError` | `view-template-position` | A template puts a value where none can be written safely, or its text is not a whole piece of HTML. Thrown the first time the template renders. `reason` names the place; every reason, with its rewrite, is on [Escaping — Where a value is refused](./escaping.md#where-a-value-is-refused) |
-| `UnrenderableValueError` | `view-unrenderable-value` | A `${ … }` holds something that cannot be written where it sits: a plain object, a function that was not called, a Promise, `true`, or, in an attribute, a `<title>` or a `<textarea>`, anything but text or a number |
+| `UnrenderableValueError` | `view-unrenderable-value` | A `${ … }` holds something that cannot be written where it sits: a plain object, a function that was not called, a Promise, `true`, or, in an attribute, a `<title>` or a `<textarea>`, anything but text or a number. In a mail view, also an empty or a relative address in a URL attribute, and what `embed()` returns written beside other text or outside a mail view ([Escaping — In a mail view](./escaping.md#in-a-mail-view)) |
 | `InvalidRawHtmlError` | `view-invalid-raw-html` | `raw()` was given something that is not a string |
 | `ViewNestingError` | `view-nesting-too-deep` | Views, templates or arrays are nested too deep: a view's `render()` most likely returns the view itself, two views return each other, or an array holds itself |
 | `InvalidRenderResultError` | `view-invalid-render-result` | A view's `render()` returned neither a template nor a view. Met from plain JavaScript or past a type cast, since the types refuse it |
@@ -36,6 +36,15 @@ In a minified build, a view's class name is mangled, so a message names it by it
 | `ViewStackError` | `view-stack` | A push to a stack no view in the page placed, a stack placed twice or anywhere but between tags, or a push of something that is not a template. `reason` names which |
 | `InvalidSanitiserInputError` | `view-invalid-sanitiser-input` | `sanitise()` was given something that is not a string |
 | `InvalidSanitisationPolicyError` | `view-invalid-sanitisation-policy` | A sanitisation policy asked to keep something no policy can keep, such as a `<script>`. Thrown as the file that builds the policy loads |
+
+## Mail views
+
+Both are exported from `voltis/view`, beside the errors above. A mail view is the Mail module's, but these come from the view layer that renders it ([Mail views](../mail/mail-views.md)).
+
+| Error | Code | Thrown when |
+| --- | --- | --- |
+| `InvalidStyleDeclarationError` | `view-invalid-style-declaration` | `styles()` was given a declaration it cannot write into a `style` attribute: a property name that is not a plain camelCase name, a value that is not text or a number, or one that could end the declaration, start another, load an address, or call a CSS function that is not on its list. `propertyName` names the property, and the message never repeats the value |
+| `ViewKindMismatchError` | `view-kind-mismatch` | A page's `View` was placed in an email, or a `MailView` in a page, or handed to `ViewRenderer.render()`. Each kind's helpers read what only its own kind of render gives, so the mix is refused where it is made. `viewName`, `viewKind` and `renderKind` say which |
 
 ## The front end
 
@@ -61,6 +70,8 @@ An error named `UnhandledTemplateStateError` means a fault in the framework, not
 | `InvalidErrorViewMappingError` | `voltis/http` | At boot: an `errorViews` key that is not `default` or a status from 400 to 599, a value that is not a view class, or a key mapped twice ([Error pages](./error-pages.md)) |
 | `InvalidMethodSpoofingSettingError` | `voltis/http` | At boot: `http.allowMethodSpoofing` is not `true` or `false` ([Forms](./forms.md#a-form-that-updates-or-deletes)) |
 | `DuplicateFallbackRouteError`, `ScopedFallbackRouteError` | `voltis/http` | A second fallback route, or one in a group with a prefix, a domain or a subdomain ([Routing](../core-concepts/routing.md#the-fallback-route)) |
+| `MailHelperUnavailableError` | `voltis/mail` | A mail class's link helper was called in its constructor or on a mail built with `new`, a link helper ran in an app with no HTTP module, or an HTML body was sent from an app with no View module. A mail view rendered by hand fails with `ViewKindMismatchError` or `ViewHelperUnavailableError` instead ([Mail — Errors](../mail/errors.md)) |
+| `InvalidApplicationUrlError` | `voltis/http` | A mail view's link helper, which always builds a full URL, was called while `app.url` is `""` ([URL generation](../core-concepts/url-generation.md#when-appurl-cannot-be-used)) |
 
 ---
 
@@ -71,3 +82,4 @@ An error named `UnhandledTemplateStateError` means a fault in the framework, not
 - [Assets and Vite](../frontend/assets-and-vite.md) — the entries, the manifest and the Vite plugin behind the front-end errors.
 - [Error pages](./error-pages.md) — `errorViews`, which `InvalidErrorViewMappingError` checks.
 - [Exception handling](../core-concepts/exception-handling.md) — how an error thrown while a view renders becomes the response.
+- [Mail — Errors](../mail/errors.md) — the `MailError` family, and the view errors a mail view meets.

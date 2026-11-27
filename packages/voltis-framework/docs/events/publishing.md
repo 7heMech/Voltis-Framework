@@ -133,26 +133,33 @@ A `from()` that hands back a domain event is refused only when it runs, as a fai
 
 ## A worked example
 
-The Orders module records and publishes. The Notifications and Reporting modules react, knowing only the application event:
+The Orders module records and publishes. The Loyalty and Reporting modules react, knowing only the application event:
 
 ```typescript
-// modules/Notifications/NotificationsModule.ts
+// modules/Loyalty/LoyaltyModule.ts
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import type { EventRegistrar } from 'voltis/events';
 
-import { SendOrderConfirmation } from '@modules/Notifications/Application/Listeners/SendOrderConfirmation';
+import { LoyaltyServiceProvider } from '@modules/Loyalty/Infrastructure/Providers/LoyaltyServiceProvider';
+import { AwardLoyaltyPoints } from '@modules/Loyalty/Application/Listeners/AwardLoyaltyPoints';
 import { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
 
-export class NotificationsModule extends Module
+export class LoyaltyModule extends Module
 {
-    public register(_container: ServiceContainer): void
+    public register(container: ServiceContainer): void
     {
+        this.registerServiceProviders(container, [LoyaltyServiceProvider]);
+    }
+
+    public override async boot(container: ServiceContainer): Promise<void>
+    {
+        await this.bootServiceProviders(container);
     }
 
     public override events(events: EventRegistrar): void
     {
-        events.listen(OrderPlacedEvent, SendOrderConfirmation);
+        events.listen(OrderPlacedEvent, AwardLoyaltyPoints);
     }
 }
 ```
@@ -164,12 +171,12 @@ this.commit()             writes the order and its lines
 OrderPlaced               released, stamped with the order's id
   ReserveStock            the Orders module's own listener
   OrderPlacedEvent        built by from(), in the order the Orders module registered these
-    SendOrderConfirmation the Notifications module's listener
+    AwardLoyaltyPoints    the Loyalty module's listener
     UpdateSalesFigures    the Reporting module's listener
 commit() resolves
 ```
 
-The dependency runs one way: Notifications and Reporting import `OrderPlacedEvent`, and Orders imports neither. A module that needs an answer from another, rather than to announce something, calls that module's application service instead ([Module structure](../architecture/module-structure.md)).
+The dependency runs one way: Loyalty and Reporting import `OrderPlacedEvent`, and Orders imports neither. A module that needs an answer from another, rather than to announce something, calls that module's application service instead ([Module structure](../architecture/module-structure.md)).
 
 ---
 

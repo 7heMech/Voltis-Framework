@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
+import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
 import { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
 import { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";
@@ -12,6 +13,7 @@ import { InvalidRawHtmlError } from "@voltis/modules/View/Errors/InvalidRawHtmlE
 import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
 import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
 import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+import { InvalidStyleDeclarationError } from "@voltis/modules/View/Errors/InvalidStyleDeclarationError";
 import { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
 import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
 import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
@@ -19,6 +21,7 @@ import { UnhandledTemplateStateError } from "@voltis/modules/View/Errors/Unhandl
 import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
 import { ViewError } from "@voltis/modules/View/Errors/ViewError";
 import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { ViewKindMismatchError } from "@voltis/modules/View/Errors/ViewKindMismatchError";
 import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
 import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
@@ -42,12 +45,14 @@ const CATALOGUE: readonly (readonly [fileName: string, error: ViewError & { read
     ["InvalidRenderResultError", new InvalidRenderResultError("V", null, { cause: CAUSE }), "view-invalid-render-result", "InvalidRenderResultError"],
     ["InvalidRenderableError", new InvalidRenderableError(null, { cause: CAUSE }), "view-invalid-renderable", "InvalidRenderableError"],
     ["InvalidSanitisationPolicyError", new InvalidSanitisationPolicyError("x", { cause: CAUSE }), "view-invalid-sanitisation-policy", "InvalidSanitisationPolicyError"],
+    ["InvalidStyleDeclarationError", new InvalidStyleDeclarationError("color", "x", { cause: CAUSE }), "view-invalid-style-declaration", "InvalidStyleDeclarationError"],
     ["InvalidSanitiserInputError", new InvalidSanitiserInputError("null", { cause: CAUSE }), "view-invalid-sanitiser-input", "InvalidSanitiserInputError"],
     ["JsonDataBlockError", new JsonDataBlockError("x", { cause: CAUSE }), "view-json-data-block", "JsonDataBlockError"],
     ["TemplatePositionError", new TemplatePositionError(TemplatePositionReason.TagName, "o", "n", { cause: CAUSE }), "view-template-position", "TemplatePositionError"],
     ["UnhandledTemplateStateError", new UnhandledTemplateStateError("s", "o", { cause: CAUSE }), "view-unhandled-template-state", "UnhandledTemplateStateError"],
     ["UnrenderableValueError", new UnrenderableValueError("f", "a", "o", "n", { cause: CAUSE }), "view-unrenderable-value", "UnrenderableValueError"],
     ["ViewHelperUnavailableError", new ViewHelperUnavailableError("old", "x", { cause: CAUSE }), "view-helper-unavailable", "ViewHelperUnavailableError"],
+    ["ViewKindMismatchError", new ViewKindMismatchError("V", RenderKind.Mail, RenderKind.Page, { cause: CAUSE }), "view-kind-mismatch", "ViewKindMismatchError"],
     ["ViewNestingError", new ViewNestingError("o", 200, { cause: CAUSE }), "view-nesting-too-deep", "ViewNestingError"],
     ["ViewStackError", new ViewStackError(ViewStackReason.PlacedTwice, "head", "o", { cause: CAUSE }), "view-stack", "ViewStackError"],
     ["InvalidVitePluginOptionsError", new InvalidVitePluginOptionsError("x", { cause: CAUSE }), "view-invalid-vite-plugin-options", "InvalidVitePluginOptionsError"],

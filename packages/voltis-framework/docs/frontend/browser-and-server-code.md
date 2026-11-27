@@ -61,7 +61,7 @@ A new app has three tsconfig files:
 | File | For |
 | --- | --- |
 | `tsconfig.json` | The compiler options and the `@` aliases, which Bun reads when it runs the app. It checks no files itself: it names the two below, so an editor gives each file the settings of the one that holds it |
-| `tsconfig.server.json` | The server's code: everything but the `resources/` folders, `vite.config.ts`, `public/` and `dist/` |
+| `tsconfig.server.json` | The server's code: everything but the `resources/` folders, `vite.config.ts`, `public/`, `storage/` and `dist/` |
 | `tsconfig.resources.json` | The browser's code: the `resources/` folders and `vite.config.ts`, with the browser's own types (the DOM, Vite's) and the paths that refuse server code |
 
 Check the browser's code with:

@@ -23,6 +23,7 @@
 - [ ] `bun run test:database:live` — the live database tier against the dev container's `voltis_test` (manual, run from the host or inside the container when the PR touches `src/modules/Database/`; not in CI until VOLT-447)
 - [ ] `bun run test:queue:live` — the queue's live tier against the same `voltis_test`, with real worker and supervisor processes (manual, when the PR touches `src/modules/Queue/`, `src/modules/Job/` or the Database seams they use; not in CI until VOLT-447)
 - [ ] `bun run test:session:live` — the session's live tier against the same `voltis_test`: the database driver, saves racing each other, the lock, the table install, and a real app's session over a socket (manual, when the PR touches `src/modules/Session/`, the HTTP kernel's finalise step or the Database seams the session uses; not in CI until VOLT-447)
+- [ ] `bun run test:mail:live` — the mail live tier: the SMTP driver against a mail server the tests start on `127.0.0.1` with a throwaway certificate (needs `openssl`); and, against the same `voltis_test`, queued mail sent by real worker processes, the mail history and its table, and the minified build (manual, against the dev container, when the PR touches `src/modules/Mail/`, the view pass a mail is rendered with, or the Queue, Job and Database seams the mail module uses; not in CI until VOLT-447)
 
 <!-- voltis-pr-commands:start -->
 > **Available PR commands**

@@ -55,6 +55,12 @@ The expiry is bound into the signature, so it cannot be moved later without inva
 
 Both methods accept the same `{ absolute }` option as `route(...)`, and each has a `Uri`-returning companion — `signedRouteUri(name, parameters?)` and `temporarySignedRouteUri(name, expiresAt, parameters?)` respectively.
 
+### Signed links in a mail
+
+A mail class and a mail view have `signedRoute()` and `temporarySignedRoute()` of their own, with the same name and route parameters but no `{ absolute }` option, which always give a full URL on `app.url`. A link built in a mail class can be used in both of its bodies, the HTML and the plain text. A link the mail's own helpers build is made when a worker sends a queued mail, so it is not stored in the queue's tables, and an `expiresAt` the mail works out from the current time in its methods starts when the mail is sent. A link or an `expiresAt` passed in the props was fixed when the mail was queued ([Mail classes](../mail/mail-classes.md)).
+
+A mail shown with `preview()` holds working signed links too, so a page that previews mail is kept away from visitors ([Previewing mail](../mail/previewing-mail.md)).
+
 ---
 
 ## Protecting a route — the `signed` middleware
@@ -144,3 +150,4 @@ The canonical signed string is **host-independent** (route name + path + query, 
 - [Exception handling](./exception-handling.md) — rendering a custom page for `InvalidSignatureException`.
 - [Pagination — Signed URLs and pagination](../pagination/paginating-requests.md#signed-urls-and-pagination) — `hasValidSignatureWhileIgnoring()` with the page parameters excluded, so a signed listing can be paged.
 - [Middleware](./middleware.md) — attaching `ValidateSignatureMiddleware` and the route-middleware API.
+- [Mail classes](../mail/mail-classes.md) — the signed link helpers of a mail class, for verification and unsubscribe links in an email.

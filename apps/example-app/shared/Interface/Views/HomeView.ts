@@ -1,3 +1,4 @@
+import { ApplicationEnvironment, config } from 'voltis/config';
 import { View, html } from 'voltis/view';
 import { SiteLayout } from '@shared/Interface/Views/Layouts/SiteLayout';
 
@@ -8,6 +9,12 @@ import { SiteLayout } from '@shared/Interface/Views/Layouts/SiteLayout';
  */
 export class HomeView extends View
 {
+    /** Whether the app runs in development, where its development-only demos answer. */
+    private get isDevelopment(): boolean
+    {
+        return config<ApplicationEnvironment>('app.environment') === ApplicationEnvironment.DEVELOPMENT;
+    }
+
     public render(): SiteLayout
     {
         return new SiteLayout({
@@ -35,6 +42,13 @@ export class HomeView extends View
                         <a href="${ this.url('/error-404-demo') }">an error page</a>,
                         three of the app's other demos.
                     </li>
+                    ${ this.isDevelopment ? html`
+                        <li>
+                            <a href="${ this.route('calendar.mail-demo') }">Mail</a>,
+                            the event reminder as it would be sent, with buttons that send it.
+                            It answers only in development.
+                        </li>
+                    ` : null }
                 </ul>
             `,
         });

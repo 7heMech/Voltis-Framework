@@ -1,6 +1,7 @@
 import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
 import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
 import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
+import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
 
 /**
  * The context of a render that is not for an HTTP response: a view
@@ -11,6 +12,8 @@ import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuild
  */
 export class StandaloneViewRenderContext implements ViewRenderContext
 {
+    public readonly kind: RenderKind = RenderKind.Page;
+
     public readonly nonce: string | null = null;
 
     public sessionReader(): ViewSessionReader | null

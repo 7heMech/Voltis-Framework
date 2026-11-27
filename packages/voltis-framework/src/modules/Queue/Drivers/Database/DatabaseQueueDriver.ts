@@ -96,21 +96,21 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
         const tableStates = (await this.inspector.inspect())
             .filter((tableState) => tableState.tableKey !== "finished" || this.keepsFinishedJobs);
 
-        for (const tableState of tableStates)
+        for (const { tableKey, inspection } of tableStates)
         {
-            if (tableState.state === "mismatched")
+            if (inspection.state === "mismatched" || inspection.state === "not-a-table")
             {
-                throw new QueueTableMismatchError(this.queueConnectionName, tableState);
+                throw new QueueTableMismatchError(this.queueConnectionName, tableKey, inspection);
             }
         }
 
-        const absentTables = tableStates.filter((tableState) => tableState.state === "absent");
+        const absentTables = tableStates.filter((tableState) => tableState.inspection.state === "absent");
 
         if (absentTables.length > 0)
         {
             throw new QueueTablesMissingError(
                 this.queueConnectionName,
-                absentTables.map((tableState) => tableState.tableName)
+                absentTables.map((tableState) => tableState.inspection.tableName)
             );
         }
     }
@@ -248,6 +248,8 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
     {
         const failed = this.tables.failed;
         const removed = this.removedJob(lease);
+        const [id, queue, kind, job, payload, attempts, ...fieldsAfterAttempts] = QueueTables.jobFieldsOf(removed);
+        const attemptsRecorded = failure.countAttempt ? attempts : attempts.minus(1).as("attempts");
         const errorStack = failure.errorStack === null ? null : FailureText.prepare(failure.errorStack);
         const movedCount = await this.translatingMissingTableError(async () =>
             await this.connection.with(removed)
@@ -261,7 +263,13 @@ export class DatabaseQueueDriver implements WorkableQueueDriver
                     failed.failedAt
                 )
                 .from(this.connection.from(removed).select(
-                    ...QueueTables.jobFieldsOf(removed),
+                    id,
+                    queue,
+                    kind,
+                    job,
+                    payload,
+                    attemptsRecorded,
+                    ...fieldsAfterAttempts,
                     sql<string>`${failure.kind}::text`.as("failureKind"),
                     sql<string>`${FailureText.prepare(failure.errorClass)}::text`.as("errorClass"),
                     sql<string>`${FailureText.prepare(failure.errorMessage)}::text`.as("errorMessage"),

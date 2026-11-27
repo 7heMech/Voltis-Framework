@@ -14,9 +14,11 @@ import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBud
  * jobs one at a time until it is stopped or recycles. Whatever runs it
  * restarts it: Docker, systemd, or the supervisor `queue:start` runs.
  *
- * `--queue` narrows the queues it takes the application's jobs from. It
- * always takes the framework's own jobs too, and queues the scheduled jobs
- * of its connection as they come due, whatever `--queue` says.
+ * `--queue` narrows the queues it takes jobs from. It always takes the
+ * jobs on the framework's own queue too, and queues the scheduled jobs of
+ * its connection as they come due, whatever `--queue` says. A queued mail
+ * is on a queue of the application's, so a worker sends it only when it
+ * serves that queue.
  *
  * The first SIGTERM or SIGINT drains: the worker takes no more jobs and lets
  * the running one finish, for up to `worker.drainTimeout`. A deliberate

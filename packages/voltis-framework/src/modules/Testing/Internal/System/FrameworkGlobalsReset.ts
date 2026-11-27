@@ -6,6 +6,7 @@ import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Interna
 import { resetGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
 import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { resetGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
 import { resetGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
 import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
 import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
@@ -44,6 +45,7 @@ export function resetFrameworkGlobals(): void
     // engine accessor binds with the engine.
     resetGlobalUnitOfWorkEngine();
     resetGlobalQueueManager();
+    resetGlobalMailManager();
     resetBoundClock();
     resetGlobalRuleRegistry();
     resetGlobalNamedRuleResolver();

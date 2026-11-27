@@ -249,6 +249,11 @@ const REGISTRATION_SENTENCES: readonly (readonly [FrameworkJobRegistrationReason
         "its class has no transient framework factory on the container. Register one with " +
         "registerFrameworkTransientFactory() first, so each attempt gets a fresh instance.",
     ],
+    [
+        "exception-handler-not-registered",
+        "the exception handler its class names has no framework factory on the container. Register " +
+        "one first, so the handler can be built in a built app as it is in development.",
+    ],
 ];
 
 describe("Job module errors", () =>

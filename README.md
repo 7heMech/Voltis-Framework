@@ -40,6 +40,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/events/` — events module (application, domain and framework events, listeners and subscribers, the `events()` hook, dispatching, publishing between modules, events after a commit, where deliveries run, testing, errors)
 - `docs/session/` — sessions (using the session, typed schemas, flash data and redirects, users and devices, managing sessions, storage and saving, concurrency and the lock, security, session events, configuration, commands and pruning, testing, errors)
 - `docs/queue/` — jobs and queues (job classes, queueing and its options, the `sync` and `database` drivers, workers, the supervisor, failures and retries, inspecting the queue, scheduling, where jobs run, production, testing, errors)
+- `docs/mail/` — sending email (mail classes, mail views and designing an email, attachments and embedded images, queueing and retries, mail and transactions, mail events, the mail history, previewing, configuration and SMTP providers, going to production, testing, errors)
 - `docs/pagination/` — pagination module (paginating requests, the JSON envelope, page objects, links and URLs, configuration, errors)
 - `docs/config/` — configuration
 - `docs/logging/` — logging module

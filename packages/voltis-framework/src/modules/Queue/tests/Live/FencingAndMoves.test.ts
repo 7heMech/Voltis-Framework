@@ -62,6 +62,7 @@ const FAILURE: JobFailureRecord = {
     errorClass: "LedgerUnavailableError",
     errorMessage: "The ledger refused the connection.",
     errorStack: "LedgerUnavailableError: The ledger refused the connection.\n    at sync (ledger.ts:10:5)",
+    countAttempt: true,
 };
 
 /** The columns every one of the three job tables holds, in the order the moves list them. */
@@ -436,6 +437,21 @@ describe("fail(): the row moves to failed_jobs whole, with how it failed", () =>
         expect(failed["failed_at"]).toEqual(START.plus(Duration.ofSeconds(6)));
     });
 
+    // A worker that reserves a job only to find an earlier worker was lost
+    // running it never runs the job, so its reservation is no attempt.
+    liveTest("a failure with countAttempt false records one fewer attempt than the reservation counted, every other field moved as it was", async () =>
+    {
+        const reservation = await jobWithEveryFieldSet();
+        const held = await onlyRowOf("jobs");
+
+        expect(await openStore().driver.fail(reservation.lease, { ...FAILURE, countAttempt: false })).toBe("settled");
+
+        const failed = await onlyRowOf("failed");
+
+        expect(failed["attempts"]).toBe(Number(held["attempts"]) - 1);
+        expect(jobFieldsOf({ ...failed, attempts: held["attempts"] })).toEqual(jobFieldsOf(held));
+    });
+
     liveTest.each(Object.values(JobFailureKind))("a failure of kind %s is recorded as that failure_kind, which queue:failed --unknown filters by", async (failureKind) =>
     {
         const reservation = await reservedJob(openStore().driver);
@@ -478,6 +494,7 @@ describe("failure text Postgres would refuse is stored made safe, so the job nev
             errorClass: hazardousText,
             errorMessage: hazardousText,
             errorStack: hazardousText,
+            countAttempt: true,
         })).toBe("settled");
 
         const failed = await onlyRowOf("failed");

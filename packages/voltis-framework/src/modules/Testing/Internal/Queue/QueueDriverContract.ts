@@ -42,6 +42,7 @@ const FAILURE = {
     errorClass: "ContractFailure",
     errorMessage: "the contract job failed",
     errorStack: null,
+    countAttempt: true,
 } as const;
 
 /**

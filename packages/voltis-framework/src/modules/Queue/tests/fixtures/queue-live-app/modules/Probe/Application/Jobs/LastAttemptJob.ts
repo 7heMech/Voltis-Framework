@@ -21,6 +21,8 @@ export class LastAttemptJob extends Job<ProbeJobPayload>
             error: error instanceof Error ? error.name : String(error),
             reason: (error as { readonly reason?: unknown }).reason ?? null,
             message: error instanceof Error ? error.message : null,
+            attempt: this.context.attempt,
+            maxAttempts: this.context.maxAttempts,
         });
     }
 }

@@ -9,7 +9,9 @@ import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/Fail
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 import type { SessionLiveAnswer, SessionLiveRequest } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
@@ -27,6 +29,13 @@ import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/F
 // case: booting costs a pool and a table install, and no case changes
 // anything but the table's rows.
 //
+// The group "the same pages from a minified build, run as a process of
+// its own" asks the same app built with `voltis build --minify`, as a
+// deploy builds it, and run from its bundle as a process of its own,
+// over the same table: a form sent back with its input and its
+// messages, and the CSRF token a page carries, each from a build whose
+// class names are mangled. The app is built once for that group.
+//
 // Runs only under the open gate (`bun run test:session:live`); under
 // `test:all` every case skips and the hooks return before any socket.
 
@@ -38,6 +47,13 @@ const APP_ORIGIN = "http://127.0.0.1";
 
 /** The key the session stores its CSRF token under. */
 const CSRF_TOKEN_KEY = "$csrf_token";
+
+/**
+ * How long building the app with `voltis build --minify` and starting
+ * its bundle may take together, which the group that runs the bundle
+ * gives its set-up.
+ */
+const MINIFIED_BUILD_SET_UP_TIMEOUT_MS = 90_000;
 
 const SESSION_VIEWS_FILES: readonly string[] = [
     "modules/SessionViews/SessionViewsModule.ts",
@@ -70,10 +86,13 @@ function sessionViewsOverrides(): FixtureOverrides
     ]));
 }
 
-/** One request to the app, sent as a browser asking for a page sends it. */
-async function sendForPage(method: string, path: string, request: SessionLiveRequest = {}): Promise<SessionLiveAnswer>
+/**
+ * One request to the app, sent as a browser asking for a page sends it:
+ * to the app booted for the file, or to the one serving at `baseUrl`.
+ */
+async function sendForPage(method: string, path: string, request: SessionLiveRequest = {}, baseUrl: string = app().serverUrl): Promise<SessionLiveAnswer>
 {
-    return await SessionLiveApp.send(app(), method, path, { ...request, headers: { "Accept": "text/html", ...(request.headers ?? {}) } });
+    return await SessionLiveApp.sendTo(baseUrl, method, path, { ...request, headers: { "Accept": "text/html", ...(request.headers ?? {}) } });
 }
 
 /** The session cookie an answer set, which it must have set. */
@@ -197,8 +216,10 @@ beforeEach(async () =>
 
 afterAll(async () =>
 {
+    await SubprocessApp.terminateAll();
     await LiveApp.shutdownAll();
     resetFrameworkGlobals();
+    await FixtureComposer.removeAll();
     await harness.stop();
 });
 
@@ -336,5 +357,67 @@ describe("views and a stored session over a real socket", () =>
             expect(sentHeaders[0]?.["x-csrf-token"]).toBeUndefined();
             expect(metaTokenOf(plainPage.body)).toBeNull();
         });
+    });
+});
+
+describe("the same pages from a minified build, run as a process of its own", () =>
+{
+    let bundle: SubprocessApp | null = null;
+
+    /** The address the bundle serves on. */
+    function bundleUrl(): string
+    {
+        if (bundle === null)
+        {
+            throw new Error("The session views app was not built and started from its bundle.");
+        }
+
+        return bundle.baseUrl;
+    }
+
+    beforeAll(async () =>
+    {
+        if (liveDatabaseTestsEnabled() === false)
+        {
+            return;
+        }
+
+        const composedRoot = await SessionLiveApp.compose(harness, "voltis-live-session-views-bundle", sessionViewsOverrides());
+
+        await LiveApp.buildMinified(composedRoot);
+
+        // The fixture's entry runs `serve`, which prints its startup box in
+        // place of the server's own line, so the bundle is ready once the
+        // server status file it writes on binding names it.
+        bundle = await SubprocessApp.start(composedRoot, { entry: LiveApp.BUNDLE_ENTRY, readiness: { kind: "status-file" } });
+    }, MINIFIED_BUILD_SET_UP_TIMEOUT_MS);
+
+    liveTest("a form that fails validation is sent back to itself with a 303, and the next GET shows its input and its messages, flashed through the stored session", async () =>
+    {
+        const formPage = await sendForPage("GET", "/v/form", {}, bundleUrl());
+        const cookie = cookieSetBy(formPage);
+        const submitted = await sendForPage("POST", "/v/form", {
+            cookie: cookie,
+            headers: { "Content-Type": "application/x-www-form-urlencoded", "Referer": `${APP_ORIGIN}/v/form` },
+            body: new URLSearchParams({ _token: inputTokenOf(formPage.body) ?? "", title: "ab", password: "hunter2" }).toString(),
+        }, bundleUrl());
+        const shownAgain = await sendForPage("GET", "/v/form", { cookie: cookie }, bundleUrl());
+
+        expect([submitted.status, submitted.headers.get("Location")]).toEqual([303, `${APP_ORIGIN}/v/form`]);
+        expect(inputValueOf(shownAgain.body, "title")).toBe("ab");
+        expect(paragraphTextOf(shownAgain.body, "title-errors")).toBe("Must be at least 3 characters.");
+        expect(shownAgain.body).not.toContain("hunter2");
+    });
+
+    liveTest("csrfInputField() and csrfMetaTag() on the form, and csrfMetaTag() on the shell, carry the token the stored session holds", async () =>
+    {
+        const formPage = await sendForPage("GET", "/v/form", {}, bundleUrl());
+        const shell = await sendForPage("GET", "/v/page", { cookie: cookieSetBy(formPage) }, bundleUrl());
+        const storedToken = await storedCsrfToken();
+
+        expect(typeof storedToken).toBe("string");
+        expect(inputTokenOf(formPage.body)).toBe(storedToken as string);
+        expect(metaTokenOf(formPage.body)).toBe(storedToken as string);
+        expect([shell.status, metaTokenOf(shell.body)]).toEqual([200, storedToken as string]);
     });
 });

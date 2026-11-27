@@ -1,0 +1,60 @@
+# Framework events
+
+The framework announces what it has done with **framework events**: a session stored for the first time, a user signed in, a mail sent or failed. Your modules listen to them as to any event, and only the framework dispatches them.
+
+This page lists every framework event, with a line on each. The page of the module that dispatches an event has its fields, its timing and its examples in full.
+
+```typescript
+// Illustrative — in a module's events() hook; NotifyOfNewDevice and AlertOnFailedMail are listeners of your own.
+events.listen(SessionUserAttachedEvent, NotifyOfNewDevice);
+events.listen(MailFailedEvent, AlertOnFailedMail);
+```
+
+Your own events are not listed here: an application event belongs to the module that defines it, in its `Application/Events/` folder ([Events and listeners](./events-and-listeners.md)).
+
+---
+
+## Every framework event
+
+### Session, from `voltis/session`
+
+| Event | Dispatched when |
+|---|---|
+| `SessionStartedEvent` | A session is stored for the first time: a visitor's first write to it, or a user attached to a guest's session that was not stored yet |
+| `SessionRegeneratedEvent` | A stored session is given a new ID by `session.regenerate()`, so the ID the visitor held before no longer names it |
+| `SessionInvalidatedEvent` | A stored session is deleted by `session.invalidate()`, as signing a user out does |
+| `SessionUserAttachedEvent` | A user is attached to a session by `session.attachUser()`, as signing in does, and the session's ID is rotated with it |
+| `SessionUserDetachedEvent` | A session's user is removed by `session.detachUser()`, keeping the session and its values, and the session's ID is rotated with it |
+| `SessionsRevokedEvent` | Sessions are deleted by something other than their own request, such as `SessionManager`, `session.revokeOthers()` or `session:revoke`, and at least one was deleted |
+
+An event about one session is dispatched once the change it reports is stored, and before the response is sent. `SessionsRevokedEvent` is dispatched once the deletion has run, which may be in a command or a job rather than a request. Their fields are on [Session events](../session/events.md).
+
+### Mail, from `voltis/mail`
+
+| Event | Dispatched when |
+|---|---|
+| `MailSentEvent` | A mailer has taken a mail: a mail server accepted it for at least one recipient, or the `log` mailer wrote it to the log |
+| `MailFailedEvent` | A mail was not sent and will not be tried again: a `send()` failed, or a queued mail failed for the last time |
+
+Each is dispatched in the process that sent the mail, which is a queue worker for a queued mail, after its row is written to the mail history when the history is on. Their fields, and why a mail failed, are on [Mail — Events](../mail/events.md).
+
+---
+
+## What every framework event has in common
+
+- **Only the framework dispatches one.** `dispatch()`, the events declared on a commit or a transaction, and a domain event's release all refuse it with [`FrameworkEventDispatchError`](./errors.md#frameworkeventdispatcherror), and so does a class of your own that extends one. A publication into one fails the boot. So a listener can rely on what the event reports.
+- **It reports work that already stands,** so a listener that fails is logged on the `Events` channel and changes nothing: it is not thrown to the code that caused the event. The listeners registered after the one that failed do not run for that event.
+- **It is never queued.** A queued listener registered for one fails the boot. A listener with slow work runs in-process and queues a job.
+- **Its listeners are awaited,** so a slow listener holds up the code that caused the event, such as a `send()`.
+
+[Dispatching — Framework events](./dispatching.md#framework-events) covers these rules in full.
+
+---
+
+## Related
+
+- [Dispatching — Framework events](./dispatching.md#framework-events) — what differs about a framework event, and the refusals.
+- [Registering](./registering.md) — the `events()` hook a listener is registered in.
+- [Session events](../session/events.md) — the session's events, with their fields and when each goes out.
+- [Mail — Events](../mail/events.md) — `MailSentEvent` and `MailFailedEvent`, with their fields and why a mail failed.
+- [Events errors](./errors.md#frameworkeventdispatcherror) — `FrameworkEventDispatchError`, for code that tries to dispatch one.

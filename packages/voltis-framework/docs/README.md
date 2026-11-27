@@ -241,6 +241,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Domain events](./events/domain-events.md) — recording one, its release at commit, `getAggregateId()`, and what withholds a release.
 - [Publishing](./events/publishing.md) — how modules react to each other: `publish()`, `from()`, publishers and the naming rule.
 - [Events after a commit](./events/events-after-a-commit.md) — `commit({ events })` and `transactional(work, { events })`: arrays and functions, the hook order, rollbacks and failures.
+- [Framework events](./events/framework-events.md) — every event the framework dispatches, the session's and the mail's, with a line on each and a link to its module's page.
 - [Where deliveries run](./events/where-deliveries-run.md) — the scope a listener gets, what an event should carry, work that outlives its request, listeners that commit, boot and shutdown.
 - [Testing](./events/testing.md) — what an aggregate recorded, handlers with nothing booted, listeners, and a whole flow through a booted app.
 - [Errors](./events/errors.md) — the `EventsError` family, every refusal, and names in production builds.
@@ -281,6 +282,26 @@ This documentation covers how to use the framework, understand its architecture,
 - [Running in production](./queue/production.md) — process managers or the supervisor, grace periods, connection capacity, deploys, and database outages.
 - [Testing](./queue/testing.md) — testing jobs, queued listeners and the code that queues them.
 - [Errors](./queue/errors.md) — the `JobError` and `QueueError` families, every refusal, and the errors other modules raise for queued work.
+
+---
+
+## Mail
+
+- [Overview](./mail/index.md) — what the Mail module does, a quick tour, the two mailers and sending through any provider over SMTP, and what is not here yet.
+- [Sending mail](./mail/sending-mail.md) — `Mail.to(...).send()`: an inline mail and a mail class, recipients, what a send resolves with and throws, another mailer, `MailManager` and the `Mail` facade.
+- [Mail classes](./mail/mail-classes.md) — writing a mail class: props, the HTML and plain-text bodies, the `text` tag, the sender, headers, link helpers and dependencies.
+- [Mail views](./mail/mail-views.md) — the HTML body: layouts and components, links that work in an inbox, `styles()`, and images linked or embedded.
+- [Designing an email](./mail/designing-an-email.md) — what mail clients support, a worked layout, buttons and images, and the habits that keep an email readable.
+- [Attachments and images](./mail/attachments-and-images.md) — `attachments()`, files from a path or from bytes, `embed()`, the application root and symbolic links, and files across hosts.
+- [Queueing mail](./mail/queueing-mail.md) — `queue()`, its options and where they come from, which queue mail goes on, retries and refusals, and a mail whose outcome is not known.
+- [Mail and transactions](./mail/mail-and-transactions.md) — why a `send()` inside a transaction is refused, `queue()` and sending after the commit, case by case.
+- [Mail events](./mail/events.md) — `MailSentEvent` and `MailFailedEvent`: what each carries, why a mail failed, and when each is dispatched.
+- [The mail history](./mail/mail-history.md) — the record of what was sent, `mail:install-table`, pruning and `mail:prune`.
+- [Previewing mail](./mail/previewing-mail.md) — `preview()`: building a mail without sending it, and showing it on a page of the app's own.
+- [Configuration](./mail/configuration.md) — `config/mail.ts` annotated, the `smtp` and `log` mailers, a provider's SMTP details, pooled connections, and the `MAIL_*` variables.
+- [Going to production](./mail/going-to-production.md) — the checklist before real mail goes out: a provider, the sending domain's DNS records, retries, workers and the files they need.
+- [Testing](./mail/testing.md) — testing code that sends mail with `preview()` and the `log` mailer.
+- [Errors](./mail/errors.md) — the `MailError` family, every code and reason, and the errors other modules raise for mail.
 
 ---
 

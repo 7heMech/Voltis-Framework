@@ -15,6 +15,7 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
 import { InvalidJobRowError } from "@voltis/modules/Queue/Errors/InvalidJobRowError";
+import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
 import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
 import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
 import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
@@ -665,12 +666,7 @@ describe("QueueWorker settling: a database outage is retried with backoff, withi
         },
         {
             description: "a queue table of another shape (QueueTableMismatchError)",
-            error: new QueueTableMismatchError("database", {
-                tableKey: "jobs",
-                tableName: "jobs",
-                state: "mismatched",
-                missingColumns: ["reserved_by"],
-            }),
+            error: new QueueTableMismatchError("database", "jobs", TestTableInspections.mismatched("jobs", ["reserved_by"])),
         },
         {
             description: "a database the app has already closed (DatabaseClosedError)",
@@ -842,6 +838,7 @@ describe("QueueWorker settling: a thrown value with no ordinary text form is sti
                 errorClass: thrownValue.errorClass,
                 errorMessage: thrownValue.errorMessage,
                 errorStack: thrownValue.hasStack ? expect.stringContaining(thrownValue.errorMessage) : null,
+                countAttempt: true,
             });
             expect(harness.notes("after").map((note) => note["label"])).toEqual(["after"]);
             expect(harness.driver.finishedJobs()).toHaveLength(1);
@@ -907,7 +904,7 @@ describe("QueueWorker settling: rows a lost worker left", () =>
             const harness = await createWorker({ maxJobs: 1 });
             const hookNotesAtFail = countHookNotesAtEachFail(harness, "lost");
 
-            await leaveWithLostWorker(harness, "LastAttemptJob", "lost", lostWorkerRow.overrides, {
+            const queued = await leaveWithLostWorker(harness, "LastAttemptJob", "lost", lostWorkerRow.overrides, {
                 claimsStart: lostWorkerRow.claimsStart,
             });
 
@@ -929,7 +926,15 @@ describe("QueueWorker settling: rows a lost worker left", () =>
                 errorClass: "JobWorkerLostError",
                 errorMessage: lossMessage,
                 errorStack: expect.any(String),
+                countAttempt: false,
             });
+            // The lost worker's reservation counts; this worker's, which
+            // found the job left and never ran it, does not, in the failed
+            // row or in the attempt failed() is told of.
+            expect(failed?.envelope.attempts).toBe(queued.attempts + 1);
+            expect(failedHookNotesOf(harness, "lost").map((note) => note["attempt"])).toEqual([
+                lostWorkerRow.overrides.runOnce === true ? 1 : queued.attempts + 1,
+            ]);
             expect(lossWarning?.level).toBe(LogLevel.WARN);
             expect(lossWarning?.context["failureKind"]).toBe(lostWorkerRow.failureKind);
 
@@ -992,6 +997,7 @@ describe("QueueWorker settling: rows a lost worker left", () =>
             errorClass: "InvalidJobRowError",
             errorMessage: `Job '${invalid.id}' on queue connection 'database' cannot run. ${problem}`,
             errorStack: null,
+            countAttempt: false,
         });
         expect(harness.notes("invalid")).toEqual([]);
         expect(harness.driver.callsOf("renewLease")).toBe(0);

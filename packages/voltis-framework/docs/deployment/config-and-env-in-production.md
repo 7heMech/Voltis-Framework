@@ -28,6 +28,7 @@ Here is what your production server needs:
     hashing.ts
     http.ts
     logging.ts
+    mail.ts
     pagination.ts
     queue.ts
     session.ts
@@ -37,7 +38,7 @@ Here is what your production server needs:
   public/                 ← the files the server serves, the front-end build in public/build/ among them
 ```
 
-> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/pagination.ts`, `config/queue.ts`, `config/session.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
+> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/mail.ts`, `config/pagination.ts`, `config/queue.ts`, `config/session.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
 **`dist/`** is what `voltis build` produces, with **`public/build/`** beside it for an app that has a front end (a `vite.config.ts` in its root). Everything else stays in your application root, exactly where it is in development.
 
@@ -122,6 +123,7 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 | `config/hashing.ts` | `HashingConfigMissingError` |
 | `config/http.ts` | `HttpConfigMissingError` |
 | `config/logging.ts` | `LoggingConfigMissingError` |
+| `config/mail.ts` | `MailConfigMissingError` |
 | `config/pagination.ts` | `PaginationConfigMissingError` |
 | `config/queue.ts` | `QueueConfigMissingError` |
 | `config/session.ts` | `SessionConfigMissingError` |
@@ -135,6 +137,7 @@ The same posture applies at the **value** level where a key is load-bearing:
 - A `config/app.ts` whose `app.url` is absent, or is a non-empty value that is not a valid absolute `http(s)` URL, fails the boot with `InvalidApplicationUrlError` — so a typo'd base is caught at boot, not on the first redirect or signed-URL request. Set `app.url` to your public URL, or to `""` to explicitly opt out of absolute URL generation (an app that never builds absolute links); building an absolute URL while opted out then fails loud at the call. See [URL generation](../core-concepts/url-generation.md).
 - A `config/http.ts` whose optional `securityHeaders` block carries a malformed value — a misspelled enum token, a non-safe-integer HSTS `maxAgeSeconds`, or a policy string with header-unsafe characters — fails the boot with `InvalidSecurityHeadersConfigError`; the server never starts silently unhardened. See [Security response headers](../core-concepts/http/security-headers.md).
 - A `config/pagination.ts` that is present but whose `cursor` names no cursor protection, whose `defaultSize`, `maxSize` or `maxLinkWindow` is not a positive whole number, or whose `defaultSize` exceeds `maxSize` fails the boot with `PaginationConfigInvalidError` — every paged request is sized, and every page-link window bounded, by values you chose, never by a stand-in.
+- A `config/mail.ts` that is present but wrong — a `default` naming no mailer, an unknown driver, a port outside 1 to 65535, a password with no username, an `encryption` that is not `'starttls'`, `'tls'` or `'none'`, a timeout with months or years in it or longer than a timer can run, a `from` that is not an address, a `queue` or `history` value outside its domain, or a history table name that is not a plain identifier — fails the boot with `MailConfigInvalidError`, naming the exact key and never repeating a value. A `MAIL_*` variable set to an empty value fails earlier, when the environment is validated, since the shipped `env.schema.ts` refuses one. See [Mail — Configuration](../mail/configuration.md).
 - A `config/queue.ts` that is present but wrong — an unknown driver, a `default` naming no connection, a table name that is not a plain identifier, a duration with months or years in it or outside its domain, or a default connection on the `database` driver naming a connection `config/database.ts` does not declare — fails the boot with `QueueConfigInvalidError`, naming the exact key.
 - A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, a `logging` / `transactions` / `annotations` / `streaming` block carrying a value outside its domain, an `orm` block whose `trackedObjectWarningThreshold` is neither a positive whole number nor `null` or whose `warnUnstagedChangesInProduction` is not a boolean, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
 
@@ -187,6 +190,13 @@ Before going live, confirm the following:
 - [ ] **The session cookie has a `__Host-` name in production,** such as `__Host-user_session`, served over HTTPS: a browser then accepts the cookie only from your exact host, so no other subdomain can plant one. The name needs `Secure`, the path `/` and no domain, so choose it by environment. See [Sessions — Security](../session/security.md#the-cookie).
 - [ ] **Expired sessions are pruned.** The framework schedules the prune hourly when `session.prune.queueConnection` (or the default queue connection) has the `database` driver and workers serve it; on a `sync` connection, run `bun voltis session:prune` from cron. An expired session never loads either way, so this only frees space. See [Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune).
 - [ ] **A change to `session.cookie.path` or `session.cookie.domain` comes with a new `session.cookie.name`.** Otherwise a browser holds the old cookie beside the new one until it expires, and gets no session while it sends both. See [Sessions — Configuration](../session/configuration.md#the-cookie).
+- [ ] **`MAIL_MAILER` names a mailer that sends.** It defaults to `log`, which writes each mail to the log, links included, and sends nothing; a production boot warns about it. Set it to `smtp`, with your provider's `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Mail — Going to production](../mail/going-to-production.md).
+- [ ] **The mail server is reached with encryption:** `MAIL_ENCRYPTION` is `starttls` (port 587, the default) or `tls` (port 465). With `none` the mail and the login cross the network in plain text, and a production boot warns about it.
+- [ ] **`MAIL_PASSWORD` is set from the deployment environment as a secret,** never committed. Voltis never writes it to a log.
+- [ ] **The sender's address is your own.** Without `MAIL_FROM_ADDRESS`, the shipped `config/mail.ts` sends from the placeholder `hello@example.com`, and nothing warns about it. Use an address on the domain your provider sends for.
+- [ ] **`APP_URL` is right in every process that sends mail, the queue workers included.** Every link in a mail is a full URL built on it, since an inbox has no page to read a path against.
+- [ ] **If the mail history is on (`MAIL_HISTORY_ENABLED=true`), its table is installed** with `bun voltis mail:install-table` (`--print` shows the SQL instead). See [Mail — The mail history](../mail/mail-history.md).
+- [ ] **A file a mail reads from disk is on every host that sends:** an attachment named by its path and an image a mail view embeds, on the web server for a mail sent with `send()` and on each queue worker for a queued one. See [Mail — Attachments and images](../mail/attachments-and-images.md).
 - [ ] **`allowMethodSpoofing` in `config/http.ts` stays off until every route that changes something checks a CSRF token.** A form on another site can post to your app without the browser asking first, and with it on reaches the `PUT`, `PATCH` and `DELETE` routes too. See [Views — Forms](../views/forms.md#a-form-that-updates-or-deletes).
 - [ ] **The `referrerPolicy` keeps the path between your own pages if the app redirects back.** `no-referrer`, `origin` and `strict-origin` send every `context.redirect.back()`, and every redirect after a failed form validation, to its fallback; the default `strict-origin-when-cross-origin` keeps it. See [Redirects — When the browser does not say which page](../core-concepts/redirects.md#when-the-browser-does-not-say-which-page).
 - [ ] **`logging.processors.requestId` stays on while request ids are shown to clients,** or an id a visitor quotes from an error page cannot be found in the logs; the boot warns when it is off and `http.requestId` shows ids. See [Request — Request id settings](../core-concepts/http/request.md#request-id-settings).
@@ -251,3 +261,5 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Sessions — Configuration](../session/configuration.md) — every `config/session.ts` setting and the boot checks behind the checklist's session items.
 - [Sessions — Commands and pruning](../session/commands-and-pruning.md) — `session:install-table` and the prune behind the checklist's session items.
 - [Caching](../core-concepts/http/caching.md) — the private default, and caching pages at a CDN beside per-visitor ones.
+- [Mail — Going to production](../mail/going-to-production.md) — the provider, DNS records, workers and files behind the checklist's mail items.
+- [Mail — Configuration](../mail/configuration.md) — every `config/mail.ts` setting and `MAIL_*` variable, and what fails the boot.

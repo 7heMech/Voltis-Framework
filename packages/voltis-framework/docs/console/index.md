@@ -65,6 +65,7 @@ bun voltis email:send 42 -Q priority --dry-run
 - [Detached server management](./detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: running the HTTP server as a managed background process, the instance files, and the single-instance guard.
 - [Jobs and Queues](../queue/index.md) — the queue's commands: `queue:install-tables`, `queue:work`, `queue:start` / `queue:stop` / `queue:restart` / `queue:status` for workers in the background, and `queue:stats`, `queue:failed` and `queue:retry` for what the queue holds.
 - [Sessions — Commands and pruning](../session/commands-and-pruning.md) — the session's commands: `session:install-table`, `session:prune`, and `session:revoke` to sign users out.
+- [Mail — The mail history](../mail/mail-history.md) — the mail history's commands: `mail:install-table`, which creates the table the record of sent mail is kept in (`--print` shows the SQL), and `mail:prune`, which deletes its old rows.
 
 ## Command lifecycle at a glance
 

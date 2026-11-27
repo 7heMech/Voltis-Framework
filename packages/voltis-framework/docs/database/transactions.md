@@ -230,17 +230,21 @@ A connection-class failure (socket death, a terminated backend) aborts beyond ev
 
 ## Hooks — `afterCommit` and `afterRollback`
 
-Side effects that must only happen once the transaction is real — emails, cache invalidation, event publishing — belong in hooks. A job needs none: queued inside a transaction, it already stands or falls with it ([Queueing](../queue/queueing.md)).
+Side effects that must only happen once the transaction is real — an email sent at once, cache invalidation, event publishing — belong in hooks. A job and a queued mail need none: queued inside a transaction, each already stands or falls with it ([Queueing](../queue/queueing.md), [Mail and transactions](../mail/mail-and-transactions.md)).
+
+A mail's `send()` called inside a transaction is refused with `MailInTransactionError`, since the mail would go out whatever the transaction did next. Queue the mail with `queue()` there, or send it from an `afterCommit` hook, as below:
 
 ```typescript
-// Illustrative — assumes an order id in hand, and a mailer and metrics of your own
+// Illustrative — assumes an order id and its customer's address in hand, an
+// OrderConfirmationMail of your own, and metrics of your own
 import { db } from 'voltis/database';
+import { Mail } from 'voltis/mail';
 
 await db().transaction(async (trx) => {
     await trx.insert('insert into orders (id) values (:id)', { id });
 
     trx.afterCommit(async () => {
-        await mailer.sendOrderConfirmation(id);
+        await Mail.to(customerEmail).send(OrderConfirmationMail, { orderId: id });
     });
 
     trx.afterRollback(() => {
@@ -393,3 +397,4 @@ The app-wide defaults live in [`config/database.ts`](./configuration.md): `datab
 - [The application layer](../core-concepts/application-layer.md) — `transactional()` and the other commit methods on the bases that run application work.
 - [Events after a commit](../events/events-after-a-commit.md) — events delivered as hooks of a transaction's COMMIT.
 - [Queueing](../queue/queueing.md) — a job queued inside a transaction: when it joins the transaction, when it waits for the COMMIT, and the refusals.
+- [Mail and transactions](../mail/mail-and-transactions.md) — why a `send()` inside a transaction is refused, and a queued mail's place in one.

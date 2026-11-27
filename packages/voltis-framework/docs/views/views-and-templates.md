@@ -157,6 +157,8 @@ public async handle(): Promise<void>
 
 Such a render has no request behind it, so the helpers that read one throw `ViewHelperUnavailableError`: the form helpers (`old()`, `errors()`, `csrfInputField()`, `csrfMetaTag()`) and the link helpers (`route()`, `url()`). Hand a link to such a view as a prop. `sanitise()`, `jsonDataBlock()`, `attributes()` and stacks work there.
 
+An email is not rendered this way. Its HTML body is a mail view, which extends `MailView` from `voltis/mail` and is sent with its mail class, and its link helpers work with no request ([Mail views](../mail/mail-views.md)). The types refuse a mail view handed to `ViewRenderer.render()`, and past a cast it is refused with `ViewKindMismatchError`, as a page's view placed inside a mail view is.
+
 ---
 
 ## Writing a template
@@ -202,3 +204,4 @@ It is optional, and a view that leaves it out works the same.
 - [Keeping views simple](./keeping-views-simple.md) — what to move out of a `render()` that has grown.
 - [Response](../core-concepts/http/response.md#html-from-a-view) — `response.view()`, and why `response.html()` is not the way to send a page.
 - [Errors](./errors.md) — `TemplatePositionError`, `UnrenderableValueError` and the rest.
+- [Mail views](../mail/mail-views.md) — an email's HTML body, written as a view on the `MailView` base.

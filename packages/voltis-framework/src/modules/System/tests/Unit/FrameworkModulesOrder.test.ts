@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
+import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
 import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
 import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
@@ -39,6 +40,11 @@ describe("the framework module array", () => {
     test("EventsFrameworkModule precedes SessionFrameworkModule — Session's register() takes the path its events are dispatched through from the bound dispatcher", () => {
         expect(positionOf(SessionFrameworkModule)).toBeGreaterThanOrEqual(0);
         expect(positionOf(EventsFrameworkModule)).toBeLessThan(positionOf(SessionFrameworkModule));
+    });
+
+    test("EventsFrameworkModule precedes MailFrameworkModule — Mail's register() takes the path its events are dispatched through from the bound dispatcher", () => {
+        expect(positionOf(MailFrameworkModule)).toBeGreaterThanOrEqual(0);
+        expect(positionOf(EventsFrameworkModule)).toBeLessThan(positionOf(MailFrameworkModule));
     });
 
     test("EventsFrameworkModule precedes QueueFrameworkModule — at shutdown a job's listeners can still be reached while the queue closes", () => {

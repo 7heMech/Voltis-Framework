@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -14,7 +15,8 @@ import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveAp
  * The queue's live fixture end to end, as every later live queue suite uses
  * it: composed over the harness's database, booted in-process to install the
  * tables and queue a job, and served by a real `queue:work` process, whose
- * lease thread renews against the same database. If any link fails here,
+ * lease thread renews against the same database, and the jobs a case
+ * queued read back without the framework's own. If any link fails here,
  * the worker, supervisor and scheduler suites cannot run at all.
  *
  * Runs only under the open gate (`bun run test:queue:live`); under
@@ -84,6 +86,40 @@ describe("QueueLiveApp", () =>
         expect(finished.rows[0]).toEqual({ finished: 1 });
         expect(waiting.rows[0]).toEqual({ waiting: 0 });
     }, 60_000);
+
+    liveTest("applicationRowsOf() reads the jobs on the application's queues, the default one and a named one, with the columns and in the order asked for, and leaves out a job on the framework's own queue", async () =>
+    {
+        await harness.resetFileSchemas();
+
+        const composedRoot = await QueueLiveApp.compose(harness, "voltis-live-queue-live-app-rows");
+        const application = await LiveApp.boot(composedRoot);
+        const queues = await application.container.resolve(QueueManager);
+        const NoteJob = await QueueLiveApp.jobClass(composedRoot, "NoteJob");
+        const noteFile = joinPath(noteDirectory, "application-rows.jsonl");
+
+        await (await queues.tableInstallerFor("database")).install();
+        await queues.push(NoteJob, { noteFile: noteFile, label: "alpha" }, { connection: "database" });
+        await queues.push(NoteJob, { noteFile: noteFile, label: "beta" }, { connection: "database", queue: "reports" });
+        await queues.push(NoteJob, { noteFile: noteFile, label: "framework" }, { connection: "database" });
+        // An application cannot queue a job on the framework's own queue, so
+        // one of its rows is moved there by hand.
+        await harness.adminExecute(
+            `update ${harness.qualifiedName("jobs")} set queue = $1 where payload ->> 'label' = 'framework'`,
+            [QueueValueDomain.INTERNAL_QUEUE_NAME]
+        );
+
+        const everyRow = await harness.adminExecute(`select count(*)::int as row_count from ${harness.qualifiedName("jobs")}`);
+
+        expect(everyRow.rows).toEqual([{ row_count: 3 }]);
+        expect(await QueueLiveApp.applicationRowsOf(harness, "jobs", {
+            columns: ["payload ->> 'label' as label", "queue"],
+            orderBy: "label desc",
+        })).toEqual([
+            { label: "beta", queue: "reports" },
+            { label: "alpha", queue: "default" },
+        ]);
+        expect(await QueueLiveApp.applicationRowsOf(harness, "failed_jobs", { columns: ["id"], orderBy: "id" })).toEqual([]);
+    }, 30_000);
 
     liveTest("a job class the test asks for that the fixture lacks is refused, naming it", async () =>
     {

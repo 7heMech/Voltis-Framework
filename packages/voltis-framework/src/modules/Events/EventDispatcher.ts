@@ -623,7 +623,10 @@ export class EventDispatcher
 
         if (frame !== null && frame.requestScopedInstanceStore.isDisposed)
         {
-            throw new RequestScopeEndedError({ serviceLabel: `The ${work} of ${this.nameOf(event.constructor)}` });
+            throw new RequestScopeEndedError({
+                serviceLabel: `The ${work} of ${this.nameOf(event.constructor)}`,
+                access: "call",
+            });
         }
     }
 

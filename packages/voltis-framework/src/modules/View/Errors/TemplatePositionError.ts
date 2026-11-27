@@ -59,7 +59,8 @@ export class TemplatePositionError extends ViewError
         else if (reason === TemplatePositionReason.InsideStyle)
         {
             return `A value cannot be written inside a <style> block ${place}. ` +
-                "Set a class or a custom property on an element instead.";
+                "Set a class or a custom property on an element instead, or, in a mail view, write the value into " +
+                "the element's style attribute with styles().";
         }
         else if (reason === TemplatePositionReason.InsideComment)
         {
@@ -80,7 +81,8 @@ export class TemplatePositionError extends ViewError
         }
         else if (reason === TemplatePositionReason.StyleAttribute)
         {
-            return `A value cannot be written into a style attribute ${place}. Set a class on the element instead.`;
+            return `A value cannot be written into a style attribute ${place}. Set a class on the element instead, or, ` +
+                "in a mail view, write the value with styles().";
         }
         else if (reason === TemplatePositionReason.SrcsetAttribute)
         {

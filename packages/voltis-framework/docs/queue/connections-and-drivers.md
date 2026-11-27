@@ -196,18 +196,19 @@ bun voltis queue:install-tables --connection=database
 | `--connection=<name>` | The queue connection to install. Defaults to `queue.default`, which a new app reads from `QUEUE_CONNECTION`, so without it the command is refused while that names a `sync` connection |
 | `--print` | Shows the SQL instead of running it, to review it or hand it to whoever manages the database |
 
-It prints what it created and what was already there:
+It prints what it created and what was already there, each table named with its schema:
 
 ```
-Created on queue connection '<name>': <table names>
+Created on queue connection '<name>': app.jobs, app.failed_jobs, app.finished_jobs, app.job_schedules
 Already on queue connection '<name>': <table names>
 ```
 
 - **It always creates every one of the connection's tables,** the finished jobs table included while `finishedJobs.enabled` is off, so turning it on later needs no second install.
-- **It is safe to run again.** Every statement is `create … if not exists`, and the statements run as one, so a failure leaves nothing half made.
-- **It refuses a table of the same name that is not the queue's.** A table under one of the connection's names that lacks a column the queue needs is refused with `QueueTableMismatchError`, naming the missing columns and the setting that renames the queue's table, and nothing is changed. `create table if not exists` would otherwise keep the other table silently. A table may hold more columns than the queue needs.
+- **It creates each table in the first schema the connection's [`searchPath`](../database/connections.md#searchpath) names,** `public` with the shipped config. Every statement the queue runs names its tables without a schema, so Postgres finds them by looking through that same list. When the first schema does not exist, or the connection's role may not use it, Postgres would pass over it and create the tables in the next schema on the list, so the command is refused with [`SearchPathSchemaMissingError`](../database/errors.md#searchpathschemamissingerror) instead, and nothing is created. A list naming nothing but `$user`, with no such schema, is refused with [`NoCreationSchemaError`](../database/errors.md#nocreationschemaerror).
+- **It is safe to run again.** Every statement is `create … if not exists`, and the statements run as one, so a failure leaves nothing half made. A table already installed in a later schema on the search path is left alone, and no statement for it runs: a new, empty table in the first schema would be found ahead of it.
+- **It refuses a table of the same name that is not the queue's.** A table name that reaches, on the search path, a table lacking a column the queue needs, or a view or other relation that is not a table, is refused with `QueueTableMismatchError`, naming it with its schema, what is wrong with it and the setting that renames the queue's table, and nothing is changed. `create table if not exists` would otherwise keep the other table silently, and a queue table created in another schema would hide it from every statement that names it without a schema. A table may hold more columns than the queue needs.
 
-The framework creates one other table itself: the session's, with `bun voltis session:install-table` ([Sessions — Commands and pruning](../session/commands-and-pruning.md#sessioninstall-table)). Every other table an app uses is created by hand until migrations exist ([Declaring tables](../database/schema/declaring-tables.md)).
+The framework creates two other tables itself: the session's, with `bun voltis session:install-table` ([Sessions — Commands and pruning](../session/commands-and-pruning.md#sessioninstall-table)), and the mail history's, with `bun voltis mail:install-table` ([Mail — The mail history](../mail/mail-history.md)). Every other table an app uses is created by hand until migrations exist ([Declaring tables](../database/schema/declaring-tables.md)).
 
 ### The tables' SQL
 
@@ -405,3 +406,4 @@ export class BuildMonthlyReportJob extends Job<{ reportId: string }>
 - [Inspecting the queue](./inspecting-the-queue.md) — the tables as a history, and the commands that read them.
 - [Running in production](./production.md) — installing the tables in a deploy, and the capacity each worker needs.
 - [Database configuration](../database/configuration.md) — the database connections a `database` queue connection names.
+- [Mail — Queueing mail](../mail/queueing-mail.md) — a queued mail, which a `database` connection's workers send.

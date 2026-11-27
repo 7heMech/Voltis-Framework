@@ -9,6 +9,11 @@
  * Run from the repo root:
  *   bun apps/example-app/scripts/e2e-build-smoke-test.ts
  *
+ * No step needs a database: no page or route the smoke opens saves a
+ * session or runs a query, and the boot's own check of the database
+ * `config/database.ts` names only warns, so that database need not be
+ * running.
+ *
  * What it verifies:
  *   1. `voltis build --minify` succeeds (exit 0).
  *   2. The compiled bundle boots without crashing (all DI resolved, routes compiled).
@@ -161,15 +166,40 @@
  *      whose values are classes. And three addresses must stay closed: a
  *      missing `/data` route asked for as JSON gets the JSON `404` and
  *      never the fallback route's shell, a path under `modules/` is not
- *      served, and `public/robots.txt` is. `GET /streaming` is the
- *      streaming demo's view, which loads an entry of its own from the
- *      manifest, with the nonce. And a sentence from a Vue page, and one
+ *      served, and `public/robots.txt` is. The streaming demo's own
+ *      entry, which the manifest names, is served from `public/build/`
+ *      too. And a sentence from a Vue page, and one
  *      from a class under a `resources/` folder, must each be in the
- *      browser's build and nowhere in the server's bundle. The
- *      other pages in the web group
+ *      browser's build and nowhere in the server's bundle. The pages
+ *      that write to the session, which needs a database, are checked
+ *      by hand against the built bundle instead: `/streaming`, whose
+ *      CSRF meta tag saves one, and the rest of the web group
  *      (`/calendar`, the fallback route's shell, the subscribe form's
- *      redirect back) write to the session, which needs a database, so
- *      they are checked by hand against the built bundle instead.
+ *      redirect back).
+ *  21. Mail survives minification, from a bundle of its own on the
+ *      `log` mailer and the sync queue connection.
+ *      `GET /mail-demo/preview`, the frame the demo page shows the
+ *      mail's HTML body in, builds the mail with `preview()` through the
+ *      `MailManager` the demo's controller injects, and sends nothing.
+ *      `POST /api/calendar/mail/reminder` sends one mail, and
+ *      `POST /api/calendar/mail/reminder/queued` queues one, which the
+ *      sync connection sends before the response. Each mail is checked
+ *      two ways: by the Mail module's events, which the app's own
+ *      subscriber records at `GET /activity`, and by the line the log
+ *      mailer writes, which the bundle's output must carry exactly once
+ *      for each route. None of these requests saves a session; the demo
+ *      page itself, whose form and notice use the session, is checked by
+ *      hand.
+ *
+ * Every bundle this script starts is given no MAIL_* variable but the
+ * ones it sets itself, and Bun's own reading of `.env` files is turned
+ * off in it, so the mail settings in a developer's `.env`, which can
+ * name a real mail server and its login, never reach an app it boots.
+ * The detached server of Step 9, which `server:start` starts with that
+ * reading on, inherits a placeholder for each MAIL_* variable instead,
+ * which a `.env` value never replaces. A preflight check shows, whatever
+ * the developer's `.env` holds, that a bundle is given only the MAIL_*
+ * variables the smoke sets.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -206,6 +236,10 @@
  *     are not there), a built file served without its cache header, the
  *     app's error view lost to mangling (the built-in page shown instead),
  *     or the fallback route answering a request that is not for a page.
+ *   - A mail class, its mail view, a controller injecting `MailManager` or
+ *     the log mailer failing once bundled, the preview frame sending a
+ *     mail, a mail route sending no mail or more than one, or the Mail
+ *     module's events not reaching the app's subscriber.
  *   - The server:* control plane breaking once bundled — the launcher never
  *     confirming readiness, the instance lock / status heartbeat not written
  *     or not swept, restart leaving the old instance alive on the port, or
@@ -215,12 +249,16 @@
 import { resolve as resolvePath, dirname as dirnamePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import type { Subprocess } from "bun";
 
-// A piece of text a bundle's output must carry by the time it stops, and
-// what its absence would mean, for the failure message.
-type RequiredOutputFragment = { readonly fragment: string; readonly meaning: string };
+/**
+ * A piece of text a bundle's output must carry by the time it stops, and
+ * what its absence would mean, for the failure message. With
+ * `occurrences`, the output must carry it exactly that many times.
+ */
+type RequiredOutputFragment = { readonly fragment: string; readonly meaning: string; readonly occurrences?: number };
 
 // The precise shape bootBundle spawns (stdin ignored, both output pipes
 // captured) — `ReturnType<typeof Bun.spawn>` would widen `.stdout` /
@@ -249,6 +287,9 @@ const proxyForwardedPort = 4814;
 // The detached-server lifecycle (Step 9) owns its own port too — the
 // server:start child must never race the Step 2-7 bundles for a socket.
 const detachedServerPort = 4815;
+
+// The mail bundle (Steps 10-11) has a port of its own as well.
+const mailBundlePort = 4816;
 
 // Where the detached server records itself (Step 9): the instance lock and
 // the status heartbeat, both under the app root. The survivor reaper sweeps
@@ -298,9 +339,9 @@ function logSuccessComplete(message: string): void
 }
 
 // Every child this script boots, so fail() can SIGKILL survivors before
-// exiting. With fixed ports 4812-4814 an orphaned bundle would poison the
-// NEXT run: bootBundle's readiness poll would succeed against the stale
-// process and smoke-test the previous build.
+// exiting. With fixed ports 4812-4814 and 4816 an orphaned bundle would
+// poison the NEXT run: bootBundle's readiness poll would succeed against
+// the stale process and smoke-test the previous build.
 const bootedServerProcesses = new Set<BundleProcess>();
 
 // The detached server (Step 9) is NOT a child of this script — server:start
@@ -456,10 +497,214 @@ type SmokeTest = {
 };
 
 /**
+ * A MAIL_* variable the smoke adds to the environment it reads the app
+ * folder's from, as a developer's shell or `.env` could add one, so the
+ * preflight check can show that `environmentForBundle()` removes it
+ * whatever the developer's `.env` holds.
+ */
+const inheritedMailSentinelName = "MAIL_SMOKE_INHERITED_SENTINEL";
+
+/**
+ * A MAIL_* variable the preflight check writes into the `.env` file of
+ * a folder of its own, to show that a process started the way every
+ * bundle is does not read `.env` files.
+ */
+const envFileMailSentinelName = "MAIL_SMOKE_ENV_FILE_SENTINEL";
+
+/**
+ * The variables a process started in the example app's folder has: this
+ * script's own, with `inheritedMailSentinelName` added, and those Bun
+ * reads from the app's `.env` files, which it reads only for a process
+ * started in that folder. They are read once, from a child started
+ * there, so the smoke gives its bundles the same variables whether it is
+ * run from the repository's root or from the app's folder.
+ */
+function readAppFolderEnvironment(): Readonly<Record<string, string>>
+{
+    const environmentProcess = Bun.spawnSync(
+        ["bun", "--print", "JSON.stringify(process.env)"],
+        {
+            cwd: exampleAppBasePath,
+            env: { ...process.env, [inheritedMailSentinelName]: "set by the smoke" },
+            stdout: "pipe",
+            stderr: "pipe",
+        }
+    );
+
+    if (environmentProcess.exitCode !== 0)
+    {
+        fail(
+            `could not read the environment of a process started in ${exampleAppBasePath} ` +
+                `(exit ${environmentProcess.exitCode}): ${environmentProcess.stderr.toString().trim()}`
+        );
+    }
+
+    const printedEnvironment = JSON.parse(environmentProcess.stdout.toString()) as Record<string, unknown>;
+
+    return Object.fromEntries(
+        Object.entries(printedEnvironment).filter((variable): variable is [string, string] => typeof variable[1] === "string")
+    );
+}
+
+/**
+ * The mail settings every bundle is started with: the log mailer, which
+ * sends nothing, and no mail history, whose table would be in a database
+ * the smoke never needs.
+ */
+const bundleMailSettings: Readonly<Record<string, string>> = {
+    MAIL_MAILER: "log",
+    MAIL_HISTORY_ENABLED: "false",
+};
+
+/**
+ * The environment a bundle is started with: the app folder's, less every
+ * MAIL_* variable, with `bundleMailSettings` and then `variables` set
+ * over it. A developer's `.env` can name a real mail server and its
+ * login, and none of it may reach an app this script boots, so every
+ * bundle is also started through `bundleCommandLine()`, with
+ * `--no-env-file`: without it, Bun would read the app's `.env` again in
+ * the bundle's own process and put back each MAIL_* variable removed
+ * here. A MAIL_* variable the smoke does not set takes the value
+ * `config/mail.ts` falls back to.
+ */
+function environmentForBundle(variables: Readonly<Record<string, string>>): Record<string, string>
+{
+    const variablesWithoutMail = Object.entries(appFolderEnvironment)
+        .filter(([variableName]) => variableName.startsWith("MAIL_") === false);
+
+    return {
+        ...Object.fromEntries(variablesWithoutMail),
+        ...bundleMailSettings,
+        ...variables,
+    };
+}
+
+/**
+ * A value for each MAIL_* variable the app's `env.schema.ts` declares,
+ * other than the two `bundleMailSettings` sets. Each is one the schema
+ * accepts, and none names a real mail server or login.
+ */
+const detachedServerMailPlaceholders: Readonly<Record<string, string>> = {
+    MAIL_HOST: "127.0.0.1",
+    MAIL_PORT: "587",
+    MAIL_USERNAME: "e2e-smoke-placeholder",
+    MAIL_PASSWORD: "e2e-smoke-placeholder",
+    MAIL_ENCRYPTION: "starttls",
+    MAIL_FROM_ADDRESS: "hello@example.com",
+    MAIL_FROM_NAME: "Voltis e2e smoke",
+};
+
+/**
+ * The MAIL_* variables the detached server of Step 9 is given on top of
+ * `environmentForBundle()`. `server:start` starts that server with
+ * Bun's reading of `.env` files on, so the server would read each
+ * MAIL_* variable of the app's `.env` back. A `.env` value never
+ * replaces a variable a process inherits, though, so each MAIL_*
+ * variable the app folder's environment holds is set here, and the
+ * server inherits it through `server:start`. A variable the schema
+ * declares is set to its placeholder in
+ * `detachedServerMailPlaceholders`, and any other variable to an empty
+ * value, which nothing in the app reads. The server sends no mail.
+ */
+function mailPlaceholdersForDetachedServer(): Record<string, string>
+{
+    const placeholders: Record<string, string> = {};
+
+    for (const variableName of Object.keys(appFolderEnvironment))
+    {
+        if (variableName.startsWith("MAIL_") && Object.hasOwn(bundleMailSettings, variableName) === false)
+        {
+            placeholders[variableName] = detachedServerMailPlaceholders[variableName] ?? "";
+        }
+    }
+
+    return placeholders;
+}
+
+/**
+ * The command line of a Bun process that reads no `.env` file: `bun
+ * --no-env-file` followed by `bunArguments`.
+ */
+function bunCommandLineWithoutEnvFiles(...bunArguments: readonly string[]): string[]
+{
+    return ["bun", "--no-env-file", ...bunArguments];
+}
+
+/**
+ * The command line every bundle this script starts is run with: the
+ * compiled bundle, given `commandArguments`, in a Bun process that reads
+ * no `.env` file.
+ */
+function bundleCommandLine(...commandArguments: readonly string[]): string[]
+{
+    return bunCommandLineWithoutEnvFiles(bundlePath, ...commandArguments);
+}
+
+/**
+ * Show that a bundle is given no MAIL_* variable but the ones
+ * `bundleMailSettings` sets, whatever the developer's `.env` holds. A
+ * child started the way every bundle is, through
+ * `bunCommandLineWithoutEnvFiles()` with `environmentForBundle()`,
+ * prints the names of its MAIL_* variables. The app folder's
+ * environment holds `inheritedMailSentinelName`, so a lost filter in
+ * `environmentForBundle()` shows; and the child runs in a folder of its
+ * own whose `.env` sets `envFileMailSentinelName`, so a lost
+ * `--no-env-file` shows.
+ */
+async function checkNoMailVariableReachesBundles(): Promise<void>
+{
+    log("Preflight — checking that a bundle is given no MAIL_* variable but the smoke's own");
+
+    const probeFolderPath = await mkdtemp(resolvePath(tmpdir(), "voltis-e2e-mail-env-"));
+
+    await writeFile(resolvePath(probeFolderPath, ".env"), `${envFileMailSentinelName}=set by a .env file\n`, "utf-8");
+
+    const probeProcess = Bun.spawnSync(
+        bunCommandLineWithoutEnvFiles(
+            "--print",
+            "JSON.stringify(Object.keys(process.env).filter((name) => name.startsWith('MAIL_')).sort())"
+        ),
+        {
+            cwd: probeFolderPath,
+            env: environmentForBundle({}),
+            stdout: "pipe",
+            stderr: "pipe",
+        }
+    );
+
+    await rm(probeFolderPath, { recursive: true, force: true });
+
+    if (probeProcess.exitCode !== 0)
+    {
+        fail(
+            `could not list the MAIL_* variables a bundle is given (exit ${probeProcess.exitCode}): ` +
+                probeProcess.stderr.toString().trim()
+        );
+    }
+
+    const expectedNames = Object.keys(bundleMailSettings).sort();
+    const givenNames = JSON.parse(probeProcess.stdout.toString()) as string[];
+
+    if (JSON.stringify(givenNames) !== JSON.stringify(expectedNames))
+    {
+        const extraNames = givenNames.filter((variableName) => expectedNames.includes(variableName) === false);
+
+        fail(
+            `a bundle would be given the MAIL_* variables ${JSON.stringify(givenNames)}, where it must be given ` +
+                `exactly ${JSON.stringify(expectedNames)}. The extra ones, ${JSON.stringify(extraNames)}, came ` +
+                "from the app folder's environment or from a .env file."
+        );
+    }
+
+    log("Preflight PASSED — a bundle is given only the MAIL_* variables the smoke sets");
+}
+
+/**
  * Boot the compiled bundle as a separate process on `port`, with `extraEnv`
- * layered over the inherited environment. `extraEnv` is how the trusted-proxy
- * phases flip the SAME bundle into proxy mode (TRUSTED_PROXIES / TRUSTED_HOSTS
- * / TRUSTED_PROXY_FORWARDED) for the lifetime of one test process — the
+ * layered over the environment `environmentForBundle()` gives every bundle.
+ * `extraEnv` is how the trusted-proxy steps flip the SAME bundle into proxy
+ * mode (TRUSTED_PROXIES / TRUSTED_HOSTS / TRUSTED_PROXY_FORWARDED), and the
+ * mail steps pin their own settings, for the lifetime of one test process — the
  * example-app's committed config and `.env` are never touched, so `voltis dev`
  * and manual runs always stay on the direct path. Polls until HTTP-ready;
  * fails loud (with the captured stdout/stderr) if the bundle never listens.
@@ -473,16 +718,20 @@ async function bootBundle(
     log(stepLabel);
 
     const serverProcess = Bun.spawn(
-        ["bun", bundlePath],
+        bundleCommandLine(),
         {
             cwd: exampleAppBasePath,
-            env: {
-                ...process.env,
+            env: environmentForBundle({
                 APP_PORT: String(port),
                 APP_HOSTNAME: "127.0.0.1",
                 APP_URL: `http://127.0.0.1:${port}`,
+                // The example-app's own .env can run it on the database
+                // queue, which needs a queue worker this script never
+                // starts, so it pins the sync connection its job and mail
+                // steps depend on.
+                QUEUE_CONNECTION: "sync",
                 ...extraEnv,
-            },
+            }),
             stdout: "pipe",
             stderr: "pipe",
         }
@@ -632,12 +881,23 @@ async function stopBundleGracefully(
 
     let requiredOutputPassed = true;
 
-    for (const { fragment, meaning } of requiredOutput)
+    for (const { fragment, meaning, occurrences } of requiredOutput)
     {
-        if (combinedOutput.includes(fragment) === false)
+        const timesCarried = combinedOutput.split(fragment).length - 1;
+
+        if (occurrences === undefined && timesCarried === 0)
         {
             console.error(
                 `  FAIL [bundle output]: the output never carried ${JSON.stringify(fragment)}, so ${meaning}.\n` +
+                    "  stdout (tail): " + stdoutText.trim().slice(-4000)
+            );
+            requiredOutputPassed = false;
+        }
+        else if (occurrences !== undefined && timesCarried !== occurrences)
+        {
+            console.error(
+                `  FAIL [bundle output]: the output carried ${JSON.stringify(fragment)} ${timesCarried} time(s), ` +
+                    `where it must carry it exactly ${occurrences}, so ${meaning}.\n` +
                     "  stdout (tail): " + stdoutText.trim().slice(-4000)
             );
             requiredOutputPassed = false;
@@ -1508,29 +1768,42 @@ async function runViewAndFrontEndBuildCheck(port: number): Promise<boolean>
 
     log("  PASS — a missing /data route gets the JSON 404, a path under modules/ is not served, and public/robots.txt is");
 
-    // The streaming demo: a view of this app's own that loads an entry of
-    // its own, so this is the one check of either.
-    const streamingPage = await httpRequest(port, "GET", "/streaming", undefined, pageRequest);
-    const streamingHtml = typeof streamingPage.body === "string" ? streamingPage.body : "";
-    const streamingNonce = nonceInPolicy(streamingPage.headers);
-    const streamingScript = /<script type="module" src="(\/build\/assets\/streaming-demo-[A-Za-z0-9_-]+\.js)" nonce="([^"]+)"><\/script>/.exec(streamingHtml);
+    // The streaming demo's own entry: the build's manifest names its built
+    // file, which the bundle serves from public/build. The demo's page is
+    // not opened: its CSRF meta tag saves a session, which needs a
+    // database. The shell above already shows a page writing an entry's
+    // tags, read from the manifest, with the nonce.
+    const buildManifest = JSON.parse(
+        readFileSync(resolvePath(exampleAppBasePath, "public/build/.vite/manifest.json"), "utf-8")
+    ) as Record<string, { readonly file?: unknown }>;
+    const streamingEntryFile = buildManifest["modules/Streaming/resources/streaming-demo.ts"]?.file;
 
-    if (streamingPage.status !== 200 || streamingHtml.includes("<h1>Streaming</h1>") === false)
-    {
-        console.error(`  FAIL [streaming view]: expected the streaming demo's view with status 200, got ${streamingPage.status}. Body: ${streamingHtml.slice(0, 300)}`);
-        return false;
-    }
-
-    if (streamingScript === null || streamingNonce === null || streamingScript[2] !== streamingNonce)
+    if (typeof streamingEntryFile !== "string" || /^assets\/streaming-demo-[A-Za-z0-9_-]+\.js$/.test(streamingEntryFile) === false)
     {
         console.error(
-            "  FAIL [streaming entry]: expected the streaming demo's hashed script under /build/assets/, read from the build's " +
-            `manifest and carrying the response's nonce. Body: ${streamingHtml.slice(0, 600)}`
+            "  FAIL [streaming entry]: expected the build's manifest to name a hashed script under assets/ for " +
+            `modules/Streaming/resources/streaming-demo.ts, got ${JSON.stringify(streamingEntryFile)}.`
         );
         return false;
     }
 
-    log("  PASS — GET /streaming renders its view and loads its own entry from the build's manifest, with the nonce");
+    const streamingEntry = await fetch(`http://127.0.0.1:${port}/build/${streamingEntryFile}`);
+    const streamingEntryText = await streamingEntry.text();
+
+    if (
+        streamingEntry.status !== 200
+        || streamingEntry.headers.get("Content-Type")?.startsWith("text/javascript") !== true
+        || streamingEntryText.length === 0
+    )
+    {
+        console.error(
+            `  FAIL [streaming entry]: expected /build/${streamingEntryFile} served as a script with status 200, got ` +
+            `${streamingEntry.status} as ${streamingEntry.headers.get("Content-Type")}.`
+        );
+        return false;
+    }
+
+    log("  PASS — the streaming demo's own entry, named in the build's manifest, is served from public/build");
 
     // No browser code in the server's bundle: a sentence from a Vue page,
     // and one from a class under a resources/ folder, which the class scan
@@ -1570,6 +1843,123 @@ async function runViewAndFrontEndBuildCheck(port: number): Promise<boolean>
     return true;
 }
 
+type RecordedMailOutcome = { readonly kind?: unknown; readonly subject?: unknown };
+
+/**
+ * Mail through the minified bundle, on the log mailer and the sync queue
+ * connection, with no session saved and so no database: the demo page's
+ * preview frame builds the mail with `preview()` and sends nothing, then
+ * one route sends a mail and another queues one, which the sync
+ * connection sends before the response. What each mail became is read at
+ * `GET /activity`, where the app's own subscriber records each of the
+ * Mail module's events; the stop that follows counts the log mailer's
+ * lines in the bundle's output.
+ *
+ * What a failure here means: a mail class, its mail view, the controller
+ * that injects `MailManager` or the log mailer did not survive identifier
+ * mangling, a request sent a mail it should not have, a route sent no
+ * mail or more than one, a request saved a session, or the Mail module's
+ * events did not reach the app's subscriber.
+ */
+async function runMailFromBundleCheck(port: number): Promise<boolean>
+{
+    log("Step 11 — mail from the bundle on the log mailer (the preview frame sends nothing, each mail route sends one mail)");
+
+    const recordedMailOutcomes = async (): Promise<readonly RecordedMailOutcome[]> =>
+    {
+        const activity = await httpRequest(port, "GET", "/activity");
+        const entries = ((activity.body as { data?: unknown }).data ?? []) as RecordedMailOutcome[];
+
+        return entries.filter((entry) => typeof entry.kind === "string" && entry.kind.startsWith("mail-"));
+    };
+
+    // The frame the demo page shows its mail's HTML body in, opened with no
+    // session cookie: it builds the mail and saves no session.
+    const previewFrame = await fetch(`http://127.0.0.1:${port}/mail-demo/preview`, { headers: { Accept: "text/html" }, redirect: "manual" });
+    const previewHtml = await previewFrame.text();
+
+    if (
+        previewFrame.status !== 200
+        || previewFrame.headers.get("Content-Security-Policy") !== "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+        || previewHtml.includes("Design review") === false
+    )
+    {
+        console.error(
+            `  FAIL [mail preview frame]: expected the mail's HTML body with the frame's own content security policy, got ` +
+                `${previewFrame.status}. Policy: ${previewFrame.headers.get("Content-Security-Policy")}. Body: ${previewHtml.slice(0, 300)}`
+        );
+        return false;
+    }
+
+    if (previewFrame.headers.getSetCookie().length > 0)
+    {
+        console.error("  FAIL [mail preview session]: the preview frame must save no session, so it sets no cookie.");
+        return false;
+    }
+
+    const outcomesAfterPreview = await recordedMailOutcomes();
+
+    if (outcomesAfterPreview.length !== 0)
+    {
+        console.error(
+            "  FAIL [mail preview]: building a preview must send nothing, but the app recorded these mail outcomes: " +
+                JSON.stringify(outcomesAfterPreview)
+        );
+        return false;
+    }
+
+    log("  PASS — GET /mail-demo/preview shows the mail's HTML body, sends nothing and saves no session");
+
+    // One mail sent now: the route answers with its message id, which the
+    // app's subscriber records.
+    const sent = await httpRequest(port, "POST", "/api/calendar/mail/reminder");
+    const sentMessageId = (sent.body as { messageId?: unknown }).messageId;
+    const outcomesAfterSending = await recordedMailOutcomes();
+
+    if (
+        sent.status !== 200
+        || typeof sentMessageId !== "string"
+        || sent.headers.getSetCookie().length > 0
+        || outcomesAfterSending.length !== 1
+        || outcomesAfterSending[0]?.kind !== "mail-sent"
+        || outcomesAfterSending[0]?.subject !== sentMessageId
+    )
+    {
+        console.error(
+            "  FAIL [mail sent]: expected a 200 naming the message id the app's subscriber recorded for one sent mail, and no " +
+                `cookie. Status: ${sent.status}. Body: ${JSON.stringify(sent.body)}. Outcomes: ${JSON.stringify(outcomesAfterSending)}`
+        );
+        return false;
+    }
+
+    log("  PASS — POST /api/calendar/mail/reminder sends one mail, whose message id the app's subscriber recorded");
+
+    // One mail queued: on the sync connection it is sent before the route
+    // answers.
+    const queued = await httpRequest(port, "POST", "/api/calendar/mail/reminder/queued");
+    const outcomesAfterQueueing = await recordedMailOutcomes();
+    const outcomesOfQueuedMail = outcomesAfterQueueing.filter((outcome) => outcome.subject !== sentMessageId);
+
+    if (
+        queued.status !== 202
+        || queued.headers.getSetCookie().length > 0
+        || outcomesAfterQueueing.length !== 2
+        || outcomesOfQueuedMail.length !== 1
+        || outcomesOfQueuedMail[0]?.kind !== "mail-sent"
+    )
+    {
+        console.error(
+            "  FAIL [mail queued]: expected a 202, no cookie, and one more sent mail with an id of its own before the answer. " +
+                `Status: ${queued.status}. Outcomes: ${JSON.stringify(outcomesAfterQueueing)}`
+        );
+        return false;
+    }
+
+    log("  PASS — POST /api/calendar/mail/reminder/queued sends one mail on the sync connection before it answers");
+
+    return true;
+}
+
 /**
  * Run a dedicated check function with escape containment: a thrown error
  * (a fetch rejection, an unexpected body shape) is reported as that
@@ -1589,6 +1979,14 @@ async function runCheckSafely(checkLabel: string, check: () => Promise<boolean>)
         return false;
     }
 }
+
+// ---------------------------------------------------------------------------
+// The environment every bundle starts from
+// ---------------------------------------------------------------------------
+
+const appFolderEnvironment = readAppFolderEnvironment();
+
+await checkNoMailVariableReachesBundles();
 
 // ---------------------------------------------------------------------------
 // Step 1: build
@@ -1618,7 +2016,7 @@ log("Step 1 PASSED — build succeeded");
 // Preflight: the example-app's instance lock must be free
 // ---------------------------------------------------------------------------
 
-// Every server this script boots (Steps 2-7 direct, Step 9 detached) claims
+// Every server this script boots (Steps 2-7 and 10 direct, Step 9 detached) claims
 // the example-app's ONE instance identity — storage/framework/server.pid and
 // the status heartbeat beside it. A live dev instance (`bun voltis serve` in
 // another tab) already holds that lock, so Step 2 would only surface the
@@ -1631,10 +2029,10 @@ log("Step 1 PASSED — build succeeded");
 log("Preflight — checking the example-app instance lock is free");
 
 const preflightStatusProcess = Bun.spawn(
-    ["bun", bundlePath, "server:status", "--no-ansi"],
+    bundleCommandLine("server:status", "--no-ansi"),
     {
         cwd: exampleAppBasePath,
-        env: { ...process.env, APP_PORT: "0", APP_HOSTNAME: "127.0.0.1" },
+        env: environmentForBundle({ APP_PORT: "0", APP_HOSTNAME: "127.0.0.1" }),
         stdout: "pipe",
         stderr: "pipe",
     }
@@ -2662,10 +3060,10 @@ async function runBundleCommand(
 ): Promise<{ exitCode: number; stdout: string }>
 {
     const commandProcess = Bun.spawn(
-        ["bun", bundlePath, ...commandArguments],
+        bundleCommandLine(...commandArguments),
         {
             cwd: exampleAppBasePath,
-            env: { ...process.env, APP_PORT: "0", APP_HOSTNAME: "127.0.0.1" },
+            env: environmentForBundle({ APP_PORT: "0", APP_HOSTNAME: "127.0.0.1" }),
             stdout: "pipe",
             stderr: "pipe",
         }
@@ -2852,7 +3250,10 @@ function registerDetachedServerPidFromInstanceLock(): void
  * Run one `server:*` control command through the compiled bundle with the
  * Step 9 port env. The env reaches the COMMAND process; the detached child
  * inherits the command's full environment by design (the operator's shell
- * env is the deployment env), which is how the child binds 4815. The wait
+ * env is the deployment env), which is how the child binds 4815, and how
+ * the placeholders `mailPlaceholdersForDetachedServer()` gives keep the
+ * MAIL_* values of the app's `.env` out of it, though the child reads
+ * `.env` files. The wait
  * is bounded: a control command wedged past its own internal budgets is
  * SIGKILL'd and fails the script loud — after registering whatever pid the
  * instance lock names, so fail() can reap an already-spawned child.
@@ -2862,15 +3263,15 @@ async function runServerControlCommand(
 ): Promise<{ exitCode: number; stdout: string; stderr: string }>
 {
     const commandProcess = Bun.spawn(
-        ["bun", bundlePath, ...commandArguments, "--no-ansi"],
+        bundleCommandLine(...commandArguments, "--no-ansi"),
         {
             cwd: exampleAppBasePath,
-            env: {
-                ...process.env,
+            env: environmentForBundle({
+                ...mailPlaceholdersForDetachedServer(),
                 APP_PORT: String(detachedServerPort),
                 APP_HOSTNAME: "127.0.0.1",
                 APP_URL: `http://127.0.0.1:${detachedServerPort}`,
-            },
+            }),
             stdout: "pipe",
             stderr: "pipe",
         }
@@ -3156,15 +3557,55 @@ if (detachedPassed)
 }
 
 // ---------------------------------------------------------------------------
+// Steps 10–11: mail, on the log mailer and the sync queue
+// ---------------------------------------------------------------------------
+
+/**
+ * The demo's preview frame and the mail routes answer only under
+ * APP_ENV=development, and the log mailer writes its line at the info
+ * level, so both are pinned here whatever a developer's .env sets.
+ */
+const mailBundleServer = await bootBundle(
+    `Step 10 — booting compiled bundle (mail, on the log mailer and the sync queue) on port ${mailBundlePort}`,
+    mailBundlePort,
+    { APP_ENV: "development", LOG_LEVEL: "info" }
+);
+
+log("Step 10 PASSED — mail bundle booted");
+
+const mailChecksPassed = await runCheckSafely("mail from the bundle", () => runMailFromBundleCheck(mailBundlePort));
+
+const mailBundleShutdownPassed = await stopBundleGracefully(
+    "Stopping mail server — SIGTERM must complete a graceful, exit-0 shutdown",
+    mailBundleServer,
+    [
+        {
+            fragment: "The 'log' mailer wrote a mail to the log",
+            meaning: "the preview frame sent a mail, or a mail route sent no mail or more than one: each route sends exactly one",
+            occurrences: 2,
+        },
+    ]
+);
+
+if (mailChecksPassed)
+{
+    log("Step 11 PASSED — each mail route sends one mail, and the preview frame none");
+}
+
+// ---------------------------------------------------------------------------
 // Teardown
 // ---------------------------------------------------------------------------
 
 // Clean up generated build artefacts so the next dev run starts clean.
 await rm(resolvePath(exampleAppBasePath, "storage/framework/cache"), { recursive: true, force: true });
 
-const allShutdownsPassed = directShutdownPassed && proxyXForwardedShutdownPassed && proxyForwardedShutdownPassed;
+const allShutdownsPassed = directShutdownPassed && proxyXForwardedShutdownPassed && proxyForwardedShutdownPassed
+    && mailBundleShutdownPassed;
 
-if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed || !consolePassed || !detachedPassed || !allShutdownsPassed)
+if (
+    !directPassed || !proxyXForwardedPassed || !proxyForwardedPassed || !consolePassed || !detachedPassed
+    || !mailChecksPassed || !allShutdownsPassed
+)
 {
     fail("One or more smoke tests failed — see above for details.");
 }
