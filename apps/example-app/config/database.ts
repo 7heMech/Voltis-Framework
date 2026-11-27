@@ -181,12 +181,15 @@ export const databaseConfig: DatabaseConfigShape = {
              *                       and pg_stat_statements, so ops can see WHO
              *                       holds each connection. null → app.name.
              *   searchPath          Postgres schema resolution order (PATH, but
-             *                       for schemas) — only needed beyond public.
+             *                       for schemas): where a table named without a
+             *                       schema is looked for, the first schema first.
+             *                       The framework's install commands create their
+             *                       tables in the first. null → the server's default.
              *   statementTimeoutMs  server-side limit on how long one statement
              *                       may run on this connection's sessions.
              */
             applicationName: null,
-            searchPath: null,                    // e.g. ['app', 'public']
+            searchPath: ['public'],              // e.g. ['app', 'public']
             statementTimeoutMs: null,            // null → no server-side statement timeout
         },
 
