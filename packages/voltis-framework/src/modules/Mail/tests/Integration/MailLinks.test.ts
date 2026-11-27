@@ -8,6 +8,7 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
 import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
@@ -377,6 +378,20 @@ describe("a link that cannot be built", () =>
         );
 
         expect(unknownRoute.message).toContain("orders.missing");
+        expect(wiring.driver().sentMails).toEqual([]);
+    });
+
+    test("a route built without a parameter its path needs fails the mail with the router's own error, naming the parameter, and nothing is sent", async () =>
+    {
+        const { wiring } = await linkingMailApp();
+        // orders.show is /orders/:id; the mail builds it with no parameters.
+        const missingParameter = await FailureCapture.rejection(
+            async () => await wiring.manager.to("ada@example.test").send(RenderingRouteNamedMail, { target: "orders.show", linksToPath: false }),
+            MissingRouteParameterError
+        );
+
+        expect(missingParameter.routeName).toBe("orders.show");
+        expect(missingParameter.parameterName).toBe("id");
         expect(wiring.driver().sentMails).toEqual([]);
     });
 });

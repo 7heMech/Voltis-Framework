@@ -21,6 +21,10 @@ export class QueuedMailPayload
 {
     public static readonly displayName: string = "QueuedMailPayload";
 
+    // The form of the stored data, written into every queued mail's row.
+    // `read()` refuses a row of any other version, so a worker never
+    // builds a mail from data it could misread, such as a row a newer
+    // release of the app queued while older workers were still running.
     public static readonly CURRENT_VERSION: 1 = 1;
 
     // A message id as the framework makes one: a UUID, an `@` and a
@@ -66,10 +70,23 @@ export class QueuedMailPayload
      * mailer, its mail class's name, its recipients and its sender. Each
      * is checked by the same rules `read()` uses. The parts a worker
      * needs to build the mail, its props, an inline mail's text and
-     * headers, the reply address, and the version the data is written
-     * in, are not read, so a mail whose data cannot be built from can
-     * still be reported when the facts that name it can be read. An
-     * error result names the first of those facts that cannot.
+     * headers, and the reply address, are not read, so a mail whose
+     * data cannot be built from can still be reported when the facts
+     * that name it can be read. An error result names the first of
+     * those facts that cannot.
+     *
+     * The version is not checked here, on purpose. Building a mail from
+     * a row of another version is refused, by `read()`. Reporting that
+     * the mail failed only needs to name it, so a row a newer release
+     * wrote is still reported as a failed mail rather than only logged.
+     *
+     * That relies on every later version keeping these five fields with
+     * the meaning they have now. Renaming or moving one is safe: this
+     * reader then cannot find it, and the failure is logged instead of
+     * reported. Keeping a field's name but changing what it holds is
+     * not: a newer row would be reported with the wrong value, such as
+     * the wrong recipients, so a version that does it must make this
+     * method check the version first.
      */
     public static readReportFacts(payload: unknown): Result<QueuedMailReportFacts, QueuedMailPayloadError>
     {
