@@ -45,8 +45,9 @@ export const mailConfig: MailConfigShape = {
             // How long to wait for the server's greeting once it has.
             greetingTimeout: Duration.ofSeconds(10),
 
-            // How long the connection may go with nothing sent or received
-            // before the send is given up.
+            // How long the connection may go with nothing sent or received:
+            // a send that waits this long is given up, and with pool on, an
+            // open connection that sits unused this long is closed.
             idleTimeout: Duration.ofSeconds(30),
 
             // true keeps connections to the mail server open between sends,

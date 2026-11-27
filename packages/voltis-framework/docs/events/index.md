@@ -127,46 +127,53 @@ export class OrdersModule extends Module
 }
 ```
 
-The Notifications module listens, knowing nothing of orders but that application event:
+The Loyalty module listens, knowing nothing of orders but that application event, and awards the customer points for the order:
 
 ```typescript
-// modules/Notifications/Application/Listeners/SendOrderConfirmation.ts
+// modules/Loyalty/Application/Listeners/AwardLoyaltyPoints.ts
 import { Listener } from '@shared/Application/Listeners/Listener';
-import type { MailerInterface } from '@shared/Application/Contracts/MailerInterface';
+import type { LoyaltyLedgerInterface } from '@modules/Loyalty/Application/Contracts/LoyaltyLedgerInterface';
 import type { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
 
-export class SendOrderConfirmation extends Listener
+export class AwardLoyaltyPoints extends Listener
 {
-    public constructor(private readonly mailer: MailerInterface)
+    public constructor(private readonly ledger: LoyaltyLedgerInterface)
     {
         super();
     }
 
     public async handle(event: OrderPlacedEvent): Promise<void>
     {
-        await this.mailer.sendOrderConfirmation(event.customerId, event.orderId);
+        await this.ledger.awardForOrder(event.customerId, event.orderId);
     }
 }
 ```
 
 ```typescript
-// modules/Notifications/NotificationsModule.ts
+// modules/Loyalty/LoyaltyModule.ts
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import type { EventRegistrar } from 'voltis/events';
 
-import { SendOrderConfirmation } from '@modules/Notifications/Application/Listeners/SendOrderConfirmation';
+import { LoyaltyServiceProvider } from '@modules/Loyalty/Infrastructure/Providers/LoyaltyServiceProvider';
+import { AwardLoyaltyPoints } from '@modules/Loyalty/Application/Listeners/AwardLoyaltyPoints';
 import { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
 
-export class NotificationsModule extends Module
+export class LoyaltyModule extends Module
 {
-    public register(_container: ServiceContainer): void
+    public register(container: ServiceContainer): void
     {
+        this.registerServiceProviders(container, [LoyaltyServiceProvider]);
+    }
+
+    public override async boot(container: ServiceContainer): Promise<void>
+    {
+        await this.bootServiceProviders(container);
     }
 
     public override events(events: EventRegistrar): void
     {
-        events.listen(OrderPlacedEvent, SendOrderConfirmation);
+        events.listen(OrderPlacedEvent, AwardLoyaltyPoints);
     }
 }
 ```
@@ -231,3 +238,4 @@ Also *Not yet implemented*: generators for event, listener and subscriber files,
 - [Module structure](../architecture/module-structure.md) — where events and listeners sit in a module's layers.
 - [Jobs and Queues](../queue/index.md) — the queue a queued listener's deliveries run on, and its workers.
 - [Session events](../session/events.md) — the framework events the session dispatches, and listening to them.
+- [Mail — Events](../mail/events.md) — the framework events the Mail module dispatches when a mail is sent or will not be sent.

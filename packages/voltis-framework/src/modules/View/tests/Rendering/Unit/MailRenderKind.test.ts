@@ -230,6 +230,17 @@ describe("a style attribute in an email's render", () =>
 
         expect(refused.reason).toBe(TemplatePositionReason.StyleAttribute);
     });
+
+    // A mail client applies a class poorly and a custom property rarely, so
+    // the refusal of a value in a style block names the one way a mail view
+    // writes a value into CSS.
+    test("a value in a style block is refused, and the refusal names styles() in a style attribute as the way to write it", () =>
+    {
+        const refused = FailureCapture.thrown(() => renderInMail(html`<style>p { color: ${ "#3b82f6" }; }</style>`), TemplatePositionError);
+
+        expect(refused.reason).toBe(TemplatePositionReason.InsideStyle);
+        expect(refused.message).toContain("in a mail view, write the value into the element's style attribute with styles().");
+    });
 });
 
 describe("a file a mail view embedded, in an email's render", () =>

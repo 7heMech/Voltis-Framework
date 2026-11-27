@@ -123,7 +123,7 @@ The `dist/` directory is the build artefact you **deploy**, with `public/` besid
 
 An app that serves files from its `public/` folder deploys that folder too. The bundle does not contain it: the server reads `public/` from disk, at the `applicationBasePath` the build embedded, as it starts. The front-end build is inside it, at `public/build/`, with the manifest the server reads to name the built files in a page. The two come from one build, so deploy them together: a server started against a manifest it cannot read stops as it starts.
 
-A file the app reads from disk when it sends mail is deployed too: an attachment named by its path, and an image a mail view embeds. The bundle does not contain them. Each is read when the mail is sent, from the application's root folder for a relative path, so it must be on every host that sends: the web server for a mail sent with `send()`, and each queue worker for a queued one.
+A file the app reads from disk when it sends mail is deployed too: an attachment named by its path, and an image a mail view embeds. The bundle does not contain them. Each is read when the mail is sent, so it must be on every host that sends: the web server for a mail sent with `send()`, and each queue worker for a queued one. A relative path is read from the application's root folder, and a file outside that folder is read only when the call that names it allows it. A path that leads through a symbolic link is refused, though the root folder itself may be reached through one, as a current-release link is. See [Mail — Attachments and images](../mail/attachments-and-images.md).
 
 > **`dist/` and `public/build/` are gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore them, so neither build enters source control.
 
@@ -245,6 +245,8 @@ Event listener and subscriber classes join this contract, since the container re
 
 Job classes, queued listeners, the events a queued listener hears and scheduled job classes join it too. A worker finds each again from a key stored with the job, which a build maps to the class by identity. A class not exported from a scanned file is refused with `InvalidJobClassError`, naming why: a job class when it is queued, an event when it is dispatched to a queued listener, and a queued listener or a scheduled job class when the app boots, where that error is the cause of the boot's own refusal (`ListenerRegistrationError`, `ScheduleDefinitionError`). One difference between the two modes: development finds a class by its name, so two classes of the same name in different modules are refused there (`ambiguous`), while a build accepts them and runs each as itself. Give job classes names unique across modules ([Jobs](../queue/jobs.md)).
 
+Mail classes join it too. The container builds a mail class, and a queue worker finds a queued mail's class again by a key stored with the mail. So a mail class must be exported from a file under `modules/` or `shared/`: one that is not is refused with `InvalidMailClassError` (`unexported`, `unscanned`) when `send()`, `queue()` or `preview()` names it. The same rule applies in development, so a class that sends there sends from a build ([Mail — Mail classes](../mail/mail-classes.md)).
+
 ---
 
 ## Dev vs prod comparison
@@ -311,6 +313,7 @@ A new app's `package.json` has these:
 - [Events — Registering](../events/registering.md#what-the-boot-checks) — what the boot checks of a listener class.
 - [Jobs](../queue/jobs.md) — the export a job class needs, class names across modules, and moving or renaming a job class.
 - [Running in production](../queue/production.md) — workers from the compiled bundle, and deploying new code to running workers.
+- [Mail — Going to production](../mail/going-to-production.md) — the files a host that sends mail needs, and what else to check before real mail goes out.
 - [Modules](../core-concepts/modules.md) — how modules are discovered and booted.
 - [Framework modules](../architecture/framework-modules.md) — why every framework registration needs an explicit `typeName` string literal to survive minification.
 - [Application boot](../system/application-boot.md) — the dev-scan vs compiled-artefact hydration step in the boot sequence.

@@ -76,6 +76,7 @@ modules/
       Services/                           ← application services
       Exceptions/                         ← application-layer failures
       Jobs/                               ← queued work, with its exception handlers in Exceptions/
+      Mail/                               ← mail classes, with their mail views in Mail/Views/
     Infrastructure/
       Persistence/
         Schema/                           ← the module's table() declarations
@@ -107,7 +108,7 @@ The framework discovers every module at boot and calls its `register()` hook, th
 Inside, a module keeps its code in layer folders:
 
 - **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events and domain exceptions ([The domain model](../core-concepts/domain-model.md)).
-- **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)), and the jobs the queue runs, in `Application/Jobs/`, with a job's own exception handlers in `Application/Jobs/Exceptions/` ([Jobs](../queue/jobs.md)).
+- **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)), the jobs the queue runs, in `Application/Jobs/`, with a job's own exception handlers in `Application/Jobs/Exceptions/` ([Jobs](../queue/jobs.md)), and the emails the module sends, in `Application/Mail/`: its mail classes, with their mail views in `Application/Mail/Views/` ([Mail](../mail/index.md)). Mail is sent from handlers, listeners and jobs, which never import `Interface/`, so a mail view lives under `Application/` beside its mail class, though it renders HTML as a page's view does.
 - **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, and the service provider that binds the module's contracts.
 - **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades, the module's session schemas, in `Interface/Session/` ([Session schemas](../session/schemas.md)), and its server-rendered pages, in `Interface/Views/` ([Views](../views/index.md)).
 - **`resources/`**, lowercase, beside the layers — the module's browser code: its Vue pages and components, and the files they import, which Vite builds ([The front end](../frontend/index.md)).
@@ -139,6 +140,7 @@ shared/
     Listeners/Listener.ts  Listeners/Subscriber.ts
     Services/Service.ts
     Jobs/Job.ts
+    Mail/MailMessage.ts
   Infrastructure/
     Persistence/
       TableRepository.ts  AggregateRepository.ts
@@ -175,6 +177,7 @@ A class of each kind below extends the app's own base, never the framework's dir
 | `shared/Infrastructure/Persistence/AggregateRepository.ts` | `AggregateRepository` from `voltis/database` | a repository that maps rows to aggregate roots ([Aggregate repositories](../database/orm/aggregate-repositories.md)) |
 | `shared/Interface/Commands/ConsoleCommand.ts` | `Command` from `voltis/console` | a console command |
 | `shared/Application/Jobs/Job.ts` | `Job` from `voltis/application` | a queued job |
+| `shared/Application/Mail/MailMessage.ts` | `MailMessage` from `voltis/mail` | a mail class, one kind of email the app sends ([Mail classes](../mail/mail-classes.md)) |
 
 The repository bases take the same type parameters as the framework's and pass them on: `TableRepository<TableType, RowType>`, whose row type defaults to the table's writable row, and `AggregateRepository<TableType, RootType, PartsType>`, whose parts default to none. A class imports its base through the `@shared/*` alias:
 
@@ -199,7 +202,7 @@ export class PostRepository extends TableRepository<typeof posts>
 - **`Interface/Views/AppShellView.ts`**, with `Interface/Controllers/AppShellController.ts` and `Interface/Routes/shell.routes.ts`, is the Vue application's shell: the one HTML page every page address answers with, the controller that returns it, and the fallback route, which answers a page address no route has with the shell and a `404`.
 - **`resources/`** holds the browser code the modules share: the front end's entry (`main.ts`), its root component, the Vue router that gathers each module's pages, the client pages call the app through, and the not-found page. A module's own pages live in its `resources/` folder. Nothing under a `resources/` folder runs on the server.
 - **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
-- **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
+- **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, `shared/Application/Mail/Views/` for the mail layouts and components several modules' mail views use, in its `Layouts/` and `Components/` folders ([Mail views](../mail/mail-views.md)), and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
 
 **`shared/` never holds an aggregate.** `shared/Domain/AggregateRoot.ts` is the class a root extends, not a root: every aggregate root, and its repository, belongs to the module whose rules it carries ([Module structure — Aggregates belong to a module](../architecture/module-structure.md#aggregates-belong-to-a-module)).
 
@@ -282,7 +285,8 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 - **`modules/DatabaseDemo/`** reads and writes through a table repository injected straight into its controller, with a relation and resources.
 - **`modules/Calendar/resources/`** is a Vue application's pages beside the module's server routes, and `modules/Calendar/Interface/Views/SubscribeView.ts` a server-rendered form beside them.
 - **`modules/Streaming/`** is a server-rendered page with a front-end script of its own, loaded with `assets()`.
-- **`shared/`** carries the same bases as a new app, with app-wide exception handlers in `shared/Interface/Exceptions/`, the site's layout and its error views in `shared/Interface/Views/`.
+- **`modules/Calendar/Application/Mail/`** holds an event reminder email, a mail class and its mail view, which the module's mail demo page previews, sends and queues.
+- **`shared/`** carries the same bases as a new app, with app-wide exception handlers in `shared/Interface/Exceptions/`, the site's layout and its error views in `shared/Interface/Views/`, and the mail layout and button every mail view uses in `shared/Application/Mail/Views/`.
 
 ---
 
@@ -309,3 +313,4 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 - [Production builds](../deployment/production-builds.md) — `bun voltis build --minify`, and the bundled `dist/main.compiled.js` it writes.
 - [Jobs and Queues](../queue/index.md) — the jobs in `Application/Jobs/`, `bootstrap/JobKernel.ts`, `config/queue.ts` and the `schedule()` hook.
 - [Sessions](../session/index.md) — the session schemas in `Interface/Session/`, `config/session.ts`, and the session table.
+- [Mail](../mail/index.md) — the mail classes and mail views in `Application/Mail/`, the shared `MailMessage` base, and `config/mail.ts`.

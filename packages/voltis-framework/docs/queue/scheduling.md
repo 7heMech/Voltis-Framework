@@ -240,7 +240,7 @@ Every fifteen minutes reaches the zones whose offset from UTC is a whole hour, a
 
 ## Seeing the schedule
 
-`queue:stats` lists each entry on its connection, the framework's own included (the hourly prune of finished jobs, and of expired sessions, [Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune)): its expression and zone, when the last run a worker queued was due, and when the next is due. It warns when a run came due more than 10 minutes ago and no worker queued it, and when an entry is on a connection no worker can serve ([Inspecting the queue](./inspecting-the-queue.md#queuestats)).
+`queue:stats` lists each entry on its connection, the framework's own included (the hourly prune of finished jobs, of expired sessions, [Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune), and of the mail history while it is kept, [Mail — The mail history](../mail/mail-history.md)): its expression and zone, when the last run a worker queued was due, and when the next is due. It warns when a run came due more than 10 minutes ago and no worker queued it, and when an entry is on a connection no worker can serve ([Inspecting the queue](./inspecting-the-queue.md#queuestats)).
 
 A worker that runs the schedule logs `The queue worker is running the schedule.` on the `Queue` channel as it starts, and a line at debug level for each run it queues.
 
@@ -254,3 +254,4 @@ A worker that runs the schedule logs `The queue worker is running the schedule.`
 - [Inspecting the queue](./inspecting-the-queue.md) — the schedule in `queue:stats`, and the schedules table.
 - [Timezones and DST](../datetime/timezones.md) — IANA zones, `app.timezone`, and daylight saving in the DateTime module.
 - [Errors](./errors.md) — `ScheduleDefinitionError` and the rest of the queue's errors.
+- [Mail — The mail history](../mail/mail-history.md) — the hourly prune of the mail history, one of the framework's own entries.

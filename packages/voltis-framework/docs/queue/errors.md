@@ -183,7 +183,7 @@ A push checks everything before anything is stored or run, so a mistake surfaces
 The message names the class and its part, `cannot run as a job`, `cannot run as a queued listener` or `cannot be queued for a listener`, then why:
 
 ```
-'SendEmailJob' cannot run as a job: another class under modules/ or shared/ has the same name, and a worker could not tell which one to load. Rename one of them.
+'RenderInvoicePdfJob' cannot run as a job: another class under modules/ or shared/ has the same name, and a worker could not tell which one to load. Rename one of them.
 ```
 
 | `reason` | Fires when | Resolution |
@@ -788,4 +788,5 @@ A minifier renames classes, so nothing here reads a class's name from `.name` al
 - [Workers](./workers.md) — a worker's start, its lease thread, timeouts and entry files.
 - [Events errors](../events/errors.md) — the errors the event system raises for queued listeners.
 - [Database errors](../database/errors.md) — the transaction and unit-of-work errors a push can meet.
+- [Mail errors](../mail/errors.md) — the errors a queued mail raises, beside the queue's own.
 - [Production builds](../deployment/production-builds.md) — minification, and what it does to names.

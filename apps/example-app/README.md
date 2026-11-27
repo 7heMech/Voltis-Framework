@@ -19,7 +19,7 @@ bun voltis calendar:sync --dry-run   # the showcase console command
 bun voltis calendar:sync             # queues SyncCalendarJob
 ```
 
-Jobs run on the `sync` driver by default, inside the request or command that queues them. To run them on queue workers instead, as in production, set `QUEUE_CONNECTION=database` in `.env`, then:
+The example app's `.env.example` sets `QUEUE_CONNECTION=database`, so its jobs and its queued mail are stored for queue workers, as in production. Install the queue's tables once, and start a worker:
 
 ```bash
 bun voltis queue:install-tables      # create the queue's tables, once
@@ -28,7 +28,17 @@ bun voltis queue:start --workers=3   # or several, in the background
 bun voltis queue:stats               # what is waiting, running, failed and scheduled
 ```
 
+With `QUEUE_CONNECTION=sync` instead, a job runs inside the request or command that queues it, and needs no worker.
+
 `SyncCalendarJob` goes on a queue of its own, `calendar`, which a plain `queue:work` serves with every other queue, and also runs on a timetable from `CalendarModule`'s `schedule()` hook, which only a worker on the `database` connection runs. The queue is documented in [Jobs and Queues](../../packages/voltis-framework/docs/queue/index.md).
+
+Mail goes through the `log` mailer, `MAIL_MAILER=log`, which writes each mail to the app's log, links included, and sends nothing. The mail history is on (`MAIL_HISTORY_ENABLED=true`), so create its table once:
+
+```bash
+bun voltis mail:install-table        # the table the record of each mail's outcome is kept in
+```
+
+To send real mail, set `MAIL_MAILER=smtp` and the mail server's `MAIL_*` lines in `.env`: most mail providers can be reached over SMTP. A queued mail is sent by a queue worker, which must be running. Mail is documented in [Mail](../../packages/voltis-framework/docs/mail/index.md).
 
 The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, and `bun run start` runs `main.ts`.
 
@@ -465,6 +475,7 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 | `voltis/job`       | Framework job public API             | `JobKernelDefinition`, `JobOutcome`, `Backoff`, `JobExceptionHandler` and job types |
 | `voltis/queue`     | Framework queue public API           | `Queue`, `queue()`, `QueueManager`, and the queue's config types |
 | `voltis/session`   | Framework session public API         | `SessionSchema`, `SessionManager`, and the session's config types |
+| `voltis/mail`      | Framework mail public API            | `Mail`, `MailManager`, `MailMessage`, `MailView`, `text`, `MailAttachment`, the mail events, and the mail config types |
 | `voltis/logging`   | Framework logging public API         | Logger, request logging middleware    |
 | `voltis/exceptions`| Framework exceptions public API      | `DomainException`, `AppException`, `ExceptionHandler` |
 | `voltis/database`  | Framework database public API        | `db()`, `table()`, the query builder, `InferRow`, the repository bases the shared ones extend |
@@ -502,6 +513,8 @@ Never use `@voltis/*` in userland — that alias is for internal framework code 
 | Application Queries             | `Query` suffix                      | `GetEventsQuery`                         |
 | CLI Commands                    | `Command` suffix                    | `SyncCalendarCommand`                    |
 | Jobs                            | `Job` suffix                        | `SyncCalendarJob`                        |
+| Mail classes                    | `Mail` suffix                       | `EventReminderMail`                      |
+| Mail views                      | `MailView` suffix                   | `EventReminderMailView`                  |
 | Service providers               | `ServiceProvider` suffix            | `CalendarServiceProvider`                |
 | Per-controller exception handler| `ControllerExceptionHandler` suffix | `CalendarControllerExceptionHandler`     |
 | Global exception handler        | `ExceptionHandler` suffix           | `ValidationExceptionHandler`             |

@@ -226,7 +226,7 @@ describe("the shipped config/mail.ts and the env schemas", () =>
         {
             const envSchema = readShippedFile(schemaPath);
 
-            expect(envSchema).toContain("\n    MAIL_MAILER:       { type: 'string',  default: 'log' },\n");
+            expect(envSchema).toContain("\n    MAIL_MAILER:       { type: 'string',  default: 'log', allowEmpty: false },\n");
             expect(envSchema).toContain("\n    MAIL_HISTORY_ENABLED: { type: 'boolean', default: false },\n");
             expect(envSchema).toContain(`\n        default: '${MailSettings.DEFAULT_ENCRYPTION}',\n`);
         }
@@ -255,6 +255,17 @@ describe("the shipped config/mail.ts and the env schemas", () =>
             {
                 expect(envSchema).toMatch(new RegExp(`\\n {4}${variableName}: +\\{ type: 'string', +optional: true, allowEmpty: false \\},\\n`, "u"));
             }
+        }
+    });
+
+    // A blank MAIL_MAILER passed the environment check as "", and failed
+    // later as a default naming no mailer, while every other MAIL_* value
+    // failed at the check, naming the variable.
+    test("MAIL_MAILER may not be set blank either, so a blank fails the environment check naming the variable, and unset still means log", () =>
+    {
+        for (const schemaPath of SHIPPED_ENV_SCHEMA_PATHS)
+        {
+            expect(readShippedFile(schemaPath)).toMatch(/\n {4}MAIL_MAILER: +\{ type: 'string', +default: 'log', allowEmpty: false \},\n/u);
         }
     });
 });

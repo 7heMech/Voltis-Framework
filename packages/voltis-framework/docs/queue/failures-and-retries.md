@@ -325,6 +325,8 @@ A delivery to a [queued listener](../events/events-and-listeners.md#queued-liste
 
 The framework's own jobs, such as the hourly prune of finished jobs, fail and retry as an app's do, through the same chain, the app's `JobKernel` mappings included. A mapping that matches what a framework job throws decides for it too: a handler mapped to `JobError` also claims a framework job that passes its timeout, and a catch-all such as `{ exceptions: [JobError, QueueError], handler }` claims every error of the Job and Queue modules ([Errors — Catching both families](./errors.md#catching-both-families)). They show in the failed jobs table and the commands marked as the framework's ([Inspecting the queue](./inspecting-the-queue.md#how-queued-work-shows)).
 
+**A queued mail is the framework job an app's mappings meet most.** Its own handler fails a mail the mail server refused permanently, at once, and passes every other failure on, so the app's mappings decide the rest: a mapping that matches `MailTransportError`, or the `MailError` family, decides that attempt. Whatever a mapping answers, the mail's own reporting follows the outcome: `retry()` tries it again while it has attempts left, `fail()` runs its `failed()` hook, which dispatches `MailFailedEvent` and writes its history row, and `drop()` removes it with neither, since a dropped job's `failed()` never runs ([Mail — Queueing mail](../mail/queueing-mail.md)).
+
 ---
 
 ## Related
@@ -335,3 +337,4 @@ The framework's own jobs, such as the hourly prune of finished jobs, fail and re
 - [Kernels](../system/kernels.md#jobkernel) — the `JobKernel` file the mappings are declared in.
 - [Exception handling](../core-concepts/exception-handling.md) — the `report()` contract every channel's handlers share.
 - [Errors](./errors.md) — every error a job and the queue raise.
+- [Mail — Queueing mail](../mail/queueing-mail.md) — the retries a queued mail gets, and the failures its own handler decides.

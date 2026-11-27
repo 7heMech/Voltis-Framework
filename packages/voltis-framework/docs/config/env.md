@@ -60,7 +60,9 @@ export const envSchema = defineEnvSchema({
 - `allowEmpty: false` — string fields only. Rejects explicit empty values such as `SECRET_KEY=`.
 - neither — required. Boot aborts when the variable is missing.
 
-An explicitly empty value, such as `MAIL_PASSWORD=`, is treated as a provided value. For `string` fields it resolves to `""`; for `number`, `boolean`, and `enum` fields it must still pass that field type's validation.
+An explicitly empty value, such as `DB_PASSWORD=`, is treated as a provided value. For `string` fields it resolves to `""`; for `number`, `boolean`, and `enum` fields it must still pass that field type's validation.
+
+The shipped `env.schema.ts` declares the mail server's login and the sender (`MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`) with `allowEmpty: false`, so a line such as `MAIL_PASSWORD=` fails the boot. Leave the variable out, or comment its line out, when the mail server needs no login ([Mail — Configuration](../mail/configuration.md)).
 
 Use `allowEmpty: false` when a string must be present and non-empty:
 
@@ -176,3 +178,12 @@ const port = config<number>('env.APP_PORT');
 ```
 
 This is mainly useful when you genuinely want the raw environment variable. For everything else, prefer a stable config key (`config('app.port')`) so changing the underlying env var name doesn't cascade across the codebase.
+
+---
+
+## Related
+
+- [Configuration overview](./index.md) — `env()`, `config()` and the config tree these values feed.
+- [Loading sequence](./loading-sequence.md) — when the environment is validated during boot.
+- [Config and env in production](../deployment/config-and-env-in-production.md) — where `.env` must live on a server, and the deployment checklist.
+- [Mail — Configuration](../mail/configuration.md) — the `MAIL_*` variables the shipped schema declares, and why an empty one fails the boot.

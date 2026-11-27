@@ -130,6 +130,8 @@ A Postgres database keeps its tables in **schemas**, named groups of tables insi
 
 `null` sends no search path, so the session keeps the one its role or the server sets. Unless someone has changed it, that is `"$user", public`: `$user` stands for a schema named after the role the connection signs in as, which most databases do not have, so Postgres passes over it and uses `public`. Each name is escaped into the `SET`, so it is matched exactly, capitals included.
 
+A table your app declares can name its schema instead, with the `schema` option of `table()`: every statement the query builder and the repositories write for it then names the schema, whatever the search path says ([Declaring tables](./schema/declaring-tables.md)).
+
 The framework's own install commands, `mail:install-table`, `queue:install-tables` and `session:install-table`, create their tables in the first schema on the list, since every statement the mail history, the queue and the session run names their tables without a schema and finds them through the same list. A first schema Postgres would pass over is refused with [`SearchPathSchemaMissingError`](./errors.md#searchpathschemamissingerror), rather than the tables going to the next schema on the list, with `$user` passed over as Postgres passes over it.
 
 ### `statementTimeoutMs`
@@ -159,4 +161,5 @@ The password is never included, whatever the failure. This is a family-wide guar
 - [Read/write splitting](./read-write-splitting.md) — what declaring sides changes, and how queries pick one.
 - [Monitoring](./monitoring.md) — the boot health check that probes each configured side, and what it reports.
 - [TLS](./tls.md) — encrypting the sessions this page establishes.
-- [Declaring tables](./schema/declaring-tables.md) — the `connection` table option, which places a table, its repository and its commits on a named entry.
+- [Declaring tables](./schema/declaring-tables.md) — the `connection` table option, which places a table, its repository and its commits on a named entry, and the `schema` option, which names a table's schema.
+- [Mail — The mail history](../mail/mail-history.md) — the install command that creates the mail history's table in the search path's first schema.

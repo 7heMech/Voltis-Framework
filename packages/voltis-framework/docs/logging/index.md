@@ -159,7 +159,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Events`      | An event whose check for objects the ORM handed out stopped at its limit (debug only), a framework event whose delivery failed, and queued listeners a framework event was not delivered to. |
 | `Session`     | A stored session or session value that could not be read back, a session started but never saved, a session lock that could not be released or that a request outlived, and, at debug level, a request sent two session cookies, changes not saved because the session's ID was rotated meanwhile, and a user agent that could not be read. |
 | `View`        | A URL a view wrote that was blocked, and replaced, because its scheme is not one a page may link to, or could not be read; and a Vite development server's address file that was ignored, so pages load the built front end. |
-| `Mail`        | Each mail the `log` mailer writes in place of sending it, a mail the mail server refused for some of its recipients, and, at boot in production, a default mailer that sends nothing or a mail server reached with no encryption. |
+| `Mail`        | Each mail the `log` mailer writes in place of sending it (at `info`), a mail the mail server refused for some of its recipients (at `warn`), a mail's outcome that could not be written to the mail history (at `error`; the mail itself is not affected), and, at boot in production, a default mailer that sends nothing or a mail server reached with no encryption (at `warn`). |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 
@@ -403,3 +403,4 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 - [Request logging](./request-logging.md) — `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 - [Where state lives](../database/orm/where-state-lives.md) — why an object the ORM hands out belongs to its request, and what a log line can read of it
 - [Workers](../queue/workers.md) — the `Queue` channel's lines from a worker, the job id each job's lines carry, and `flush()` in long CPU work
+- [Mail — Configuration](../mail/configuration.md) — the `log` mailer and the production warnings behind the `Mail` channel's lines

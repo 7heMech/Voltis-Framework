@@ -19,7 +19,7 @@ It is designed for the common modern shape: a Form Request class describes the s
 - Errors land in a structured `ErrorBag` with flat (`all()`) and nested (`nested()`) views — the flat shape is what the framework's `ValidationException` carries to the 422 response.
 - Cross-field constraints are first-class via `v.ref('path')` for comparison rules. `.refine(...)` is reserved for whole-shape predicates that can't be expressed as a single comparison.
 - Database rules check a value against a column of a `table()` declaration: `v.string().unique(users.email)` and `v.number().exists(teams.id)`, typed by the column itself.
-- Custom rules are class-based and resolved through the DI container so they can constructor-inject framework services (database connection, mailer, etc.).
+- Custom rules are class-based and resolved through the DI container so they can constructor-inject services (the database connection, a read model of the app's own, and the like).
 
 ---
 

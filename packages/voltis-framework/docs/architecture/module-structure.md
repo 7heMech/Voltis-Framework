@@ -42,6 +42,10 @@ modules/Orders/
     Services/                           ← application services
     Exceptions/                         ← application-layer failures
     Jobs/                               ← queued work, with its exception handlers in Exceptions/
+    Mail/
+      OrderConfirmationMail.ts          ← mail classes: one kind of email the module sends
+      Views/
+        OrderConfirmationMailView.ts    ← mail views: an email's HTML body
   Infrastructure/
     Persistence/
       Schema/OrdersTable.ts  OrderLinesTable.ts   ← the table() declarations
@@ -112,7 +116,8 @@ What the module does, one use case at a time:
 - **Application events**, in `Events/`, say that something happened in the application, and are what other modules listen to. A **publisher** beside them declares the domain events the module makes public ([Events between modules](#events-between-modules)).
 - **Listeners and subscribers**, in `Listeners/`, react to events, each wired in the module's `events()` hook ([Events](../events/index.md)).
 - **Application exceptions**, in `Exceptions/`, extend `AppException` from `voltis/exceptions`: a use case that cannot proceed, such as a slug already taken.
-- **Jobs**, in `Jobs/`, are work the queue runs outside the request that asks for it, such as sending a receipt. Each extends the app's shared `Job` base and is named `<Name>Job`, and a job's own exception handlers sit in `Jobs/Exceptions/`, since a job in this layer cannot import `Interface/` ([Jobs](../queue/jobs.md)). The jobs a module runs on a timetable are declared in its `schedule()` hook ([Scheduling](../queue/scheduling.md)).
+- **Jobs**, in `Jobs/`, are work the queue runs outside the request that asks for it, such as booking an order's delivery with a courier. Each extends the app's shared `Job` base and is named `<Name>Job`, and a job's own exception handlers sit in `Jobs/Exceptions/`, since a job in this layer cannot import `Interface/` ([Jobs](../queue/jobs.md)). The jobs a module runs on a timetable are declared in its `schedule()` hook ([Scheduling](../queue/scheduling.md)).
+- **Mail classes**, in `Mail/`, each describe one kind of email the module sends, such as `OrderConfirmationMail`, and extend the app's shared `MailMessage`. A mail class's HTML body is a mail view, in `Mail/Views/`, named `<Name>MailView`, with the module's own mail layouts and components in `Mail/Views/Layouts/` and `Mail/Views/Components/` when it has any. Mail is sent from handlers, listeners and jobs, which cannot import `Interface/`, so a module's mail lives in this layer, beside them ([Mail classes](../mail/mail-classes.md), [Mail views](../mail/mail-views.md)).
 
 Handlers, services and jobs extend the app's shared bases and carry the commit methods ([The application layer](../core-concepts/application-layer.md)).
 
@@ -143,10 +148,10 @@ Interface  ──→  Infrastructure   (tier 1 only: a table repository, or a Sc
 
 | Layer | Builds on | Never imports |
 |---|---|---|
-| `Domain/` | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, `voltis/session`, the Application and Infrastructure layers |
-| `Application/` | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/events` (`EventDispatcher`, when injected, and the registrars' types), `voltis/session` (`SessionManager`, when injected, and the session's events, to listen to) | the Infrastructure layer: it depends on its own contracts, which Infrastructure implements |
+| `Domain/` | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, `voltis/session`, `voltis/mail`, the Application and Infrastructure layers |
+| `Application/` | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/events` (`EventDispatcher`, when injected, and the registrars' types), `voltis/session` (`SessionManager`, when injected, and the session's events, to listen to), `voltis/mail` (`MailManager`, when injected; `MailView`, `text` and `MailAttachment` in a mail class or a mail view; the mail events, to listen to), `voltis/view` (`html`, in a mail view) | the Infrastructure layer: it depends on its own contracts, which Infrastructure implements |
 | `Infrastructure/` | `voltis/database` | `voltis/http`, the Interface layer |
-| `Interface/` | `voltis/http`, `voltis/console`, `voltis/validation`, `voltis/events` (the `Events` facade, `events()`), `voltis/session` (`SessionSchema`, `SessionMiddleware`, `SessionLockMiddleware`) | the Infrastructure layer, apart from the tier-1 path |
+| `Interface/` | `voltis/http`, `voltis/console`, `voltis/validation`, `voltis/events` (the `Events` facade, `events()`), `voltis/session` (`SessionSchema`, `SessionMiddleware`, `SessionLockMiddleware`), `voltis/mail` (`MailManager`, when injected into a controller or a command, and the `Mail` facade and `mail()` in a route closure) | the Infrastructure layer, apart from the tier-1 path |
 
 **The tier-1 path.** On tier 1 a controller works on a table directly, so the Interface layer may reach into Infrastructure only for a table repository, which a controller or command injects, and for a table's `Schema/` declaration, which a route, controller or command imports to use the query builder, and a resource imports to type its input by the table's row. Everything else in Infrastructure stays out of reach.
 
@@ -196,7 +201,7 @@ What does not change: the table and its declaration, the routes, and how the uni
 A module's domain events stay inside it. What other modules may import and listen to is its application events, which are its public contract: `events.publish(OrderPlaced, OrderPlacedEvent)` turns one into the other once the commit that wrote the aggregate has stood.
 
 - **The names keep them apart.** A domain event is a plain past-tense fact, `OrderPlaced`, in `Domain/Events/`. An application event has an `Event` suffix, `OrderPlacedEvent`, in `Application/Events/`.
-- **The dependency points at the announcing module.** Notifications imports `OrderPlacedEvent`, and Orders imports nothing of Notifications.
+- **The dependency points at the announcing module.** Loyalty imports `OrderPlacedEvent`, and Orders imports nothing of Loyalty.
 - **A module wires its own reactions,** in its `events()` hook, never in `config/*.ts`.
 - **It is a convention.** As with the layer rules, nothing refuses a listener of another module's domain event.
 
@@ -344,29 +349,32 @@ The provider is the one place that names both a contract and its implementation,
 
 A contract several modules depend on can live in `shared/` or in a module of its own, and which to use is a choice, made by how much the capability owns:
 
-- **A thin contract can go in `shared/`.** One interface and one adapter, with no rules or data of their own — a mailer that only wraps an SMTP client, say — fit `shared/Application/Contracts/`, with the implementation in `shared/Infrastructure/Services/`. The shared module's `register()`, in `shared/SharedModule.ts`, binds the two, as a module's service provider does for its own contracts, and a module's handler imports the contract as `@shared/Application/Contracts/MailerInterface`.
-- **A capability with substance gets a module of its own.** Once it has rules or data of its own — templates, a log of what was sent, retries, its own settings — it is a module like any other (`modules/Mail/`). Other modules depend on the contracts in its `Application/Contracts/`, or on its application services. A shared contract that grows can move into a module of its own: its consumers change only the import path.
-- **Either way, a consuming module depends only on the contract or service,** never on the providing module's Domain or Infrastructure, and the provider binds its own contracts. Keep dependencies between modules one-way: if `Billing` depends on `Mail`, `Mail` does not depend on `Billing`.
+- **A thin contract can go in `shared/`.** One interface and one adapter, with no rules or data of their own — a payment gateway that only wraps a payment provider's client, say — fit `shared/Application/Contracts/`, with the implementation in `shared/Infrastructure/Services/`. The shared module's `register()`, in `shared/SharedModule.ts`, binds the two, as a module's service provider does for its own contracts, and a module's handler imports the contract as `@shared/Application/Contracts/PaymentGatewayInterface`.
+- **A capability with substance gets a module of its own.** Once it has rules or data of its own — refunds, a record of every payment, retries, its own settings — it is a module like any other (`modules/Payments/`). Other modules depend on the contracts in its `Application/Contracts/`, or on its application services. A shared contract that grows can move into a module of its own: its consumers change only the import path.
+- **Either way, a consuming module depends only on the contract or service,** never on the providing module's Domain or Infrastructure, and the provider binds its own contracts. Keep dependencies between modules one-way: if `Orders` depends on `Payments`, `Payments` does not depend on `Orders`.
 - **The shared folders are optional.** A new app has no `shared/Application/Contracts/` or `shared/Infrastructure/Services/`; an app creates them with its first shared contract.
 - **An aggregate's repository contract never lives in `shared/`.** The aggregate belongs to one module, so its repository's contract lives in that module's `Application/Contracts/`.
+- **Sending email needs no contract of the app's own.** The framework's Mail module sends it: a module writes its mail classes and injects `MailManager` ([Mail](../mail/index.md)). Mail shared by several modules — a layout, a component, the app's `MailMessage` base — lives in `shared/Application/Mail/`.
 
 A thin contract, bound in the shared module:
 
 ```typescript
-// shared/Application/Contracts/MailerInterface.ts
-export interface MailerInterface
+// shared/Application/Contracts/PaymentGatewayInterface.ts
+export interface PaymentGatewayInterface
 {
-    send(recipient: string, subject: string, body: string): Promise<void>;
+    createPayment(amountInMinorUnits: number, currency: string): Promise<string>;
 }
 ```
 
 ```typescript
-// Illustrative — shared/SharedModule.ts, with SmtpMailer in shared/Infrastructure/Services/
+// Illustrative — shared/SharedModule.ts, with StripePaymentGateway in shared/Infrastructure/Services/
 public register(container: ServiceContainer): void
 {
-    container.bind('MailerInterface', SmtpMailer);
+    container.bind('PaymentGatewayInterface', StripePaymentGateway);
 }
 ```
+
+An adapter whose client needs settings, such as an API key, is built in a factory binding instead ([Service container — Bind your own interface to a third-party adapter](../core-concepts/service-container.md#3-bind-your-own-interface-to-a-third-party-adapter)).
 
 ---
 
@@ -449,3 +457,4 @@ Generators for the other files — actions and queries with their handlers, cont
 - [Service providers](../core-concepts/service-providers.md) — the class a module's contracts are bound in.
 - [Generators](../console/generators.md) — every `create:*` command, with its options, output and refusals.
 - [Sessions](../session/index.md) — the session a module's `Interface/` layer reads, and the schemas in its `Interface/Session/`.
+- [Mail](../mail/index.md) — the mail classes and mail views in a module's `Application/Mail/`, and the shared ones in `shared/Application/Mail/`.

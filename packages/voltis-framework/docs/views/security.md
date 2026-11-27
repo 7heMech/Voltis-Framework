@@ -51,7 +51,7 @@ contentSecurityPolicy: {
 | `base-uri 'self'` | A `<base>` cannot move the page's relative addresses to another site |
 | `form-action 'self'` | A form posts to the app only |
 
-A `style` attribute in HTML is never allowed by this policy, since a nonce belongs to a tag, so a `style="…"` written in a view's template is blocked too: use a class. Vue's style bindings are not attributes in HTML, so they still work. A view never writes a value into a `style` attribute ([Escaping](./escaping.md#where-a-value-is-refused)).
+A `style` attribute in HTML is never allowed by this policy, since a nonce belongs to a tag, so a `style="…"` written in a view's template is blocked too: use a class. Vue's style bindings are not attributes in HTML, so they still work. A page's view never writes a value into a `style` attribute ([Escaping](./escaping.md#where-a-value-is-refused)).
 
 ### The nonce
 
@@ -84,6 +84,14 @@ The [sanitisation policy](./sanitising-html.md#the-content-security-policy) and 
 
 ---
 
+## In an email
+
+A mail view is escaped and checked the same way as a page's view, with stricter rules for its links: every address in an email is a full URL, and an empty one is refused ([Escaping — In a mail view](./escaping.md#in-a-mail-view)).
+
+An email is sent with no response, so no content security policy applies to it and no nonce is written in it. A mail view writes its styles inline, as mail clients expect, in a `<style>` block or a `style` attribute of the template's own text. A value reaches a `style` attribute only through the mail view's `styles()`, which refuses a declaration that could end itself, start another or load an address, and a CSS function that is not on its list ([Mail views](../mail/mail-views.md)).
+
+---
+
 ## Related
 
 - [Escaping](./escaping.md) — every place a value is escaped, checked or refused.
@@ -91,3 +99,4 @@ The [sanitisation policy](./sanitising-html.md#the-content-security-policy) and 
 - [Security headers](../core-concepts/http/security-headers.md) — the policy's settings, the other headers, and boot validation.
 - [Assets and Vite](../frontend/assets-and-vite.md) — the nonce on the front end's tags, and what development widens.
 - [Session security](../session/security.md) — the session's cookie and the CSRF token, the other half of a page's protection.
+- [Mail views](../mail/mail-views.md) — links, styles and images in an email, and what a mail view refuses.

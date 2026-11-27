@@ -66,6 +66,10 @@ shared/
 - `resources/` is not `Interface/Resources/`, which holds the [API resources](../core-concepts/http/resources.md) that shape JSON.
 - One view per file, named after the class, with a `View` suffix (`CartView`); a layout takes a `Layout` suffix (`SiteLayout`).
 
+### A mail view
+
+An email's HTML body is a view too. A mail view extends `MailView` from `voltis/mail`, and is written with the same `html` tag and escaped the same way, but it lives beside its mail class, in a module's `Application/Mail/Views/`, since mail is sent from handlers, listeners and jobs, which never import `Interface/`. It has helpers of its own, links that are always full URLs, `styles()` and `embed()`, and none of a page's: no form or CSRF helpers, no `assets()`, no stacks. A page's view placed in a mail view, or a mail view in a page, is refused. [Mail views](../mail/mail-views.md) teaches them.
+
 ---
 
 ## A quick tour

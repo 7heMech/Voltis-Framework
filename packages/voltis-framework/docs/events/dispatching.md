@@ -143,7 +143,7 @@ It is on `EventDispatcher` and the `Events` facade. The bases carry only `dispat
 
 ## Framework events
 
-The framework dispatches events of its own, such as the session's `SessionUserAttachedEvent` from `voltis/session`. Each extends `FrameworkEvent`, exported from `voltis/events`. You listen to one as to any event:
+The framework dispatches events of its own, such as the session's `SessionUserAttachedEvent` from `voltis/session`, and the mail module's `MailSentEvent` and `MailFailedEvent` from `voltis/mail`. Each extends `FrameworkEvent`, exported from `voltis/events`. You listen to one as to any event:
 
 ```typescript
 // Illustrative — in a module's events() hook; NotifyOfNewDevice is a listener of your own.
@@ -156,7 +156,7 @@ What differs:
 - **It is never queued.** A queued listener registered for one fails the boot (`queued-framework-event`). A listener that needs slow work runs in-process and queues a job.
 - **A listener that fails is logged, and changes nothing.** A framework event reports work that already stands, so a listener's error is logged on the `Events` channel and is not thrown to the code that caused the event. The listeners registered after the one that failed do not run for that event.
 
-The session's events, with their fields and when each goes out, are on [Session events](../session/events.md).
+The session's events, with their fields and when each goes out, are on [Session events](../session/events.md), and the mail's on [Mail events](../mail/events.md).
 
 ---
 
@@ -209,3 +209,4 @@ A chain of nested event dispatches passed 100 levels, which is almost always a c
 - [Facades and helpers](../core-concepts/facades-and-helpers.md) — the `Events` facade among the framework's global surfaces.
 - [Errors](./errors.md) — every refusal, with its message.
 - [Session events](../session/events.md) — the framework events the session dispatches.
+- [Mail events](../mail/events.md) — the framework events a sent or failed mail dispatches.

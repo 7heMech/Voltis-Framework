@@ -25,7 +25,7 @@ An author named `<script>alert(1)</script>` is shown as those characters in the 
 | Inside a `<title>` or a `<textarea>` | Text and numbers | Escaped as text |
 | Between a tag's attributes | A set from [`attributes()`](#attributes-that-come-and-go) | Each attribute written in turn |
 
-In every place, `null`, `undefined` and `false` write nothing, and `true` is refused, since it has no text: write `condition ? content : null`. A plain object, a function that was not called and a Promise are refused with `UnrenderableValueError`, whose message says what was found:
+In every place, `null`, `undefined` and `false` write nothing, and `true` is refused, since it has no text: write `condition ? content : null`. The one exception is a URL attribute in a mail view, where an address that writes nothing is refused ([In a mail view](#in-a-mail-view)). A plain object, a function that was not called and a Promise are refused with `UnrenderableValueError`, whose message says what was found:
 
 - *"Got a function … Did you forget to call it?"*
 - *"Got a Promise … Load the data before rendering, and pass it to the view as a prop."*
@@ -57,7 +57,7 @@ A nested template is the developer's own HTML too, and is written as it is, with
 
 A URL attribute's whole value is checked as one URL, the template's own text and the values together, after the browser's own decoding of character references, since a browser reads it whole:
 
-- **No scheme, a relative URL** (`/users/1`, `?page=2`, `#section`), is allowed.
+- **No scheme, a relative URL** (`/users/1`, `?page=2`, `#section`), is allowed in a page, and refused in a mail view ([below](#in-a-mail-view)).
 - **`http:`, `https:`, `mailto:` and `tel:`** are allowed.
 - **Every other scheme is blocked,** `javascript:` and `data:` among them, the two a browser can run as script. The value is written as `about:invalid`, a link that goes nowhere, and a warning is logged on the `View` channel naming the view, the attribute and the scheme, never the URL:
 
@@ -73,6 +73,21 @@ The attributes checked are `href`, `src`, `action`, `formaction`, `poster`, `cit
 The check decides the scheme, and nothing about where an allowed URL leads: an `https` address on another site passes, since where a link may go is the app's own decision. Build links to the app's own pages with [`this.route()` and `this.url()`](./links-and-redirects.md), which also encode each value, since a value in a path is HTML-escaped, not URL-encoded: `<a href="/users/${ id }">` with an `id` of `../admin` changes the path.
 
 Some addresses are refused outright, since the browser loads and runs what they return and an allowed scheme does not make a visitor's address safe: a value in `<script src>`, in the `href` of a `<link>` that loads a stylesheet or a module, in `<base href>`, and in the `content` of a `<meta http-equiv>`. Write those addresses out.
+
+### In a mail view
+
+A mail view's URLs pass the same scheme check, and two more rules, since an email is read in an inbox, with no page a path could be read against:
+
+- **A relative address is refused,** with `UnrenderableValueError`, when the mail is built: every address in an email is a full URL. A mail view's `route()`, `url()`, `signedRoute()` and `temporarySignedRoute()` return one.
+
+  ```
+  Can't write a relative address into 'href' in an email in WelcomeMailView.render near "<p>Confirm your address: <a href=\"". An inbox has no page to read a path against, so every address in an email is a full URL. Build it with route(), url() or a signed route helper, which return one.
+  ```
+
+- **An empty address is refused,** `null`, `undefined` and empty text among them, since a link that goes nowhere in an email is nearly always a value that is missing. To leave the attribute out when there is no address, write it with `attributes()`, as in `<a ${ this.attributes({ href: url }) }>`, which leaves out an attribute given `null` or `undefined`. Empty text is refused there too.
+- **`embed()` writes a `cid:` address,** which names a file carried inside the email. It must be the attribute's whole value, `src="${ this.embed(path) }"`, and it is written only in a mail view: what `embed()` returns is refused anywhere else.
+
+A value in a `style` attribute is refused in a page's view ([Where a value is refused](#where-a-value-is-refused)); a mail view writes one with its `styles()` helper, which checks each declaration. [Mail views](../mail/mail-views.md) teaches links, styles and images in an email.
 
 ---
 
@@ -162,7 +177,7 @@ Each refusal is a `TemplatePositionError`, thrown the first time the template re
 | --- | --- | --- |
 | `unquoted-attribute` | A value in an attribute with no quotes | `name="${ value }"` |
 | `inside-script` | A value inside a `<script>` block | [`jsonDataBlock()`](#data-for-a-script), read from the script |
-| `inside-style` | A value inside a `<style>` block | A class, or a CSS custom property set by a class |
+| `inside-style` | A value inside a `<style>` block | A class, or a CSS custom property set by a class. A mail view writes the value into the element's `style` attribute with `styles()` |
 | `inside-comment` | A value inside a comment or a declaration | Remove it |
 | `tag-name` | A value as a tag's name | Write the tag out, and choose between templates |
 | `attribute-name` | A value as part of an attribute's name | Write the name out, or use `attributes()` |
@@ -204,3 +219,4 @@ A comment ends where a browser ends it. The short forms `<!-->` and `<!--->` are
 - [Links and redirects](./links-and-redirects.md) — building URLs that encode each value.
 - [Views and templates](./views-and-templates.md) — values, conditions and lists in a template.
 - [Errors](./errors.md) — `TemplatePositionError`, `UnrenderableValueError`, `JsonDataBlockError` and `InvalidAttributeNameError`.
+- [Mail views](../mail/mail-views.md) — links, styles and images in an email, and what a mail view refuses beyond a page's view.

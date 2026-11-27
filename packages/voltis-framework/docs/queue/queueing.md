@@ -177,7 +177,7 @@ When a backoff's wait begins, and how a job's exception handler can choose anoth
 
 ### The `voltis` queue
 
-`voltis` is the queue the framework keeps for its own jobs, such as the one that prunes the finished jobs table, and every worker serves it ([Workers — The `voltis` queue](./workers.md#the-voltis-queue)). No application may name it: it is refused as a queue on a call, a job class, a queued listener, `defaultQueue` and `--queue`. Any other name needs no declaring, since a queue is a name its jobs carry.
+`voltis` is the queue the framework keeps for its own jobs, such as the one that prunes the finished jobs table, and every worker serves it ([Workers — The `voltis` queue](./workers.md#the-voltis-queue)). No application may name it: it is refused as a queue on a call, a job class, a queued listener, `defaultQueue` and `--queue`. Any other name needs no declaring, since a queue is a name its jobs carry. A queued mail is the exception among the framework's jobs: it goes on one of the app's queues, chosen as a job's is ([Mail — Queueing mail](../mail/queueing-mail.md)).
 
 ### An unknown connection
 
@@ -308,3 +308,4 @@ A job that waited is pushed by a hook of the transaction, once its COMMIT stands
 - [Dispatching](../events/dispatching.md) — the event-side sibling: delivering an event now rather than queueing work.
 - [Errors](./errors.md) — every refusal on this page, with its fields and message.
 - [PlainDataCodec](../utilities/plain-data-codec.md) — the plain-data rules a payload follows, shared with queued events and session values.
+- [Mail — Queueing mail](../mail/queueing-mail.md) — queueing a mail, which goes on the app's queues though it is one of the framework's jobs.

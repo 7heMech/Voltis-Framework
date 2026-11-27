@@ -55,6 +55,8 @@ export { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidS
 export { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
 export { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
 export { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
+export { InvalidStyleDeclarationError } from "@voltis/modules/View/Errors/InvalidStyleDeclarationError";
+export { ViewKindMismatchError } from "@voltis/modules/View/Errors/ViewKindMismatchError";
 export { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
 export { AssetManifestMissingError } from "@voltis/modules/View/Errors/AssetManifestMissingError";
 export { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";

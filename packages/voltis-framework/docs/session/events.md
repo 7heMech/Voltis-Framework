@@ -72,21 +72,32 @@ export class AccountModule extends Module
 }
 ```
 
-A listener's `handle()` runs before the response is sent, so work that takes time is queued as a job. This one lets a user know when they are signed in somewhere new, whatever signed them in:
+A listener's `handle()` runs before the response is sent, so work that takes time, such as sending an email, is queued. This one emails a user when they are signed in somewhere new, whatever signed them in:
 
 ```typescript
 // modules/Account/Application/Listeners/NotifyOfNewDevice.ts
-import { Listener } from '@shared/Application/Listeners/Listener';
+import { MailManager } from 'voltis/mail';
 import type { SessionUserAttachedEvent } from 'voltis/session';
 
-import { SendNewDeviceEmailJob } from '@modules/Account/Application/Jobs/SendNewDeviceEmailJob';
+import { Listener } from '@shared/Application/Listeners/Listener';
+import type { UserContactReadModelInterface } from '@modules/Account/Application/Contracts/UserContactReadModelInterface';
+import { NewDeviceMail } from '@modules/Account/Application/Mail/NewDeviceMail';
 
 export class NotifyOfNewDevice extends Listener
 {
+    public constructor(
+        private readonly contacts: UserContactReadModelInterface,
+        private readonly mail: MailManager
+    )
+    {
+        super();
+    }
+
     public async handle(event: SessionUserAttachedEvent): Promise<void>
     {
-        await this.queue(SendNewDeviceEmailJob, {
-            userId: event.userId,
+        const contact = await this.contacts.forUser(event.userId);
+
+        await this.mail.to(contact.email).queue(NewDeviceMail, {
             userAgent: event.userAgent,
             ipAddress: event.ipAddress,
         });
@@ -94,14 +105,14 @@ export class NotifyOfNewDevice extends Listener
 }
 ```
 
-The job carries plain values copied from the event, never the event itself.
+The mail's props are plain values copied from the event, never the event itself.
 
 ---
 
 ## What is different about a framework event
 
 - **Your code cannot dispatch one.** `dispatch()`, the events declared on a commit and the release of a domain event all refuse a framework event with a `FrameworkEventDispatchError`, so a listener can rely on what the event reports.
-- **A queued listener cannot listen to one.** A listener declaring `queued = true` registered for a session event fails the boot. Queue a job from an in-process listener instead, as above.
+- **A queued listener cannot listen to one.** A listener declaring `queued = true` registered for a session event fails the boot. Queue a mail or a job from an in-process listener instead, as above.
 - **A listener that throws is logged on the `Events` channel, and changes nothing else.** The change the event reports already stands, and the response goes out as it would have. The listeners registered after the one that threw do not run for that event.
 - **A listener cannot use the request's session.** The session is closed by the time its events go out, so `context.session` would throw `SessionClosedError`; everything a listener needs is on the event.
 
@@ -116,3 +127,4 @@ The job carries plain values copied from the event, never the event itself.
 - [Users and devices](./users-and-devices.md) — the methods whose changes these events report.
 - [Managing sessions](./managing-sessions.md) — the revocations behind `SessionsRevokedEvent`.
 - [Queueing](../queue/queueing.md) — queueing a job from a listener.
+- [Mail — Queueing mail](../mail/queueing-mail.md) — queueing a mail from a listener, as the example does.

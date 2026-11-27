@@ -9,40 +9,40 @@ Most of what a job does tests with nothing booted, provided the job is thin: its
 A job class carries the payload in and hands it to the code that does the work. Put that work in an application service or a handler, where it is tested like any other:
 
 ```typescript
-// modules/Orders/Application/Jobs/SendOrderReceiptJob.ts
+// modules/Orders/Application/Jobs/BookOrderDeliveryJob.ts
 import { Job } from '@shared/Application/Jobs/Job';
-import { OrderReceipts } from '@modules/Orders/Application/Services/OrderReceipts';
+import { OrderDeliveries } from '@modules/Orders/Application/Services/OrderDeliveries';
 
-export class SendOrderReceiptJob extends Job<{ orderId: string }>
+export class BookOrderDeliveryJob extends Job<{ orderId: string }>
 {
-    public async handle(receipts: OrderReceipts): Promise<void>
+    public async handle(deliveries: OrderDeliveries): Promise<void>
     {
-        await receipts.send(this.payload.orderId, this.context.signal);
+        await deliveries.book(this.payload.orderId, this.context.signal);
     }
 }
 ```
 
 ```typescript
-// modules/Orders/Application/Services/OrderReceipts.ts
+// modules/Orders/Application/Services/OrderDeliveries.ts
 import { Service } from '@shared/Application/Services/Service';
+import type { CourierInterface } from '@modules/Orders/Application/Contracts/CourierInterface';
 import type { OrderRepositoryInterface } from '@modules/Orders/Application/Contracts/OrderRepositoryInterface';
-import type { ReceiptMailerInterface } from '@modules/Orders/Application/Contracts/ReceiptMailerInterface';
 
-export class OrderReceipts extends Service
+export class OrderDeliveries extends Service
 {
     public constructor(
         private readonly orders: OrderRepositoryInterface,
-        private readonly mailer: ReceiptMailerInterface
+        private readonly courier: CourierInterface
     )
     {
         super();
     }
 
-    public async send(orderId: string, signal: AbortSignal): Promise<void>
+    public async book(orderId: string, signal: AbortSignal): Promise<void>
     {
         const order = await this.orders.findOrFail(orderId);
 
-        await this.mailer.sendReceipt(order.getCustomerId(), order.getId(), signal);
+        await this.courier.bookDelivery(order.getId(), signal);
     }
 }
 ```
@@ -53,16 +53,16 @@ The job now holds nothing worth a test of its own, and the service holds everyth
 
 ## The logic, with nothing booted
 
-The service unit-tests over [an in-memory repository](../core-concepts/application-layer.md#testing-a-handler) and a fake mailer:
+The service unit-tests over [an in-memory repository](../core-concepts/application-layer.md#testing-a-handler) and a fake courier:
 
 ```typescript
 // Illustrative — a unit test of the service, with an Order built by its domain factory
 const order = Order.place(7, lines);
-const mailer = new FakeReceiptMailer();
+const courier = new FakeCourier();
 
-await new OrderReceipts(new InMemoryOrderRepository([order]), mailer).send(order.getId(), new AbortController().signal);
+await new OrderDeliveries(new InMemoryOrderRepository([order]), courier).book(order.getId(), new AbortController().signal);
 
-expect(mailer.receipts).toEqual([{ customerId: 7, orderId: order.getId() }]);
+expect(courier.bookings).toEqual([{ orderId: order.getId() }]);
 ```
 
 The bases need no wiring in such a test:
@@ -89,11 +89,11 @@ With the app's queue connection on `sync`, as a new app's is, a queued job runs 
 const application = createApplication(appRoot);
 
 await application.boot();
-await Queue.push(SendOrderReceiptJob, { orderId: 'order-1' });
+await Queue.push(BookOrderDeliveryJob, { orderId: 'order-1' });
 
-const mailer = await application.container.resolve<FakeReceiptMailer>('ReceiptMailerInterface');
+const courier = await application.container.resolve<FakeCourier>('CourierInterface');
 
-expect(mailer.receipts).toHaveLength(1);
+expect(courier.bookings).toHaveLength(1);
 
 await application.shutdown();
 ```
@@ -136,3 +136,4 @@ Asserting that code queued a job, with which payload and options, without runnin
 - [The application layer — Testing a handler](../core-concepts/application-layer.md#testing-a-handler) — the in-memory repository, in full.
 - [Events — Testing](../events/testing.md) — testing listeners and the code that dispatches events.
 - [Application boot](../system/application-boot.md) — what `boot()` does.
+- [Mail — Testing](../mail/testing.md) — checking a mail a job or a handler queues.

@@ -98,3 +98,12 @@ export { UnqueueableMailError } from "@voltis/modules/Mail/Errors/UnqueueableMai
 export { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
 export { MailHistoryTableMismatchError } from "@voltis/modules/Mail/Errors/MailHistoryTableMismatchError";
 export { MailHistoryTableMissingError } from "@voltis/modules/Mail/Errors/MailHistoryTableMissingError";
+
+// What an error's reason field, and a mail history row's status, can hold.
+// Types only: each is a union of string literals an application compares
+// against
+export type { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
+export type { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
+export type { InvalidMailClassReason } from "@voltis/modules/Mail/Enums/InvalidMailClassReason";
+export type { UnqueueableMailReason } from "@voltis/modules/Mail/Enums/UnqueueableMailReason";
+export type { MailHistoryStatus } from "@voltis/modules/Mail/Enums/MailHistoryStatus";

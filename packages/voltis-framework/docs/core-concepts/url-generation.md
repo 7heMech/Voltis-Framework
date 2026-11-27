@@ -1,6 +1,6 @@
 # URL Generation
 
-Voltis generates URLs to your application's routes from a single service, the `UrlGenerator`. Give a route a name, and you can build a URL to it from anywhere — a controller, a service, a queued job, a mailer — without hardcoding paths.
+Voltis generates URLs to your application's routes from a single service, the `UrlGenerator`. Give a route a name, and you can build a URL to it from anywhere — a controller, a service, a queued job, a mail class — without hardcoding paths.
 
 URL generation is **request-independent**: absolute URLs are built against the application URL you configure (`app.url`), never the incoming request's `Host` header. This is deterministic (the same call produces the same URL whether it runs inside a request or in a background job) and removes the Host-header spoofing surface that request-host-based generation carries — a signed password-reset link can never be minted pointing at an attacker-controlled host.
 
@@ -206,6 +206,12 @@ const nextPage = context.request.uri().withQuery({ page: 2 }).toString();
 
 ---
 
+## Links in a mail
+
+A mail class and a mail view have their own link helpers, `route()`, `url()`, `signedRoute()` and `temporarySignedRoute()`, built on this generator. Each always returns a full URL on `app.url`, with no option for a path: a mail is read in an inbox, which has no page a path could be read against, and it is often built with no request at all, in a queue worker. So `app.url` must be right in every process that sends mail, the queue workers included, and an app whose `app.url` is `""` cannot build a link in a mail ([Mail views — Links](../mail/mail-views.md)).
+
+---
+
 ## When generation fails
 
 URL generation failures are programmer errors — a wrong route name, a missing parameter, a value that violates a constraint — so they **throw** rather than returning a broken string. The errors are a small family:
@@ -234,6 +240,19 @@ import { RouteUrlGenerationError, UnknownRouteNameError } from "voltis/http";
 
 `DuplicateRouteNameError` and `InvalidRouteNameError` are part of the same family but are raised at boot (during route registration / compilation), not while generating a URL — so they fail the boot loudly rather than reaching a request-time handler.
 
+### When `app.url` cannot be used
+
+`InvalidApplicationUrlError`, also exported from `voltis/http`, is not part of the family. Its `code` is `http-invalid-application-url`, and it is thrown:
+
+- **at boot,** when `app.url` is missing from `config/app.ts`, or is not `""` and not a well-formed absolute `http(s)` URL;
+- **at the call,** when a full URL is asked for while `app.url` is `""`, which is what every link helper in a mail asks for:
+
+```
+Cannot build an absolute URL: 'app.url' is empty (the opt-out value). Set 'app.url' to your public URL, or pass { absolute: false } for a relative URL. A link in a mail is always a full URL, so an app that sends mail with links needs 'app.url' set.
+```
+
+Thrown at the call, it is a programmer error like the family above, a `500` by default. Set `app.url` to the application's public URL.
+
 ---
 
 ## Related
@@ -246,3 +265,4 @@ import { RouteUrlGenerationError, UnknownRouteNameError } from "voltis/http";
 - [Pagination — Links and URLs](../pagination/links-and-urls.md) — why pagination links are built from the request rather than from `app.url`.
 - [Pagination — Signed URLs and pagination](../pagination/paginating-requests.md#signed-urls-and-pagination) — `hasValidSignatureWhileIgnoring()` for a signed listing that pages.
 - [Controllers](./controllers.md) — the controller-action references `action(...)` resolves, and how services are injected.
+- [Mail views](../mail/mail-views.md) — the link helpers of a mail class and a mail view, which always give a full URL on `app.url`.

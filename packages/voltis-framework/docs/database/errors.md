@@ -1475,3 +1475,4 @@ The not-found pair follows the same pattern: `RecordNotFoundError` declares its 
 - [ORM — Optimistic locking](./orm/optimistic-locking.md) — the `versionColumn` option, `versionOf()` and `expectVersion()`: the behaviour behind `StaleEntityError`.
 - [Query builder — Soft deletes](./query-builder/soft-deletes.md) and [ORM — Soft deletes](./orm/soft-deletes.md) — the read filter, `withTrashed()` / `onlyTrashed()` and `restore()`, and the `QueryBuildError` refusals that guard them.
 - [The domain model — Errors](../core-concepts/domain-model.md#errors) — `DomainModelError` and its subclasses, the domain layer's own family beside this one.
+- [Mail — The mail history](../mail/mail-history.md) — `mail:install-table`, one of the commands the table install errors come from.

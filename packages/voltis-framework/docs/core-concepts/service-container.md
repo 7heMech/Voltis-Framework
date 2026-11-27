@@ -106,7 +106,7 @@ When any class has a constructor parameter typed as `OrderRepositoryInterface`, 
 Concrete classes with no ambiguity can be bound directly using the class constructor as the token:
 
 ```typescript
-container.bind(EmailService, EmailService);
+container.bind(ShippingRateCalculator, ShippingRateCalculator);
 ```
 
 Both string and constructor tokens are valid. For interfaces (which are erased at runtime), string tokens are required.
@@ -370,9 +370,9 @@ Cycle detection follows a factory's dependencies through the `context.resolve(..
 // Illustrative — how a factory should reach another service, and how it should not.
 container.bindFactorySingleton("ReportBuilder", async (context) => {
     // ✅ Awaited through context.resolve — a cycle is detected.
-    const [templates, mailer] = await Promise.all([
+    const [templates, exchangeRates] = await Promise.all([
         context.resolve(TemplateService),
-        context.resolve(MailerService),
+        context.resolve(ExchangeRateFeed),
     ]);
 
     // ❌ A fresh resolution — a cycle passing through it is never detected.
@@ -381,7 +381,7 @@ container.bindFactorySingleton("ReportBuilder", async (context) => {
     // ❌ Never awaited — outside cycle detection, and its outcome depends on timing.
     void context.resolve(ReportCacheWarmer);
 
-    return new ReportBuilder(templates, mailer, archive);
+    return new ReportBuilder(templates, exchangeRates, archive);
 });
 ```
 
@@ -465,7 +465,7 @@ Any class declaring `Logger` as a constructor parameter will receive whatever th
 
 ### 2. Needs configuration — use a factory (the common case)
 
-Most third-party SDKs (Stripe, database drivers, HTTP clients, mailers, etc.) need API keys, URLs, or pool sizes at construction time. That's exactly what [factory bindings](#factory-bindings) exist for:
+Most third-party SDKs (Stripe, database drivers, HTTP clients, cloud provider SDKs, etc.) need API keys, URLs, or pool sizes at construction time. That's exactly what [factory bindings](#factory-bindings) exist for:
 
 ```typescript
 import Stripe from "stripe";
@@ -488,24 +488,26 @@ export class BillingModule extends Module
 
 ### 3. Bind your own interface to a third-party adapter
 
-When you want to keep your domain code independent of a specific npm package, define an interface in your own code and wire a thin adapter behind it. Consumers depend on the interface; the npm package stays an implementation detail you can swap in tests or future refactors.
+When you want to keep your domain code independent of a specific npm package, define an interface in your own code and wire a thin adapter behind it. Consumers depend on the interface; the npm package stays an implementation detail you can swap in tests or future refactors. Here the Stripe client from the example above goes behind a payment gateway of the app's own:
 
 ```typescript
 // Illustrative — shared/SharedModule.ts, with the adapter inlined; it would
 // normally live in shared/Infrastructure/Services/.
-import type { MailerInterface } from "@shared/Application/Contracts/MailerInterface";
-import { Resend } from "resend";
+import type { PaymentGatewayInterface } from "@shared/Application/Contracts/PaymentGatewayInterface";
+import Stripe from "stripe";
 import { config } from "voltis/config";
 import type { ServiceContainer } from "voltis/container";
 import { Module } from "voltis/system";
 
-class ResendMailerAdapter implements MailerInterface
+class StripePaymentGateway implements PaymentGatewayInterface
 {
-    public constructor(private readonly resend: Resend) {}
+    public constructor(private readonly stripe: Stripe) {}
 
-    public async send(to: string, subject: string, body: string): Promise<void>
+    public async createPayment(amountInMinorUnits: number, currency: string): Promise<string>
     {
-        await this.resend.emails.send({ from: "noreply@example.com", to, subject, html: body });
+        const paymentIntent = await this.stripe.paymentIntents.create({ amount: amountInMinorUnits, currency: currency });
+
+        return paymentIntent.id;
     }
 }
 
@@ -513,14 +515,14 @@ export class SharedModule extends Module
 {
     public register(container: ServiceContainer): void
     {
-        container.bindFactorySingleton("MailerInterface", () => {
-            return new ResendMailerAdapter(new Resend(config.getOrFail<string>("services.resend.apiKey")));
+        container.bindFactorySingleton("PaymentGatewayInterface", () => {
+            return new StripePaymentGateway(new Stripe(config.getOrFail<string>("services.stripe.apiKey")));
         });
     }
 }
 ```
 
-Any class declaring `MailerInterface` as a constructor parameter receives the adapter automatically, without ever importing `resend` itself. A thin app-wide contract like this one, which only wraps a client, lives in `shared/Application/Contracts/` and is bound in `SharedModule`'s `register()`; a module's own contracts are bound in its [service provider](./service-providers.md).
+Any class declaring `PaymentGatewayInterface` as a constructor parameter receives the adapter automatically, without ever importing `stripe` itself. A thin app-wide contract like this one, which only wraps a client, lives in `shared/Application/Contracts/` and is bound in `SharedModule`'s `register()`; a module's own contracts are bound in its [service provider](./service-providers.md).
 
 ### 4. Use it directly — no DI at all
 
@@ -554,12 +556,12 @@ export class InvoiceService
 {
     public constructor(
         private readonly repository: InvoiceRepositoryInterface,
-        private readonly mailer: MailServiceInterface
+        private readonly payments: PaymentGatewayInterface
     ) {}
 }
 ```
 
-As long as `InvoiceRepositoryInterface` and `MailServiceInterface` are bound — a module's contracts in its service provider — Voltis resolves the full chain automatically.
+As long as `InvoiceRepositoryInterface` and `PaymentGatewayInterface` are bound — a module's contracts in its service provider, an app-wide one in `SharedModule` — Voltis resolves the full chain automatically.
 
 ### Manual Resolution
 
@@ -581,7 +583,7 @@ public override async boot(container: ServiceContainer): Promise<void>
 
 ```typescript
 container.has("OrderRepositoryInterface");     // string token check
-container.has(EmailService);                   // constructor token check
+container.has(ShippingRateCalculator);         // constructor token check
 ```
 
 Returns `true` if the service has been registered, either as an explicit binding or as a framework-registered instance. Factory bindings are treated identically to class bindings for this check — `has()` does not distinguish between them.
@@ -593,7 +595,7 @@ Returns `true` if the service has been registered, either as an explicit binding
 ```typescript
 // Illustrative — inside a module's register(container), with CalendarVisit registered request-scoped
 container.findRegisteredLifetime(CalendarVisit);  // "request-scoped"
-container.findRegisteredLifetime(EmailService);   // "singleton" | "transient" | "request-scoped"
+container.findRegisteredLifetime(ShippingRateCalculator);   // "singleton" | "transient" | "request-scoped"
 container.findRegisteredLifetime("NotBound");     // null
 ```
 

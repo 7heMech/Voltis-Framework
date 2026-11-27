@@ -14,17 +14,21 @@ import * as mailBarrel from "@voltis/modules/Mail/main";
 import type {
     EmbeddedContent,
     InlineMail,
+    InvalidMailClassReason,
     LogMailerConfig,
     MailAddress,
     MailAddressInput,
     MailAttachmentOptions,
+    MailAttachmentProblem,
     MailBytesAttachmentOptions,
     MailConfigShape,
+    MailContentProblem,
     Mailer,
     MailerConfig,
     MailHeader,
     MailHeaders,
     MailHistoryConfig,
+    MailHistoryStatus,
     MailHtmlBody,
     MailPreview,
     MailPreviewFile,
@@ -38,6 +42,7 @@ import type {
     SmtpMailerConfig,
     StyleDeclarations,
     StyleMap,
+    UnqueueableMailReason,
 } from "@voltis/modules/Mail/main";
 
 /**
@@ -130,17 +135,21 @@ describe("voltis/mail export surface", () =>
         const namedTypes: readonly [
             EmbeddedContent,
             InlineMail,
+            InvalidMailClassReason,
             LogMailerConfig,
             MailAddress,
             MailAddressInput,
             MailAttachmentOptions,
+            MailAttachmentProblem,
             MailBytesAttachmentOptions,
             MailConfigShape,
+            MailContentProblem,
             Mailer,
             MailerConfig,
             MailHeader,
             MailHeaders,
             MailHistoryConfig,
+            MailHistoryStatus,
             MailHtmlBody,
             MailPreview,
             MailPreviewFile,
@@ -154,11 +163,12 @@ describe("voltis/mail export surface", () =>
             SmtpMailerConfig,
             StyleDeclarations,
             StyleMap,
+            UnqueueableMailReason,
         ] | null = null;
 
         expect(namedTypes).toBeNull();
 
-        for (const typeName of ["PendingMail", "Mailer", "MailConfigShape", "SentMail", "MailPreview", "EmbeddedContent", "StyleDeclarations", "MailQueueOptions"])
+        for (const typeName of ["PendingMail", "Mailer", "MailConfigShape", "SentMail", "MailPreview", "EmbeddedContent", "StyleDeclarations", "MailQueueOptions", "MailContentProblem", "MailAttachmentProblem", "InvalidMailClassReason", "UnqueueableMailReason", "MailHistoryStatus"])
         {
             expect([typeName, typeName in mailBarrel]).toEqual([typeName, false]);
         }

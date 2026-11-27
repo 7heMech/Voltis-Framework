@@ -133,3 +133,4 @@ For embedders that need to interleave their own work between the stages, the gra
 - [Where state lives](../database/orm/where-state-lives.md) — what runs outside a request scope in the serve process, and `container.runInScope()` for work of its own.
 - [Workers](../queue/workers.md) — `queue:work`, the other application-tier command whose terminal is its console, and the entry file its lease thread starts from.
 - [The supervisor](../queue/supervisor.md) — the queue's bootless commands, and the supervisor `queue:start` runs from the app's entry.
+- [Mail — The mail history](../mail/mail-history.md) — `mail:install-table` and `mail:prune`, two more application-tier commands.
