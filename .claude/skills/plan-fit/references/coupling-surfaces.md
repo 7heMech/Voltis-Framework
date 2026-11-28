@@ -27,7 +27,7 @@ Read this section for every plan.
 
 ### Reserved logging channels + the coverage scanners
 
-`Logging/FrameworkChannels.ts` holds the reserved set. Adding a channel touches: `FrameworkChannels.test.ts` (a size assertion AND a "returns false for userland names" list that may use your new name as a negative example — invert/replace, don't delete), `FrameworkChannelCoverage.test.ts` (a sentinel list of channels that must be *actually emitted on* — add yours only alongside real emissions), and `docs/logging/index.md` (inline list, reserved table, and example snippets that may use your name as a userland example). Two scanner rules bind all new module code: every log call is literal `.channel("Name")` form, and bare `log().warn(...)` in framework source fails the suite. Reserving a name makes it a **userland boot error** — a breaking change to note.
+`Logging/FrameworkChannels.ts` holds the reserved set. Adding a channel touches: `FrameworkChannels.test.ts` (a size assertion AND a "returns false for userland names" list that may use your new name as a negative example — invert/replace, don't delete), `FrameworkChannelCoverage.test.ts` (a sentinel list of channels that must be *actually emitted on* — add yours only alongside real emissions), and `docs/logging/index.md` (inline list, reserved table, and example snippets that may use your name as a userland example). `docs/logging/transports.md` has such a snippet too. Two scanner rules bind all new module code: every log call is literal `.channel("Name")` form, and bare `log().warn(...)` in framework source fails the suite. Reserving a name makes it a **userland boot error** — a breaking change to note.
 
 ### Required-config blast radius
 
@@ -133,7 +133,7 @@ By default `bun test` runs every file of one invocation in one process, sharing 
 
 ### Allow-list scans do not auto-enrol
 
-`Database/tests/Unit/ClassNameReadContainment.test.ts` (`SCANNED_DIRECTORIES`) and `Events/tests/Unit/EventsModuleBoundary.test.ts` (`MODULES_ABOVE`) list their modules by name, unlike the walkers in *Framework-wide source scans auto-enrol new modules*. Check: a new module joins each list, and any reach assertion beside it, by hand. Why it bites: the module's `.name` reads, or an import crossing the boundary, go unguarded while the test stays green and reads as coverage.
+`Database/tests/Unit/ClassNameReadContainment.test.ts` (`SCANNED_DIRECTORIES`), `Events/tests/Unit/EventsModuleBoundary.test.ts` (`MODULES_ABOVE`) and `View/tests/Unit/ViewModuleBoundary.test.ts` (`BOUNDARY_SPECIFIER_PREFIXES`, `BOUNDARY_ENTRY_POINTS`) list their modules by name, unlike the walkers in *Framework-wide source scans auto-enrol new modules*. Check: a new module joins each list, and any reach assertion beside it, by hand. Why it bites: the module's `.name` reads, or an import crossing the boundary, go unguarded while the test stays green and reads as coverage.
 
 ### The PR template requires the session live tier for kernel finalise changes
 
@@ -185,7 +185,7 @@ A new docs page or cluster is reachable only through the indexes that enumerate 
 
 ### Vocabulary copied outside its declaration
 
-`ScopeFailureReason` is repeated in `RequestScopedInstanceStore.types.test.ts`, `ScopeOutcomeRecorder.test.ts` and `docs/architecture/request-lifecycle.md`. The statement annotator's origin keys (`route`, `command`) are repeated in `docs/database/monitoring.md`, `docs/database/index.md`, the Database `CLAUDE.md` and the `config/database.ts` comment, which `ShippedConfigParity` pins byte-identical in the template and the example-app. Check: a new reason, channel or key updates each copy, the two config files in step. Why it bites: types and tests stay green while a quoted union and a shipped comment go false.
+`ScopeFailureReason` is repeated in `RequestScopedInstanceStore.types.test.ts`, `ScopeOutcomeRecorder.test.ts` and `docs/architecture/request-lifecycle.md`. `Database/tests/Unit/Orm/UnitOfWork/ScopeEndReporter.test.ts` holds a record keyed by every reason, which stops compiling until it gains a new one, and `RequestAbortClassifier.abortFailureReason()` answers one of two reasons, so a third kind of abort reads as a disconnect until it is taught. The statement annotator's origin keys (`route`, `command`) are repeated in `docs/database/monitoring.md`, `docs/database/index.md`, the Database `CLAUDE.md` and the `config/database.ts` comment, which `ShippedConfigParity` pins byte-identical in the template and the example-app. Check: a new reason, channel or key updates each copy, the two config files in step. Why it bites: types and tests stay green while a quoted union and a shipped comment go false.
 
 ### "HTTP request or console command" is built into messages and quoted
 
