@@ -5,6 +5,7 @@ import { ClientError } from "@voltis/modules/Client/Errors/ClientError";
 import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOriginRequestError";
 import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
+import { UnauthenticatedError } from "@voltis/modules/Client/Errors/UnauthenticatedError";
 import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
 
 /**
@@ -20,6 +21,7 @@ const CATALOGUE: readonly (readonly [string, ClientError, string])[] = [
     ["CrossOriginRequestError", new CrossOriginRequestError({ cause: CAUSE }), "client-cross-origin-request"],
     ["RedirectedRequestError", new RedirectedRequestError("POST", "/action/events", { cause: CAUSE }), "client-request-redirected"],
     ["RequestFailedError", new RequestFailedError("The server answered GET / with 500.", 500, null, { cause: CAUSE }), "client-request-failed"],
+    ["UnauthenticatedError", new UnauthenticatedError("The server answered GET / with 401: nobody is signed in.", null, { cause: CAUSE }), "client-unauthenticated"],
     ["ValidationFailedError", new ValidationFailedError("Invalid.", {}, { cause: CAUSE }), "client-validation-failed"],
 ];
 
@@ -41,6 +43,14 @@ describe("the client's errors", () =>
 
         expect(new Set(codes).size).toBe(codes.length);
         expect(codes.every((code) => code.startsWith("client-"))).toBe(true);
+    });
+
+    test("UnauthenticatedError is a RequestFailedError with the 401 and the answer's body, so code that catches a failed request catches a lost sign-in too", () =>
+    {
+        const error = new UnauthenticatedError("The server answered POST /action/events with 401: nobody is signed in.", { code: "unauthorised" });
+
+        expect(error).toBeInstanceOf(RequestFailedError);
+        expect([error.status, error.body]).toEqual([401, { code: "unauthorised" }]);
     });
 
     test("ClientError keeps its own name as its displayName", () =>

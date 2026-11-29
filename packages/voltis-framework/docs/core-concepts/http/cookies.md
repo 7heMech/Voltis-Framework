@@ -187,7 +187,7 @@ The cookie **name is bound into the authentication tag** as Additional Authentic
 
 ### Signed cookies
 
-A signed cookie's value stays **readable by the client** but carries a MAC, so the server detects any change. Reach for it when a frontend framework, a JS snippet, or a CDN edge worker genuinely must read the value, yet you still need tamper-evidence — feature flags, a locale, a CSRF token a SPA echoes back.
+A signed cookie's value stays **readable by the client** but carries a MAC, so the server detects any change. Reach for it when a frontend framework, a JS snippet, or a CDN edge worker genuinely must read the value, yet you still need tamper-evidence — feature flags, a locale, a value a front-end library keeps in a cookie of its own.
 
 ```typescript
 import { Cookie } from "voltis/http";
@@ -207,7 +207,7 @@ A `.plain()` cookie is written verbatim, with no protection. Use it only for val
 
 ### The exception list
 
-Encryption is on by default, but some cookies must stay plaintext — the canonical case is a CSRF token a frontend reads from `document.cookie` and echoes back. List those names under `http.cookies.except`; they are written verbatim and `request.cookie(name)` returns them as-is.
+Encryption is on by default, but some cookies must stay plaintext, such as one a front-end library reads from `document.cookie` itself. List those names under `http.cookies.except`; they are written verbatim and `request.cookie(name)` returns them as-is. The framework's own CSRF token is never a cookie: it is kept in the session, and reaches a page in its forms, its `csrf-token` meta tag and each response's `X-CSRF-Token` header ([Session security — CSRF](../../session/security.md#csrf)).
 
 **The exception list is authoritative.** An excepted name is always written plain, because the inbound read (`request.cookie`) sees only the name and returns excepted cookies verbatim — it cannot know a write-side `.encrypted()` / `.signed()` was applied. So an explicit `.encrypted()` or `.signed()` on an excepted name is **ignored**: the cookie is written plain and a warning is logged, keeping the write and read paths symmetric rather than shipping a protected value the reader would hand back unread. To genuinely protect such a value, remove the name from `except`; to keep it plaintext, drop the explicit mode (or use `.plain()`, which is honoured without a warning).
 
@@ -261,8 +261,8 @@ export const httpConfig: HttpConfigShape = {
         // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
-        // Cookie names left UNencrypted (readable by client JS) — e.g. a CSRF
-        // token a frontend reads from document.cookie and echoes back.
+        // Cookie names left UNencrypted, so a page's script can read them —
+        // e.g. a cookie a front-end library keeps a token of its own in.
         except: ["XSRF-TOKEN"],
 
         // Secure-by-default attributes for any cookie that doesn't set them.

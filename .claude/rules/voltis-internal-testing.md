@@ -18,7 +18,7 @@ Structure:
 
 src/modules/Http/tests/
 src/modules/Database/tests/
-src/modules/Security/tests/
+src/modules/Session/tests/
 src/modules/System/tests/
 
 For sub-areas within a module:

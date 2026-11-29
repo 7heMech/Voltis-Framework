@@ -15,6 +15,10 @@ import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEn
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
 import type { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
+import type { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginCheck";
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
+import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
+import { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
 import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
 import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
 import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
@@ -30,7 +34,7 @@ import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import { StartedSession } from "@voltis/modules/Session/Internal/StartedSession";
 import { RequestSession } from "@voltis/modules/Session/RequestSession";
 import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
-import type { SessionCookieChange } from "@voltis/modules/Session/Types/SessionFinalisation";
+import type { SessionCookieChange, SessionStoredState } from "@voltis/modules/Session/Types/SessionFinalisation";
 import type { SessionAbsenceReason, SessionLoading } from "@voltis/modules/Session/Types/SessionLoading";
 import type { SessionLockOutcome } from "@voltis/modules/Session/Types/SessionLockOutcome";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
@@ -72,6 +76,11 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   for the same request saves nothing.
  * - **Events report what stands.** Each is dispatched after the save it
  *   reports, and a listener that fails changes nothing.
+ * - **A response carries the session's CSRF token only to the
+ *   application's own pages.** When the stored session holds a token,
+ *   the response has it in the `X-CSRF-Token` header, in a new disguise,
+ *   unless another site sent the request. No token is ever made for the
+ *   header.
  *
  * Each request's session is kept here, keyed by its `Context`, so nothing
  * application code can reach holds the hash of the request's ID.
@@ -95,7 +104,8 @@ export class SessionLifecycle implements RequestSessionBinding
         private readonly settings: SessionSettings,
         private readonly driverSource: SessionDriverSource,
         private readonly cookie: SessionCookie,
-        private readonly frameworkEvents: FrameworkEventDispatcher
+        private readonly frameworkEvents: FrameworkEventDispatcher,
+        private readonly originCheck: CsrfOriginCheck
     ) {}
 
     /**
@@ -162,7 +172,7 @@ export class SessionLifecycle implements RequestSessionBinding
         // nothing is saved again.
         if (startedSession.finalisation.stage !== "pending")
         {
-            SessionLifecycle.applyToResponse(context.response, startedSession);
+            this.applyToResponse(context, startedSession);
 
             return;
         }
@@ -174,7 +184,7 @@ export class SessionLifecycle implements RequestSessionBinding
         const saved = await this.saveAndReleaseLock(context, startedSession, requestEnding);
 
         startedSession.state.clearTrackedChanges();
-        SessionLifecycle.applyToResponse(context.response, startedSession);
+        this.applyToResponse(context, startedSession);
 
         for (const event of saved.events)
         {
@@ -303,9 +313,9 @@ export class SessionLifecycle implements RequestSessionBinding
         {
             if (requestEnding === "aborted")
             {
-                startedSession.recordFinalised({ change: "unchanged" });
+                startedSession.recordFinalised({ change: "unchanged" }, "not-saved");
 
-                return SessionLifecycle.nothingToCarry();
+                return SessionLifecycle.nothingToCarry("not-saved");
             }
 
             startedSession.state.ageFlashedValues();
@@ -314,7 +324,7 @@ export class SessionLifecycle implements RequestSessionBinding
 
             // Recorded as soon as the store has answered, before anything
             // else can throw: a later failure must not lead to a second save.
-            startedSession.recordFinalised(saved.cookie);
+            startedSession.recordFinalised(saved.cookie, saved.storedState);
 
             return saved;
         }
@@ -452,7 +462,7 @@ export class SessionLifecycle implements RequestSessionBinding
         {
             SessionLifecycle.reportSuperseded(context);
 
-            return SessionLifecycle.nothingToCarry();
+            return SessionLifecycle.nothingToCarry("superseded");
         }
 
         const client = startedSession.client;
@@ -485,7 +495,7 @@ export class SessionLifecycle implements RequestSessionBinding
 
         if (state.holdsValues === false && userId === null)
         {
-            return { cookie: cookieWhenNothingIsStored, events: earlierEvents };
+            return { cookie: cookieWhenNothingIsStored, storedState: "in-step", events: earlierEvents };
         }
 
         const issuedId = SessionToken.issue();
@@ -508,6 +518,7 @@ export class SessionLifecycle implements RequestSessionBinding
 
         return {
             cookie: { change: "issued", cookie: this.cookie.carrying(issuedId.id, expiresAt, now, client.isSecureRequest) },
+            storedState: "in-step",
             events: userId === null
                 ? [...earlierEvents, startedEvent]
                 : [
@@ -536,9 +547,9 @@ export class SessionLifecycle implements RequestSessionBinding
 
         if (state.hasChanges === false && identity.isRotationRequested === false && requestedUser.change === "unchanged")
         {
-            await this.writeActivityWhenDue(context, loadedRecord, client, now);
+            const storedStateAfterActivityWrite = await this.writeActivityWhenDue(context, loadedRecord, client, now);
 
-            return SessionLifecycle.nothingToCarry();
+            return SessionLifecycle.nothingToCarry(storedStateAfterActivityWrite);
         }
 
         // A user attached starts the absolute timeout again: the session
@@ -565,13 +576,14 @@ export class SessionLifecycle implements RequestSessionBinding
         {
             SessionLifecycle.reportSuperseded(context);
 
-            return SessionLifecycle.nothingToCarry();
+            return SessionLifecycle.nothingToCarry("superseded");
         }
 
         return {
             cookie: rotation.change === "rotated"
                 ? { change: "issued", cookie: this.cookie.carrying(rotation.id, expiresAt, now, client.isSecureRequest) }
                 : { change: "unchanged" },
+            storedState: "in-step",
             events: SessionLifecycle.eventsOfSavedSession(startedSession, loadedRecord),
         };
     }
@@ -611,20 +623,23 @@ export class SessionLifecycle implements RequestSessionBinding
     /**
      * Writes that the session was used, when its stored last activity is
      * older than `session.activityRenewalInterval`: the one write a request
-     * that changed nothing makes.
+     * that changed nothing makes. It answers how the stored session stands
+     * afterwards: `superseded` when the write found the session's ID
+     * rotated or the session revoked, and `in-step` otherwise, a write
+     * that was not due included.
      */
     private async writeActivityWhenDue(
         context: Context,
         loadedRecord: SessionRecord,
         client: StartedSession["client"],
         now: Instant
-    ): Promise<void>
+    ): Promise<SessionStoredState>
     {
         const sinceLastActivityMs = now.toEpochMilliseconds() - loadedRecord.lastActivityAt.toEpochMilliseconds();
 
         if (sinceLastActivityMs < this.settings.activityRenewalIntervalMs)
         {
-            return;
+            return "in-step";
         }
 
         const touchOutcome = await (await this.driverSource.driver()).touch(
@@ -636,7 +651,11 @@ export class SessionLifecycle implements RequestSessionBinding
         if (touchOutcome.outcome === "superseded")
         {
             SessionLifecycle.reportSuperseded(context);
+
+            return "superseded";
         }
+
+        return "in-step";
     }
 
     /**
@@ -724,11 +743,17 @@ export class SessionLifecycle implements RequestSessionBinding
     /**
      * Puts on the response what the finalised session needs it to carry: a
      * newly issued ID's cookie, or the one that drops a deleted session's,
-     * on a response no cache may store, and `Vary: Cookie` when application
-     * code used the session, since the response then depends on the cookie.
+     * on a response no cache may store; `Vary: Cookie` when application
+     * code used the session, since the response then depends on the
+     * cookie; and the session's CSRF token.
+     *
+     * The kernel runs it a second time for one request after it has reset
+     * the response, which puts each of these back. The token is then
+     * written in another disguise, which checks as the first does.
      */
-    private static applyToResponse(response: HttpResponse, startedSession: StartedSession): void
+    private applyToResponse(context: Context, startedSession: StartedSession): void
     {
+        const response = context.response;
         const finalisation = startedSession.finalisation;
 
         if (finalisation.stage === "finalised" && finalisation.cookie.change !== "unchanged")
@@ -741,6 +766,43 @@ export class SessionLifecycle implements RequestSessionBinding
         {
             response.vary("Cookie");
         }
+
+        this.writeCsrfTokenHeader(context.request, response, startedSession);
+    }
+
+    /**
+     * Writes the session's CSRF token on the response, in a new disguise,
+     * so the page that made the request holds the current one. It is
+     * written only when all of these hold:
+     *
+     * - the stored session holds a token: none is made here, so a visitor
+     *   who only reads pages gets no session from it, and a token a save
+     *   did not store is never sent;
+     * - the request did not come from another site, so no other site's
+     *   request is ever answered with a token.
+     *
+     * A response that carries it is the visitor's own: it is marked as one
+     * no shared cache may store, and as varying on the cookie.
+     */
+    private writeCsrfTokenHeader(request: HttpRequest, response: HttpResponse, startedSession: StartedSession): void
+    {
+        const finalisation = startedSession.finalisation;
+
+        if (finalisation.stage !== "finalised" || finalisation.storedState !== "in-step")
+        {
+            return;
+        }
+
+        const storedToken = startedSession.state.csrfToken();
+
+        if (storedToken === null || this.originCheck.judge(request).origin === RequestOrigin.AnotherSite)
+        {
+            return;
+        }
+
+        response.setHeader(CsrfTokenNames.HEADER_NAME, CsrfTokenMask.disguise(storedToken));
+        response.forbidSharedCaching();
+        response.vary("Cookie");
     }
 
     /**
@@ -758,9 +820,9 @@ export class SessionLifecycle implements RequestSessionBinding
     }
 
     /** A save that leaves the browser's cookie as it is and has nothing to report. */
-    private static nothingToCarry(): SessionSaveResult
+    private static nothingToCarry(storedState: SessionStoredState): SessionSaveResult
     {
-        return { cookie: { change: "unchanged" }, events: [] };
+        return { cookie: { change: "unchanged" }, storedState: storedState, events: [] };
     }
 
     private static absent(reason: SessionAbsenceReason): SessionLoading

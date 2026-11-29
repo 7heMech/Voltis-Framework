@@ -93,7 +93,7 @@ catch (loadError)
 
 - **`Accept: application/json`,** so the server answers with JSON and never with a page or a redirect back to a form.
 - **The session's cookie,** since the request goes to the page's own origin.
-- **The CSRF token,** on every method but `GET`, read from the page's `csrf-token` meta tag and sent as `X-CSRF-Token`. A page whose view writes no such tag sends none, and a `GET` never sends one. A view writes the tag with [`csrfMetaTag()`](../views/forms.md#the-csrf-token); the starter's shell writes it when its route has a session.
+- **The CSRF token,** on every method but `GET`, sent as `X-CSRF-Token`. It is the token the last answer carried in its own `X-CSRF-Token` header, or, before any answer has carried one, the one in the page's `csrf-token` meta tag, which a view writes with [`csrfMetaTag()`](../views/forms.md#the-csrf-token). A `GET` never sends one. The client keeps the token current by itself: it writes each one an answer carries into the meta tag, adding the tag to a page that has none, and when the server refuses a request because its token is missing or out of date (a `403` whose code is `csrf_token_mismatch`), it sends the request once more with the token that answer carried. The server refuses such a request before any of the app's code runs, so nothing is done twice.
 - **`Content-Type: application/json`,** with a body, on `post()`, `put()` and `patch()`.
 
 ---

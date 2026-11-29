@@ -46,9 +46,10 @@ Two kinds of flash data are built in, so a form sent back with mistakes can show
 | `flashInput(input)` | Flashes a request's input |
 | `oldInput()` | The input the request before flashed; empty when it flashed none |
 
-**Flashed input never holds a password or a file.** `flashInput()` leaves out, at any depth:
+**By default flashed input holds no password, no token and no file.** `flashInput()` leaves out, at any depth:
 
-- every field named in `session.input.neverFlash` (by default `password`, `password_confirmation` and `current_password`). Case does not matter: a field named `Password` or `PASSWORD` is left out too;
+- every field whose name contains an entry of `session.input.neverFlash` (by default `password` and `token`). Case does not matter: `Password`, `newPassword` and `reset_token` are all left out;
+- a form's own `_token` field, whatever that list holds;
 - every uploaded file.
 
 Input that cannot be stored once those are removed, such as a field named `__proto__`, is refused with a `SessionValueError` naming its place in the input (`input.profile`).

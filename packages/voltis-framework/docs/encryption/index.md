@@ -15,7 +15,7 @@ By default, every encryption uses **AES-256-GCM** with HKDF-derived per-purpose 
 
 Hashing is one-way and deterministic; encryption is two-way and reversible. Voltis keeps them in distinct modules.
 
-The framework's `Security` module is reserved for higher-level concerns (CSRF, rate limiting, security headers) that don't need to share state with cryptographic primitives. The Encryption module owns symmetric encryption end-to-end: key lifecycle, cipher selection, AAD binding, wire format, rotation.
+The Encryption module owns symmetric encryption end-to-end: key lifecycle, cipher selection, AAD binding, wire format, rotation. Higher-level protections live with what they protect: CSRF with the session, and the security headers with HTTP.
 
 ---
 

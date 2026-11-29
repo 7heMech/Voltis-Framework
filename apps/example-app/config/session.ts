@@ -7,7 +7,9 @@ export const sessionConfig: SessionConfigShape = {
      * route it covers, and a route or group outside it can be given
      * SessionMiddleware from voltis/session on its own. Sessions are
      * stored in the database, so an app with none sets this to false,
-     * which turns them off on every route.
+     * which turns them off on every route. The web group's CSRF check
+     * then has no session to keep a token in: it still refuses a request
+     * another site sent, and checks no token.
      * `bun voltis session:install-table` creates the table.
      */
     enabled: true,
@@ -85,10 +87,13 @@ export const sessionConfig: SessionConfigShape = {
     },
 
     input: {
-        // Input names never kept for the next request when a redirect
-        // flashes the request's input, at any depth, matched whatever
-        // their case.
-        neverFlash: ['password', 'password_confirmation', 'current_password'],
+        // When a redirect flashes the request's input for the next
+        // request, a field whose name contains one of these is left out,
+        // at any depth and whatever its case: newPassword and reset_token
+        // as much as password and token. Take a name off the list to have
+        // such a field flashed back. A form's own _token field is never
+        // flashed.
+        neverFlash: ['password', 'token'],
     },
 
     prune: {

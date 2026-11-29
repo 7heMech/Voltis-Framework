@@ -1,9 +1,16 @@
+import type { StringLeafTransform } from "@voltis/modules/Utilities/StringLeafWalker/Types/StringLeafTransform";
+
 /**
  * Recursively applies a per-leaf function to every string value within a nested
  * plain-object / array structure, transforming the structure in place and returning its
  * root. It is a small, module-agnostic traversal primitive: give it any parsed value and a
  * one-line leaf function, and every string reachable through plain objects and arrays is
  * replaced by that function's result, while everything else is left exactly as it was.
+ *
+ * The leaf function is also given the leaf's key: the name of the object property the
+ * string is the value of. A string inside an array has the key of the property that holds
+ * the array, so every element of `tags: ["a", "b"]` has the key `tags`. A string that is
+ * the root value, or that sits in an array no property holds, has the key `null`.
  *
  * The HTTP input transforms are the canonical example consumer — `TrimStrings`
  * (`leaf.trim()`) and `ConvertEmptyStringsToNull` (`leaf === "" ? null : leaf`) are each a
@@ -24,22 +31,30 @@
  */
 export class StringLeafWalker
 {
+    public static readonly displayName: string = "StringLeafWalker";
+
     private static readonly forbiddenKeys: ReadonlySet<string> = new Set([
         "__proto__",
         "constructor",
         "prototype",
     ]);
 
-    public static walk(value: unknown, transformLeaf: (leaf: string) => unknown): unknown
+    public static walk(value: unknown, transformLeaf: StringLeafTransform): unknown
+    {
+        return StringLeafWalker.walkUnderKey(value, null, transformLeaf);
+    }
+
+    /** Walks `value`, which sits under the property `key`, or under none when `key` is `null`. */
+    private static walkUnderKey(value: unknown, key: string | null, transformLeaf: StringLeafTransform): unknown
     {
         if (typeof value === "string")
         {
-            return transformLeaf(value);
+            return transformLeaf(value, key);
         }
 
         if (Array.isArray(value))
         {
-            StringLeafWalker.walkArray(value, transformLeaf);
+            StringLeafWalker.walkArray(value, key, transformLeaf);
             return value;
         }
 
@@ -52,19 +67,20 @@ export class StringLeafWalker
         return value;
     }
 
-    private static walkArray(items: unknown[], transformLeaf: (leaf: string) => unknown): void
+    /** Every element keeps `key`, the key of the property that holds the array. */
+    private static walkArray(items: unknown[], key: string | null, transformLeaf: StringLeafTransform): void
     {
         for (let index = 0; index < items.length; index++)
         {
-            items[index] = StringLeafWalker.walk(items[index], transformLeaf);
+            items[index] = StringLeafWalker.walkUnderKey(items[index], key, transformLeaf);
         }
     }
 
-    private static walkObject(record: Record<string, unknown>, transformLeaf: (leaf: string) => unknown): void
+    private static walkObject(record: Record<string, unknown>, transformLeaf: StringLeafTransform): void
     {
         for (const key of Object.keys(record))
         {
-            const transformed = StringLeafWalker.walk(record[key], transformLeaf);
+            const transformed = StringLeafWalker.walkUnderKey(record[key], key, transformLeaf);
 
             if (StringLeafWalker.forbiddenKeys.has(key))
             {

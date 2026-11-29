@@ -7,8 +7,11 @@ import { StreamController } from '@modules/Streaming/Interface/Controllers/Strea
  * Routes showcasing streaming in both directions: chunked streamed bodies,
  * relayed streams, server-sent events with reconnect resume, disconnect-aware
  * simulated LLM token streaming, and a streamed request-body upload counter.
- * Every GET route here is `curl -N` friendly; the POST `/chat` route needs
- * `curl -N -X POST`, and POST `/upload` accepts any body (`--data-binary`).
+ * Every GET route here is `curl -N` friendly, and POST `/upload` accepts
+ * any body (`--data-binary`). POST `/chat` is in the web group, so it
+ * needs the session's CSRF token, which the demo page sends: from `curl`,
+ * load the page with a cookie jar first, and send the token its
+ * `csrf-token` meta tag holds in an `X-CSRF-Token` header.
  */
 export function registerStreamingRoutes(router: Router): void
 {
@@ -38,10 +41,13 @@ export function registerStreamingRoutes(router: Router): void
         // client disconnect stops the "upstream" work immediately.
         group.post('/chat', StreamController.chat).name('streaming.chat');
 
-        // Streamed request-body consumption — request.bodyStream() counts
-        // the upload chunk by chunk under a generous per-route cap.
-        group.post('/upload', StreamController.upload)
-            .maxBodySize(ByteSize.mebibytes(64))
-            .name('streaming.upload');
     });
+
+    // Streamed request-body consumption — request.bodyStream() counts
+    // the upload chunk by chunk under a generous per-route cap. It sits
+    // outside the web group, with no session and so no CSRF check: any
+    // program may post a body here, as `curl --data-binary` does.
+    router.post('/streaming/upload', StreamController.upload)
+        .maxBodySize(ByteSize.mebibytes(64))
+        .name('streaming.upload');
 }

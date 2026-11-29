@@ -11,6 +11,18 @@ import { NoticeSession } from '@shared/Interface/Session/NoticeSession';
  * (`bun voltis session:install-table`), and a client that keeps cookies:
  * `curl -c jar -b jar ...`.
  *
+ * The routes are in the web group, so each `POST` must carry the
+ * session's CSRF token. A page gets it from csrfInputField() or
+ * csrfMetaTag(). With `curl`, read `csrfToken` from the `GET` and send
+ * it back in a header:
+ *
+ *     curl -c jar -b jar http://127.0.0.1:8080/security/session
+ *     curl -c jar -b jar -X POST -H "X-CSRF-Token: <csrfToken>" http://127.0.0.1:8080/security/session/notice
+ *
+ * Signing in and out give the session a new token, so read it again
+ * from the `GET` afterwards. Every answer also carries the current
+ * token in its own `X-CSRF-Token` header.
+ *
  * Signing in here attaches a fixed demo user with no password, to show
  * what attaching a user does to a session. A real app attaches the user
  * its own sign-in checked.
@@ -28,7 +40,9 @@ export class SessionDemoControllerDefinition extends Controller
 
     /**
      * Counts the visitor's page views, which stores the session on the
-     * first one, and shows the notice the last redirect flashed.
+     * first one, and shows the notice the last redirect flashed. It also
+     * answers the session's CSRF token, for a client with no page to
+     * read it from.
      */
     public async show(context: Context): Promise<HttpResponse>
     {
@@ -43,6 +57,7 @@ export class SessionDemoControllerDefinition extends Controller
             sessionId: session.id,
             userId: session.userId,
             device: session.device,
+            csrfToken: session.csrfToken(),
         });
     }
 

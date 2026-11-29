@@ -258,7 +258,7 @@ describe("SessionIdentity — attachUser()", () =>
         const stored = harness.wiring.driver.storedRecord(guest.record.id);
         const absoluteTimeoutMs = harness.wiring.settings.absoluteTimeoutMs;
 
-        expect(stored?.values).toEqual({ "cart.coupon": "SPRING" });
+        expect(stored === null ? null : SessionTestWiring.applicationValuesOf(stored)).toEqual({ "cart.coupon": "SPRING" });
         expect(stored?.expiresAt.equals(Clock.now().plus({ milliseconds: absoluteTimeoutMs }))).toBe(true);
         expect(maxAgeOf(signedIn.sessionSetCookie)).toBe(absoluteTimeoutMs / 1_000);
     });
@@ -280,7 +280,7 @@ describe("SessionIdentity — attachUser()", () =>
         expect(await acceptsToken(browser, signedInToken)).toBe(true);
     });
 
-    test("a guest with no stored session is stored by signing in, with no values in it", async () =>
+    test("a guest with no stored session is stored by signing in, with no values of the app's in it, and the new CSRF token", async () =>
     {
         const harness = harnessWithIdentityRoutes();
         const browser = harness.browser();
@@ -288,7 +288,8 @@ describe("SessionIdentity — attachUser()", () =>
         const stored = harness.wiring.driver.storedRecords();
 
         expect(signedIn.sessionSetCookie).not.toBeNull();
-        expect(stored.map((record) => [record.userId, record.values])).toEqual([[42, {}]]);
+        expect(stored.map((record) => [record.userId, SessionTestWiring.applicationValuesOf(record)])).toEqual([[42, {}]]);
+        expect(stored.map((record) => SessionTestWiring.csrfTokenStoredIn(record) === null)).toEqual([false]);
         expect(await whoIs(browser)).toEqual({ id: stored[0]?.id, userId: 42, coupon: null });
     });
 
@@ -301,7 +302,7 @@ describe("SessionIdentity — attachUser()", () =>
 
         const stored = harness.wiring.driver.storedRecord(seeded.record.id);
 
-        expect([stored?.userId, stored?.values]).toEqual([42, { "cart.coupon": "SEVENS" }]);
+        expect([stored?.userId, stored === null ? null : SessionTestWiring.applicationValuesOf(stored)]).toEqual([42, { "cart.coupon": "SEVENS" }]);
         expect(stored?.tokenHash).not.toBe(seeded.record.tokenHash);
     });
 });

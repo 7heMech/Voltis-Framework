@@ -37,7 +37,7 @@ Every route in the web group has a session: the shared module puts `SessionMiddl
 // shared/SharedModule.ts (abridged)
 public override middleware({ group }: MiddlewareRegistrationContext): void
 {
-    group.add(HttpGroup.Web, [SessionMiddleware, WebMiddleware]);
+    group.add(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware]);
 }
 ```
 
@@ -125,7 +125,7 @@ config/
 ## What it is not yet
 
 - **Not authentication.** The session can hold a user, and keeps the guarantees signing in needs, but signing users in and out is the authentication module's job. *Coming soon.* See [Users and devices](./users-and-devices.md#user-binding).
-- **Not CSRF protection yet.** The session owns a CSRF token, but the middleware that checks it on every request that changes state is *Not yet implemented*. See [Security](./security.md#csrf).
+- **Not for a front end on another origin.** The CSRF middleware lets only the application's own pages change something, so a front end served from a sibling subdomain or another site cannot. *Not yet implemented.* See [Security](./security.md#a-front-end-on-another-origin).
 - **Database-backed only.** A Redis store is *Not yet implemented*.
 - **No testing helper.** A helper that gives an application's tests a session is *Coming soon*. See [Testing](./testing.md).
 

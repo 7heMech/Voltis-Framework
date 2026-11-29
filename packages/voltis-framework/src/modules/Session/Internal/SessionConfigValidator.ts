@@ -203,9 +203,9 @@ export class SessionConfigValidator
             throw new SessionConfigInvalidError("session.cookie.secure", "must be 'auto', true or false.");
         }
 
-        // TODO: 'none' sends the cookie on cross-site requests, which needs
-        // the CSRF middleware to enforce the session's token first. Offer it
-        // once that middleware arrives with the auth work.
+        // TODO: offer 'none' when a front end served from another site is
+        // supported (VOLT-862). Until then the CSRF middleware refuses every
+        // request another site sends that would change something.
         if (cookieConfig.sameSite !== undefined
             && cookieConfig.sameSite !== SessionSameSite.Lax
             && cookieConfig.sameSite !== SessionSameSite.Strict)

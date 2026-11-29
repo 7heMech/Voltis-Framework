@@ -255,7 +255,7 @@ The same shape for an edit conflict, answering `StaleEntityError` in the applica
 
 ### Logging behaviour
 
-Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry.
+Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry. The exception is a request the [CSRF middleware](../session/security.md#csrf) refused, which is recorded at debug level with what the request said of where it came from, so a wrong `app.url` can be found.
 
 When a 5xx exception is logged, the framework writes to the `HTTP` channel at `ERROR` level with full request context:
 
@@ -268,6 +268,8 @@ ERROR  Unhandled exception on POST /api/orders
   stack="InternalServerErrorException: Failed to process payment. ..."
   cause=Error: payment gateway timeout
 ```
+
+The `url` is written with the value of every query parameter that may carry a secret replaced, as `?token=[hidden]`.
 
 The `error` field is the exception's message string. The `cause` field is included when the exception was constructed with `{ cause: originalError }` — see [Error cause chaining](./exceptions.md#error-cause-chaining).
 
@@ -372,7 +374,7 @@ ExceptionReport.info("User exceeded their quota.");
 ExceptionReport.suppress();
 ```
 
-All factory methods accept an optional `context` object of structured key-value pairs that appear alongside the log message. The framework automatically includes `method` and `url` from the current request in every entry.
+All factory methods accept an optional `context` object of structured key-value pairs that appear alongside the log message. The framework automatically includes `method` and `url` from the current request in every entry. `url` is the request's path and query, with the value of every query parameter whose name contains `token`, `password`, `secret` or `signature` replaced by `[hidden]`, so a link's one-time token or a signed URL's signature is never written to a log: `/reset-password?token=[hidden]`.
 
 ### When to suppress
 
@@ -670,7 +672,7 @@ export class AuditExceptionHandler extends HttpExceptionHandler
             {
                 error: error instanceof Error ? error.message : String(error),
                 method: context.request.method,
-                path: context.request.pathWithQueryString,
+                path: context.request.path,
             }
         );
     }
@@ -792,7 +794,7 @@ export class AuditExceptionHandler extends HttpExceptionHandler
             {
                 error: error instanceof Error ? error.message : String(error),
                 method: context.request.method,
-                path: context.request.pathWithQueryString,
+                path: context.request.path,
             }
         );
     }

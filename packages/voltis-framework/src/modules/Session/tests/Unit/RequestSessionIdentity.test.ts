@@ -2,6 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
 import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
 import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
@@ -96,16 +98,30 @@ describe("RequestSession — identity members", () =>
 
 describe("RequestSession — attaching and detaching a user", () =>
 {
-    test("attachUser() makes the user the session's at once, asks for a new ID and drops the CSRF token", () =>
+    test("attachUser() makes the user the session's at once, asks for a new ID and replaces the CSRF token with a new one", () =>
     {
-        const built = sessionFor(storedRecord(), { values: { [SessionFrameworkKeys.CSRF_TOKEN]: "pre-login-token" } });
+        const tokenBeforeSignIn = CsrfToken.generate();
+        const built = sessionFor(storedRecord(), { values: { [SessionFrameworkKeys.CSRF_TOKEN]: tokenBeforeSignIn } });
 
         built.session.attachUser(42);
+
+        const tokenAfterSignIn = built.state.csrfToken();
 
         expect(built.session.userId).toBe(42);
         expect(built.identity.isRotationRequested).toBe(true);
         expect(built.identity.requestedUser).toEqual({ change: "set", userId: 42 });
-        expect(built.state.has(SessionFrameworkKeys.CSRF_TOKEN)).toBe(false);
+        expect(tokenAfterSignIn).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+        expect(tokenAfterSignIn).not.toBe(tokenBeforeSignIn);
+        expect(built.state.changedValues()).toEqual({ [SessionFrameworkKeys.CSRF_TOKEN]: tokenAfterSignIn });
+    });
+
+    test("attachUser() gives a session with no CSRF token one, so the answer to a sign-in can carry it", () =>
+    {
+        const built = sessionFor(null);
+
+        built.session.attachUser(42);
+
+        expect(built.state.csrfToken()).toMatch(/^[A-Za-z0-9_-]{43}$/u);
     });
 
     const REFUSED_BIGINT_IDS: readonly (readonly [string, unknown, string])[] = [
@@ -174,27 +190,33 @@ describe("RequestSession — attaching and detaching a user", () =>
         expect(refusal.message).not.toContain("SECRET-USER-TOKEN");
     });
 
-    test("detachUser() leaves a session with no user, asks for a new ID and drops the CSRF token", () =>
+    test("detachUser() leaves a session with no user, asks for a new ID and replaces the CSRF token with a new one", () =>
     {
-        const built = sessionFor(storedRecord({ userId: 42 }), { values: { [SessionFrameworkKeys.CSRF_TOKEN]: "signed-in-token" } });
+        const tokenWhileSignedIn = CsrfToken.generate();
+        const built = sessionFor(storedRecord({ userId: 42 }), { values: { [SessionFrameworkKeys.CSRF_TOKEN]: tokenWhileSignedIn } });
 
         built.session.detachUser();
+
+        const tokenAfterwards = built.state.csrfToken();
 
         expect(built.session.userId).toBeNull();
         expect(built.identity.isRotationRequested).toBe(true);
         expect(built.identity.requestedUser).toEqual({ change: "set", userId: null });
-        expect(built.state.has(SessionFrameworkKeys.CSRF_TOKEN)).toBe(false);
+        expect(tokenAfterwards).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+        expect(tokenAfterwards).not.toBe(tokenWhileSignedIn);
     });
 
-    test("detachUser() on a session with no user changes nothing, not even the ID", () =>
+    test("detachUser() on a session with no user changes nothing, not even the ID or the CSRF token", () =>
     {
-        const built = sessionFor(storedRecord(), { values: { [SessionFrameworkKeys.CSRF_TOKEN]: "guest-token" } });
+        const guestToken = CsrfToken.generate();
+        const built = sessionFor(storedRecord(), { values: { [SessionFrameworkKeys.CSRF_TOKEN]: guestToken } });
 
         built.session.detachUser();
 
         expect(built.identity.isRotationRequested).toBe(false);
         expect(built.identity.requestedUser).toEqual({ change: "unchanged" });
-        expect(built.state.has(SessionFrameworkKeys.CSRF_TOKEN)).toBe(true);
+        expect(built.state.csrfToken()).toBe(guestToken);
+        expect(built.state.hasChanges).toBe(false);
     });
 });
 
@@ -290,14 +312,34 @@ describe("RequestSession — revoking the user's other sessions", () =>
 
 describe("RequestSession — the CSRF token", () =>
 {
-    test("csrfToken() makes a token on the first call, stores it, and hands the same one back after", () =>
+    test("csrfToken() makes one token on the first call and stores it, and answers it in a different disguise at every call, each of which verifies", () =>
     {
         const built = sessionFor(null);
-        const token = built.session.csrfToken();
+        const firstDisguise = built.session.csrfToken();
+        const storedToken = built.state.csrfToken();
+        const secondDisguise = built.session.csrfToken();
 
-        expect(token).toMatch(/^[A-Za-z0-9_-]{43,}$/u);
-        expect(built.session.csrfToken()).toBe(token);
-        expect(built.state.changedValues()).toEqual({ [SessionFrameworkKeys.CSRF_TOKEN]: token });
+        expect(storedToken).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+        expect(firstDisguise).toMatch(/^[A-Za-z0-9_-]{86}$/u);
+        expect(secondDisguise).toMatch(/^[A-Za-z0-9_-]{86}$/u);
+        expect(secondDisguise).not.toBe(firstDisguise);
+
+        // One token is kept, whatever the number of calls, and the text a
+        // page is sent never holds it.
+        expect(built.state.csrfToken()).toBe(storedToken);
+        expect(built.state.changedValues()).toEqual({ [SessionFrameworkKeys.CSRF_TOKEN]: storedToken });
+        expect([firstDisguise.includes(storedToken as string), secondDisguise.includes(storedToken as string)]).toEqual([false, false]);
+        expect([CsrfTokenMask.reveal(firstDisguise), CsrfTokenMask.reveal(secondDisguise)]).toEqual([storedToken, storedToken]);
+        expect([built.session.verifyCsrfToken(firstDisguise), built.session.verifyCsrfToken(secondDisguise)]).toEqual([true, true]);
+    });
+
+    test("the stored token itself is refused: only a disguise of it verifies", () =>
+    {
+        const built = sessionFor(null);
+
+        built.session.csrfToken();
+
+        expect(built.session.verifyCsrfToken(built.state.csrfToken())).toBe(false);
     });
 
     test("two sessions get two different tokens", () =>
@@ -331,17 +373,25 @@ describe("RequestSession — the CSRF token", () =>
         }
     });
 
-    test("verifyCsrfToken() compares through the timing-safe Hasher.verifyToken(), the candidate against the stored token's hash, so both sides are always one length", () =>
+    test("verifyCsrfToken() compares through the timing-safe Hasher.verifyToken(), the token a candidate is a disguise of against the stored token's hash, so both sides are always one length", () =>
     {
-        const { session } = sessionFor(null);
-        const token = session.csrfToken();
+        const { session, state } = sessionFor(null);
+        const disguise = session.csrfToken();
+        const storedToken = state.csrfToken() as string;
+        const anotherToken = CsrfToken.generate();
+        const disguiseOfAnotherToken = CsrfTokenMask.disguise(anotherToken);
         const verifyToken = spyOn(Hasher, "verifyToken");
 
         try
         {
+            // Not shaped like a disguise, so it is refused before anything is compared.
             expect(session.verifyCsrfToken("a-guess")).toBe(false);
-            expect(session.verifyCsrfToken(token)).toBe(true);
-            expect(verifyToken.mock.calls).toEqual([["a-guess", Hasher.sha512(token)], [token, Hasher.sha512(token)]]);
+            expect(session.verifyCsrfToken(disguiseOfAnotherToken)).toBe(false);
+            expect(session.verifyCsrfToken(disguise)).toBe(true);
+            expect(verifyToken.mock.calls).toEqual([
+                [anotherToken, Hasher.sha512(storedToken)],
+                [storedToken, Hasher.sha512(storedToken)],
+            ]);
         }
         finally
         {

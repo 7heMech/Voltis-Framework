@@ -147,7 +147,7 @@ shared/
       Schema/                     ← tables no single module owns
   Interface/
     Commands/ConsoleCommand.ts
-    Middleware/                   ← app-wide middleware: WebMiddleware, ApiMiddleware, AuthMiddleware
+    Middleware/                   ← app-wide middleware of the app's own: AuthMiddleware
     Session/                      ← session schemas several modules read
     Views/AppShellView.ts         ← the shell the Vue application starts in
     Controllers/AppShellController.ts

@@ -110,8 +110,8 @@ Voltis ships three built-in group keys under `HttpGroup`:
 
 | Key | Intended use |
 |-----|-------------|
-| `HttpGroup.Web` | Browser-facing routes — the shipped shared module starts the [session](../session/index.md) here (`SessionMiddleware` from `voltis/session`), ahead of the app's own web middleware |
-| `HttpGroup.Api` | API routes — *Not yet implemented*. Voltis has no API layer yet, and API support is not part of the MVP: it is post-MVP work. The key exists so an app can group its own middleware under it, such as the shipped shared module's `ApiMiddleware` |
+| `HttpGroup.Web` | Browser-facing routes — the shipped shared module starts the [session](../session/index.md) here (`SessionMiddleware`) and then checks every request that would change something for the session's [CSRF token](../session/security.md#csrf) (`VerifyCsrfTokenMiddleware`), both from `voltis/session` |
+| `HttpGroup.Api` | Routes another program calls, with no session and so no CSRF check. The shipped shared module registers it with nothing in it, for an app to add its own middleware to. Voltis's own API layer is *Not yet implemented*: it is post-MVP work |
 | `HttpGroup.Auth` | Authentication — application-level authentication check |
 
 Import `HttpGroup` from `voltis/http`:
@@ -129,19 +129,19 @@ import { HttpGroup } from 'voltis/http';
 import { Module } from 'voltis/system';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
-import { SessionMiddleware } from 'voltis/session';
-import { WebMiddleware }  from '@shared/Interface/Middleware/WebMiddleware';
-import { ApiMiddleware }  from '@shared/Interface/Middleware/ApiMiddleware';
+import { SessionMiddleware, VerifyCsrfTokenMiddleware } from 'voltis/session';
 import { AuthMiddleware } from '@shared/Interface/Middleware/AuthMiddleware';
 
 export class SharedModule extends Module
 {
     public override middleware({ group }: MiddlewareRegistrationContext): void
     {
-        // The session starts first, so the web middleware after it, and
-        // every route in the group, can read context.session.
-        group.add(HttpGroup.Web,  [SessionMiddleware, WebMiddleware]);
-        group.add(HttpGroup.Api,  [ApiMiddleware]);
+        // The session starts first, so every route in the group can read
+        // context.session. The CSRF check comes after it.
+        group.add(HttpGroup.Web,  [SessionMiddleware, VerifyCsrfTokenMiddleware]);
+
+        // No session, and so no CSRF check. It holds nothing yet.
+        group.add(HttpGroup.Api,  []);
         group.add(HttpGroup.Auth, [AuthMiddleware]);
     }
 }
@@ -156,7 +156,7 @@ Feature modules consume `HttpGroup` keys on their routes but never re-register t
 A group's definition can include other group keys. When the key is applied to a route, Voltis recursively expands the nested group at compile time, producing a flat middleware list.
 
 ```typescript
-// CalendarAdmin expands to: SessionMiddleware, WebMiddleware, CalendarAdminMiddleware
+// CalendarAdmin expands to: SessionMiddleware, VerifyCsrfTokenMiddleware, CalendarAdminMiddleware
 group.add(CalendarMiddlewareGroup.CalendarAdmin, [
     HttpGroup.Web,           // includes everything in the Web group
     CalendarAdminMiddleware, // then adds calendar-specific admin middleware

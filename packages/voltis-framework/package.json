@@ -48,7 +48,6 @@
     "./mail": "./src/modules/Mail/main.ts",
     "./pagination": "./src/modules/Pagination/main.ts",
     "./queue": "./src/modules/Queue/main.ts",
-    "./security": "./src/modules/Security/main.ts",
     "./server": "./src/modules/Server/main.ts",
     "./session": "./src/modules/Session/main.ts",
     "./storage": "./src/modules/Storage/main.ts",

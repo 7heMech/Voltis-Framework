@@ -3,6 +3,7 @@ import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownVa
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
@@ -384,7 +385,7 @@ export class HttpServer
                         "Request dispatch failed before the HTTP kernel's exception containment — answering a bare 500.",
                         {
                             method: request.method,
-                            url: request.url,
+                            url: LoggedRequestAddress.hidingSecrets(request.url),
                             error: ThrownValueDescriber.messageOf(dispatchError),
                         }
                     );

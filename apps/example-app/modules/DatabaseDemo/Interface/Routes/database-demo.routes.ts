@@ -60,6 +60,10 @@ import { DemoUserResource } from '@modules/DatabaseDemo/Interface/Resources/Demo
  *   `whereHas()` — `platform` once the write tour above has run.
  * - `POST /database/repository` makes a new user, stages it, and the
  *   controller's `this.commit()` writes it.
+ *
+ * Every route here answers JSON and is driven with `curl`, so they sit
+ * in the API group, which has no session: the web group's CSRF check
+ * would refuse a `POST` that `curl` sends with no token.
  */
 export function registerDatabaseDemoRoutes(router: Router): void
 {
@@ -71,7 +75,7 @@ export function registerDatabaseDemoRoutes(router: Router): void
 /** The direct-SQL surface: verbs, tagged templates, transactions and the socket-free wiring report. */
 function registerDirectSqlRoutes(router: Router): void
 {
-    router.group({ prefix: '/database', middleware: [HttpGroup.Web] }, (group) =>
+    router.group({ prefix: '/database', middleware: [HttpGroup.Api] }, (group) =>
     {
         group.get('/', async (context) =>
         {
@@ -249,7 +253,7 @@ function registerDirectSqlRoutes(router: Router): void
 /** The typed query builder over the two demo declarations. */
 function registerQueryBuilderRoutes(router: Router): void
 {
-    router.group({ prefix: '/database/query-builder', middleware: [HttpGroup.Web] }, (group) =>
+    router.group({ prefix: '/database/query-builder', middleware: [HttpGroup.Api] }, (group) =>
     {
         // Opens NO socket. The declarations are evaluated at module load,
         // the statements compile in-process, and the cursor decode runs
@@ -480,7 +484,7 @@ function registerQueryBuilderRoutes(router: Router): void
 /** The same demo tables through a tier-1 repository, injected into a controller. */
 function registerRepositoryRoutes(router: Router): void
 {
-    router.group({ prefix: '/database/repository', middleware: [HttpGroup.Web] }, (group) =>
+    router.group({ prefix: '/database/repository', middleware: [HttpGroup.Api] }, (group) =>
     {
         group.get('/', DemoUserController.index).name('database.repository.index');
         group.get('/teams/:team', DemoUserController.onTeam).name('database.repository.onTeam');

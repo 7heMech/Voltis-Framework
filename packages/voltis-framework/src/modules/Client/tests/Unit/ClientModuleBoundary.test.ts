@@ -101,6 +101,7 @@ describe("the client module's boundary", () =>
             "Client/Errors/CrossOriginRequestError.ts",
             "Client/Errors/RedirectedRequestError.ts",
             "Client/Errors/RequestFailedError.ts",
+            "Client/Errors/UnauthenticatedError.ts",
             "Client/Errors/ValidationFailedError.ts",
             "Client/VoltisClient.ts",
             "Client/main.ts",

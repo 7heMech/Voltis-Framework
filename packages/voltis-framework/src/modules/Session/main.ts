@@ -17,6 +17,10 @@ export { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMid
 // Makes the requests of one session take turns on a route.
 export { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
 
+// Refuses a request that would change something unless one of the
+// application's own pages sent it with the session's CSRF token.
+export { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
+
 // The events the session dispatches: framework events, which application
 // code listens to in a module's events() hook and never dispatches.
 export { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
@@ -51,6 +55,7 @@ export { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/Sessio
 export { SessionConfigMissingError } from "@voltis/modules/Session/Errors/SessionConfigMissingError";
 export { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
 export { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
+export { SessionReservedKeyError } from "@voltis/modules/Session/Errors/SessionReservedKeyError";
 export { SessionSchemaError } from "@voltis/modules/Session/Errors/SessionSchemaError";
 export { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
 export { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";

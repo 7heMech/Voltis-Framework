@@ -29,7 +29,7 @@ export const sessionConfig: SessionConfigShape = {
         wait: Duration.ofSeconds(10),
     },
     input: {
-        neverFlash: ['password', 'password_confirmation', 'current_password'],
+        neverFlash: ['password', 'token'],
     },
     prune: {
         queueConnection: null,
@@ -73,7 +73,7 @@ Each is a `Duration` of a fixed length: never months or years, never negative, a
 | `cookie.path` | `'/'` | The path the browser sends the cookie for. Must start with `/` |
 | `cookie.domain` | `null` | `null` sends the cookie to the host that set it and no other. A domain sends it to that domain's every subdomain |
 | `cookie.secure` | `'auto'` | `'auto'` marks the cookie `Secure` in production and on any request that arrived over HTTPS. `true` marks it always, `false` never |
-| `cookie.sameSite` | `'lax'` | `'lax'` or `'strict'`. `'none'` is not offered until the CSRF middleware exists |
+| `cookie.sameSite` | `'lax'` | `'lax'` or `'strict'`. `'none'` is not offered: the CSRF middleware refuses another site's requests that would change something ([Security](./security.md#a-front-end-on-another-origin)) |
 | `cookie.expireOnClose` | `false` | `true` makes the cookie end when the browser closes. `false` keeps it until the session's own deadline |
 
 The cookie is checked against the cookie jar's own rules at boot, so a combination a browser would refuse fails the boot, not the first response:
@@ -102,9 +102,9 @@ Both arm timers, so neither may be longer than a timer can arm, about 24 days. T
 
 | Setting | Default | What it is |
 |---|---|---|
-| `input.neverFlash` | `['password', 'password_confirmation', 'current_password']` | Input names `flashInput()` and `withInput()` never keep, at any depth. Case does not matter: with `password` listed, a field named `Password` or `PASSWORD` is left out too |
+| `input.neverFlash` | `['password', 'token']` | `flashInput()` and `withInput()` never keep a field whose name contains one of these, at any depth. Case does not matter: with `password` listed, `Password`, `newPassword` and `password_confirmation` are all left out |
 
-Add the names of any other field that must never be written to the session table, such as a card number or a one-time code ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
+Add what marks any other field that must never be written to the session table, such as a card number or a one-time code. Take an entry off to have such fields flashed back to their form. A form's own `_token` field is never flashed, whatever the list holds ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
 
 ---
 

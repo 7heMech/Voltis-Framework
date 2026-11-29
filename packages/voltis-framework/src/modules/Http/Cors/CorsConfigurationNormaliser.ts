@@ -2,6 +2,7 @@ import {
     isHttpMethod,
     type HttpMethod,
 } from "@voltis/modules/Http/Enums/HttpMethod";
+import { CsrfRequestNames } from "@voltis/modules/Http/Csrf/CsrfRequestNames";
 import type {
     CorsAllowedHeaders,
     CorsAllowedMethods,
@@ -212,6 +213,18 @@ export class CorsConfigurationNormaliser
             }
 
             const lowerCaseHeaderName = trimmedHeaderName.toLowerCase();
+
+            // A response carries the session's CSRF token in this header
+            // for the application's own pages. Exposing it would let a
+            // script on an allowed origin read the token of a visitor whose
+            // request it sent with their cookie.
+            if (lowerCaseHeaderName === CsrfRequestNames.HEADER_NAME.toLowerCase())
+            {
+                throw new Error(
+                    `CORS exposed headers cannot contain '${CsrfRequestNames.HEADER_NAME}': it carries the session's CSRF token, `
+                    + "which a page of another origin must never be able to read."
+                );
+            }
 
             if (normalisedHeaderNames.has(lowerCaseHeaderName))
             {

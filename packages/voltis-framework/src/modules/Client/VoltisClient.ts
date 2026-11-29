@@ -1,8 +1,10 @@
 import { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
 import { RedirectedRequestError } from "./Errors/RedirectedRequestError";
 import { RequestFailedError } from "./Errors/RequestFailedError";
+import { UnauthenticatedError } from "./Errors/UnauthenticatedError";
 import { ValidationFailedError } from "./Errors/ValidationFailedError";
 import type { AnswerBody } from "./Types/AnswerBody";
+import type { ClientAnswer } from "./Types/ClientAnswer";
 import type { ClientPage } from "./Types/ClientPage";
 import type { ClientRequestOptions } from "./Types/ClientRequestOptions";
 import type { ClientResponse } from "./Types/ClientResponse";
@@ -38,9 +40,20 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *   never with a page or a redirect back to a form.
  * - The session's cookie, since the request goes to the page's own
  *   origin.
- * - On every method but `GET`, the CSRF token from the page's
- *   `csrf-token` meta tag, in the `X-CSRF-Token` header. A page whose
- *   view writes no such tag sends none.
+ * - On every method but `GET`, the session's CSRF token, in the
+ *   `X-CSRF-Token` header: the one the last answer carried, or, before
+ *   any answer has carried one, the one in the page's `csrf-token` meta
+ *   tag. A page with neither sends none.
+ *
+ * The token needs no code. Every answer that carries one in its
+ * `X-CSRF-Token` header gives the client the current token, which it
+ * keeps and writes into the page's `csrf-token` meta tag, adding the tag
+ * to a page that has none, so hand-written `fetch()` code that reads the
+ * tag has it too. A request the server refuses because its token is
+ * missing or out of date (a `403` whose code is `csrf_token_mismatch`)
+ * is sent once more, with the token that answer carried. The server
+ * refuses such a request before any of the application's code runs, so
+ * nothing is done twice. A request is never sent a third time.
  *
  * What comes back:
  *
@@ -58,6 +71,9 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *   failure: a `422` in the validation shape, as a query the server
  *   refused gets, throws that `ValidationFailedError`, with its
  *   fields' messages.
+ * - A `401`, from every method, runs the `onUnauthenticated` option
+ *   and then throws `UnauthenticatedError`, so an application answers a
+ *   lost sign-in in one place.
  * - Any other answer outside `2xx` throws `RequestFailedError`, with
  *   the status and the body, from every method.
  *
@@ -77,21 +93,34 @@ export class VoltisClient
 {
     public static readonly displayName: string = "VoltisClient";
 
-    /** The meta tag a view's `csrfMetaTag()` writes the session's token in. */
-    private static readonly CSRF_META_SELECTOR: string = "meta[name=\"csrf-token\"]";
+    /** The name of the meta tag a view's `csrfMetaTag()` writes the session's token in. */
+    private static readonly CSRF_META_NAME: string = "csrf-token";
 
-    /** The header the token is sent back in. */
+    private static readonly CSRF_META_SELECTOR: string = `meta[name="${VoltisClient.CSRF_META_NAME}"]`;
+
+    /** The header the token is sent in, and an answer carries the current one in. */
     private static readonly CSRF_HEADER_NAME: string = "X-CSRF-Token";
 
+    /** The code of the `403` the server refuses a missing or out-of-date token with. */
+    private static readonly CSRF_TOKEN_MISMATCH_CODE: string = "csrf_token_mismatch";
+
     private static readonly JSON_MEDIA_TYPE: string = "application/json";
+
+    private static readonly FORBIDDEN_STATUS: 403 = 403;
 
     private static readonly UNPROCESSABLE_ENTITY_STATUS: 422 = 422;
 
     private readonly sendRequest: (address: string, init: RequestInit) => Promise<Response>;
     private readonly page: ClientPage;
+    private readonly onUnauthenticated: (() => void | Promise<void>) | null;
+
+    /** The token the latest answer that carried one gave, or `null` while no answer has. */
+    private latestCsrfToken: string | null = null;
 
     public constructor(options: VoltisClientOptions = {})
     {
+        this.onUnauthenticated = options.onUnauthenticated ?? null;
+
         // The browser's own `window`, read through the few members the
         // client uses: the framework's type-check has no browser types.
         this.page = options.page ?? (globalThis as unknown as ClientPage);
@@ -146,15 +175,14 @@ export class VoltisClient
         options: ClientRequestOptions
     ): Promise<ClientResponse<DataType>>
     {
-        const response = await this.send(method, path, undefined, options);
-        const body = await VoltisClient.readBody(response);
+        const answer = await this.exchange(method, path, undefined, options);
 
-        if (response.ok === false)
+        if (answer.ok === false)
         {
-            throw VoltisClient.failureOf(method, path, response.status, body);
+            throw VoltisClient.failureOf(method, path, answer.status, answer.body);
         }
 
-        return { ok: true, status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType };
+        return { ok: true, status: answer.status, data: VoltisClient.requireJson(method, path, answer.status, answer.body) as DataType };
     }
 
     private async requestWithInput<DataType, InputType extends object>(
@@ -164,15 +192,14 @@ export class VoltisClient
         options: ClientRequestOptions
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
-        const response = await this.send(method, path, input, options);
-        const body = await VoltisClient.readBody(response);
+        const answer = await this.exchange(method, path, input, options);
 
-        if (response.ok)
+        if (answer.ok)
         {
-            return { ok: true, status: response.status, data: VoltisClient.requireJson(method, path, response.status, body) as DataType };
+            return { ok: true, status: answer.status, data: VoltisClient.requireJson(method, path, answer.status, answer.body) as DataType };
         }
 
-        const failure = VoltisClient.failureOf<InputType>(method, path, response.status, body);
+        const failure = VoltisClient.failureOf<InputType>(method, path, answer.status, answer.body);
 
         if (failure instanceof ValidationFailedError)
         {
@@ -182,14 +209,68 @@ export class VoltisClient
         throw failure;
     }
 
-    private async send(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<Response>
+    /**
+     * Sends the request and reads the server's answer. A request the
+     * server refused for its CSRF token is sent once more, with the token
+     * that refusal carried, and the second answer is the one handed back,
+     * whatever it is. A refusal that carried no token is handed back as it
+     * is. A `401` is never handed back: it throws.
+     */
+    private async exchange(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<ClientAnswer>
     {
+        // Resolved before anything is sent, so the token only ever goes to
+        // the page's own origin.
         const address = this.resolveOwnOriginAddress(path);
+        const firstAnswer = await this.sendOnce(method, path, address, input, options);
+        const answer = VoltisClient.canBeSentAgainWithNewToken(method, firstAnswer)
+            ? await this.sendOnce(method, path, address, input, options)
+            : firstAnswer;
+
+        if (answer.status === UnauthenticatedError.STATUS)
+        {
+            if (this.onUnauthenticated !== null)
+            {
+                await this.onUnauthenticated();
+            }
+
+            throw new UnauthenticatedError(
+                `The server answered ${method} ${path} with ${answer.status}: nobody is signed in.`,
+                answer.body.value
+            );
+        }
+
+        return answer;
+    }
+
+    /**
+     * Whether `answer` is the server refusing the request for its CSRF
+     * token while handing over the current one: a `403` whose code is
+     * `csrf_token_mismatch`, with the token in its header. Only a method
+     * that sends the token can be refused for it.
+     */
+    private static canBeSentAgainWithNewToken(method: string, answer: ClientAnswer): boolean
+    {
+        return method !== "GET"
+            && answer.carriedCsrfToken
+            && answer.status === VoltisClient.FORBIDDEN_STATUS
+            && answer.body.isJson
+            && VoltisClient.isRecord(answer.body.value)
+            && answer.body.value["code"] === VoltisClient.CSRF_TOKEN_MISMATCH_CODE;
+    }
+
+    private async sendOnce(
+        method: string,
+        path: string,
+        address: string,
+        input: object | undefined,
+        options: ClientRequestOptions
+    ): Promise<ClientAnswer>
+    {
         const headers: Record<string, string> = { "Accept": VoltisClient.JSON_MEDIA_TYPE };
 
         if (method !== "GET")
         {
-            const csrfToken = this.readCsrfToken();
+            const csrfToken = this.latestCsrfToken ?? this.readCsrfTokenFromPage();
 
             if (csrfToken !== null)
             {
@@ -216,6 +297,7 @@ export class VoltisClient
         }
 
         const response = await this.sendRequest(address, init);
+        const carriedCsrfToken = this.keepCsrfTokenOf(response);
 
         // A browser hides a redirect it was told not to follow behind an
         // answer of this type, with no status. Elsewhere the redirect's
@@ -225,7 +307,61 @@ export class VoltisClient
             throw new RedirectedRequestError(method, path);
         }
 
-        return response;
+        return {
+            status: response.status,
+            ok: response.ok,
+            body: await VoltisClient.readBody(response),
+            carriedCsrfToken: carriedCsrfToken,
+        };
+    }
+
+    /**
+     * Keeps the CSRF token an answer carried in its header, as the one to
+     * send from now on, and writes it into the page's meta tag. Answers
+     * whether the answer carried one.
+     */
+    private keepCsrfTokenOf(response: Response): boolean
+    {
+        const csrfToken = response.headers.get(VoltisClient.CSRF_HEADER_NAME);
+
+        if (csrfToken === null || csrfToken === "")
+        {
+            return false;
+        }
+
+        this.latestCsrfToken = csrfToken;
+        this.writeCsrfTokenToPage(csrfToken);
+
+        return true;
+    }
+
+    /**
+     * Writes `csrfToken` into the page's `csrf-token` meta tag, so code
+     * that reads the tag itself holds the current token. A page with no
+     * such tag is given one, in its `<head>`.
+     */
+    private writeCsrfTokenToPage(csrfToken: string): void
+    {
+        const pageDocument = this.page.document;
+        const existingTag = pageDocument.querySelector(VoltisClient.CSRF_META_SELECTOR);
+
+        if (existingTag !== null)
+        {
+            existingTag.setAttribute("content", csrfToken);
+
+            return;
+        }
+
+        if (pageDocument.head === null)
+        {
+            return;
+        }
+
+        const newTag = pageDocument.createElement("meta");
+
+        newTag.setAttribute("name", VoltisClient.CSRF_META_NAME);
+        newTag.setAttribute("content", csrfToken);
+        pageDocument.head.appendChild(newTag);
     }
 
     /**
@@ -263,7 +399,7 @@ export class VoltisClient
         return address.href;
     }
 
-    private readCsrfToken(): string | null
+    private readCsrfTokenFromPage(): string | null
     {
         const metaTag = this.page.document.querySelector(VoltisClient.CSRF_META_SELECTOR);
         const token = metaTag === null ? null : metaTag.getAttribute("content");

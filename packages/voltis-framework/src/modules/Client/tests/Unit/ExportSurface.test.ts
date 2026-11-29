@@ -19,7 +19,14 @@ import type {
 
 // Compiled, never run: each type is importable and has the shape a page writes against.
 const options: VoltisClientOptions = {};
-const page: ClientPage = { location: { origin: "https://app.example.com" }, document: { querySelector: () => null } };
+const page: ClientPage = {
+    location: { origin: "https://app.example.com" },
+    document: {
+        querySelector: () => null,
+        createElement: () => ({ getAttribute: () => null, setAttribute: () => undefined }),
+        head: null,
+    },
+};
 const fields: FieldErrors<{ readonly title: string }> = { title: ["Required."] };
 const answer: ClientResponse<{ readonly id: number }> | ClientValidationFailure = { ok: true, status: 201, data: { id: 9 } };
 const requestOptions: ClientRequestOptions = { signal: AbortSignal.abort() };
@@ -39,6 +46,7 @@ describe("voltis/client export surface", () =>
             "CrossOriginRequestError",
             "RedirectedRequestError",
             "RequestFailedError",
+            "UnauthenticatedError",
             "ValidationFailedError",
             "VoltisClient",
         ]);

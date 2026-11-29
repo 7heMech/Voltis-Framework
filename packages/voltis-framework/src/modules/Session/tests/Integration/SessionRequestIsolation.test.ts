@@ -205,7 +205,8 @@ describe("SessionRequestIsolation — a session kept past its request", () =>
             expect((failure as SessionClosedError).member.startsWith(memberName)).toBe(true);
         }
 
-        expect(harness.wiring.driver.storedRecords().map((record) => [record.userId, record.values])).toEqual([[42, { "cart.coupon": "SPRING" }]]);
+        expect(harness.wiring.driver.storedRecords().map((record) => [record.userId, SessionTestWiring.applicationValuesOf(record)]))
+            .toEqual([[42, { "cart.coupon": "SPRING" }]]);
     });
 });
 

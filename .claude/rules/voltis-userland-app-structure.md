@@ -59,7 +59,7 @@ shared/
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
-    Middleware/         ← app-wide middleware shared across modules (e.g. ApiMiddleware, AuthMiddleware, WebMiddleware)
+    Middleware/         ← app-wide middleware shared across modules (e.g. AuthMiddleware)
     Facades/            ← app-wide slot-backed static facades (optional, create:facade --shared)
     Session/            ← session schemas several modules read (optional; a module's own lives in its Interface/Session/)
     Views/              ← views several modules render (optional): layouts in Layouts/, error views in Errors/, and AppShellView, the Vue application's shell
@@ -278,7 +278,7 @@ Concrete repos always extend the shared base of their tier (`@shared/Infrastruct
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/application`, `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/events`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/mail`, `voltis/pagination`, `voltis/queue`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/session`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation`, `voltis/view` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
+| `voltis/application`, `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/events`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/mail`, `voltis/pagination`, `voltis/queue`, `voltis/routing`, `voltis/server`, `voltis/session`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation`, `voltis/view` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
 | `voltis/vite` | The framework's Vite plugin, `voltis({ entries })` | An app's `vite.config.ts` only: it runs inside Vite, never in the app, and needs `vite` as a dev dependency |
 | `voltis/client` | The browser client, `VoltisClient`, with its errors | Browser code under a `resources/` folder only: JSON requests to the app's own address, with the session's cookie and its CSRF token. The one `voltis/*` path browser code imports |
 | `@modules/*` | `./modules/*` | Cross-module imports |

@@ -1,5 +1,6 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { RefusedFormSubmission } from "@voltis/modules/Http/ExceptionHandling/Types/RefusedFormSubmission";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
@@ -14,6 +15,10 @@ import type { ValidationException } from "@voltis/modules/Validation/Exceptions/
  * `GET` or `HEAD`, it asks for an HTML page (`request.wantsHtml()`), and
  * it has a session to flash to. Any other request is left for the caller
  * to answer with the `422`.
+ *
+ * A form refused for another reason that is shown as a field's message,
+ * such as a CSRF token that is no longer the session's, is sent back the
+ * same way, through `sendBackToForm()`.
  */
 export class ValidationFailureRedirect
 {
@@ -37,7 +42,29 @@ export class ValidationFailureRedirect
         context: Context
     ): Promise<{ readonly outcome: "redirected" } | { readonly outcome: "not-redirected" }>
     {
+        return await ValidationFailureRedirect.sendBackToForm(context, {
+            fieldErrors: error.errors,
+            flashesSubmittedInput: true,
+            refusalDescription: "A failed validation",
+            answerWhenNotRedirected: "a 422",
+        });
+    }
+
+    /**
+     * Redirect a refused form submission back to its form, on the same
+     * conditions as `attempt()`, with the submission's messages flashed,
+     * and what was typed when the submission asks for that.
+     * `not-redirected` means nothing was written or flashed, and the
+     * caller answers the request.
+     */
+    public static async sendBackToForm(
+        context: Context,
+        submission: RefusedFormSubmission
+    ): Promise<{ readonly outcome: "redirected" } | { readonly outcome: "not-redirected" }>
+    {
         const request = context.request;
+        const notRedirectedOpening = `${submission.refusalDescription} was answered with ${submission.answerWhenNotRedirected}, ` +
+            "not a redirect back to its form, because the";
 
         if (request.isGet() || request.isHead() || request.wantsHtml() === false || context.hasSession() === false)
         {
@@ -47,8 +74,7 @@ export class ValidationFailureRedirect
         if (context.canRedirect() === false)
         {
             log().channel("HTTP").debug(
-                "A failed validation was answered with a 422, not a redirect back to its form, because the " +
-                "request's Context was built with no UrlGenerator to build the redirect with.",
+                `${notRedirectedOpening} request's Context was built with no UrlGenerator to build the redirect with.`,
                 { method: request.method, path: request.path }
             );
 
@@ -57,22 +83,26 @@ export class ValidationFailureRedirect
 
         // Read before anything is flashed, so a request whose input cannot
         // be read leaves no errors in the session for a later page.
-        const submitted = await ValidationFailureRedirect.readSubmittedInput(context);
+        const submitted = submission.flashesSubmittedInput
+            ? await ValidationFailureRedirect.readSubmittedInput(context)
+            : null;
 
-        if (submitted.outcome === "unreadable")
+        if (submitted !== null && submitted.outcome === "unreadable")
         {
             log().channel("HTTP").debug(
-                "A failed validation was answered with a 422, not a redirect back to its form, because the " +
-                "request's body could not be read to flash its input.",
+                `${notRedirectedOpening} request's body could not be read to flash its input.`,
                 { method: request.method, path: request.path, reason: submitted.reason }
             );
 
             return { outcome: "not-redirected" };
         }
 
-        const redirector = context.redirect.withErrors(error.errors);
+        const redirector = context.redirect.withErrors(submission.fieldErrors);
 
-        ValidationFailureRedirect.flashInputWithinBudget(context, submitted.input);
+        if (submitted !== null)
+        {
+            ValidationFailureRedirect.flashInputWithinBudget(context, submitted.input, submission.refusalDescription);
+        }
 
         // 303 has the browser fetch the form's page with a GET, whatever
         // method the form was submitted with.
@@ -105,16 +135,20 @@ export class ValidationFailureRedirect
      * session can hold it. When it does not, the redirect goes ahead with
      * the errors alone, and the reason is logged at debug level.
      */
-    private static flashInputWithinBudget(context: Context, input: Readonly<Record<string, unknown>>): void
+    private static flashInputWithinBudget(
+        context: Context,
+        input: Readonly<Record<string, unknown>>,
+        refusalDescription: string
+    ): void
     {
         const request = context.request;
         const measured = ValidationFailureRedirect.measureInput(input);
+        const withoutInputOpening = `${refusalDescription} was redirected back to its form with its errors but without its input,`;
 
         if (measured.outcome === "unmeasurable")
         {
             log().channel("HTTP").debug(
-                "A failed validation was redirected back to its form with its errors but without its input, " +
-                "because the input could not be written as JSON to measure it.",
+                `${withoutInputOpening} because the input could not be written as JSON to measure it.`,
                 { method: request.method, path: request.path, reason: measured.reason }
             );
 
@@ -124,8 +158,7 @@ export class ValidationFailureRedirect
         if (measured.bytes > ValidationFailureRedirect.MAXIMUM_FLASHED_INPUT_BYTES)
         {
             log().channel("HTTP").debug(
-                "A failed validation was redirected back to its form with its errors but without its input, " +
-                "because the input is larger than the most the redirect flashes.",
+                `${withoutInputOpening} because the input is larger than the most the redirect flashes.`,
                 {
                     method: request.method,
                     path: request.path,
@@ -144,8 +177,7 @@ export class ValidationFailureRedirect
         catch (refusal)
         {
             log().channel("HTTP").debug(
-                "A failed validation was redirected back to its form with its errors but without its input, " +
-                "because the session refused to hold the input.",
+                `${withoutInputOpening} because the session refused to hold the input.`,
                 { method: request.method, path: request.path, reason: ThrownValueDescriber.messageOf(refusal) }
             );
         }

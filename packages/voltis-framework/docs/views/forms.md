@@ -104,7 +104,7 @@ A form that passes is answered with a redirect too, here with a notice, so a rel
 
 ### The CSRF token
 
-`this.csrfInputField()` writes the session's CSRF token in a hidden field named `_token`. Put it inside every form that changes something. `this.csrfMetaTag()` writes the same token in the `<head>`, where the [browser client](../frontend/client.md) reads it and sends it back as `X-CSRF-Token`:
+`this.csrfInputField()` writes the session's CSRF token in a hidden field named `_token`. Put it inside every form that changes something: the web group's [CSRF middleware](../session/security.md#csrf) refuses a form sent without it. `this.csrfMetaTag()` writes the same token in the `<head>`, where the [browser client](../frontend/client.md) reads it and sends it back as `X-CSRF-Token`. Each call writes the token in a new disguise, so the two never hold the same text:
 
 ```typescript
 html`
@@ -115,7 +115,7 @@ html`
 `
 ```
 
-Reading the token stores the session when it had none. A route checks a token it was sent with `context.session.verifyCsrfToken()` ([Session security](../session/security.md#csrf)).
+Reading the token stores the session when it had none. A form sent after its session has ended is sent back to its page with a message under `_token`, which `this.errors('_token')` reads ([Session security](../session/security.md#csrf)).
 
 ---
 
@@ -170,7 +170,7 @@ html`
 
 - **Only a real `POST` is changed, only to `PUT`, `PATCH` or `DELETE`, and only from the query string,** never the body. A `GET` is never changed, so following a link cannot run a route that changes something. A `_method` given twice is ignored.
 - **It is off by default,** and the same in every environment, so it has no env var. A value that is not `true` or `false` fails the boot with `InvalidMethodSpoofingSettingError`.
-- **Leave it off until every route that changes something checks a CSRF token.** A form on another site can post to your app without the browser asking first, and with spoofing on it reaches the `PUT`, `PATCH` and `DELETE` routes too.
+- **Turn it on only for routes in the web group.** That group's CSRF middleware judges a request by the method it is handled as, and refuses a form another site posts. A route outside it has no such check: a form on another site can post to it without the browser asking first, and with spoofing on it reaches that route's `PUT`, `PATCH` and `DELETE` too.
 
 A handler that answers a script's `PUT`, `PATCH` or `DELETE` with a redirect gives it `status: 303`, so the browser follows it with a `GET`; a form's `POST` needs nothing special.
 

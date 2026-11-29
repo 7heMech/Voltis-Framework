@@ -1,9 +1,12 @@
 /**
  * The `SameSite` values the session cookie may take. `none` is not among
- * them: a session cookie sent on cross-site requests needs a check against
- * forged requests that the framework does not yet enforce.
+ * them: the CSRF middleware refuses every request that would change
+ * something unless one of the application's own pages sent it, so a
+ * session cookie sent with another site's requests would let that site
+ * do nothing more.
  *
- * TODO: add `none` once the CSRF middleware arrives with the auth work.
+ * TODO: add `none` when a front end served from another site is
+ * supported (VOLT-862).
  */
 export const SessionSameSite = {
     Lax: "lax",

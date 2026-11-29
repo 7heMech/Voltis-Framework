@@ -26,10 +26,14 @@ export class SessionSettings
 
     public static readonly DEFAULT_COOKIE_PATH: string = "/";
 
+    /**
+     * An input whose name contains one of these is not flashed for the
+     * next request: `newPassword` and `reset_token` as much as `password`
+     * and `token`.
+     */
     public static readonly DEFAULT_NEVER_FLASHED_INPUT_NAMES: readonly string[] = [
         "password",
-        "password_confirmation",
-        "current_password",
+        "token",
     ];
 
     public readonly isEnabled: boolean;

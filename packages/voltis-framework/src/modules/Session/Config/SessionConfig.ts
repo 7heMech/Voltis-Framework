@@ -75,7 +75,12 @@ export type SessionConfigShape = {
     readonly lock?: SessionLockConfig;
 
     readonly input?: {
-        /** Input names never flashed for the next request, at any depth, matched whatever their case. */
+        /**
+         * An input whose name contains one of these is never flashed for the
+         * next request, at any depth and whatever its case. `password` and
+         * `token` when omitted. The form's own `_token` field is never
+         * flashed, whatever this holds.
+         */
         readonly neverFlash?: readonly string[];
     };
 

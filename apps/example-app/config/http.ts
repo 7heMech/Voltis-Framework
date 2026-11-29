@@ -54,11 +54,13 @@ export const httpConfig: HttpConfigShape = {
     //
     //     <form method="post" action="/articles/1?_method=PUT">
     //
-    // Only a real POST is changed, and only to those three methods. Leave it
-    // off until every route that changes something checks a CSRF token: a
-    // form on another site can post here without the browser asking first,
-    // and with this on it reaches those routes too. The same in every
-    // environment, so it has no env var.
+    // Only a real POST is changed, and only to those three methods. It is
+    // safe for routes in the web group, whose CSRF check judges a request
+    // by the method it is handled as and refuses a form another site
+    // posts. A route outside that group has no such check: a form on
+    // another site can post to it without the browser asking first, and
+    // with this on it reaches that route's PUT, PATCH and DELETE too. The
+    // same in every environment, so it has no env var.
     allowMethodSpoofing: false,
 
     // Request ids. OPTIONAL — omit this whole block and these same defaults
@@ -98,9 +100,12 @@ export const httpConfig: HttpConfigShape = {
         // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
-        // Cookie names left UNencrypted (readable by client JS). The canonical
-        // case is a CSRF token a frontend reads from document.cookie and echoes
-        // back — request.cookie(name) returns these as-is.
+        // Cookie names left UNencrypted, so a page's script can read them
+        // from document.cookie; request.cookie(name) returns these as-is.
+        // 'XSRF-TOKEN' is an example: a name some front-end libraries keep a
+        // token of their own in. The framework's CSRF token is never a
+        // cookie: it is kept in the session, and reaches a page in its forms,
+        // its csrf-token meta tag and each response's X-CSRF-Token header.
         except: ['XSRF-TOKEN'],
 
         // Secure-by-default attributes for any cookie that doesn't set them

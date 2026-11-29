@@ -43,7 +43,7 @@ The session's cookie sets every one of its attributes itself, and never takes th
 
 - **Always encrypted and authenticated.** Its value is encrypted by the cookie jar, so a value edited in the browser fails to decrypt and is treated as no session. The boot fails in every configuration that would send it plain: `http.cookies.encrypt` off, the cookie's name in `http.cookies.except`, or no cookie jar in the app.
 - **`HttpOnly`,** so no script in the page can read it.
-- **`SameSite=Lax` by default,** or `Strict`, so a browser leaves it off requests that other sites start in the background. `None` is not offered until the CSRF middleware exists.
+- **`SameSite=Lax` by default,** or `Strict`, so a browser leaves it off requests that other sites start in the background. `None` is not offered: the CSRF middleware refuses every request another site sends that would change something, so the cookie would gain such a site nothing.
 - **`Secure`** in production and on any request that arrived over HTTPS, with `secure: 'auto'`, so local development needs no certificate. `true` marks it always.
 - **Host-only,** sent only to the host that set it, unless `session.cookie.domain` names a domain, which sends it to that domain's every subdomain.
 
@@ -87,17 +87,17 @@ What no header can do: stop a CDN rule that ignores the origin's headers, such a
 
 ## A front end on another origin
 
-A front end served from another origin, such as `app.example.com` calling `api.example.com`, uses the session with credentials:
+A front end served from another origin, such as `app.example.com` calling `api.example.com`, cannot yet use the session for anything that changes something. *Not yet implemented*: sessions for a front end on another origin.
 
-- **On the same site,** the same host or a sibling subdomain, it works: the front end sends `credentials: 'include'`, and `cors.credentials` is on in `config/cors.ts`. The CORS headers are kept on every response, an error's included ([CORS and sessions](../core-concepts/http/cors.md#cors-and-sessions)).
-- **On another site,** the browser leaves a `SameSite=Lax` cookie off its requests, so it cannot use the session. That needs `SameSite=None`, which waits for the CSRF middleware, and would still not reach Safari, which blocks cookies on requests to another site. A front end on another site will sign in with API tokens instead, which are *Coming soon*.
+- **On the same site,** the same host or a sibling subdomain, the browser sends the session's cookie, so a request that only reads works with `credentials: 'include'` and `cors.credentials` on in `config/cors.ts` ([CORS and sessions](../core-concepts/http/cors.md#cors-and-sessions)). A request that would change something is refused by the [CSRF middleware](#csrf), which lets through only the application's own pages: a sibling subdomain is another origin, and its scripts could otherwise act with the visitor's session. Serve the front end from the application's own origin, as a new app's Vue front end is.
+- **On another site,** the browser leaves a `SameSite=Lax` cookie off its requests, so it cannot use the session at all. A front end on another site will sign in with API tokens instead, which are *Coming soon*.
 - **In development,** `localhost` and `127.0.0.1` are different sites, so a front end and an API opened under one each are on different sites ([CORS — In development](../core-concepts/http/cors.md#in-development)).
 
 ---
 
 ## Flashed input
 
-`flashInput()`, and so `withInput()`, never keeps a password or a file. It leaves out every uploaded file, and every field named in `session.input.neverFlash`, at any depth. Case does not matter: with `password` listed, a field named `Password` or `PASSWORD` is left out too. A password is never written to the session table to fill a form in again ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
+By default `flashInput()`, and so `withInput()`, keeps no password, no token and no file. It leaves out every uploaded file, a form's own `_token` field, and every field whose name contains an entry of `session.input.neverFlash`, at any depth. The list is `password` and `token` by default, and case does not matter: `newPassword`, `PASSWORD` and `reset_token` are all left out. So a password is not written to the session table to fill a form in again, unless an app takes `password` off the list ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
 
 ---
 
@@ -109,24 +109,29 @@ A row in the session table may have been edited by hand, or written by code othe
 
 ## CSRF
 
-A cross-site request forgery makes a victim's browser send a request, with its cookies, that the victim never meant to. `SameSite=Lax` already keeps the session's cookie off most of them, and a CSRF token covers the rest.
-
-The session owns that token:
-
-- **`session.csrfToken()`** returns the token, made on its first call, which stores the session. Put it in a form's hidden field or a request header.
-- **`session.verifyCsrfToken(candidate)`** answers whether `candidate` is the token. The comparison takes the same time whatever the candidate, so it leaks nothing about the token, and anything but a non-empty string is refused.
-- **The token is replaced** when the session's user changes and when the session is invalidated.
-- **A view writes it for you:** `csrfInputField()` writes the hidden `_token` field a form posts, and `csrfMetaTag()` the `csrf-token` meta tag the [browser client](../frontend/client.md) reads and sends back as `X-CSRF-Token` ([Views — Forms](../views/forms.md#the-csrf-token)).
-
-The middleware that checks the token on every request that changes state is *Not yet implemented*: it arrives with the authentication work. Until then, a route that changes state can check it itself:
+A cross-site request forgery makes a victim's browser send a request, with its cookies, that the victim never meant to. `SameSite=Lax` already keeps the session's cookie off most of them. `VerifyCsrfTokenMiddleware`, from `voltis/session`, covers the rest, and a new app's web group runs it on every route:
 
 ```typescript
-// Illustrative — in a controller action, the token sent in a header
-if (context.session.verifyCsrfToken(context.request.header('X-CSRF-Token')) === false)
-{
-    throw new ForbiddenException('The request did not carry this session\'s CSRF token.');
-}
+// shared/SharedModule.ts (abridged)
+group.add(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware]);
 ```
+
+`GET`, `HEAD` and `OPTIONS` pass. Every other request, judged by the method it is handled as, goes through two checks:
+
+- **Where it came from.** The browser says so itself, in the `Sec-Fetch-Site` header, or, where it sends none, the `Origin` header, which must name `app.url`'s origin. A request a page of any other origin sent, a sibling subdomain included, is refused with a `403` whose code is `csrf_cross_site_request`. Nothing is stored for it, and its answer carries no token.
+- **The token.** It is read from the `X-CSRF-Token` header, or, when the request has no such header and its body is a form, from the form's `_token` field. It is never read from a JSON body. A request with no token, or one that is not the session's, is refused with a `403` whose code is `csrf_token_mismatch`.
+
+The session owns the token:
+
+- **`session.csrfToken()`** returns the token, made on its first call, which stores the session. The session keeps one token, and each call returns it in a new disguise, so the text differs every time and nothing about the token can be learnt from the size of a compressed page.
+- **`session.verifyCsrfToken(candidate)`** answers whether `candidate` is the token, in any of its disguises. The comparison takes the same time whatever the candidate, so it leaks nothing about the token.
+- **The token is replaced** when the session's user changes and when the session is invalidated.
+- **A view writes it for you:** `csrfInputField()` writes the hidden `_token` field a form posts, and `csrfMetaTag()` the `csrf-token` meta tag a page's scripts read ([Views — Forms](../views/forms.md#the-csrf-token)).
+- **Every answer carries the current token** in an `X-CSRF-Token` header, when the session has one and the request did not come from another site. The [browser client](../frontend/client.md) keeps it, so a page's scripts need no code for the token. No CORS list may expose that header: naming it in `exposedHeaders` fails the boot.
+
+A page left open until its session ended still holds the old token. Its next request is refused, but as one of the application's own pages it is given a new token with the refusal: the browser client sends the request once more with it, and a form is sent back to its page with a message under `_token`.
+
+A route another program calls, such as a webhook or an API, has no session and no page to carry a token, so it belongs in a group without this middleware, as a new app's API group is. With `session.enabled` off, the middleware checks only where a request came from.
 
 ---
 

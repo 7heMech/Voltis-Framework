@@ -65,7 +65,7 @@ Tests are organised per module and live alongside the framework code inside `pac
 
 - `packages/voltis-framework/src/modules/Http/tests/`
 - `packages/voltis-framework/src/modules/Database/tests/`
-- `packages/voltis-framework/src/modules/Security/tests/`
+- `packages/voltis-framework/src/modules/Session/tests/`
 - `packages/voltis-framework/src/modules/System/tests/`
 
 Each module contains its own `Unit/` and `Integration/` tests, with sub-areas grouped by feature or component when needed, such as `Http/tests/Routing/`.

@@ -316,7 +316,7 @@ describe("SessionSettings — the defaults an unset setting takes", () =>
         expect(settings.cookieSecure).toBe("auto");
         expect(settings.cookieSameSite).toBe("lax");
         expect(settings.cookieExpiresOnClose).toBe(false);
-        expect(settings.neverFlashedInputNames).toEqual(["password", "password_confirmation", "current_password"]);
+        expect(settings.neverFlashedInputNames).toEqual(["password", "token"]);
         expect(settings.pruneQueueConnectionName).toBeNull();
     });
 

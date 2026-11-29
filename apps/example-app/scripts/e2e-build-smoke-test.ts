@@ -2282,13 +2282,13 @@ const directSmokeTests: readonly SmokeTest[] = [
     // middleware-group composition both survive minification.
     //
     // `GET /api/calendar/export` runs through this stack:
-    //   - group middleware `HttpGroup.Api`        → ApiMiddleware
+    //   - group middleware `HttpGroup.Api`        → holds no middleware
     //   - group middleware `CalendarAdmin`        → expands to `[HttpGroup.Web, CalendarAdminMiddleware]`
     //                                                  → SessionMiddleware (the request sends no
     //                                                    session cookie, so it starts an empty
     //                                                    session and runs no query: this smoke
     //                                                    has no database)
-    //                                                  → WebMiddleware
+    //                                                  → VerifyCsrfTokenMiddleware (passes a GET)
     //                                                  → CalendarAdminMiddleware (sets X-Calendar-Admin)
     //   - route-level     `CalendarThrottleMiddleware.with(5, '1h')`  → sets X-Calendar-Throttle: 5/1h
     //

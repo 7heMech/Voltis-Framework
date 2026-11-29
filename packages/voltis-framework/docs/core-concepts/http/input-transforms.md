@@ -4,7 +4,7 @@ Input transforms reshape the **parsed request body** before your handler runs. T
 
 Two built-ins ship enabled in a new app, declared **visibly and removably** on the HTTP kernel:
 
-- **`TrimStrings`** — trims leading and trailing whitespace from every string value in the body.
+- **`TrimStrings`** — trims leading and trailing whitespace from every string value in the body, apart from a field whose name contains `password`, which is left as it was typed: a password is hashed exactly as the visitor entered it. To leave other fields alone too, extend `TrimStrings`, override its `neverTrimmedNames()` to return every name to leave alone, and list your subclass on the kernel in its place.
 - **`ConvertEmptyStringsToNull`** — converts every empty string (`""`) to `null`.
 
 Together they mean a handler reading `request.body.get("nickname")` never has to decide whether `"  "`, `""`, and a missing field are three different things — by the time it reads, they have all collapsed to `null`.

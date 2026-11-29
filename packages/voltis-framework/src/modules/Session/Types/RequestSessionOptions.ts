@@ -7,7 +7,7 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  * does that reaches the store before the request's save.
  */
 export type RequestSessionOptions = {
-    /** Input names `flashInput()` never keeps, such as `password`. */
+    /** `flashInput()` never keeps an input whose name contains one of these, such as `password`. */
     readonly neverFlashedInputNames: readonly string[];
 
     /** The type a user id must have to fit the `user_id` column. */

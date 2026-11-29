@@ -13,7 +13,7 @@ Both are static facades — `Hash.make(plaintext)`, `Hasher.sha256(data)` — so
 
 Hashing and **encryption** are different operations: hashing is one-way and deterministic, encryption is two-way and reversible. Voltis keeps them in distinct modules — see [`voltis/encryption`](../encryption/index.md) for the round-trippable counterpart.
 
-The framework's `Security` module is reserved for higher-level concerns — CSRF protection, rate limiting, security headers — none of which need to share state with hashing primitives.
+Higher-level protections live with what they protect: CSRF with the session, and the security headers with HTTP. None of them shares state with hashing primitives.
 
 ---
 

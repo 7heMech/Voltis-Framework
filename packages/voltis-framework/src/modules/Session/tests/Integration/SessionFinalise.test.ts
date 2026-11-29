@@ -505,7 +505,7 @@ describe("SessionFinalise — once per request, and fenced on the ID it loaded",
         expect(signIn.sessionSetCookie).not.toBeNull();
         expect(superseded.response.status).toBe(200);
         expect(superseded.setCookies).toEqual([]);
-        expect(stored?.values).toEqual({ "cart.coupon": "SPRING" });
+        expect(stored === null ? null : SessionTestWiring.applicationValuesOf(stored)).toEqual({ "cart.coupon": "SPRING" });
         expect(stored?.userId).toBe(42);
         expect(harness.wiring.driver.storedRecords()).toHaveLength(1);
         expect(harness.wiring.driver.callsOf("create")).toBe(0);

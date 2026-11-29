@@ -47,6 +47,7 @@ describe("voltis/session export surface", () =>
             "SessionMiddleware",
             "SessionNotStartedError",
             "SessionRegeneratedEvent",
+            "SessionReservedKeyError",
             "SessionSchema",
             "SessionSchemaError",
             "SessionStartedEvent",
@@ -58,6 +59,7 @@ describe("voltis/session export surface", () =>
             "SessionUserNotAttachedError",
             "SessionValueError",
             "SessionsRevokedEvent",
+            "VerifyCsrfTokenMiddleware",
         ]);
     });
 
@@ -113,6 +115,11 @@ describe("voltis/session export surface", () =>
             "UserAgentDescriber",
             "PruneExpiredSessionsJob",
             "SessionIdentifiers",
+            "CsrfOriginCheck",
+            "CsrfToken",
+            "CsrfTokenMask",
+            "CsrfTokenNames",
+            "RequestOrigin",
             "Bowser",
         ])
         {

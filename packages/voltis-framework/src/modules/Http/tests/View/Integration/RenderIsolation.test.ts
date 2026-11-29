@@ -8,6 +8,7 @@ import type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Type
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
 
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
 import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
@@ -107,7 +108,11 @@ class RequestGate
     }
 }
 
-/** What one visitor's page showed, read from its HTML. */
+/**
+ * What one visitor's page showed, read from its HTML. `token` is the
+ * session's CSRF token the page's hidden field is a disguise of, since a
+ * session's one token reads as different text every time it is written.
+ */
 type RenderedFormState = {
     readonly nonce: string | null;
     readonly token: string | null;
@@ -119,7 +124,7 @@ function readFormState(body: string): RenderedFormState
 {
     return {
         nonce: /<style nonce="([^"]+)">/.exec(body)?.[1] ?? null,
-        token: /<input type="hidden" name="_token" value="([^"]+)">/.exec(body)?.[1] ?? null,
+        token: CsrfTokenMask.reveal(/<input type="hidden" name="_token" value="([^"]+)">/.exec(body)?.[1] ?? ""),
         oldName: /<input name="name" value="([^"]*)">/.exec(body)?.[1] ?? null,
         errors: [...body.matchAll(/<b>([^<]*)<\/b>/g)].map((match) => match[1] ?? ""),
     };
@@ -239,8 +244,10 @@ describe("one render never shows another request's state", () =>
         const harness = signUpHarness(gates);
         const ada = harness.browser();
         const bea = harness.browser();
-        const adaToken = await (await ada.send("/token")).response.text();
-        const beaToken = await (await bea.send("/token")).response.text();
+        const adaToken = CsrfTokenMask.reveal(await (await ada.send("/token")).response.text());
+        const beaToken = CsrfTokenMask.reveal(await (await bea.send("/token")).response.text());
+
+        expect([adaToken, beaToken]).not.toContain(null);
 
         const adaFailed = await ada.submitForm("/sign-up", { name: "Ada <script>" }, { refererPath: "/sign-up?visitor=ada" });
         const beaFailed = await bea.submitForm("/sign-up", { name: "Bea \"quoted\"" }, { refererPath: "/sign-up?visitor=bea" });

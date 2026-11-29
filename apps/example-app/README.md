@@ -204,9 +204,7 @@ apps/example-app/
 │   │   │   ├── AppShellController.ts    Returns the Vue application's shell, with 200 or with 404
 │   │   │   └── SiteController.ts        The front page
 │   │   ├── Middleware/                  App-wide middleware shared across modules
-│   │   │   ├── ApiMiddleware.ts
-│   │   │   ├── AuthMiddleware.ts
-│   │   │   └── WebMiddleware.ts
+│   │   │   └── AuthMiddleware.ts
 │   │   ├── Routes/
 │   │   │   └── site.routes.ts           The front page, and the fallback route
 │   │   ├── Session/
