@@ -31,6 +31,19 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
      */
     private static readonly STALE_FORM_MESSAGE: string = "This page was open for too long before the form was sent. Please send it again.";
 
+    /**
+     * The messages a CSRF refusal's `403` shows the client. Each names
+     * the error and nothing of how the framework checks it: the
+     * exception's own message says more, and is kept for the server's
+     * log and the application's handlers.
+     */
+    private static readonly CSRF_TOKEN_MISSING_MESSAGE: string = "The request has no CSRF token. Reload the page and try again.";
+
+    private static readonly CSRF_TOKEN_INVALID_MESSAGE: string =
+        "The request's CSRF token is invalid or has expired. Reload the page and try again.";
+
+    private static readonly CROSS_SITE_REQUEST_MESSAGE: string = "The request was sent from another site, so it was refused.";
+
     /** The most of a header's value a refusal's log record keeps, in code points. */
     private static readonly LOGGED_HEADER_VALUE_CODE_POINTS: number = 200;
 
@@ -165,7 +178,17 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 return;
             }
 
-            this.renderNegotiated(context, error.statusCode, error.code, error.message);
+            const clientMessage = error.hasSubmittedToken
+                ? DefaultExceptionHandler.CSRF_TOKEN_INVALID_MESSAGE
+                : DefaultExceptionHandler.CSRF_TOKEN_MISSING_MESSAGE;
+
+            this.renderNegotiated(context, error.statusCode, error.code, clientMessage);
+            return;
+        }
+
+        if (error instanceof CsrfOriginException)
+        {
+            this.renderNegotiated(context, error.statusCode, error.code, DefaultExceptionHandler.CROSS_SITE_REQUEST_MESSAGE);
             return;
         }
 
@@ -298,19 +321,8 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             log().channel("HTTP").debug(
                 "A request that would change something was refused because it was not sent from one of this " +
                 "application's own pages. A page of another origin sent it, a sibling subdomain included, or 'app.url' in " +
-                "config/app.ts is not the address this application is served at: applicationOrigin is that setting's origin, " +
-                "and is null when the setting is empty.",
-                refusal
-            );
-
-            return;
-        }
-
-        if (error.isFromOwnPage)
-        {
-            log().channel("HTTP").debug(
-                "A request from one of this application's own pages carried no CSRF token, or one that is no longer the " +
-                "session's. Its answer carries the session's current token.",
+                "config/app.ts is not the address this application is served at. The record holds what the request said of " +
+                "where it came from, beside this application's origin, which is null when 'app.url' is empty.",
                 refusal
             );
 
@@ -318,11 +330,30 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         }
 
         log().channel("HTTP").debug(
-            "A request that would change something was refused because it carried no CSRF token, or one that is not the " +
-            "session's, and said nothing of where it came from, as a client that is not a browser does. A route such a " +
-            "client calls belongs in a group without the CSRF middleware.",
-            refusal
+            DefaultExceptionHandler.describeTokenRefusal(error),
+            { ...refusal, hasSubmittedToken: error.hasSubmittedToken }
         );
+    }
+
+    /**
+     * The message of a refused token's log record: what the request
+     * carried and where it said it came from, then what follows from it.
+     */
+    private static describeTokenRefusal(error: CsrfTokenMismatchException): string
+    {
+        const whatTheRequestCarried = error.hasSubmittedToken
+            ? "a CSRF token that is not the session's current token"
+            : "no CSRF token";
+
+        if (error.isFromOwnPage)
+        {
+            return `A request from one of this application's own pages carried ${whatTheRequestCarried}. Its answer ` +
+                "carries the session's current token, for the page to send the request again with.";
+        }
+
+        return `A request that would change something carried ${whatTheRequestCarried}, and said nothing of where it ` +
+            "came from, as a client that is not a browser does. A route that such a client calls belongs in a group " +
+            "without the CSRF middleware, unless the client sends the session's token as a page does.";
     }
 
     /** A header's value as a log record holds it: its first 200 code points, or `null` when the request sent none. */

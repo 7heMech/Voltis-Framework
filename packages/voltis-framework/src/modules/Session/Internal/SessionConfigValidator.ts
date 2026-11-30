@@ -360,16 +360,29 @@ export class SessionConfigValidator
 
     private static validateInput(sessionConfig: SessionConfigShape): void
     {
-        const neverFlash: unknown = sessionConfig.input?.neverFlash;
+        SessionConfigValidator.requireInputNameList(
+            sessionConfig.input?.neverFlashContaining,
+            "session.input.neverFlashContaining",
+            "must be a list of non-empty parts of input names."
+        );
+        SessionConfigValidator.requireInputNameList(
+            sessionConfig.input?.neverFlash,
+            "session.input.neverFlash",
+            "must be a list of non-empty input names."
+        );
+    }
 
-        if (neverFlash === undefined)
+    /** Refuses a never-flash list that is set and is not a list of non-empty text. */
+    private static requireInputNameList(configured: unknown, settingKey: string, requirement: string): void
+    {
+        if (configured === undefined)
         {
             return;
         }
 
-        if (Array.isArray(neverFlash) === false || neverFlash.some((name) => typeof name !== "string" || name === ""))
+        if (Array.isArray(configured) === false || configured.some((entry) => typeof entry !== "string" || entry === ""))
         {
-            throw new SessionConfigInvalidError("session.input.neverFlash", "must be a list of non-empty input names.");
+            throw new SessionConfigInvalidError(settingKey, requirement);
         }
     }
 

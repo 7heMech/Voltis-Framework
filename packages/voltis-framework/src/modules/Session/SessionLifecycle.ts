@@ -130,6 +130,7 @@ export class SessionLifecycle implements RequestSessionBinding
         );
         const identity = new SessionIdentity(loadedRecord);
         const session = new RequestSession(state, identity, {
+            neverFlashedInputNameParts: this.settings.neverFlashedInputNameParts,
             neverFlashedInputNames: this.settings.neverFlashedInputNames,
             userIdType: this.settings.userIdType,
             userAgent: client.userAgent,

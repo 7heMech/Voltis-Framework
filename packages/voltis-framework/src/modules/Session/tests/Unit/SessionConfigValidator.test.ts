@@ -83,7 +83,7 @@ describe("SessionConfigValidator — configurations it passes", () =>
             activityRenewalInterval: Duration.ofMinutes(1),
             cookie: { name: "__Host-user_session", path: "/", domain: null, secure: "auto", sameSite: "lax", expireOnClose: false },
             lock: { lease: Duration.ofSeconds(30), wait: Duration.ofSeconds(10) },
-            input: { neverFlash: ["password"] },
+            input: { neverFlashContaining: ["password"], neverFlash: ["pin"] },
             prune: { queueConnection: null },
         };
 
@@ -290,6 +290,18 @@ describe("SessionConfigValidator — input and pruning", () =>
         }
     });
 
+    test("neverFlashContaining must be a list of non-empty parts of names", () =>
+    {
+        for (const neverFlashContaining of ["password", ["password", ""], ["password", 5]])
+        {
+            expectRefused(
+                minimalConfig({ input: { neverFlashContaining: neverFlashContaining as readonly string[] } }),
+                "session.input.neverFlashContaining",
+                "must be a list of non-empty parts of input names."
+            );
+        }
+    });
+
     test("the prune's queue connection must be null or a non-empty name", () =>
     {
         expectRefused(minimalConfig({ prune: { queueConnection: "" } }), "session.prune.queueConnection", "must be null or a non-empty name.");
@@ -316,7 +328,8 @@ describe("SessionSettings — the defaults an unset setting takes", () =>
         expect(settings.cookieSecure).toBe("auto");
         expect(settings.cookieSameSite).toBe("lax");
         expect(settings.cookieExpiresOnClose).toBe(false);
-        expect(settings.neverFlashedInputNames).toEqual(["password", "token"]);
+        expect(settings.neverFlashedInputNameParts).toEqual(["password", "token"]);
+        expect(settings.neverFlashedInputNames).toEqual([]);
         expect(settings.pruneQueueConnectionName).toBeNull();
     });
 

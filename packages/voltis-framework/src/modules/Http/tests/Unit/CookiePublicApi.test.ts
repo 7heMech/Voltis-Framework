@@ -79,7 +79,7 @@ describe("Http/main.ts cookie public API export discipline", () =>
 
             // `.signed()` selects CookieProtection.Signed under the hood; assert
             // the public enum value round-trips through the builder.
-            const cookie = Cookie.create("XSRF-TOKEN", "csrf").signed();
+            const cookie = Cookie.create("consent", "accepted").signed();
 
             expect(cookie.protection).toBe(CookieProtection.Signed);
         });

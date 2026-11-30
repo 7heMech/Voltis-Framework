@@ -33,7 +33,7 @@ const CartSession = SessionSchema.define("cart", {
 
 const NoticeSession = SessionSchema.define("notice", { status: SessionSchema.value<string>() });
 
-const NEVER_FLASHED: readonly string[] = ["password", "password_confirmation", "current_password"];
+const NEVER_FLASHED_NAME_PARTS: readonly string[] = ["password"];
 
 type Built = {
     readonly session: RequestSession;
@@ -64,7 +64,8 @@ function sessionOver(values: Readonly<Record<string, PlainDataValue>> = {}): Bui
     });
     const identity = new SessionIdentity(record);
     const session = new RequestSession(state, identity, {
-        neverFlashedInputNames: NEVER_FLASHED,
+        neverFlashedInputNameParts: NEVER_FLASHED_NAME_PARTS,
+        neverFlashedInputNames: [],
         userIdType: SessionUserIdType.Bigint,
         userAgent: record.userAgent,
         revokeOtherSessions: async () => 0,
@@ -426,7 +427,7 @@ describe("RequestSession — flashed errors and input", () =>
         expect(JSON.stringify(built.state.encodedValues())).not.toMatch(/one|two|three/u);
     });
 
-    test("a never-flashed name configured in another case still matches", () =>
+    test("a whole name configured in another case still matches, and a name that only contains it is kept", () =>
     {
         let firstUses = 0;
         const state = new SessionState({}, () =>
@@ -434,15 +435,16 @@ describe("RequestSession — flashed errors and input", () =>
             firstUses += 1;
         });
         const session = new RequestSession(state, new SessionIdentity(null), {
+            neverFlashedInputNameParts: [],
             neverFlashedInputNames: ["API_Token"],
             userIdType: SessionUserIdType.Bigint,
             userAgent: null,
             revokeOtherSessions: async () => 0,
         });
 
-        session.flashInput({ api_token: "secret", name: "Ada" });
+        session.flashInput({ api_token: "secret", old_api_token_hint: "kept", name: "Ada" });
 
-        expect(session.oldInput()).toEqual({ name: "Ada" });
+        expect(session.oldInput()).toEqual({ old_api_token_hint: "kept", name: "Ada" });
         expect(firstUses).toBe(1);
     });
 });

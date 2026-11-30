@@ -173,7 +173,7 @@ The name must be a valid cookie token — `Cookie.create` throws `InvalidCookieN
 | *(none — the default)* | `Auto` — encrypted unless excepted | `request.cookie(name)` |
 | `.encrypted()` | Encrypt, whatever the policy would choose — but an excepted name, or any cookie while `encrypt` is off, is still written plain (with a warning) | `request.cookie(name)` |
 | `.signed()` | Readable by the client + tamper-evident | `request.signedCookie(name)` |
-| `.plain()` | Verbatim, no protection | `request.cookie(name)` |
+| `.plain()` | Verbatim, no protection | `request.cookie(name)`, when its name is in the [exception list](#the-exception-list) |
 
 ---
 
@@ -187,7 +187,7 @@ The cookie **name is bound into the authentication tag** as Additional Authentic
 
 ### Signed cookies
 
-A signed cookie's value stays **readable by the client** but carries a MAC, so the server detects any change. Reach for it when a frontend framework, a JS snippet, or a CDN edge worker genuinely must read the value, yet you still need tamper-evidence — feature flags, a locale, a value a front-end library keeps in a cookie of its own.
+A signed cookie's value stays **readable by the client** but carries a MAC, so the server detects any change. Reach for it when a frontend framework, a JS snippet, or a CDN edge worker genuinely must read the value, yet you still need tamper-evidence — feature flags, a locale, a colour theme.
 
 ```typescript
 import { Cookie } from "voltis/http";
@@ -203,11 +203,11 @@ Signing is value-preserving authentication built on the Encryption module — se
 
 ### Plain cookies
 
-A `.plain()` cookie is written verbatim, with no protection. Use it only for values that must be plaintext by contract and carry no integrity requirement.
+A `.plain()` cookie is written verbatim, with no protection. Use it only for values that must be plaintext by contract and carry no integrity requirement, such as one a script in the page reads, which also needs `.httpOnly(false)`. The server reads a plain cookie's value back only when its name is in the exception list: for any other name `request.cookie(name)` expects a value it encrypted, and returns `undefined`.
 
 ### The exception list
 
-Encryption is on by default, but some cookies must stay plaintext, such as one a front-end library reads from `document.cookie` itself. List those names under `http.cookies.except`; they are written verbatim and `request.cookie(name)` returns them as-is. The framework's own CSRF token is never a cookie: it is kept in the session, and reaches a page in its forms, its `csrf-token` meta tag and each response's `X-CSRF-Token` header ([Session security — CSRF](../../session/security.md#csrf)).
+Encryption is on by default, but a cookie that something other than your server writes arrives as plain text, and the server can read it only when told not to decrypt it: a visitor's consent choice that a script in the page keeps in `document.cookie`, say. List those names under `http.cookies.except`; they are written verbatim and `request.cookie(name)` returns them as-is.
 
 **The exception list is authoritative.** An excepted name is always written plain, because the inbound read (`request.cookie`) sees only the name and returns excepted cookies verbatim — it cannot know a write-side `.encrypted()` / `.signed()` was applied. So an explicit `.encrypted()` or `.signed()` on an excepted name is **ignored**: the cookie is written plain and a warning is logged, keeping the write and read paths symmetric rather than shipping a protected value the reader would hand back unread. To genuinely protect such a value, remove the name from `except`; to keep it plaintext, drop the explicit mode (or use `.plain()`, which is honoured without a warning).
 
@@ -261,9 +261,10 @@ export const httpConfig: HttpConfigShape = {
         // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
-        // Cookie names left UNencrypted, so a page's script can read them —
-        // e.g. a cookie a front-end library keeps a token of its own in.
-        except: ["XSRF-TOKEN"],
+        // Cookie names that are never encrypted, for a cookie something other
+        // than your server writes and the server reads — e.g. a consent
+        // choice a script in the page keeps in document.cookie.
+        except: ["consent"],
 
         // Secure-by-default attributes for any cookie that doesn't set them.
         // Per-cookie builder calls (e.g. .sameSite("Strict")) win over these.

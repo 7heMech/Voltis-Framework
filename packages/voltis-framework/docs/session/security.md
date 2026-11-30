@@ -97,7 +97,7 @@ A front end served from another origin, such as `app.example.com` calling `api.e
 
 ## Flashed input
 
-By default `flashInput()`, and so `withInput()`, keeps no password, no token and no file. It leaves out every uploaded file, a form's own `_token` field, and every field whose name contains an entry of `session.input.neverFlash`, at any depth. The list is `password` and `token` by default, and case does not matter: `newPassword`, `PASSWORD` and `reset_token` are all left out. So a password is not written to the session table to fill a form in again, unless an app takes `password` off the list ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
+By default `flashInput()`, and so `withInput()`, keeps no password, no token and no file. It leaves out every uploaded file, a form's own `_token` field, and, at any depth, every field whose name contains an entry of `session.input.neverFlashContaining` or is an entry of `session.input.neverFlash`. The first list is `password` and `token` by default, the second is empty, and case does not matter in either: `newPassword`, `PASSWORD` and `reset_token` are all left out. So a password is not written to the session table to fill a form in again, unless an app takes `password` off the list ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
 
 ---
 
@@ -118,8 +118,8 @@ group.add(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware]);
 
 `GET`, `HEAD` and `OPTIONS` pass. Every other request, judged by the method it is handled as, goes through two checks:
 
-- **Where it came from.** The browser says so itself, in the `Sec-Fetch-Site` header, or, where it sends none, the `Origin` header, which must name `app.url`'s origin. A request a page of any other origin sent, a sibling subdomain included, is refused with a `403` whose code is `csrf_cross_site_request`. Nothing is stored for it, and its answer carries no token.
-- **The token.** It is read from the `X-CSRF-Token` header, or, when the request has no such header and its body is a form, from the form's `_token` field. It is never read from a JSON body. A request with no token, or one that is not the session's, is refused with a `403` whose code is `csrf_token_mismatch`.
+- **Where it came from.** The browser says so itself, in the `Sec-Fetch-Site` header, or, where it sends none, the `Origin` header, which must name `app.url`'s origin. A request a page of any other origin sent, a sibling subdomain included, is refused with a `403` whose code is `csrf_cross_site_request` and whose message is "The request was sent from another site, so it was refused." Nothing is stored for it, and its answer carries no token.
+- **The token.** It is read from the `X-CSRF-Token` header, or, when the request has no such header and its body is a form, from the form's `_token` field. It is never read from a JSON body. A request with no token, or one that is not the session's, is refused with a `403` whose code is `csrf_token_mismatch`. The answer says only that the token was missing ("The request has no CSRF token. Reload the page and try again.") or invalid ("The request's CSRF token is invalid or has expired. Reload the page and try again."). The exception's own message, which explains why and what to do next, stays on the server, for the log and the application's handlers.
 
 The session owns the token:
 

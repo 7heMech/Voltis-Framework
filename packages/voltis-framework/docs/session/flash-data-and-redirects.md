@@ -48,8 +48,9 @@ Two kinds of flash data are built in, so a form sent back with mistakes can show
 
 **By default flashed input holds no password, no token and no file.** `flashInput()` leaves out, at any depth:
 
-- every field whose name contains an entry of `session.input.neverFlash` (by default `password` and `token`). Case does not matter: `Password`, `newPassword` and `reset_token` are all left out;
-- a form's own `_token` field, whatever that list holds;
+- every field whose name contains an entry of `session.input.neverFlashContaining` (by default `password` and `token`). Case does not matter: `Password`, `newPassword` and `reset_token` are all left out;
+- every field whose whole name is an entry of `session.input.neverFlash` (empty by default), whatever its case;
+- a form's own `_token` field, whatever those lists hold;
 - every uploaded file.
 
 Input that cannot be stored once those are removed, such as a field named `__proto__`, is refused with a `SessionValueError` naming its place in the input (`input.profile`).
@@ -139,6 +140,6 @@ The form itself, a view that shows the notice, marks each field's errors with `t
 - [Using the session](./using-the-session.md) — reading and writing values, and what a value may hold.
 - [Session schemas](./schemas.md) — declaring the keys `with()` and `flash()` take.
 - [Messages and errors](../validation/messages-and-errors.md#the-errorbag) — the `ErrorBag` `withErrors()` takes.
-- [Configuration](./configuration.md#flashed-input) — `session.input.neverFlash`.
+- [Configuration](./configuration.md#flashed-input) — `session.input.neverFlashContaining` and `session.input.neverFlash`.
 - [Security](./security.md#flashed-input) — why flashed input never holds a password or a file.
 - [Exception handling — A failed form validation is redirected back](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) — the redirect, with errors and input flashed, that the framework makes for a browser's form.

@@ -86,14 +86,20 @@ export const sessionConfig: SessionConfigShape = {
         wait: Duration.ofSeconds(10),
     },
 
+    // What is left out when a redirect flashes the request's input for the
+    // next request. The two lists apply together: a field is left out when
+    // either one matches its name, at any depth and whatever the name's
+    // case. A form's own _token field is never flashed.
     input: {
-        // When a redirect flashes the request's input for the next
-        // request, a field whose name contains one of these is left out,
-        // at any depth and whatever its case: newPassword and reset_token
-        // as much as password and token. Take a name off the list to have
-        // such a field flashed back. A form's own _token field is never
-        // flashed.
-        neverFlash: ['password', 'token'],
+        // A field whose name contains one of these is left out: newPassword
+        // and reset_token as much as password and token. Take an entry off
+        // the list to have such a field flashed back.
+        neverFlashContaining: ['password', 'token'],
+
+        // A field whose whole name is one of these is left out. Use it for
+        // a name too short or too common to match by what it contains:
+        // 'pin' here leaves out pin, and not shipping.
+        neverFlash: [],
     },
 
     prune: {

@@ -63,6 +63,9 @@ export class RequestSession
      */
     readonly #neverFlashedNameParts: readonly string[];
 
+    /** The whole names `flashInput()` leaves out, in lower case. */
+    readonly #neverFlashedNames: ReadonlySet<string>;
+
     /** The device is read from the user agent the first time it is asked for, and kept. */
     #deviceReading:
         | { readonly state: "not-read" }
@@ -73,7 +76,8 @@ export class RequestSession
         this.#state = state;
         this.#identity = identity;
         this.#options = options;
-        this.#neverFlashedNameParts = options.neverFlashedInputNames.map((namePart) => namePart.toLowerCase());
+        this.#neverFlashedNameParts = options.neverFlashedInputNameParts.map((namePart) => namePart.toLowerCase());
+        this.#neverFlashedNames = new Set(options.neverFlashedInputNames.map((name) => name.toLowerCase()));
     }
 
     /**
@@ -417,11 +421,12 @@ export class RequestSession
     /**
      * Flashes a request's input for the next request, which reads it with
      * `oldInput()`. Left out, at any depth: an input whose name contains
-     * an entry of `session.input.neverFlash`, whatever its case (by
-     * default `password` and `token`), the form's own `_token` field, and
-     * uploaded files. Throws `SessionValueError`, naming where in the
-     * input, when what is left is not plain data, such as a key named
-     * `__proto__`.
+     * an entry of `session.input.neverFlashContaining` (by default
+     * `password` and `token`) or is an entry of
+     * `session.input.neverFlash`, each matched whatever the name's case;
+     * the form's own `_token` field; and uploaded files. Throws
+     * `SessionValueError`, naming where in the input, when what is left
+     * is not plain data, such as a key named `__proto__`.
      */
     public flashInput(input: Readonly<Record<string, unknown>>): void
     {
@@ -492,8 +497,10 @@ export class RequestSession
 
     /**
      * Whether an input of this name is left out of what `flashInput()`
-     * keeps: the form's own `_token` field always, and any name that
-     * contains an entry of `session.input.neverFlash`, whatever its case.
+     * keeps: the form's own `_token` field always, any name that is an
+     * entry of `session.input.neverFlash`, and any name that contains an
+     * entry of `session.input.neverFlashContaining`. Both lists are
+     * matched whatever the name's case.
      */
     #isNeverFlashed(inputName: string): boolean
     {
@@ -504,7 +511,8 @@ export class RequestSession
 
         const lowerCaseName = inputName.toLowerCase();
 
-        return this.#neverFlashedNameParts.some((namePart) => lowerCaseName.includes(namePart));
+        return this.#neverFlashedNames.has(lowerCaseName)
+            || this.#neverFlashedNameParts.some((namePart) => lowerCaseName.includes(namePart));
     }
 
     /**

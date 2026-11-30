@@ -29,7 +29,8 @@ export const sessionConfig: SessionConfigShape = {
         wait: Duration.ofSeconds(10),
     },
     input: {
-        neverFlash: ['password', 'token'],
+        neverFlashContaining: ['password', 'token'],
+        neverFlash: [],
     },
     prune: {
         queueConnection: null,
@@ -102,9 +103,10 @@ Both arm timers, so neither may be longer than a timer can arm, about 24 days. T
 
 | Setting | Default | What it is |
 |---|---|---|
-| `input.neverFlash` | `['password', 'token']` | `flashInput()` and `withInput()` never keep a field whose name contains one of these, at any depth. Case does not matter: with `password` listed, `Password`, `newPassword` and `password_confirmation` are all left out |
+| `input.neverFlashContaining` | `['password', 'token']` | `flashInput()` and `withInput()` never keep a field whose name contains one of these. With `password` listed, `Password`, `newPassword` and `password_confirmation` are all left out |
+| `input.neverFlash` | `[]` | `flashInput()` and `withInput()` never keep a field whose whole name is one of these. With `pin` listed, `pin` and `PIN` are left out, and `shipping` is kept |
 
-Add what marks any other field that must never be written to the session table, such as a card number or a one-time code. Take an entry off to have such fields flashed back to their form. A form's own `_token` field is never flashed, whatever the list holds ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
+The two lists apply together: a field is left out when either one matches its name, at any depth, and case does not matter in either. Use `neverFlashContaining` for a word that marks a whole family of fields, and `neverFlash` for a name too short or too common to match by what it contains, such as `pin` or `code`, which `shipping` and `postcode` contain. Add what names any other field that must never be written to the session table, such as a card number or a one-time code. Take an entry off to have such fields flashed back to their form. A form's own `_token` field is never flashed, whatever the lists hold ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
 
 ---
 

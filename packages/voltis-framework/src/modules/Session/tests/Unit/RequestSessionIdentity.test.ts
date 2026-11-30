@@ -59,6 +59,7 @@ function sessionFor(
     const state = new SessionState(options.values ?? record?.values ?? null, () => undefined);
     const identity = new SessionIdentity(record);
     const session = new RequestSession(state, identity, {
+        neverFlashedInputNameParts: [],
         neverFlashedInputNames: [],
         userIdType: options.userIdType ?? SessionUserIdType.Bigint,
         userAgent: options.userAgent === undefined ? CHROME_ON_MAC : options.userAgent,

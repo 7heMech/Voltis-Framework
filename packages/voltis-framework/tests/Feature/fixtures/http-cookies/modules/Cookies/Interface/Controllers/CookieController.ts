@@ -42,13 +42,13 @@ export class CookieControllerDefinition extends Controller
     // resolves to Plain — written verbatim on the wire.
     public setPlain(context: Context): HttpResponse
     {
-        return context.response.cookie("XSRF-TOKEN", "csrf-123").json({ ok: true });
+        return context.response.cookie("consent", "accepted").json({ ok: true });
     }
 
     // Read the inbound excepted cookie back — it resolves raw, no decryption.
     public readPlain(context: Context): Promise<HttpResponse>
     {
-        return this.respondWithResolvedValue(context, context.request.cookie("XSRF-TOKEN"));
+        return this.respondWithResolvedValue(context, context.request.cookie("consent"));
     }
 
     // Queue the `session` cookie for deletion — a plain, empty cookie with

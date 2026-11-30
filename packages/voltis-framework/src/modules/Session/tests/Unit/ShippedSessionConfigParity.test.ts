@@ -45,6 +45,12 @@ function writtenValueOf(shippedConfig: string, settingName: string): string
     return settingLine[1];
 }
 
+/** A list of names as the shipped config writes it: single-quoted, on one line. */
+function listWrittenFor(names: readonly string[]): string
+{
+    return `[${names.map((name) => `'${name}'`).join(", ")}]`;
+}
+
 function millisecondsWrittenFor(shippedConfig: string, settingName: string): number
 {
     const durationCall = /^Duration\.of(\w+)\((\d+)\)$/u.exec(writtenValueOf(shippedConfig, settingName));
@@ -90,7 +96,8 @@ describe("the shipped config/session.ts", () =>
         expect(writtenValueOf(templateConfig, "secure")).toBe(`'${defaults.cookieSecure}'`);
         expect(writtenValueOf(templateConfig, "sameSite")).toBe(`'${defaults.cookieSameSite}'`);
         expect(writtenValueOf(templateConfig, "expireOnClose")).toBe(String(defaults.cookieExpiresOnClose));
-        expect(writtenValueOf(templateConfig, "neverFlash")).toBe(`[${SessionSettings.DEFAULT_NEVER_FLASHED_INPUT_NAMES.map((name) => `'${name}'`).join(", ")}]`);
+        expect(writtenValueOf(templateConfig, "neverFlashContaining")).toBe(listWrittenFor(SessionSettings.DEFAULT_NEVER_FLASHED_INPUT_NAME_PARTS));
+        expect(writtenValueOf(templateConfig, "neverFlash")).toBe(listWrittenFor(SessionSettings.DEFAULT_NEVER_FLASHED_INPUT_NAMES));
         expect(writtenValueOf(templateConfig, "queueConnection")).toBe("null");
     });
 

@@ -108,7 +108,11 @@ export class VerifyCsrfTokenMiddleware extends Middleware
             session.csrfToken();
         }
 
-        throw new CsrfTokenMismatchException(isFromOwnPage, originReading.comparedOrigins);
+        throw new CsrfTokenMismatchException({
+            isFromOwnPage: isFromOwnPage,
+            hasSubmittedToken: VerifyCsrfTokenMiddleware.isSubmitted(submittedToken),
+            comparedOrigins: originReading.comparedOrigins,
+        });
     }
 
     /**
@@ -131,6 +135,12 @@ export class VerifyCsrfTokenMiddleware extends Middleware
         }
 
         return await request.body.get(CsrfTokenNames.FORM_FIELD_NAME);
+    }
+
+    /** Whether the request sent a token at all: `false` for none, and for an empty one. */
+    private static isSubmitted(submittedToken: unknown): boolean
+    {
+        return submittedToken !== null && submittedToken !== undefined && submittedToken !== "";
     }
 
     private static hasFormBody(request: HttpRequest): boolean

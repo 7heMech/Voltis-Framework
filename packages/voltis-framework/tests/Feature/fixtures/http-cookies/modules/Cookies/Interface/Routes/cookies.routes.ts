@@ -19,7 +19,7 @@ export function registerCookieRoutes(router: Router): void
     // GET /cookies/read-signed — verifies `flag` back via the signed path.
     router.get("/cookies/read-signed", CookieController.readSigned);
 
-    // GET /cookies/set-plain — queues an excepted (plaintext) `XSRF-TOKEN`.
+    // GET /cookies/set-plain — queues an excepted (plaintext) `consent`.
     router.get("/cookies/set-plain", CookieController.setPlain);
 
     // GET /cookies/read-plain — reads the excepted cookie back raw.

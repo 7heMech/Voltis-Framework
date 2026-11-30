@@ -239,3 +239,4 @@ export { InvalidSignatureException } from "@voltis/modules/Http/Exceptions/Inval
 export { CsrfOriginException } from "@voltis/modules/Http/Exceptions/CsrfOriginException";
 export { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
 export type { CsrfComparedOrigins } from "@voltis/modules/Http/Types/CsrfComparedOrigins";
+export type { CsrfTokenRefusalDetails } from "@voltis/modules/Http/Types/CsrfTokenRefusalDetails";

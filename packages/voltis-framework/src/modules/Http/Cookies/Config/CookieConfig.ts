@@ -25,12 +25,13 @@ export type HttpCookieConfigShape = {
 
     /**
      * Cookie names that must NOT be encrypted — written plain even under the
-     * default `Auto` protection, such as a cookie a front-end library reads
-     * from `document.cookie` itself. The framework's own CSRF token is kept
-     * in the session, never in a cookie. The list wins over a cookie's own
-     * mode: an excepted name that asks for `.encrypted()` or `.signed()` is
-     * written plain, with a warning, because `request.cookie()` returns an
-     * excepted cookie as it arrived.
+     * default `Auto` protection, and read back by `request.cookie()` as they
+     * arrived. It is for a cookie something other than the application's
+     * server writes and the server reads, such as a visitor's consent choice
+     * that a script in the page keeps in `document.cookie`. The list wins
+     * over a cookie's own mode: an excepted name that asks for `.encrypted()`
+     * or `.signed()` is written plain, with a warning, because
+     * `request.cookie()` returns an excepted cookie as it arrived.
      */
     readonly except?: readonly string[];
 
