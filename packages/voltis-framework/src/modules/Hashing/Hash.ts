@@ -4,6 +4,7 @@ import { getGlobalHashManager, setGlobalHashManager } from "@voltis/modules/Hash
 import type { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { Argon2idHashInfo, HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
+import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
 import type { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
@@ -30,14 +31,26 @@ export abstract class Hash
 {
     public static readonly displayName: string = "Hash";
 
-    public static async make(plaintext: string): Promise<string>
+    /**
+     * Hashes a password with the default driver. The password is
+     * normalised to Unicode NFKC first, unless the
+     * `hashing.normalisePasswords` setting is off or this call passes
+     * `{ normalise: false }`.
+     */
+    public static async make(plaintext: string, options?: PasswordHashOptions): Promise<string>
     {
-        return await getGlobalHashManager().make(plaintext);
+        return await getGlobalHashManager().make(plaintext, options);
     }
 
-    public static async verify(plaintext: string, storedHash: string): Promise<boolean>
+    /**
+     * Checks a password against a stored hash, preparing it as `make`
+     * does. `{ normalise: false }` checks the password exactly as it
+     * was given, for a hash another system made from a password it
+     * did not normalise.
+     */
+    public static async verify(plaintext: string, storedHash: string, options?: PasswordHashOptions): Promise<boolean>
     {
-        return await getGlobalHashManager().verify(plaintext, storedHash);
+        return await getGlobalHashManager().verify(plaintext, storedHash, options);
     }
 
     public static needsRehash(storedHash: string): boolean

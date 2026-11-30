@@ -63,7 +63,6 @@ const SHARED_BASE_PATHS = [
 /** The template's shared files that are app wiring, which the example-app may extend with its demos. */
 const SHARED_WIRING_PATHS = [
     "Interface/Controllers/AppShellController.ts",
-    "Interface/Middleware/AuthMiddleware.ts",
     "Interface/Routes/shell.routes.ts",
     "Interface/Views/AppShellView.ts",
     "SharedModule.ts",

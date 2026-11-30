@@ -4,31 +4,39 @@ import { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
 import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
 import { Calibrator } from "@voltis/modules/Hashing/Internal/Calibrator";
+import { PasswordNormalisation } from "@voltis/modules/Hashing/Internal/PasswordNormalisation";
 import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParser";
 import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { Argon2idHashInfo, HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
+import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
 import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * The engine backing the static `Hash` facade and userland's
  * DI-injectable handle for password hashing.
  *
- * Three concerns live here, kept tightly bounded so each remains
+ * Four concerns live here, kept tightly bounded so each remains
  * obvious:
  *
  *   1. **Driver dispatch.** Holds the four drivers in a `Record`
  *      keyed by `HashAlgorithm` and selects one by name or by
  *      inferring from a stored hash's PHC prefix.
- *   2. **Pepper application.** Every `make` and `verify` runs the
- *      caller's plaintext through `HMAC-SHA512(pepper, password)`
- *      before handing it to the driver. Drivers therefore never see
- *      raw passwords — and don't have to decide how to encode them.
- *      An empty pepper short-circuits to UTF-8 bytes of the plaintext
+ *   2. **Normalisation.** Every `make` and `verify` first rewrites
+ *      the password into Unicode NFKC, so one password typed in two
+ *      Unicode forms is one password, unless the
+ *      `hashing.normalisePasswords` setting or the call's own
+ *      `normalise` option turns it off. `PasswordNormalisation` owns
+ *      the choice, and both verbs ask it, so they cannot disagree.
+ *   3. **Pepper application.** Every `make` and `verify` then runs
+ *      that text through `HMAC-SHA512(pepper, password)` before
+ *      handing it to the driver. Drivers therefore never see raw
+ *      passwords — and don't have to decide how to encode them. An
+ *      empty pepper short-circuits to UTF-8 bytes of the text
  *      directly, so the OWASP-recommended layer is optional but
  *      always applied uniformly when present. (SHA-512 chosen over
  *      SHA-256 for operational reasons — see `PEPPER_ALGORITHM`.)
- *   3. **Calibration.** Delegates to `Calibrator` to retune the
+ *   4. **Calibration.** Delegates to `Calibrator` to retune the
  *      Argon2id driver's parameters in place. Exposed both via
  *      `Hash.calibrate(...)` for explicit warm-up calls and via the
  *      framework module's `boot()` hook for opt-in auto-tuning.
@@ -63,6 +71,7 @@ export class HashManager
     private readonly drivers: Readonly<Record<HashAlgorithm, HashDriver>>;
     private readonly defaultAlgorithm: HashAlgorithm;
     private readonly pepperBuffer: Buffer | null;
+    private readonly passwordNormalisation: PasswordNormalisation;
 
     public constructor(config: HashingConfigShape, drivers: Readonly<Record<HashAlgorithm, HashDriver>>)
     {
@@ -76,6 +85,8 @@ export class HashManager
         this.pepperBuffer = config.pepper.length > 0
             ? Buffer.from(config.pepper, "utf8")
             : null;
+
+        this.passwordNormalisation = PasswordNormalisation.fromSetting(config.normalisePasswords);
     }
 
     /**
@@ -96,12 +107,14 @@ export class HashManager
 
     /**
      * Produce a new password hash under the default driver. The
-     * pepper is applied at this boundary before the driver sees the
-     * input — see the class JSDoc for the rationale.
+     * password is normalised and the pepper applied at this boundary
+     * before the driver sees the input — see the class JSDoc for the
+     * rationale. `options.normalise` decides the normalisation for
+     * this call alone.
      */
-    public async make(plaintext: string): Promise<string>
+    public async make(plaintext: string, options?: PasswordHashOptions): Promise<string>
     {
-        const preparedInput = this.applyPepper(plaintext);
+        const preparedInput = this.prepareForDriver(plaintext, this.passwordNormalisation.isAppliedTo(options));
         return await this.driver().make(preparedInput);
     }
 
@@ -114,9 +127,16 @@ export class HashManager
      * Returns `false` (never throws) for malformed or unknown-format
      * stored hashes, so call sites only need to branch on the
      * boolean.
+     *
+     * The password is prepared as `make` prepares it, so a hash
+     * verifies only when both calls made the same choice about
+     * normalisation. `options.normalise` decides it for this call
+     * alone: `false` checks the password exactly as given. An option
+     * the call cannot take throws, whatever the stored hash is.
      */
-    public async verify(plaintext: string, storedHash: string): Promise<boolean>
+    public async verify(plaintext: string, storedHash: string, options?: PasswordHashOptions): Promise<boolean>
     {
+        const normalisesPassword = this.passwordNormalisation.isAppliedTo(options);
         const parseResult = PhcStringParser.parse(storedHash);
         if (parseResult.ok === false)
         {
@@ -129,7 +149,7 @@ export class HashManager
             return false;
         }
 
-        const preparedInput = this.applyPepper(plaintext);
+        const preparedInput = this.prepareForDriver(plaintext, normalisesPassword);
         return await driver.verify(preparedInput, storedHash);
     }
 
@@ -209,21 +229,24 @@ export class HashManager
     }
 
     /**
-     * Apply the configured pepper to a plaintext password, returning
-     * the buffer the driver should hash. Uses HMAC-SHA512 so the
-     * input is uniformly 64 bytes regardless of the original
-     * password length — sidestepping bcrypt's 72-byte truncation
-     * and any string-encoding ambiguities in the underlying drivers.
+     * The bytes a driver hashes or checks for a password: the
+     * password's text, normalised when this call normalises it, then
+     * the configured pepper applied. The pepper uses HMAC-SHA512 so
+     * the input is uniformly 64 bytes regardless of the original
+     * password length — sidestepping bcrypt's 72-byte truncation and
+     * any string-encoding ambiguities in the underlying drivers.
      */
-    private applyPepper(plaintext: string): Buffer
+    private prepareForDriver(plaintext: string, normalisesPassword: boolean): Buffer
     {
+        const passwordText = normalisesPassword ? PasswordNormalisation.normalise(plaintext) : plaintext;
+
         if (this.pepperBuffer === null)
         {
-            return Buffer.from(plaintext, "utf8");
+            return Buffer.from(passwordText, "utf8");
         }
 
         const hmac = createHmac(HashManager.PEPPER_ALGORITHM, this.pepperBuffer);
-        hmac.update(plaintext, "utf8");
+        hmac.update(passwordText, "utf8");
         return hmac.digest();
     }
 }

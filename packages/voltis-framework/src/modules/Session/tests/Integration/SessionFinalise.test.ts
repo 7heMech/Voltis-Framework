@@ -147,7 +147,7 @@ const SESSION_ACTIONS: readonly SessionAction[] = [
         label: "invalidates its stored session",
         presents: "fresh session",
         act: (session) => session.invalidate(),
-        writes: ["delete"],
+        writes: ["deleteById"],
         cookie: "expired",
         expectStored: (stored) => expect(stored).toEqual([]),
     },
@@ -159,7 +159,7 @@ const SESSION_ACTIONS: readonly SessionAction[] = [
             session.invalidate();
             session.put(CartSession.coupon, "SPRING");
         },
-        writes: ["delete", "create"],
+        writes: ["deleteById", "create"],
         cookie: "issued",
         expectStored: (stored, seeded) =>
         {
@@ -546,7 +546,7 @@ describe("SessionFinalise — once per request, and fenced on the ID it loaded",
         expect(harness.wiring.driver.callsOf("create")).toBe(0);
     });
 
-    test("an invalidation that finds the ID already rotated deletes nothing and sends no expiring cookie", async () =>
+    test("an invalidation made while another request rotates the ID still deletes the session, so a sign-out always ends it", async () =>
     {
         const harness = SessionKernelHarness.create();
         const held = gate();
@@ -575,10 +575,14 @@ describe("SessionFinalise — once per request, and fenced on the ID it loaded",
         await harness.send("/rotate", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
         held.open();
 
-        const superseded = await signOut;
+        const signedOut = await signOut;
 
-        expect(superseded.setCookies).toEqual([]);
-        expect(harness.wiring.driver.storedRecord(seeded.record.id)?.values).toEqual({ "cart.coupon": "SPRING" });
+        // The rotation gave the row a new ID, which the invalidation
+        // never loaded. It deletes the row by its own id all the same,
+        // and tells the browser to drop the cookie it holds.
+        expect(harness.wiring.driver.storedRecords()).toEqual([]);
+        expect(signedOut.setCookies).toHaveLength(1);
+        expect(signedOut.setCookies[0]).toContain("Max-Age=0");
     });
 
     test("an activity write that finds the ID already rotated writes nothing", async () =>

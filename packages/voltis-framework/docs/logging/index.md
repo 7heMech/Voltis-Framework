@@ -13,7 +13,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
-- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`, `View`, `Mail`) are reserved and protected from userland config.
+- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`, `View`, `Mail`, `Auth`) are reserved and protected from userland config.
 
 ---
 
@@ -160,6 +160,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Session`     | A stored session or session value that could not be read back, a session started but never saved, a session lock that could not be released or that a request outlived, and, at debug level, a request sent two session cookies, changes not saved because the session's ID was rotated meanwhile, and a user agent that could not be read. |
 | `View`        | A URL a view wrote that was blocked, and replaced, because its scheme is not one a page may link to, or could not be read; and a Vite development server's address file that was ignored, so pages load the built front end. |
 | `Mail`        | Each mail the `log` mailer writes in place of sending it (at `info`), a mail the mail server refused for some of its recipients (at `warn`), a mail's outcome that could not be written to the mail history (at `error`; the mail itself is not affected), and, at boot in production, a default mailer that sends nothing or a mail server reached with no encryption (at `warn`). |
+| `Auth`        | A sign-in with an address and a password that failed, with the address left out (debug only), a session ended because the sessions-invalidated count it held is not a count (at `warn`), a deleted user's sessions that could not be revoked (at `error`), and, as the server starts in production, an `app.url` that is not an `https` address in an app that signs users in (at `warn`). |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 

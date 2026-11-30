@@ -15,5 +15,9 @@
  * - `queue push`: a job queued by work the transaction started and did
  *   not await: a job exists only if every transaction around the call
  *   stands, and the push came too late to stand or fall with this one.
+ * - `after-commit work`: what a framework module does once a write it
+ *   made stands, such as dispatching the event for a user it inserted,
+ *   held for the COMMIT by work the transaction started and did not
+ *   await: the transaction was over before the work could wait for it.
  */
-export type TransactionSettledWork = "handle use" | "unit-of-work change" | "tracked read" | "queue push";
+export type TransactionSettledWork = "handle use" | "unit-of-work change" | "tracked read" | "queue push" | "after-commit work";

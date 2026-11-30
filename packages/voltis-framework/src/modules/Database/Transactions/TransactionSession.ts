@@ -23,6 +23,7 @@ import type { SavepointScopeWork } from "@voltis/modules/Database/Types/Savepoin
 import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionPlacedWork } from "@voltis/modules/Database/Types/TransactionPlacedWork";
 import type { TransactionCommitListener, TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
 import type { TransactionRollbackListener } from "@voltis/modules/Database/Types/TransactionRollbackListener";
 import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
@@ -911,13 +912,24 @@ export class TransactionSession
         this.queueAfterCommitHookAs(hook, "queue push");
     }
 
+    /**
+     * Queues what another framework module does once a write it made
+     * inside this transaction stands, placed behind the COMMIT by
+     * `TransactionPlacement`, so a refusal of it names that work rather
+     * than a hook its caller never wrote.
+     */
+    public queueHeldWorkAfterCommit(hook: TransactionHook): void
+    {
+        this.queueAfterCommitHookAs(hook, "after-commit work");
+    }
+
     public queueAfterRollbackHook(hook: TransactionHook): void
     {
         this.assertNotSettledForRegistration();
         this.afterRollbackHooks.push(this.registeredInCallerScope(hook, "hook"));
     }
 
-    private queueAfterCommitHookAs(hook: TransactionHook, work: "hook" | "queue push"): void
+    private queueAfterCommitHookAs(hook: TransactionHook, work: "hook" | TransactionPlacedWork): void
     {
         this.assertNotSettledForRegistration();
         this.afterCommitHooks.push(this.registeredInCallerScope(hook, work));

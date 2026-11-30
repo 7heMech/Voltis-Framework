@@ -66,7 +66,7 @@ Test routes:
 - `GET /database/repository/teams/:team`
 - `POST /database/repository`
 
-The `/database/repository` routes are DatabaseDemo's tier-1 repository routes. `Calendar` registers further demo routes beside these (`/calendar-request-scope`, `/negotiated` and `/cookie-demo` among them), and the `Activity`, `DatabaseDemo`, `Links`, `Security` and `Streaming` showcase modules register further routes of their own, each in its module's `Interface/Routes/` file.
+The `/database/repository` routes are DatabaseDemo's tier-1 repository routes. `Calendar` registers further demo routes beside these (`/calendar-request-scope`, `/negotiated` and `/cookie-demo` among them), and the `Activity`, `DatabaseDemo`, `Links`, `Security`, `Streaming` and `Users` showcase modules register further routes of their own, each in its module's `Interface/Routes/` file.
 
 ---
 
@@ -149,6 +149,7 @@ apps/example-app/
 │
 ├── config/
 │   ├── app.ts                App name, environment, debug flag, host, port, URL, shutdown windows, timezone, locale, keys
+│   ├── auth.ts               Auth: the pages a visitor is sent to, how long links and codes last, and how auth mail is sent
 │   ├── console.ts            Console output: colour, interactive prompts, the banner
 │   ├── cors.ts               CORS rules consumed directly by the framework's HTTP runtime
 │   ├── database.ts           Database connections, pooling, TLS, boot check, logging, transactions, annotations, streaming and ORM settings
@@ -203,8 +204,7 @@ apps/example-app/
 │   │   ├── Controllers/
 │   │   │   ├── AppShellController.ts    Returns the Vue application's shell, with 200 or with 404
 │   │   │   └── SiteController.ts        The front page
-│   │   ├── Middleware/                  App-wide middleware shared across modules
-│   │   │   └── AuthMiddleware.ts
+│   │   ├── Middleware/                  App-wide middleware shared across modules (none yet)
 │   │   ├── Routes/
 │   │   │   └── site.routes.ts           The front page, and the fallback route
 │   │   ├── Session/
@@ -236,7 +236,8 @@ apps/example-app/
     ├── DatabaseDemo/         The database surface: SQL, transactions, the query builder, and a tier-1 repository
     ├── Links/                URL generation, signed URLs and redirects
     ├── Security/             The default security response headers
-    └── Streaming/            Streamed responses and server-sent events
+    ├── Streaming/            Streamed responses and server-sent events
+    └── Users/                The app's users: the users table, Auth.configure(), and signing up, in and out
 ```
 
 `bootstrap/App.ts` only constructs the `App` and supplies the per-channel kernels. CORS lives in `config/cors.ts` and is read directly by the framework. Routes are not wired here — each module registers its own routes from its `boot()` hook, and the framework auto-discovers modules at startup.

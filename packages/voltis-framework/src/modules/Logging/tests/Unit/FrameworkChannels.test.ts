@@ -25,7 +25,8 @@ describe("FrameworkChannels", () => {
             expect(FRAMEWORK_CHANNELS.has("Session")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("View")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Mail")).toBe(true);
-            expect(FRAMEWORK_CHANNELS.size).toBe(15);
+            expect(FRAMEWORK_CHANNELS.has("Auth")).toBe(true);
+            expect(FRAMEWORK_CHANNELS.size).toBe(16);
         });
     });
 

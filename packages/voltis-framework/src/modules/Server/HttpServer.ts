@@ -16,6 +16,7 @@ import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import type { GracefulStopOutcome } from "@voltis/modules/Server/Types/GracefulStopOutcome";
 import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
@@ -67,6 +68,10 @@ export type HttpServerOptions = {
     // session, and to each request's Context, which reads `context.session`
     // through it. Optional — a boot without the Session module has none.
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    // The auth system, handed to each request's Context, which reads
+    // `context.auth` and `context.user` through it. Optional — a boot
+    // without the Auth module has none.
+    readonly authBinding?: RequestAuthBinding | undefined;
     // The view renderer, handed to each request's Context so its response
     // can render a view. Optional — a boot without the View module has
     // none, and `response.view()` then throws if used.
@@ -144,6 +149,7 @@ export class HttpServer
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly authBinding: RequestAuthBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
     private readonly requestIdPolicy: RequestIdPolicy;
@@ -182,6 +188,7 @@ export class HttpServer
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
+        this.authBinding = options.authBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
         this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
@@ -319,6 +326,7 @@ export class HttpServer
                         abortBroker: abortBroker,
                         streamingConfig: this.streamingConfig,
                         sessionBinding: this.sessionBinding,
+                        authBinding: this.authBinding,
                         viewRenderer: this.viewRenderer,
                         contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
                         allowMethodSpoofing: this.allowMethodSpoofing,

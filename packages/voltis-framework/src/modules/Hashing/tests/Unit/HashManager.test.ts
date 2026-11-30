@@ -145,7 +145,7 @@ describe("HashManager", () => {
         });
 
         test("an empty pepper string is treated as `no pepper configured`", async () => {
-            // The branch comment in HashManager.applyPepper says
+            // HashManager's input preparation says a
             // zero-length pepper short-circuits the HMAC step. Two
             // manager instances both with empty pepper should
             // therefore round-trip each other's hashes — a real

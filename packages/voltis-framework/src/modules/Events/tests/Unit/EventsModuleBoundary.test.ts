@@ -19,7 +19,7 @@ const EVENTS_ROOT = join(graph.modulesRoot, "Events");
 const ACCESSOR_SPECIFIER = "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 
 /** The modules above Events, which it must never import. */
-const MODULES_ABOVE = ["Database", "Application", "Domain", "Http", "Console", "Job", "Queue", "Session", "View", "Mail"];
+const MODULES_ABOVE = ["Database", "Application", "Domain", "Http", "Console", "Job", "Queue", "Session", "View", "Mail", "Auth"];
 
 describe("the Events module's boundary", () => {
     test("no Events file imports Database, Application, Domain, Http, Console, Job, Queue, Session, View or Mail — type-only imports included", () => {

@@ -5,6 +5,7 @@ import { DatabaseRequestState } from "@voltis/modules/Database/Internal/Database
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionPlacedWork } from "@voltis/modules/Database/Types/TransactionPlacedWork";
 import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 
 /**
@@ -13,13 +14,16 @@ import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types
  * `TransactionScope`, a session or the request state itself. It is reached
  * through `DatabaseManager.transactionPlacementFor()`. A queue push places
  * its work by it. The session store and a mail's `send()` ask it only
- * whether a transaction is open, and refuse when one is.
+ * whether a transaction is open, and refuse when one is. The Auth module
+ * asks it where a user's insert or delete can go, and holds the event and
+ * the session revocation that follow the write for the COMMIT.
  *
  * It joins only when the connection asked about holds the ONLY live
  * transaction. Anything else waits for the innermost COMMIT, and the work
  * asks again from there, so it can never outlive a transaction around it. A
  * read-only transaction or an open stream cannot take the write, so it waits
- * too.
+ * too. A write that joins can still have work that must wait for the
+ * COMMIT, and the `joinable` answer queues it on that same transaction.
  *
  * Work a settled transaction left running is answered `settled`, whatever it
  * has done since: inside a transaction it opened itself, its work would
@@ -66,15 +70,17 @@ export class TransactionPlacement
             return { outcome: "none" };
         }
 
+        const queueHook = function(hook: TransactionHook, heldWork: TransactionPlacedWork): void
+        {
+            TransactionPlacement.queueHookOn(innermostSession, hook, heldWork);
+        };
+
         if (TransactionPlacement.canJoin(innermostSession, connectionName))
         {
-            return { outcome: "joinable" };
+            return { outcome: "joinable", queueHook: queueHook };
         }
 
-        return {
-            outcome: "after-commit",
-            queueHook: (hook: TransactionHook) => TransactionPlacement.queueHookOn(innermostSession, hook),
-        };
+        return { outcome: "after-commit", queueHook: queueHook };
     }
 
     private static canJoin(innermostSession: TransactionSession, connectionName: string | null): boolean
@@ -91,14 +97,21 @@ export class TransactionPlacement
         return TransactionScope.currentMap().size === 1;
     }
 
-    private static queueHookOn(session: TransactionSession, hook: TransactionHook): void
+    private static queueHookOn(session: TransactionSession, hook: TransactionHook, heldWork: TransactionPlacedWork): void
     {
         if (session.settledOutcome !== null)
         {
-            throw new TransactionSettledError(session.connectionName, session.settledOutcome, "queue push");
+            throw new TransactionSettledError(session.connectionName, session.settledOutcome, heldWork);
         }
 
-        session.queuePushAfterCommit(hook);
+        if (heldWork === "queue push")
+        {
+            session.queuePushAfterCommit(hook);
+        }
+        else
+        {
+            session.queueHeldWorkAfterCommit(hook);
+        }
     }
 
     private static async hasOpenManualHandleInRequest(container: ServiceContainer): Promise<boolean>

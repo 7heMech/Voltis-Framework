@@ -225,20 +225,6 @@ export class InMemorySessionDriver implements SessionDriver
         return { outcome: "applied" };
     }
 
-    public async delete(sessionId: string, loadedTokenHash: string): Promise<SessionWriteOutcome>
-    {
-        this.receive("delete");
-
-        if (this.fencedSession(sessionId, loadedTokenHash) === null)
-        {
-            return { outcome: "superseded" };
-        }
-
-        this.sessionsById.delete(InMemorySessionDriver.keyOf(sessionId));
-
-        return { outcome: "applied" };
-    }
-
     public async listForUser(userId: SessionUserId, now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>
     {
         this.receive("listForUser");

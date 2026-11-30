@@ -48,7 +48,7 @@ export class ActivityModule extends Module
         events.listen(CalendarSyncedEvent, RecordCalendarSync);
 
         // A framework event, which the session dispatches when a user signs
-        // in (the session demo under /security/session does this).
+        // in (POST /action/users/sign-in does this).
         events.listen(SessionUserAttachedEvent, RecordSessionSignIn);
 
         // Two more framework events, which the mail module dispatches once

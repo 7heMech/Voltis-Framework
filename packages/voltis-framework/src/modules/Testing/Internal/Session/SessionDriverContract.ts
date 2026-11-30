@@ -245,17 +245,19 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             expect(afterStaleTouch.ipAddress).toBe("192.0.2.1");
         });
 
-        test("a delete made with a stale hash leaves the session, and one made with the loaded hash removes it", async () =>
+        test("deleteById() removes a session whatever ID it holds, which is how a sign-out ends one another request rotated", async () =>
         {
             const driver = await context.createDriver();
             const record = sessionRecord({ userId: firstUser });
+            const rotated = SessionToken.issue();
 
             await driver.create(record);
+            await driver.save({ ...saveFor(record), token: { change: "rotated", tokenHash: rotated.hash } });
 
-            expect(await driver.delete(record.id, SessionToken.issue().hash)).toEqual({ outcome: "superseded" });
-            expect((await driver.find(record.tokenHash)).outcome).toBe("found");
-            expect(await driver.delete(record.id, record.tokenHash)).toEqual({ outcome: "applied" });
-            expect((await driver.find(record.tokenHash)).outcome).toBe("none");
+            expect((await driver.find(rotated.hash)).outcome).toBe("found");
+            expect(await driver.deleteById(record.id)).toBe(1);
+            expect((await driver.find(rotated.hash)).outcome).toBe("none");
+            expect(await driver.deleteById(record.id)).toBe(0);
         });
 
         test("a session revoked while a request ran is never stored again by that request's save or touch", async () =>

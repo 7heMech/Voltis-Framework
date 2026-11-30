@@ -30,6 +30,7 @@
   "exports": {
     ".": "./src/main.ts",
     "./application": "./src/modules/Application/main.ts",
+    "./auth": "./src/modules/Auth/main.ts",
     "./client": "./src/modules/Client/main.ts",
     "./config": "./src/modules/Config/main.ts",
     "./console": "./src/modules/Console/main.ts",

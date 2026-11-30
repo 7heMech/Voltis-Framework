@@ -1,3 +1,7 @@
+import type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
+import { AuthUnavailableError } from "@voltis/modules/Http/Auth/Errors/AuthUnavailableError";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
@@ -23,7 +27,8 @@ import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
  * once and threads in so the per-request {@link Redirector} (`context.redirect`)
  * can build URLs synchronously, the resolved streaming settings the response's
  * `eventStream()` helper reads its heartbeat default from, the session
- * binding `context.session` reads the request's session through, the view
+ * binding `context.session` reads the request's session through, the auth
+ * binding `context.auth` and `context.user` read through, the view
  * renderer the response's `view()` renders through, and whether the
  * configured content security policy uses a nonce, which decides whether a
  * rendered view's tags carry the request's, and what the application's own
@@ -34,6 +39,7 @@ export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    readonly authBinding?: RequestAuthBinding | undefined;
     readonly viewRenderer?: ViewRenderer | undefined;
     readonly contentSecurityPolicyUsesNonce?: boolean | undefined;
     readonly referringPagePolicy?: ReferringPagePolicy | undefined;
@@ -72,6 +78,7 @@ export class Context
     private readonly stateMap: Map<string, unknown>;
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly authBinding: RequestAuthBinding | undefined;
     private readonly contentSecurityPolicyNonce: ContentSecurityPolicyNonce;
     private readonly referringPagePolicy: ReferringPagePolicy | undefined;
     private redirectorInstance: Redirector | null = null;
@@ -85,6 +92,7 @@ export class Context
         response: HttpResponse,
         urlGenerator: UrlGenerator | undefined,
         sessionBinding: RequestSessionBinding | undefined,
+        authBinding: RequestAuthBinding | undefined,
         contentSecurityPolicyNonce: ContentSecurityPolicyNonce,
         referringPagePolicy: ReferringPagePolicy | undefined
     )
@@ -94,6 +102,7 @@ export class Context
         this.stateMap = new Map<string, unknown>();
         this.urlGenerator = urlGenerator;
         this.sessionBinding = sessionBinding;
+        this.authBinding = authBinding;
         this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
         this.referringPagePolicy = referringPagePolicy;
     }
@@ -128,6 +137,7 @@ export class Context
             response,
             options.urlGenerator,
             options.sessionBinding,
+            options.authBinding,
             contentSecurityPolicyNonce,
             options.referringPagePolicy
         );
@@ -247,6 +257,58 @@ export class Context
     public hasSession(): boolean
     {
         return this.sessionBinding !== undefined && this.sessionBinding.hasSession(this);
+    }
+
+    /**
+     * This request's sign-in: who is signed in, and the calls that sign
+     * a user in and out. `context.auth.userOrFail()` is the signed-in
+     * user or a `401`, and `context.auth.authenticate()` checks an
+     * address and password and establishes the session.
+     *
+     * It is one request's sign-in state, not the user store: `Auth`
+     * creates, deletes and finds any user, with no request.
+     *
+     * It is there on a route in the web group, whose middleware loads
+     * the signed-in user. On any other route it throws
+     * `AuthNotStartedError`, and on a Context built with no auth
+     * system, `AuthUnavailableError`.
+     */
+    public get auth(): RequestAuth
+    {
+        if (this.authBinding === undefined)
+        {
+            throw new AuthUnavailableError("context.auth");
+        }
+
+        return this.authBinding.authFor(this);
+    }
+
+    /**
+     * The signed-in user of this request, or `null` for a guest: the
+     * app's own users row, read-only, without the password hash. It is
+     * read once, by the web group's middleware, as the request arrives.
+     *
+     * It throws where `auth` throws: on a route outside the web group,
+     * and on a Context built with no auth system.
+     */
+    public get user(): AuthUser | null
+    {
+        if (this.authBinding === undefined)
+        {
+            throw new AuthUnavailableError("context.user");
+        }
+
+        return this.authBinding.userFor(this);
+    }
+
+    /**
+     * Whether `auth` and `user` can be read: true on a route in the web
+     * group, once its middleware has loaded the signed-in user. It
+     * reads nothing.
+     */
+    public hasAuth(): boolean
+    {
+        return this.authBinding !== undefined && this.authBinding.hasAuth(this);
     }
 
     /**

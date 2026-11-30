@@ -1,0 +1,266 @@
+import { InvalidNewUserError } from "@voltis/modules/Auth/Errors/InvalidNewUserError";
+import { UserInsertSkippedError } from "@voltis/modules/Auth/Errors/UserInsertSkippedError";
+import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
+import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
+import { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
+import { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
+import type { AuthTableInstaller } from "@voltis/modules/Auth/Install/AuthTableInstaller";
+import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
+import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
+import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
+import { NewUserInputReader } from "@voltis/modules/Auth/Internal/NewUserInputReader";
+import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
+import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
+import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
+import type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
+import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
+import { Clock } from "@voltis/modules/DateTime/Clock";
+import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+
+/**
+ * The user store, behind the `Auth` facade and the `auth()` helper, and
+ * injectable by its type: creating, deleting and finding the users of
+ * the table the app named with `configure()`.
+ *
+ * - **Every user it hands out is a read-only copy** of the app's own
+ *   row, without the password hash and the sessions-invalidated count.
+ * - **The framework's own columns never come from input.** A new
+ *   user's id, hash, verified state and count are set here alone.
+ * - **A write may join the caller's transaction.** `createUser()` and
+ *   `deleteUser()` join the one read-write transaction open on the
+ *   users table's connection, so a rollback leaves no trace of them,
+ *   and what follows a write, its event and a deleted user's
+ *   sign-out, waits for the COMMIT. Any other transaction refuses the
+ *   call, before anything is read or changed.
+ * - **Nothing here holds a user.** It is one object for the process,
+ *   and keeps the app's declaration and nothing about any request.
+ *
+ * Every method but `configure()` throws `AuthNotConfiguredError` in an
+ * app that never called it.
+ */
+export class AuthManager
+{
+    public static readonly displayName: string = "AuthManager";
+
+    public constructor(
+        private readonly configuredAuth: ConfiguredAuth,
+        private readonly hashManager: HashManager,
+        private readonly transactionGate: AuthTransactionGate,
+        private readonly sessionRevoker: UserSessionRevoker,
+        private readonly frameworkEvents: FrameworkEventDispatcher
+    ) {}
+
+    /**
+     * Tells the framework which table is the app's users table. Called
+     * once, in the `boot()` of the module that declares the table: a
+     * second call throws `AuthAlreadyConfiguredError`, and a table that
+     * cannot be the users table throws `AuthUsersTableError`, naming
+     * the column.
+     */
+    public configure(declaration: AuthDeclaration): void
+    {
+        this.configuredAuth.configure(declaration);
+    }
+
+    /**
+     * Creates a user: trims the address, hashes the password and
+     * inserts the row. The password may be left out, for an account
+     * someone else makes for a person. `{ emailVerified: true }` marks
+     * the address verified as the user is made.
+     *
+     * An address that already belongs to a user throws
+     * `EmailTakenException`, which is answered as a failed check of the
+     * `email` field. An insert something on the users table skipped,
+     * with no user holding the address, throws `UserInsertSkippedError`. A column only the framework sets throws
+     * `ReservedUserColumnError`, and a key that is not a column of the
+     * users table throws `UnknownUserColumnError`.
+     */
+    public async createUser(input: NewUser, options?: CreateUserOptions): Promise<AuthUser>
+    {
+        const usersTable = this.configuredAuth.usersTable("Auth.createUser()");
+        const newUser = NewUserInputReader.read(input, usersTable.declaration);
+        const shouldMarkEmailVerified = AuthManager.readEmailVerifiedOption(options);
+
+        // Decided before the password is hashed and before any statement,
+        // so a refusal reads nothing and says nothing about the address.
+        const usersTableWrite = await this.transactionGate.placeUsersTableWrite("Auth.createUser()", await usersTable.connectionName());
+        const passwordHash = newUser.password === null ? null : await this.hashManager.make(newUser.password);
+
+        const insertedRow = await usersTable.insert({
+            ...newUser.ownColumnValues,
+            email: newUser.emailAddress,
+            passwordHash: passwordHash,
+            emailVerifiedAt: shouldMarkEmailVerified ? Clock.now() : null,
+        });
+
+        // No row back is a clash on the address, the one clash the
+        // insert skips. A row holding the address proves it; without one,
+        // something on the table skipped the insert, and the visitor must
+        // not be told their address is taken.
+        if (insertedRow === null)
+        {
+            if (await usersTable.hasRowWithEmail(newUser.emailAddress))
+            {
+                throw new EmailTakenException();
+            }
+
+            throw new UserInsertSkippedError();
+        }
+
+        const frameworkEvents = this.frameworkEvents;
+        const userCreated = new UserCreatedEvent(
+            insertedRow["id"] as SessionUserId,
+            passwordHash !== null,
+            insertedRow["emailVerifiedAt"] !== null
+        );
+
+        await usersTableWrite.runOnceWriteStands(async function(): Promise<void>
+        {
+            await frameworkEvents.dispatch(userCreated);
+        });
+
+        return UserSnapshot.of(insertedRow);
+    }
+
+    /**
+     * Deletes a user, or retires the row when the users table has soft
+     * deletes, and answers whether there was a user to delete. Once the
+     * delete stands, every session of the user is revoked. Rows of the
+     * app's own that refer to the user are the app's to remove.
+     */
+    public async deleteUser(userId: AuthUserId): Promise<boolean>
+    {
+        const usersTable = this.configuredAuth.usersTable("Auth.deleteUser()");
+        const usersTableWrite = await this.transactionGate.placeUsersTableWrite("Auth.deleteUser()", await usersTable.connectionName());
+
+        // An id the key column could never hold names no user, and is
+        // never sent: the statement would fail, and a transaction with it.
+        const removedUserId = usersTable.isReadableId(userId) ? await usersTable.remove(userId) : null;
+
+        if (removedUserId === null)
+        {
+            return false;
+        }
+
+        const wasRetired = usersTable.retiresRows;
+
+        await usersTableWrite.runOnceWriteStands(async () => await this.signOutAndReportDeleted(removedUserId, wasRetired));
+
+        return true;
+    }
+
+    /** The user with this id, or `null` when there is none. A retired user is not found. */
+    public async findUser(userId: AuthUserId): Promise<AuthUser | null>
+    {
+        const usersTable = this.configuredAuth.usersTable("Auth.findUser()");
+
+        // An id the key column could never hold names no user, and is
+        // never sent: the statement would fail, and a transaction with it.
+        if (usersTable.isReadableId(userId) === false)
+        {
+            return null;
+        }
+
+        const storedRow = await usersTable.findById(userId);
+
+        return storedRow === null ? null : UserSnapshot.of(storedRow);
+    }
+
+    /** The user with this id, or `UserNotFoundError`, which the HTTP layer answers with a `404`. */
+    public async findUserOrFail(userId: AuthUserId): Promise<AuthUser>
+    {
+        const user = await this.findUser(userId);
+
+        if (user === null)
+        {
+            throw new UserNotFoundError(await this.configuredAuth.usersTable("Auth.findUserOrFail()").findByIdStatementText());
+        }
+
+        return user;
+    }
+
+    /**
+     * The user with this address, compared without regard to letter
+     * case, or `null` when there is none. Text that is not an address a
+     * user can have names no user, and runs no query.
+     */
+    public async findUserByEmail(emailAddress: string): Promise<AuthUser | null>
+    {
+        const usersTable = this.configuredAuth.usersTable("Auth.findUserByEmail()");
+        const normalisedAddress = EmailAddressRule.normalise(emailAddress);
+
+        if (normalisedAddress === null)
+        {
+            return null;
+        }
+
+        const storedRow = await usersTable.findByEmail(normalisedAddress);
+
+        return storedRow === null ? null : UserSnapshot.of(storedRow);
+    }
+
+    /**
+     * What `auth:install-tables` creates the users table with, and
+     * checks it against.
+     */
+    public async tableInstaller(): Promise<AuthTableInstaller>
+    {
+        return await this.configuredAuth.usersTable("auth:install-tables").tableInstaller();
+    }
+
+    /**
+     * What follows a delete that stands: the user's sessions are
+     * revoked, then the event is dispatched. The event goes out whether
+     * or not the revocation succeeded, since the user is gone either
+     * way, and a revocation that failed is thrown after it. A session
+     * the revocation missed stops working at its next request, when
+     * the loader finds no row for its user.
+     */
+    private async signOutAndReportDeleted(userId: SessionUserId, wasRetired: boolean): Promise<void>
+    {
+        let revocationFailure: unknown = null;
+
+        try
+        {
+            await this.sessionRevoker.revokeEverySessionOf(userId);
+        }
+        catch (caughtFailure)
+        {
+            revocationFailure = caughtFailure;
+
+            log().channel("Auth").error(
+                "A deleted user's sessions could not be revoked. Each stops working at its next request, when no row is " +
+                "found for its user, and an open stream of theirs stays open until its session expires.",
+                {
+                    error: ThrownValueDescriber.messageOf(caughtFailure),
+                    stack: ThrownValueDescriber.stackOf(caughtFailure),
+                }
+            );
+        }
+
+        await this.frameworkEvents.dispatch(new UserDeletedEvent(userId, wasRetired));
+
+        if (revocationFailure !== null)
+        {
+            throw revocationFailure;
+        }
+    }
+
+    private static readEmailVerifiedOption(options: CreateUserOptions | undefined): boolean
+    {
+        const emailVerified: unknown = options?.emailVerified;
+
+        if (emailVerified !== undefined && typeof emailVerified !== "boolean")
+        {
+            throw new InvalidNewUserError("input", "the `emailVerified` option must be true or false when it is given.");
+        }
+
+        return emailVerified === true;
+    }
+}

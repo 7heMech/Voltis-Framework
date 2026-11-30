@@ -30,6 +30,9 @@ import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatche
 import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable";
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { ServedRoute } from "@voltis/modules/Http/Routing/Types/ServedRoute";
+import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -412,6 +415,37 @@ export class Router
         const staticRouteMatch = this.requireStaticRouteTable().findMatch(normaliseRoutePath(path));
 
         return staticRouteMatch !== null && resolveCompiledRouteRecord(staticRouteMatch.bucket, method) !== null;
+    }
+
+    /**
+     * Every route the server will answer, the fallback route included,
+     * each with the middleware that runs for it: the global middleware
+     * and the route's own built stack, without what the route removed.
+     * The server asks this as it starts, for the checks other modules
+     * make of how the routes use them. Available only after
+     * {@link compile}, which is what builds each route's stack.
+     */
+    public servedRoutes(middlewareGlobalRegistry: MiddlewareGlobalRegistry): readonly ServedRoute[]
+    {
+        if (this.compiled === false)
+        {
+            throw new Error("Cannot list the served routes before the router has been compiled.");
+        }
+
+        return this.definitionsToCompile().map((routeDefinition): ServedRoute =>
+        {
+            const globalMiddlewareStack = this.middlewareStackBuilder.buildGlobalMiddlewareStack(
+                middlewareGlobalRegistry,
+                routeDefinition.metadata.middleware.excluded.map(asResolvedMiddlewareIdentity)
+            );
+            const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(routeDefinition);
+
+            return {
+                method: routeDefinition.method,
+                path: routeDefinition.path,
+                middleware: [...globalMiddlewareStack, ...routeMiddlewareStack].map(resolveMiddlewareIdentity),
+            };
+        });
     }
 
     /**

@@ -38,6 +38,18 @@ An event about one session is dispatched once the change it reports is stored, a
 
 Each is dispatched in the process that sent the mail, which is a queue worker for a queued mail, after its row is written to the mail history when the history is on. Their fields, and why a mail failed, are on [Mail — Events](../mail/events.md).
 
+### Auth, from `voltis/auth`
+
+| Event | Dispatched when |
+|---|---|
+| `UserCreatedEvent` | `Auth.createUser()` has inserted a user |
+| `UserDeletedEvent` | `Auth.deleteUser()` has deleted a user's row, or retired it when the users table has soft deletes, and has revoked the user's sessions |
+| `UserSignedInEvent` | A request's session, once saved, belongs to a user it did not belong to when the request began: a sign-in with `context.auth.authenticate()` or `context.auth.establishSession()`, or a user attached through `context.session` itself |
+| `UserSignedOutEvent` | A request's session, once saved, no longer belongs to the user it belonged to when the request began: the user signed out, someone else signed in over their session, or the session was ended because its user is gone or their sessions were invalidated |
+| `SignInFailedEvent` | A sign-in with an address and a password failed, whatever the reason |
+
+`UserCreatedEvent` and `UserDeletedEvent` are dispatched once the write stands: after the COMMIT, when the call was made inside a database transaction, and never when that transaction rolls back. The two session events are dispatched once the session's save stands, before the response is sent, and carry the id of the session's row, never the ID in the visitor's cookie. `SignInFailedEvent` is dispatched inside the sign-in, before the failure is answered. It carries the address that was tried, which is personal data the framework itself never logs: a listener that records it is responsible for it.
+
 ---
 
 ## What every framework event has in common

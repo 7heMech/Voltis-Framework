@@ -21,8 +21,8 @@ const HTTP_VIEW_ROOT = join(graph.modulesRoot, "Http", "View");
 const MAIL_ROOT = join(graph.modulesRoot, "Mail");
 
 /** The modules View must never import, as an internal path and as a public entry point. */
-const BOUNDARY_SPECIFIER_PREFIXES: readonly string[] = ["@voltis/modules/Http/", "@voltis/modules/Session/", "@voltis/modules/Mail/"];
-const BOUNDARY_ENTRY_POINTS: readonly string[] = ["voltis/http", "voltis/session", "voltis/mail"];
+const BOUNDARY_SPECIFIER_PREFIXES: readonly string[] = ["@voltis/modules/Http/", "@voltis/modules/Session/", "@voltis/modules/Mail/", "@voltis/modules/Auth/"];
+const BOUNDARY_ENTRY_POINTS: readonly string[] = ["voltis/http", "voltis/session", "voltis/mail", "voltis/auth"];
 
 /** The files of a folder the scan covers: source only, not its tests. */
 function sourceFilesOf(folder: string): readonly string[]

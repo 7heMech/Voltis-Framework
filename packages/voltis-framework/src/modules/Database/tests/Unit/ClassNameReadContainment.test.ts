@@ -35,7 +35,7 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRAMEWORK_TSCONFIG = fileURLToPath(new URL("../../../../../tsconfig.json", import.meta.url));
 
-const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue", "Session", "View", "Http/View", "Mail"];
+const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue", "Session", "View", "Http/View", "Mail", "Auth"];
 const SCANNED_FILES: readonly string[] = ["Http/Controllers/Controller.ts", "Http/Middleware/Middleware.ts", "Console/Command.ts"];
 
 function collectSourceFiles(directory: string): readonly string[]

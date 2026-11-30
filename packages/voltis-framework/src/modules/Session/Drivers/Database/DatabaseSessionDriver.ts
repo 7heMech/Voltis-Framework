@@ -157,17 +157,6 @@ export class DatabaseSessionDriver implements SessionDriver
         return DatabaseSessionDriver.writeOutcomeOf(changedCount);
     }
 
-    public async delete(sessionId: string, loadedTokenHash: string): Promise<SessionWriteOutcome>
-    {
-        const sessions = this.sessions;
-        const deletedCount = await this.translatingMissingTableError(async () => await this.connection.write.delete(sessions)
-            .where(sessions.id.eq(sessionId))
-            .where(sessions.tokenHash.eq(loadedTokenHash))
-            .execute());
-
-        return DatabaseSessionDriver.writeOutcomeOf(deletedCount);
-    }
-
     /** A row the reader refuses is left out: one bad row never hides a user's other sessions. */
     public async listForUser(userId: SessionUserId, now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>
     {

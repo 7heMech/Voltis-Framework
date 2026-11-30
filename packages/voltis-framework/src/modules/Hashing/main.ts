@@ -27,6 +27,7 @@ export { HashingConfigBelowMinimumError } from "@voltis/modules/Hashing/Errors/H
 export { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
 export { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
 export { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
+export { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
 
 // `as const` unions — both the value reference and the type alias
 // share the same name (matching the framework's `HttpMethod`
@@ -46,6 +47,7 @@ export type {
     Pbkdf2HashInfo,
 } from "@voltis/modules/Hashing/Types/HashInfo";
 export type { HasherOptions } from "@voltis/modules/Hashing/Types/HasherOptions";
+export type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
 export type { HmacOptions } from "@voltis/modules/Hashing/Types/HmacOptions";
 export type { TokenPair } from "@voltis/modules/Hashing/Types/TokenPair";
 

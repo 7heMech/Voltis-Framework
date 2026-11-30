@@ -1,0 +1,85 @@
+import type { AuthManager } from "@voltis/modules/Auth/AuthManager";
+import { getGlobalAuthManager, setGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
+import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
+import type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
+import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
+
+/**
+ * Static facade for the user store: any user, anywhere, with no
+ * request needed.
+ *
+ *   ```ts
+ *   const user = await Auth.createUser({ email, password, firstName, lastName });
+ *   const same = await Auth.findUser(user.id);
+ *   await Auth.deleteUser(user.id);
+ *   ```
+ *
+ * It is not `context.auth`, which is the person signed in on one
+ * request. Each call delegates to the bound `AuthManager`, which code
+ * with a constructor can also inject by its type: the facade and the
+ * injected object are the same instance.
+ */
+export abstract class Auth
+{
+    public static readonly displayName: string = "Auth";
+
+    /**
+     * Tells the framework which table is the app's users table. Called
+     * once, in the `boot()` of the module that declares the table.
+     */
+    public static configure(declaration: AuthDeclaration): void
+    {
+        getGlobalAuthManager().configure(declaration);
+    }
+
+    /**
+     * Creates a user from one object of the table's own columns, with
+     * `password` in place of the hash. The password may be left out,
+     * and `{ emailVerified: true }` marks the address verified.
+     */
+    public static async createUser(input: NewUser, options?: CreateUserOptions): Promise<AuthUser>
+    {
+        return await getGlobalAuthManager().createUser(input, options);
+    }
+
+    /** Deletes a user and revokes their sessions. Answers whether there was a user to delete. */
+    public static async deleteUser(userId: AuthUserId): Promise<boolean>
+    {
+        return await getGlobalAuthManager().deleteUser(userId);
+    }
+
+    /** The user with this id, or `null`. */
+    public static async findUser(userId: AuthUserId): Promise<AuthUser | null>
+    {
+        return await getGlobalAuthManager().findUser(userId);
+    }
+
+    /** The user with this id, or `UserNotFoundError`, answered with a `404`. */
+    public static async findUserOrFail(userId: AuthUserId): Promise<AuthUser>
+    {
+        return await getGlobalAuthManager().findUserOrFail(userId);
+    }
+
+    /** The user with this address, compared without regard to letter case, or `null`. */
+    public static async findUserByEmail(emailAddress: string): Promise<AuthUser | null>
+    {
+        return await getGlobalAuthManager().findUserByEmail(emailAddress);
+    }
+
+    /**
+     * Replaces the bound manager. For tests: an injected `AuthManager`
+     * resolved before the call is not replaced with it.
+     */
+    public static bind(manager: AuthManager): void
+    {
+        setGlobalAuthManager(manager);
+    }
+
+    /** The bound `AuthManager`. */
+    public static current(): AuthManager
+    {
+        return getGlobalAuthManager();
+    }
+}

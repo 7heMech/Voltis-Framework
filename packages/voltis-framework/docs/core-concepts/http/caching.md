@@ -197,10 +197,10 @@ A site with public pages, such as articles anyone can read, can cache them at it
 
 ### What the guard narrows, and what it leaves alone
 
-The guard narrows a response only when it **sets** a cookie (a `Set-Cookie` header), or when its request **used the session**. It leaves alone:
+The guard narrows a response only when it **sets** a cookie (a `Set-Cookie` header), when its request **used the session**, or when its route **loads the signed-in user**. It leaves alone:
 
 - **Cookies the browser sends.** An analytics, theme or consent cookie arriving with a request does not make the page private.
-- **A guest who only reads.** A visitor with no session gets none from reading pages: no cookie is sent, and nothing is narrowed.
+- **A guest who only reads, on a route that loads no user.** A visitor with no session gets none from reading pages: no cookie is sent, and nothing is narrowed. A route in the web group is different: `LoadAuthenticatedUserMiddleware` marks every response of such a route private, a guest's included, since what the route answers can depend on who asked.
 - **One cache entry for everyone.** `Vary: Cookie` is added only when the session was used, so a page that never touches the session keeps a single entry at the CDN for every visitor.
 
 ### Why no cookie may be cached, whatever it holds
@@ -209,6 +209,7 @@ A shared cache that stores a response with a `Set-Cookie` replays that cookie to
 
 ### Keeping pages cacheable
 
+- **Register a page everyone may share outside the web group.** The web group loads the signed-in user, which makes every response of its routes private. A public article has no need of a session or a user, so its route takes neither.
 - **Set a preference cookie only on the request that changes it,** usually a POST, never on every page view. The page itself then sets no cookie, and stays cacheable.
 - **Set analytics and consent cookies in the browser,** from a script, rather than from the server's response.
 - **Fetch what is personal separately,** such as a greeting, a basket count or a form's CSRF token, from a request that is not cached, and leave the page itself the same for everyone.

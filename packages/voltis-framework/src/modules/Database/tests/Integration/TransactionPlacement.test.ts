@@ -10,6 +10,7 @@ import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/L
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionPlacedWork } from "@voltis/modules/Database/Types/TransactionPlacedWork";
 import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 
 /**
@@ -82,6 +83,15 @@ function buildHarness(): PlacementHarness
     };
 }
 
+/**
+ * A `joinable` answer in full: the outcome, and the hook that queues what
+ * must follow the joined write on the same transaction.
+ */
+const JOINABLE_ANSWER: TransactionPlacementOutcome = {
+    outcome: "joinable",
+    queueHook: expect.any(Function) as (hook: TransactionHook, heldWork: TransactionPlacedWork) => void,
+};
+
 /** The `queueHook` of an `after-commit` answer; fails naming the answer given otherwise. */
 function queueHookOf(placement: TransactionPlacementOutcome): (hook: TransactionHook) => void
 {
@@ -90,7 +100,9 @@ function queueHookOf(placement: TransactionPlacementOutcome): (hook: Transaction
         throw new Error(`expected the placement to be 'after-commit', but it was '${placement.outcome}'`);
     }
 
-    return placement.queueHook;
+    const queueHook = placement.queueHook;
+
+    return (hook: TransactionHook) => queueHook(hook, "queue push");
 }
 
 /** The text of every statement the fake ran on one connection, in order. */
@@ -210,7 +222,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
             await harness.primary.transaction(async () => await harness.placementFor("primary"))
         );
 
-        expect(placement).toEqual({ outcome: "joinable" });
+        expect(placement).toEqual(JOINABLE_ANSWER);
     });
 
     test("an explicit readOnly: false is a read-write transaction, and joinable", async () =>
@@ -219,7 +231,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
 
         const placement = await harness.primary.transaction(async () => await harness.placementFor("primary"), { readOnly: false });
 
-        expect(placement).toEqual({ outcome: "joinable" });
+        expect(placement).toEqual(JOINABLE_ANSWER);
     });
 
     test("inside a savepoint scope, or a nested transaction() on the same connection, which are scopes of the one transaction, so still joinable", async () =>
@@ -240,7 +252,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
             });
         });
 
-        expect(placements).toEqual([{ outcome: "joinable" }, { outcome: "joinable" }]);
+        expect(placements).toEqual([JOINABLE_ANSWER, JOINABLE_ANSWER]);
         expect(textsOn(harness, "primary").filter((text) => text.startsWith("savepoint "))).toHaveLength(2);
     });
 
@@ -255,7 +267,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
             return await harness.placementFor("primary");
         });
 
-        expect(placement).toEqual({ outcome: "joinable" });
+        expect(placement).toEqual(JOINABLE_ANSWER);
     });
 
     test("closing an open stream frees the slot, so the transaction is joinable again", async () =>

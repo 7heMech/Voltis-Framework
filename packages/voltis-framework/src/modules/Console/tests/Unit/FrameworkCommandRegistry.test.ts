@@ -52,6 +52,10 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     // config/database.ts, so each needs the booted application.
     ["mail:install-table", FrameworkCommandTier.Application],
     ["mail:prune", FrameworkCommandTier.Application],
+    // The users table's name, key and options come from the declaration
+    // the app gives Auth.configure() as its modules boot, so the install
+    // needs the booted application.
+    ["auth:install-tables", FrameworkCommandTier.Application],
     // The supervisor's commands are Bootless as the server:* ones are:
     // stop/status/restart must work even when the app's current code
     // would not boot, and the supervisor needs no config or env, since

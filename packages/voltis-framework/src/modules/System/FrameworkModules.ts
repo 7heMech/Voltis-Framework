@@ -1,3 +1,4 @@
+import { AuthFrameworkModule } from "@voltis/modules/Auth/AuthFrameworkModule";
 import { ConsoleFrameworkModule } from "@voltis/modules/Console/ConsoleFrameworkModule";
 import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
 import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
@@ -81,6 +82,12 @@ export const frameworkModules: readonly FrameworkModule[] = [
     // sending has gone before the mailers' connections close. Its
     // register() reads no other module.
     new MailFrameworkModule(),
+    // After Hashing, Events and Session: its register() takes the hash
+    // manager from Hashing's slot and its events path from Events'
+    // dispatcher, and reads the session's settings. Before Database and
+    // Queue, which it reaches only through the container, once every
+    // module has registered.
+    new AuthFrameworkModule(),
     // TODO: new CacheFrameworkModule(), here: Database and Queue stay the
     // last two entries.
     new DatabaseFrameworkModule(),

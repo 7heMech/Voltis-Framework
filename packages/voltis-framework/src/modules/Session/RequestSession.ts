@@ -456,6 +456,17 @@ export class RequestSession
             : Object.freeze({});
     }
 
+    /**
+     * The state behind a request's session, for `FrameworkSessionValues`
+     * alone: it is how another framework module keeps a value of its own
+     * in the session. Everything else reaches the state through the
+     * session's own members, which refuse a key of the framework's.
+     */
+    public static stateBehind(session: RequestSession): SessionState
+    {
+        return session.#state;
+    }
+
     /** Refuses a closed session, and notes that application code used this one. */
     #use(member: string): void
     {

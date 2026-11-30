@@ -11,10 +11,12 @@ import type { SessionWriteOutcome } from "@voltis/modules/Session/Types/SessionW
  * implement it, and every record carries its own deadline, so a store that
  * expires keys by itself can use it.
  *
- * Every verb answers a named outcome, never a bare boolean. The three
- * writes a request makes to its own session are fenced on the hash it
- * loaded the session by: once the session's ID has been rotated, or the
- * session revoked, they write nothing.
+ * Every verb answers a named outcome, never a bare boolean. The two
+ * writes a request makes to the session it loaded, its save and its
+ * record of activity, are fenced on the hash it loaded the session by:
+ * once the session's ID has been rotated, or the session revoked, they
+ * write nothing. A request that invalidates its session is not fenced:
+ * it deletes the row by its id, whatever ID the row holds by then.
  */
 export interface SessionDriver
 {
@@ -35,9 +37,6 @@ export interface SessionDriver
         loadedTokenHash: string,
         activity: { readonly at: Instant; readonly ipAddress: string | null; readonly userAgent: string | null }
     ): Promise<SessionWriteOutcome>;
-
-    /** Deletes the session a request loaded, when it still holds the ID it was loaded by. */
-    delete(sessionId: string, loadedTokenHash: string): Promise<SessionWriteOutcome>;
 
     /**
      * A user's sessions that have not expired: `now` is judged against each

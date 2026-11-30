@@ -57,6 +57,15 @@ export class VerifyCsrfTokenMiddleware extends Middleware
         HttpMethod.OPTIONS,
     ]);
 
+    /**
+     * Whether a request handled as `method` is checked: every method
+     * but the ones that change nothing.
+     */
+    public static checksMethod(method: HttpMethod): boolean
+    {
+        return VerifyCsrfTokenMiddleware.UNCHECKED_METHODS.has(method) === false;
+    }
+
     /** The content types of a body a browser's form sends. */
     private static readonly FORM_MEDIA_TYPES: ReadonlySet<string> = new Set<string>([MediaType.Form, MediaType.Multipart]);
 
@@ -72,7 +81,7 @@ export class VerifyCsrfTokenMiddleware extends Middleware
     {
         const request = context.request;
 
-        if (VerifyCsrfTokenMiddleware.UNCHECKED_METHODS.has(request.method))
+        if (VerifyCsrfTokenMiddleware.checksMethod(request.method) === false)
         {
             return next();
         }

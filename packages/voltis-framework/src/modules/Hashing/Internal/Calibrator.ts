@@ -155,7 +155,7 @@ export class Calibrator
      * the steady-state cost the framework cares about.
      *
      * Sample is exactly 64 bytes to match the size of
-     * `HashManager.applyPepper`'s HMAC-SHA512 output — calibrated
+     * the HMAC-SHA512 output `HashManager` hands a driver — calibrated
      * parameters therefore reflect the same per-hash cost the manager
      * pays in production whether or not the pepper is enabled.
      */

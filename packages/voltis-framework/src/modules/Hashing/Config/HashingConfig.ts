@@ -34,6 +34,18 @@ export type HashingConfigShape = {
      */
     readonly pepper: string;
 
+    /**
+     * Whether a password is normalised to Unicode NFKC before it is
+     * hashed or checked, so that one password typed in two Unicode
+     * forms (an `é` as one code point or as two, a full-width letter
+     * or a plain one) is the same password. `true` when left out.
+     *
+     * `false` hashes and checks every password exactly as it was
+     * given. One call decides for itself with the `normalise` option
+     * of `Hash.make()` and `Hash.verify()`, whatever this says.
+     */
+    readonly normalisePasswords?: boolean;
+
     readonly argon2id: Argon2idConfig;
     readonly bcrypt:   BcryptConfig;
     readonly scrypt:   ScryptConfig;
