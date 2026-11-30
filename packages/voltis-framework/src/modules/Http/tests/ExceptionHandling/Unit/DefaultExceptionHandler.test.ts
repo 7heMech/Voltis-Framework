@@ -16,6 +16,9 @@ import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooMan
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
+import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
+import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
+import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
 import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
 import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
@@ -26,6 +29,7 @@ import {
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 
 function createContext(path: string, method: string = "GET"): Context
 {
@@ -924,6 +928,131 @@ describe("DefaultExceptionHandler", () => {
                 const record = transport.records().find((r) => r.level === LogLevel.ERROR);
 
                 expect(record?.context.error).toBe("raw string thrown");
+            }
+            finally
+            {
+                restore();
+            }
+        });
+    });
+
+    describe("the client is told an exception's clientMessage, never its message", () => {
+        /**
+         * Each of these exceptions carries a message that says how the
+         * server is set up, as the framework throws it. Only its short
+         * clientMessage may reach the body or the error page.
+         */
+        const serverSetupRefusals: readonly (readonly [string, HttpException, string, string])[] = [
+            [
+                "conflicting forwarded headers",
+                new ConflictingForwardedHeadersException(
+                    "The request carried both the RFC 7239 Forwarded header and one or more legacy X-Forwarded-* headers. "
+                    + "With RFC 7239 mode enabled, the edge proxy must send only Forwarded and strip the legacy headers."
+                ),
+                "400 Conflicting forwarded headers.",
+                "RFC 7239",
+            ],
+            [
+                "an untrusted host",
+                new UntrustedHostException('The request Host "evil.example" is not in the configured trusted-hosts allowlist.'),
+                "400 Untrusted Host",
+                "evil.example",
+            ],
+            [
+                "a body past the transport ceiling",
+                TransportCeilingRejection.toPayloadTooLarge(new Error("Request body is too large")),
+                "413 The request body is larger than this server accepts.",
+                "Bun",
+            ],
+        ];
+
+        for (const [refusal, exception, clientEnvelopeMessage, serverDetail] of serverSetupRefusals)
+        {
+            test(`a JSON client refused for ${refusal} is told the short message, and nothing of the server's detail`, async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+
+                await handler.render(exception, context);
+
+                const body = await readResponseBody(context);
+
+                expect(body.message).toBe(clientEnvelopeMessage);
+                expect(JSON.stringify(body)).not.toContain(serverDetail);
+                expect(exception.message).toContain(serverDetail);
+            });
+
+            test(`a browser refused for ${refusal} gets an error page without the server's detail`, async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                await handler.render(exception, context);
+
+                expect(await readResponseHtml(context)).not.toContain(serverDetail);
+            });
+        }
+
+        test("an exception the application throws with a clientMessage is answered with it", async () => {
+            const handler = new DefaultExceptionHandler();
+            const context = createContext("/test");
+
+            await handler.render(
+                new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Ledger 7 is locked by the nightly job.", {
+                    clientMessage: "Try again later.",
+                }),
+                context
+            );
+
+            expect((await readResponseBody(context)).message).toBe("400 Try again later.");
+        });
+    });
+
+    describe("the forwarded-request firewall's refusals are recorded for the server", () => {
+        test("a conflicting forwarded header is recorded at debug level, saying what the edge proxy must send", async () => {
+            ensureTestLoggerBootstrapped();
+            const { transport, restore } = installCapturingLogger();
+            // The refusals are recorded at debug level, which the
+            // capturing logger's default level leaves out.
+            getGlobalLogger().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+
+            try
+            {
+                new DefaultExceptionHandler().report(new ConflictingForwardedHeadersException(), createContext("/test"));
+                await log().flush();
+
+                const records = transport.records().filter((record) => record.channel === "HTTP");
+
+                expect(records).toHaveLength(1);
+                expect(records[0]?.level).toBe(LogLevel.DEBUG);
+                expect(records[0]?.message).toContain("the edge proxy must send only Forwarded");
+                expect(records[0]?.context["code"]).toBe("conflicting_forwarded_headers");
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("an untrusted host is recorded at debug level with the host, cut to 200 code points", async () => {
+            ensureTestLoggerBootstrapped();
+            const { transport, restore } = installCapturingLogger();
+            // The refusals are recorded at debug level, which the
+            // capturing logger's default level leaves out.
+            getGlobalLogger().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+            const longHost = `${"a".repeat(250)}.example`;
+
+            try
+            {
+                const context = testContext(new Request(`https://${longHost}/test`, { headers: { Accept: "application/json" } }));
+
+                new DefaultExceptionHandler().report(new UntrustedHostException(), context);
+                await log().flush();
+
+                const records = transport.records().filter((record) => record.channel === "HTTP");
+
+                expect(records).toHaveLength(1);
+                expect(records[0]?.level).toBe(LogLevel.DEBUG);
+                expect(records[0]?.message).toContain("'http.trustedHosts'");
+                expect(records[0]?.context["host"]).toBe("a".repeat(200));
             }
             finally
             {

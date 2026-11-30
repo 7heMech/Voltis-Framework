@@ -12,6 +12,9 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
  * configured; with no allowlist the firewall never runs and this is never
  * thrown.
  *
+ * The client is told only `Untrusted Host`, in `clientMessage`. The
+ * message, which names the host and the allowlist, is the server's own.
+ *
  * Userland-targetable: map it on the HttpKernel's `exceptionHandlers` to
  * audit or customise the rejection (e.g. log the spoofed host).
  */
@@ -21,7 +24,10 @@ export class UntrustedHostException extends HttpException
 
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.BAD_REQUEST, "untrusted_host", message ?? "Untrusted Host", options);
+        super(HttpStatus.BAD_REQUEST, "untrusted_host", message ?? "Untrusted Host", {
+            cause: options?.cause,
+            clientMessage: "Untrusted Host",
+        });
         this.name = "UntrustedHostException";
     }
 }

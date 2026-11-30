@@ -192,3 +192,31 @@ A comment that says *always*, *never*, *dropped*, *survives* or *before any sock
 ```
 
 The tell-tale forms: a universal ("every guard has a runtime twin" — one did not), a lifecycle claim ("refused at build time, before any socket" — two sites run after the rows are back), a consequence claim ("the query rejects; the connection survives" — true for a plain query, false inside a stream), and a test comment that explains *why* the assertion holds with a mechanism the code no longer has. When sweeping, treat each such sentence as an assertion to verify against the code, exactly as a reviewer verifies a claim in the docs; where the truth is conditional, write the condition. This is the docblock half of the *state the current contract* rule in the coding-style rules — that rule bans narrating the past; this one bans asserting a present the code does not have.
+
+## 10. Nothing about the server reaches the client — and the server keeps the detail
+
+An error answer tells the client what was wrong with its request, and nothing about how the server is built or set up: no stack trace, no runtime or library name (Bun, pg), no setting or config key (`maxRequestBodySize`, `http.trustedHosts`), no class, file or path, no statement text, no description of how a check works ("the token is replaced when the user signs in"), and no echo of a value the server compared against. That detail still matters, to the operator, so it is kept on the server: in the exception's own message, for the log and the application's handlers. Never fix a leak by deleting the detail.
+
+The split is built in: an `HttpException`'s `clientMessage` is what the default handler shows, and its `message` is the server's own. A framework exception whose message says anything about the server sets a `clientMessage` that names only the error.
+
+```typescript
+// ❌ BAD — the client is told the runtime and its setting
+return new PayloadTooLargeException(
+    "The request body exceeded the server-wide transport ceiling (Bun's maxRequestBodySize).",
+    { cause: readFailure }
+);
+
+// ❌ BAD — the leak is gone, and so is the operator's detail
+return new PayloadTooLargeException(
+    "The request body is larger than this server accepts.",
+    { cause: readFailure }
+);
+
+// ✅ GOOD — the server keeps the detail, the client is told the error
+return new PayloadTooLargeException(
+    "The request body exceeded the server-wide transport ceiling (Bun's maxRequestBodySize).",
+    { cause: readFailure, clientMessage: "The request body is larger than this server accepts." }
+);
+```
+
+A 4xx is not logged by default, so a refusal whose reason is a setting (CSRF, the forwarded-request firewall) is also recorded by the default handler, at debug level, with that detail, or no one can find why requests are refused. When sweeping, read every message a new or changed `HttpException` carries as if you were a stranger probing the server: anything that tells them more than what was wrong with their own request moves to the message, behind a `clientMessage`. Pin it with a test that renders the exception and asserts the body does not contain the detail.

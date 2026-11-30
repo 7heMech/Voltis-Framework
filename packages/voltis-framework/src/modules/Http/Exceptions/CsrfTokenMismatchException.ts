@@ -12,10 +12,9 @@ import type { CsrfTokenRefusalDetails } from "@voltis/modules/Http/Types/CsrfTok
  *
  * Its message, for the server's log and the application's own
  * handlers, says which of the two it was and what the client does
- * next, which depends on where the request came from. The default
- * handler does not show it to the client: its `403` carries a short
- * fixed message that says only whether the token was missing or
- * invalid. What the exception's own message says is decided by:
+ * next, which depends on where the request came from. The client is
+ * told only whether the token was missing or invalid, in
+ * `clientMessage`. What the message says is decided by:
  *
  * - `hasSubmittedToken` says whether the request sent a token at all.
  * - `isFromOwnPage` says whether the browser marked the request as sent
@@ -40,12 +39,20 @@ export class CsrfTokenMismatchException extends HttpException
             HttpStatus.FORBIDDEN,
             "csrf_token_mismatch",
             CsrfTokenMismatchException.describeRefusal(details),
-            options
+            { cause: options?.cause, clientMessage: CsrfTokenMismatchException.clientMessageFor(details) }
         );
         this.name = "CsrfTokenMismatchException";
         this.isFromOwnPage = details.isFromOwnPage;
         this.hasSubmittedToken = details.hasSubmittedToken;
         this.comparedOrigins = details.comparedOrigins;
+    }
+
+    /** What the client is told: that the token was missing or invalid, and nothing of how it is checked. */
+    private static clientMessageFor(details: CsrfTokenRefusalDetails): string
+    {
+        return details.hasSubmittedToken
+            ? "The request's CSRF token is invalid or has expired. Reload the page and try again."
+            : "The request has no CSRF token. Reload the page and try again.";
     }
 
     /** What was wrong with the request's token, then what the client does to have the request accepted. */

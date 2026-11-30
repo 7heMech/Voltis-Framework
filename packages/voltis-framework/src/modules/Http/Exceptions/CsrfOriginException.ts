@@ -9,8 +9,8 @@ import type { CsrfComparedOrigins } from "@voltis/modules/Http/Types/CsrfCompare
  * the session for such a request, and its answer carries no CSRF token.
  *
  * Its message, which says what counts as another origin, is for the
- * server's log and the application's own handlers. The default
- * handler's `403` shows the client a short fixed message instead.
+ * server's log and the application's own handlers. The client is told
+ * only that the request came from another site, in `clientMessage`.
  *
  * `comparedOrigins` is what the request said of where it came from,
  * beside the application's own origin, for the refusal's log record.
@@ -28,7 +28,7 @@ export class CsrfOriginException extends HttpException
             "csrf_cross_site_request",
             "The request was sent by a page of another origin, and a request that can change something is accepted only "
                 + "from one of this application's own pages. A subdomain, another port and another scheme are each another origin.",
-            options
+            { cause: options?.cause, clientMessage: "The request was sent from another site, so it was refused." }
         );
         this.name = "CsrfOriginException";
         this.comparedOrigins = comparedOrigins;

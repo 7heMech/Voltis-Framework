@@ -38,7 +38,7 @@ export class TransportCeilingRejection
     {
         return new PayloadTooLargeException(
             "The request body exceeded the server-wide transport ceiling (Bun's maxRequestBodySize).",
-            { cause: readFailure }
+            { cause: readFailure, clientMessage: "The request body is larger than this server accepts." }
         );
     }
 }

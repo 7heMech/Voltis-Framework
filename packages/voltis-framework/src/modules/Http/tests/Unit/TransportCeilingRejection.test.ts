@@ -46,7 +46,7 @@ describe("TransportCeilingRejection", () =>
 
     describe("toPayloadTooLarge()", () =>
     {
-        test("builds the framework's 413 naming the transport ceiling, keeping Bun's error as cause", () =>
+        test("builds the framework's 413 naming the transport ceiling for the server, telling the client nothing of it, and keeping Bun's error as cause", () =>
         {
             const bunRejection = new Error(BUN_CEILING_MESSAGE);
 
@@ -58,6 +58,10 @@ describe("TransportCeilingRejection", () =>
             // The path-unique wording: no per-route layer mentions the
             // transport ceiling, so a 413 in a log or test says which fired.
             expect(payloadTooLarge.message).toContain("server-wide transport ceiling");
+            // The client is told only that the body is too large: neither
+            // the runtime nor its setting.
+            expect(payloadTooLarge.clientMessage).toBe("The request body is larger than this server accepts.");
+            expect(payloadTooLarge.clientMessage).not.toContain("Bun");
             expect(payloadTooLarge.cause).toBe(bunRejection);
         });
     });

@@ -255,7 +255,7 @@ The same shape for an edit conflict, answering `StaleEntityError` in the applica
 
 ### Logging behaviour
 
-Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry. The exception is a request the [CSRF middleware](../session/security.md#csrf) refused, which is recorded at debug level with what the request said of where it came from, so a wrong `app.url` can be found.
+Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry. The exceptions are the refusals whose reason the client is not told, each recorded at debug level so a wrong setting can be found: a request the [CSRF middleware](../session/security.md#csrf) refused, with what the request said of where it came from, beside `app.url`'s origin; a request whose forwarded headers conflict, with what the edge proxy must send ([Trusted proxies](./http/trusted-proxies.md)); and a request for a host `http.trustedHosts` does not name, with the host ([Trusted hosts](./http/trusted-hosts.md)).
 
 When a 5xx exception is logged, the framework writes to the `HTTP` channel at `ERROR` level with full request context:
 

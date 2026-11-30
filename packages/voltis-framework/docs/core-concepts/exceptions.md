@@ -124,6 +124,24 @@ Clients should always prefer `code` over `message` for programmatic error handli
 
 ---
 
+## What the client is told
+
+The response's `message`, and the text of the HTML error page, come from the exception's `clientMessage`. It is the exception's message unless you give it a shorter one, which you do when the message is for the server: what failed inside, which setting refused the request, how a proxy is set up.
+
+```typescript
+import { HttpException, HttpStatus } from "voltis/http";
+
+throw new HttpException(HttpStatus.SERVICE_UNAVAILABLE, "ledger_locked", "Ledger 7 is locked by the nightly reconciliation job.", {
+    clientMessage: "The ledger is busy. Try again shortly.",
+});
+```
+
+The client gets `503 The ledger is busy. Try again shortly.`. The message stays on the server, for your own handlers and for the log, where a 5xx is recorded.
+
+The framework does the same with the exceptions whose message describes the server. The CSRF refusals, `UntrustedHostException`, `ConflictingForwardedHeadersException`, and the `PayloadTooLargeException` for a body past the server-wide limit each tell the client only what went wrong with its request: a missing or invalid token, a request from another site, `Untrusted Host`, `Conflicting forwarded headers.`, `The request body is larger than this server accepts.` A handler of your own that renders one of these should render `clientMessage` too.
+
+---
+
 ## Controller helper methods
 
 `Controller` provides shorthand methods for the most common exception types. These are the idiomatic way to abort a request from inside a controller action:
@@ -347,7 +365,7 @@ When an exception escapes to the HTTP kernel:
 
 1. `context.response` is **reset** — any partial state written before the throw is discarded.
 2. The exception is **reported** (logged at ERROR level) if it is answered with a 5xx — a 5xx `HttpException`, or any error the default handler has no status for, which it answers with a 500. 4xx exceptions are not logged — they are client errors, not framework bugs — and neither are the channel-agnostic errors the default handler answers with a 4xx: `ValidationException`, `InvalidHttpDateError`, `RecordNotFoundError` and `StaleEntityError`.
-3. The exception is **rendered** — converted to an error response with the appropriate status code, `code`, and `message`: JSON for an API client, an HTML error page for a browser.
+3. The exception is **rendered** — converted to an error response with the appropriate status code, `code`, and the exception's `clientMessage` ([What the client is told](#what-the-client-is-told)): JSON for an API client, an HTML error page for a browser.
 4. CORS headers are **reapplied** if CORS is configured — so CORS headers are never missing on error responses.
 
 See [Exception Handling](./exception-handling.md) for how to customise rendering for a specific controller.
