@@ -7,16 +7,20 @@ import type { DatabaseOrmConfig } from "@voltis/modules/Database/main";
 
 /**
  * Drift guard over the REAL shipped artefacts, not a fixture: the
- * create-voltis template is the canonical userland blueprint and the
- * example-app is its populated expression, and `config/database.ts`
- * is maintained byte-identical between the two.
+ * `config/database.ts` of the create-voltis template, which a new app
+ * starts from, and the example app's.
  *
- * The parity matters most for the DB_SSL_* wiring:
- * `DatabaseSsl.fromEnv()` is the fail-loud contract that a TLS
- * setting supplied via env always takes effect (certificate material without an
- * encrypting mode, or both forms of one material, fail the boot
- * instead of no-opping). A silent fork between the copies would let
- * one of them lose that wiring while the other keeps it.
+ * Both must keep the DB_SSL_* wiring: `DatabaseSsl.fromEnv()` is the
+ * fail-loud contract that a TLS setting supplied via env always takes
+ * effect (certificate material without an encrypting mode, or both
+ * forms of one material, fail the boot instead of no-opping). A file
+ * that wrote `ssl: false` in its place would lose that contract
+ * silently.
+ *
+ * The template also writes every orm setting out at the value the unit
+ * of work applies without it. The example app's values are its own:
+ * `System/tests/Unit/ShippedConfigSettings.test.ts` holds its file to
+ * naming every setting the template's names.
  */
 
 const repositoryRoot = new URL("../../../../../../../", import.meta.url);
@@ -26,8 +30,10 @@ function readShippedFile(repositoryRelativePath: string): string
     return readFileSync(fileURLToPath(new URL(repositoryRelativePath, repositoryRoot)), "utf-8");
 }
 
+const TEMPLATE_DATABASE_CONFIG_PATH = "packages/create-voltis/template/config/database.ts";
+
 const SHIPPED_DATABASE_CONFIG_PATHS = [
-    "packages/create-voltis/template/config/database.ts",
+    TEMPLATE_DATABASE_CONFIG_PATH,
     "apps/example-app/config/database.ts",
 ] as const;
 
@@ -53,17 +59,8 @@ function shippedOrmSettings(shippedConfig: string): ReadonlyMap<string, string>
     return new Map([...ormBlock.matchAll(/^ {8}(\w+): ([^,\n]+),$/gm)].map((settingLine) => [settingLine[1] ?? "", settingLine[2] ?? ""]));
 }
 
-describe("shipped database config parity", () => {
-    test("the template's config/database.ts and the example-app's are byte-identical — the TLS fail-loud wiring cannot fork silently", () => {
-        const [templateConfig, exampleAppConfig] = SHIPPED_DATABASE_CONFIG_PATHS.map(readShippedFile);
-
-        expect(exampleAppConfig).toBe(templateConfig);
-    });
-
+describe("the shipped config/database.ts", () => {
     test("both shipped configs carry the DatabaseSsl.fromEnv wiring — ssl is never a hardcoded false in either", () => {
-        // The parity check alone would stay green if BOTH copies
-        // regressed to `ssl: false` together; this pins the wiring
-        // itself surviving in the shipped artefacts.
         for (const shippedPath of SHIPPED_DATABASE_CONFIG_PATHS)
         {
             const shippedConfig = readShippedFile(shippedPath);
@@ -74,19 +71,16 @@ describe("shipped database config parity", () => {
         }
     });
 
-    test("both shipped configs write out every orm setting at the default the unit of work applies when it is absent", () => {
+    test("the template writes out every orm setting at the default the unit of work applies when it is absent", () => {
         // The framework module has no config() hook: a default lives in
-        // a named constant where the value is read, and the shipped file
-        // writes it out so an app sees every setting it can change.
-        for (const shippedPath of SHIPPED_DATABASE_CONFIG_PATHS)
-        {
-            const ormSettings = shippedOrmSettings(readShippedFile(shippedPath));
+        // a named constant where the value is read, and the template
+        // writes it out so a new app sees every setting it can change.
+        const ormSettings = shippedOrmSettings(readShippedFile(TEMPLATE_DATABASE_CONFIG_PATH));
 
-            expect([...ormSettings.keys()].sort()).toEqual([...ORM_SETTING_NAMES].sort());
-            expect(Number(ormSettings.get("trackedObjectWarningThreshold")?.replaceAll("_", "")))
-                .toBe(UnitOfWorkSettings.DEFAULT_TRACKED_OBJECT_WARNING_THRESHOLD);
-            expect(ormSettings.get("warnUnstagedChangesInProduction"))
-                .toBe(String(UnitOfWorkSettings.DEFAULT_WARN_UNSTAGED_CHANGES_IN_PRODUCTION));
-        }
+        expect([...ormSettings.keys()].sort()).toEqual([...ORM_SETTING_NAMES].sort());
+        expect(Number(ormSettings.get("trackedObjectWarningThreshold")?.replaceAll("_", "")))
+            .toBe(UnitOfWorkSettings.DEFAULT_TRACKED_OBJECT_WARNING_THRESHOLD);
+        expect(ormSettings.get("warnUnstagedChangesInProduction"))
+            .toBe(String(UnitOfWorkSettings.DEFAULT_WARN_UNSTAGED_CHANGES_IN_PRODUCTION));
     });
 });

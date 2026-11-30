@@ -100,13 +100,14 @@ export function registerCalendarRoutes(router: Router): void
     // On the wire "cart" is an opaque encrypted token, yet the handler reads
     // back the plain value; "theme" is signed (readable by the client but
     // tamper-evident); "consent" is written with .plain() and
-    // .httpOnly(false), for a script in the page to read. The server does
-    // not read its value back: request.cookie() returns a plain cookie's
-    // value only when its name is in http.cookies.except. Every other
-    // cookie is HttpOnly, and every cookie is SameSite=Lax by default (and
-    // Secure in production). See docs/core-concepts/http/cookies.md:
+    // .httpOnly(false), so a script in the page can read and change it.
+    // The server reads its value back with request.cookie() because
+    // config/http.ts names it in http.cookies.except: a plain cookie whose
+    // name is not listed there reads as absent. Every other cookie is
+    // HttpOnly, and every cookie is SameSite=Lax by default (and Secure in
+    // production). See docs/core-concepts/http/cookies.md:
     //   curl -i .../cookie-demo                       -> 3x Set-Cookie
-    //   curl -i -b "$COOKIES_FROM_ABOVE" .../cookie-read  -> values decrypted / verified
+    //   curl -i -b "$COOKIES_FROM_ABOVE" .../cookie-read  -> values decrypted / verified / as sent
     router.get('/cookie-demo', (context) =>
     {
         return context.response
@@ -123,7 +124,7 @@ export function registerCalendarRoutes(router: Router): void
         return context.response.json({
             cart:  (await request.cookie('cart')) ?? null,            // decrypted, null if absent/tampered
             theme: (await request.signedCookie('theme')) ?? null,     // verified, null if tampered
-            hasConsentCookie: request.hasCookie('consent'),           // plain: its value is the page script's to read
+            consent: (await request.cookie('consent')) ?? null,       // plain: the value as the browser sent it
             cookieCount: request.cookieCount(),
         });
     });

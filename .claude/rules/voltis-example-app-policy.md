@@ -29,6 +29,14 @@ The template is the **canonical blueprint**. The example-app is a populated expr
 
 When the template structure changes, the example-app directory layout must be updated to match.
 
+## Configuration
+
+The example-app's `config/*.ts` files are its own. Each one names every setting the template's file of the same name does, so a setting added to the framework reaches both apps, and sets the values that suit what the app shows: a demo may turn a feature on, or name a cookie, a connection or a mailer the template does not.
+
+The template's files are what a new app starts from, so each framework module's `Shipped<Module>Config` test pins them: every optional setting written out at the framework's default, and the safe choice wherever a setting has one.
+
+`System/tests/Unit/ShippedConfigSettings.test.ts` checks the names. Nothing compares the two apps' values, so never change the example-app's config, or cut a demo back, to match the template.
+
 ## Commit discipline
 
 - Only commit code that is stable and working.

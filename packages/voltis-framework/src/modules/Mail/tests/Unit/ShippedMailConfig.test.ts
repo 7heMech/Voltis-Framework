@@ -7,26 +7,41 @@ import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
 import { MailSettings } from "@voltis/modules/Mail/MailSettings";
 
 /**
- * Drift guard over the real shipped files, not a fixture:
- * `config/mail.ts` is kept byte-identical between the create-voltis
- * template and the example app, and writes each optional setting out at
- * the value an app gets without it. The Mail framework module has no
- * `config()` hook, so each default is a named constant on `MailSettings`,
- * and this file holds the two in step. The config also reads its
- * environment through `env()`, which sees only what both env schemas
- * declare.
+ * Drift guard over the real shipped files, not a fixture: the
+ * `config/mail.ts` of the create-voltis template, which a new app
+ * starts from, and the example app's.
+ *
+ * The template writes each optional setting out at the value an app
+ * gets without it. The Mail framework module has no `config()` hook, so
+ * each default is a named constant on `MailSettings`, and this file
+ * holds the two in step.
+ *
+ * Both files import `voltis/mail` for types only, and each reads its
+ * environment through `env()`, which sees only what the same app's env
+ * schema declares. The example app's values are its own:
+ * `System/tests/Unit/ShippedConfigSettings.test.ts` holds its file to
+ * naming every setting the template's names.
  */
 
 const repositoryRoot = new URL("../../../../../../../", import.meta.url);
 
+const TEMPLATE_MAIL_CONFIG_PATH = "packages/create-voltis/template/config/mail.ts";
+const TEMPLATE_ENV_SCHEMA_PATH = "packages/create-voltis/template/env.schema.ts";
+
 const SHIPPED_MAIL_CONFIG_PATHS = [
-    "packages/create-voltis/template/config/mail.ts",
+    TEMPLATE_MAIL_CONFIG_PATH,
     "apps/example-app/config/mail.ts",
 ] as const;
 
 const SHIPPED_ENV_SCHEMA_PATHS = [
-    "packages/create-voltis/template/env.schema.ts",
+    TEMPLATE_ENV_SCHEMA_PATH,
     "apps/example-app/env.schema.ts",
+] as const;
+
+/** Each shipped app's `config/mail.ts` beside the env schema `env()` reads for it. */
+const SHIPPED_APPLICATIONS = [
+    { configPath: SHIPPED_MAIL_CONFIG_PATHS[0], schemaPath: SHIPPED_ENV_SCHEMA_PATHS[0] },
+    { configPath: SHIPPED_MAIL_CONFIG_PATHS[1], schemaPath: SHIPPED_ENV_SCHEMA_PATHS[1] },
 ] as const;
 
 const DURATION_FACTORIES: Readonly<Record<string, (amount: number) => Duration>> = {
@@ -103,10 +118,10 @@ function millisecondsWrittenFor(configText: string, settingName: string): number
     return factory(Number(durationCall[2])).toMilliseconds();
 }
 
-/** Every environment variable the config reads, in the order it reads them. */
-function variablesReadBy(shippedConfig: string): readonly string[]
+/** Every `MAIL_` variable the config reads, in the order it reads them. */
+function mailVariablesReadBy(shippedConfig: string): readonly string[]
 {
-    return [...shippedConfig.matchAll(/env<[^>]+>\('([A-Z_]+)'/gu)].map((match) => match[1] as string);
+    return [...shippedConfig.matchAll(/env<[^>]+>\('(MAIL_[A-Z_]+)'/gu)].map((match) => match[1] as string);
 }
 
 /** Every `MAIL_` variable an env schema declares, in the order it declares them. */
@@ -117,23 +132,21 @@ function mailVariablesDeclaredBy(envSchema: string): readonly string[]
 
 describe("the shipped config/mail.ts", () =>
 {
-    const templateConfig = readShippedFile(SHIPPED_MAIL_CONFIG_PATHS[0]);
-    const exampleConfig = readShippedFile(SHIPPED_MAIL_CONFIG_PATHS[1]);
+    test.each([...SHIPPED_MAIL_CONFIG_PATHS])("%s imports voltis/mail for types only, so loading the config loads none of the mail module", (shippedPath) =>
+    {
+        const mailImports = [...readShippedFile(shippedPath).matchAll(/^import (.+) from 'voltis\/mail';$/gmu)].map((line) => line[1] ?? "");
+
+        expect(mailImports.length).toBeGreaterThan(0);
+        expect(mailImports.filter((importedNames) => importedNames.startsWith("type {") === false)).toEqual([]);
+    });
+});
+
+describe("the template's config/mail.ts", () =>
+{
+    const templateConfig = readShippedFile(TEMPLATE_MAIL_CONFIG_PATH);
     const mailersBlock = blockOf(templateConfig, "mailers");
     const queueBlock = blockOf(templateConfig, "queue");
     const historyBlock = blockOf(templateConfig, "history");
-
-    test("is byte-identical in the template and the example app", () =>
-    {
-        expect(exampleConfig).toBe(templateConfig);
-    });
-
-    test("imports voltis/mail for types only, so loading the config loads none of the mail module", () =>
-    {
-        const mailImports = [...templateConfig.matchAll(/^import (.+) from 'voltis\/mail';$/gmu)].map((line) => line[1]);
-
-        expect(mailImports).toEqual(["type { MailConfigShape, MailEncryption }"]);
-    });
 
     test("declares the two mailers a fresh app has, and falls back to the one that sends nothing", () =>
     {
@@ -196,13 +209,11 @@ describe("the shipped config/mail.ts", () =>
 
 describe("the shipped config/mail.ts and the env schemas", () =>
 {
-    const shippedConfig = readShippedFile(SHIPPED_MAIL_CONFIG_PATHS[0]);
+    const templateConfig = readShippedFile(TEMPLATE_MAIL_CONFIG_PATH);
 
-    test("the config reads these variables, and each env schema declares exactly them, so env() sees every one and none is declared unread", () =>
+    test("the template's config reads these MAIL_ variables", () =>
     {
-        const variablesRead = [...variablesReadBy(shippedConfig)].sort();
-
-        expect(variablesRead).toEqual([
+        expect([...mailVariablesReadBy(templateConfig)].sort()).toEqual([
             "MAIL_ENCRYPTION",
             "MAIL_FROM_ADDRESS",
             "MAIL_FROM_NAME",
@@ -213,26 +224,27 @@ describe("the shipped config/mail.ts and the env schemas", () =>
             "MAIL_PORT",
             "MAIL_USERNAME",
         ]);
-
-        for (const schemaPath of SHIPPED_ENV_SCHEMA_PATHS)
-        {
-            expect([schemaPath, [...mailVariablesDeclaredBy(readShippedFile(schemaPath))].sort()]).toEqual([schemaPath, variablesRead]);
-        }
     });
 
-    test("where a schema gives a variable a default, it is the fallback the config writes, so the two can never disagree about a fresh app", () =>
+    test.each([...SHIPPED_APPLICATIONS])("the MAIL_ variables $configPath reads are exactly the ones $schemaPath declares, so env() sees every one and none is declared unread", (application) =>
     {
-        for (const schemaPath of SHIPPED_ENV_SCHEMA_PATHS)
-        {
-            const envSchema = readShippedFile(schemaPath);
+        const variablesRead = [...mailVariablesReadBy(readShippedFile(application.configPath))].sort();
+        const variablesDeclared = [...mailVariablesDeclaredBy(readShippedFile(application.schemaPath))].sort();
 
-            expect(envSchema).toContain("\n    MAIL_MAILER:       { type: 'string',  default: 'log', allowEmpty: false },\n");
-            expect(envSchema).toContain("\n    MAIL_HISTORY_ENABLED: { type: 'boolean', default: false },\n");
-            expect(envSchema).toContain(`\n        default: '${MailSettings.DEFAULT_ENCRYPTION}',\n`);
-        }
+        expect(variablesRead.length).toBeGreaterThan(0);
+        expect(variablesDeclared).toEqual(variablesRead);
+    });
 
-        expect(envReadWrittenFor(shippedConfig, "default").fallback).toBe("'log'");
-        expect(envReadWrittenFor(blockOf(shippedConfig, "history"), "enabled").fallback).toBe("false");
+    test("where the template's schema gives a variable a default, it is the fallback its config writes, so the two can never disagree about a fresh app", () =>
+    {
+        const envSchema = readShippedFile(TEMPLATE_ENV_SCHEMA_PATH);
+
+        expect(envSchema).toContain("\n    MAIL_MAILER:       { type: 'string',  default: 'log', allowEmpty: false },\n");
+        expect(envSchema).toContain("\n    MAIL_HISTORY_ENABLED: { type: 'boolean', default: false },\n");
+        expect(envSchema).toContain(`\n        default: '${MailSettings.DEFAULT_ENCRYPTION}',\n`);
+
+        expect(envReadWrittenFor(templateConfig, "default").fallback).toBe("'log'");
+        expect(envReadWrittenFor(blockOf(templateConfig, "history"), "enabled").fallback).toBe("false");
     });
 
     test("MAIL_ENCRYPTION admits exactly the encryptions the module has", () =>
@@ -261,11 +273,11 @@ describe("the shipped config/mail.ts and the env schemas", () =>
     // A blank MAIL_MAILER passed the environment check as "", and failed
     // later as a default naming no mailer, while every other MAIL_* value
     // failed at the check, naming the variable.
-    test("MAIL_MAILER may not be set blank either, so a blank fails the environment check naming the variable, and unset still means log", () =>
+    test("MAIL_MAILER may not be set blank either, so a blank fails the environment check naming the variable, and unset means the schema's default", () =>
     {
         for (const schemaPath of SHIPPED_ENV_SCHEMA_PATHS)
         {
-            expect(readShippedFile(schemaPath)).toMatch(/\n {4}MAIL_MAILER: +\{ type: 'string', +default: 'log', allowEmpty: false \},\n/u);
+            expect(readShippedFile(schemaPath)).toMatch(/\n {4}MAIL_MAILER: +\{ type: 'string', +default: '[a-z]+', allowEmpty: false \},\n/u);
         }
     });
 });

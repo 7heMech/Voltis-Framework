@@ -100,13 +100,14 @@ export const httpConfig: HttpConfigShape = {
         // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
-        // Cookie names left UNencrypted, so a page's script can read them
-        // from document.cookie; request.cookie(name) returns these as-is.
-        // 'XSRF-TOKEN' is an example: a name some front-end libraries keep a
-        // token of their own in. The framework's CSRF token is never a
-        // cookie: it is kept in the session, and reaches a page in its forms,
-        // its csrf-token meta tag and each response's X-CSRF-Token header.
-        except: ['XSRF-TOKEN'],
+        // Cookie names that are never encrypted. A cookie named here is
+        // written as plain text, and request.cookie(name) returns its value
+        // as it arrived. Name a cookie here when something other than this
+        // app's server writes it and the server reads it: a visitor's
+        // consent choice that a script in the page keeps in document.cookie,
+        // say. Every other cookie the server reads must be one it encrypted
+        // or signed itself.
+        except: [],
 
         // Secure-by-default attributes for any cookie that doesn't set them
         // explicitly. Per-cookie builder calls (e.g. .sameSite('Strict')) win.

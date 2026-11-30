@@ -6,20 +6,20 @@ import { Duration } from "@voltis/modules/DateTime/Duration";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
 
 /**
- * Drift guard over the real shipped files: `config/session.ts` is kept
- * byte-identical between the create-voltis template and the example
- * app, and writes every setting out at the value an app gets without it.
- * The Session framework module has no `config()` hook, so each default
- * is a named constant on `SessionSettings`, and this file holds the two
- * in step.
+ * Drift guard over the real shipped file a new app starts from: the
+ * create-voltis template's `config/session.ts` writes every setting out
+ * at the value an app gets without it. The Session framework module has
+ * no `config()` hook, so each default is a named constant on
+ * `SessionSettings`, and this file holds the two in step.
+ *
+ * The example app's values are its own:
+ * `System/tests/Unit/ShippedConfigSettings.test.ts` holds its file to
+ * naming every setting the template's names.
  */
 
 const repositoryRoot = new URL("../../../../../../../", import.meta.url);
 
-const SHIPPED_SESSION_CONFIG_PATHS = [
-    "packages/create-voltis/template/config/session.ts",
-    "apps/example-app/config/session.ts",
-] as const;
+const TEMPLATE_SESSION_CONFIG_PATH = "packages/create-voltis/template/config/session.ts";
 
 const DURATION_FACTORIES: Readonly<Record<string, (amount: number) => Duration>> = {
     Seconds: (amount) => Duration.ofSeconds(amount),
@@ -64,16 +64,10 @@ function millisecondsWrittenFor(shippedConfig: string, settingName: string): num
     return factory(Number(durationCall[2])).toMilliseconds();
 }
 
-describe("the shipped config/session.ts", () =>
+describe("the template's config/session.ts", () =>
 {
-    const templateConfig = readShippedFile(SHIPPED_SESSION_CONFIG_PATHS[0]);
-    const exampleConfig = readShippedFile(SHIPPED_SESSION_CONFIG_PATHS[1]);
+    const templateConfig = readShippedFile(TEMPLATE_SESSION_CONFIG_PATH);
     const defaults = SessionSettings.fromConfig({ driver: "database", cookie: { name: "user_session" } });
-
-    test("is byte-identical in the template and the example app", () =>
-    {
-        expect(exampleConfig).toBe(templateConfig);
-    });
 
     test("writes every duration out at its default", () =>
     {
