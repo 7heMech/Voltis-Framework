@@ -1,24 +1,40 @@
 import { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
 import { AuthManager } from "@voltis/modules/Auth/AuthManager";
 import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
+import { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
 import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
+import { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
 import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
 import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
 import { AuthConfigMissingError } from "@voltis/modules/Auth/Errors/AuthConfigMissingError";
+import { PruneAuthTokensJob } from "@voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
+import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
 import { AuthConfigValidator } from "@voltis/modules/Auth/Internal/AuthConfigValidator";
 import { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
+import { AuthLinkAddress } from "@voltis/modules/Auth/Internal/AuthLinkAddress";
+import { AuthMailOutbox } from "@voltis/modules/Auth/Internal/AuthMailOutbox";
+import { AuthMailReadiness } from "@voltis/modules/Auth/Internal/AuthMailReadiness";
+import { AuthMailSender } from "@voltis/modules/Auth/Internal/AuthMailSender";
+import { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
 import { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
 import { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { DecoyPasswordHash } from "@voltis/modules/Auth/Internal/DecoyPasswordHash";
 import { setGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
+import { setGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
+import { setGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
+import { setGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
 import { GuestRefusal } from "@voltis/modules/Auth/Internal/GuestRefusal";
 import { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
 import { SessionChangeReporter } from "@voltis/modules/Auth/Internal/SessionChangeReporter";
+import { StoredPasswordCheck } from "@voltis/modules/Auth/Internal/StoredPasswordCheck";
 import { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
+import { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
+import { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
 import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
 import { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
 import { RequireGuestMiddleware } from "@voltis/modules/Auth/Middleware/RequireGuestMiddleware";
 import { RequireVerifiedEmailMiddleware } from "@voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
+import { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -26,7 +42,10 @@ import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
 import { Events } from "@voltis/modules/Events/Events";
 import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import { getGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
+import { getGlobalMailManager, hasGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import type { SessionFinaliseReport } from "@voltis/modules/Session/Types/SessionFinaliseReport";
@@ -45,24 +64,31 @@ const REQUIRED_AUTH_CONFIG_KEYS: readonly string[] = [
  * Wires the Auth module into the framework:
  *
  *   - `register()`  validates the `auth.*` tree, builds the settings and
- *                   the services, publishes the `Auth` facade's slot,
- *                   and registers the `AuthManager`, the `AuthLifecycle`
- *                   that each request's `context.auth` is read through,
- *                   and the four middleware. It takes the dispatcher
- *                   the auth events go through from the Events module,
- *                   and the hash manager from the Hashing module's
- *                   slot, both of which register before this one.
- *                   Nothing here reaches the database or the session
- *                   store: each is reached through the container, the
- *                   first time something needs it.
+ *                   the services, publishes the slots of the `Auth`,
+ *                   `Passwords`, `EmailVerification` and `MagicLinks`
+ *                   facades, and registers the four services behind
+ *                   them, the `AuthLifecycle` that each request's
+ *                   `context.auth` is read through, and the four
+ *                   middleware. It takes the dispatcher the auth events
+ *                   go through from the Events module, the hash manager
+ *                   from the Hashing module's slot and the mail manager
+ *                   from the Mail module's, all of which register
+ *                   before this one. Nothing here reaches the database,
+ *                   the queue or the session store: each is reached
+ *                   through the container, the first time something
+ *                   needs it.
  *
  *   - `boot()`      checks that each queue connection `config/auth.ts`
- *                   names is one `config/queue.ts` declares, and has
- *                   the session's lifecycle tell this module how each
+ *                   names is one `config/queue.ts` declares, has the
+ *                   session's lifecycle tell this module how each
  *                   request's session was saved, which is what the
- *                   sign-in and sign-out events are reported from. The
- *                   Session module's services are registered by then,
- *                   since every module registers before any boots.
+ *                   sign-in and sign-out events are reported from, and
+ *                   registers the module's two jobs: the one that sends
+ *                   a queued auth email, and the hourly prune of
+ *                   expired links and codes, which it schedules on a
+ *                   database queue connection. The Session and Queue
+ *                   modules' services are registered by then, since
+ *                   every module registers before any boots.
  *
  *   - `shutdown()`  has nothing to close.
  *
@@ -110,36 +136,119 @@ export class AuthFrameworkModule extends FrameworkModule
         const areSessionsEnabled = container.has(sessionManagerToken) && config<boolean>("session.enabled", true);
         const sessionUserIdType = config<UserIdType>("session.userIdType", UserIdType.Bigint);
 
+        const applicationUrl = config<string | null>("app.url", null);
+        const isProductionEnvironment = config<string>("app.environment", "development") === "production";
+
+        // The Mail module registered before this one, so its manager is
+        // in its slot. A kernel booted without it sends no mail, and a
+        // call that would send an auth email says so.
+        const mailManager = hasGlobalMailManager() ? getGlobalMailManager() : null;
+
         const database = new AuthDatabaseSource(container);
         const configuredAuth = new ConfiguredAuth(database, sessionUserIdType);
         const transactionGate = new AuthTransactionGate(database);
+        const sessionRevoker = new UserSessionRevoker(container, areSessionsEnabled, frameworkEvents);
+        const passwordCheck = new StoredPasswordCheck(hashManager, new DecoyPasswordHash(hashManager));
+        const linkStore = new AuthLinkStore(configuredAuth, settings.tableNames, sessionUserIdType);
+        const codeStore = new VerificationCodeStore(configuredAuth, hashManager, settings.verificationCodesTableName, sessionUserIdType);
+        const mailSender = new AuthMailSender(
+            configuredAuth,
+            linkStore,
+            codeStore,
+            new AuthLinkAddress(container, settings.pages),
+            settings,
+            mailManager,
+            frameworkEvents
+        );
+        const mailOutbox = new AuthMailOutbox(configuredAuth, transactionGate, mailSender, container, settings);
         const manager = new AuthManager(
             configuredAuth,
             hashManager,
             transactionGate,
-            new UserSessionRevoker(container, areSessionsEnabled),
-            frameworkEvents
+            sessionRevoker,
+            frameworkEvents,
+            linkStore,
+            codeStore,
+            settings.tableNames
         );
+        const passwordManager = new PasswordManager(
+            configuredAuth,
+            hashManager,
+            passwordCheck,
+            transactionGate,
+            linkStore,
+            mailOutbox,
+            sessionRevoker,
+            settings
+        );
+        const emailVerifier = new EmailVerifier(configuredAuth, transactionGate, codeStore, mailOutbox, frameworkEvents, settings);
+        const magicLinkManager = new MagicLinkManager(configuredAuth, linkStore, mailOutbox, settings);
         const lifecycle = new AuthLifecycle(
             configuredAuth,
             transactionGate,
-            new PasswordSignIn(configuredAuth, hashManager, new DecoyPasswordHash(hashManager)),
+            new PasswordSignIn(configuredAuth, hashManager, passwordCheck),
+            passwordManager,
+            magicLinkManager,
+            sessionRevoker,
+            new AuthMailReadiness(
+                configuredAuth,
+                container,
+                settings,
+                applicationUrl,
+                AuthFrameworkModule.hasDefaultMailSender(),
+                isProductionEnvironment
+            ),
             frameworkEvents,
             areSessionsEnabled,
-            config<string | null>("app.url", null),
-            config<string>("app.environment", "development") === "production"
+            applicationUrl,
+            isProductionEnvironment
         );
         const guestRefusal = new GuestRefusal(settings.pages.signIn);
 
         // Published first, so a later module's register or boot hook can
-        // use the facade without a container round-trip.
+        // use the facades without a container round-trip.
         setGlobalAuthManager(manager);
+        setGlobalPasswordManager(passwordManager);
+        setGlobalEmailVerifier(emailVerifier);
+        setGlobalMagicLinkManager(magicLinkManager);
 
         // The container only uses each of these classes as a lookup token
         // and never calls `new` on it; the casts bridge the strict
         // variance on the constructor signatures.
         container.registerFrameworkSingleton(AuthManager as unknown as ServiceConstructor<AuthManager>, manager, "AuthManager");
         container.registerFrameworkSingleton(AuthLifecycle as unknown as ServiceConstructor<AuthLifecycle>, lifecycle, "AuthLifecycle");
+
+        container.registerFrameworkSingleton(
+            PasswordManager as unknown as ServiceConstructor<PasswordManager>,
+            passwordManager,
+            "PasswordManager"
+        );
+
+        container.registerFrameworkSingleton(
+            EmailVerifier as unknown as ServiceConstructor<EmailVerifier>,
+            emailVerifier,
+            "EmailVerifier"
+        );
+
+        container.registerFrameworkSingleton(
+            MagicLinkManager as unknown as ServiceConstructor<MagicLinkManager>,
+            magicLinkManager,
+            "MagicLinkManager"
+        );
+
+        // Registered so that `boot()` can hand each to the job that
+        // needs it, and so that `auth:prune` can resolve the pruner.
+        container.registerFrameworkSingleton(
+            AuthMailSender as unknown as ServiceConstructor<AuthMailSender>,
+            mailSender,
+            "AuthMailSender"
+        );
+
+        container.registerFrameworkSingleton(
+            AuthTokenPruner as unknown as ServiceConstructor<AuthTokenPruner>,
+            new AuthTokenPruner(configuredAuth, linkStore, codeStore),
+            "AuthTokenPruner"
+        );
 
         container.registerFrameworkSingleton(
             SessionChangeReporter as unknown as ServiceConstructor<SessionChangeReporter>,
@@ -180,6 +289,7 @@ export class AuthFrameworkModule extends FrameworkModule
         AuthFrameworkModule.requireDeclaredQueueConnection(settings.pruneQueueConnectionName, "auth.prune.queueConnection");
 
         await AuthFrameworkModule.listenToSessionSaves(container);
+        await AuthFrameworkModule.registerFrameworkJobs(container, settings);
     }
 
     public override shutdown(_container: ServiceContainer): void
@@ -210,6 +320,78 @@ export class AuthFrameworkModule extends FrameworkModule
         };
 
         (await container.resolve(sessionLifecycleToken)).addFinaliseListener(reportSessionSave);
+    }
+
+    /**
+     * The module's two jobs, registered here rather than in
+     * `register()` because the Queue module, whose registry and
+     * schedule they need, registers after this one. A kernel without
+     * the Queue module has neither: it sends each auth email inside the
+     * call that asks for it, with `auth.mail.queued` off, and runs
+     * `auth:prune` by hand.
+     *
+     * Both are registered whatever the config says, so a job queued
+     * under an earlier setting still finds its class. The prune is
+     * scheduled hourly, as one entry, only on a queue connection with
+     * the database driver, where a worker can run it: a `sync`
+     * connection runs each job inside the code that queues it, and has
+     * no worker to run a schedule. An hour is the same in every zone,
+     * so the entry names UTC rather than depend on the application's
+     * own. The schedule is fixed before any of the app's code runs, so
+     * the entry is declared whether or not the app goes on to call
+     * `Auth.configure()`, and the job does nothing in an app that never
+     * does.
+     */
+    private static async registerFrameworkJobs(container: ServiceContainer, settings: AuthSettings): Promise<void>
+    {
+        if (container.has(FrameworkJobRegistry) === false || container.has(FrameworkJobQueue) === false)
+        {
+            return;
+        }
+
+        const mailSender = await container.resolve(AuthMailSender as unknown as ServiceConstructor<AuthMailSender>);
+        const tokenPruner = await container.resolve(AuthTokenPruner as unknown as ServiceConstructor<AuthTokenPruner>);
+        const frameworkJobs = await container.resolve(FrameworkJobRegistry);
+
+        // The container only uses these classes as lookup tokens and
+        // never calls `new` on them; the casts bridge the strict variance
+        // on the constructor signatures.
+        container.registerFrameworkTransientFactory(
+            SendAuthMailJob as unknown as ServiceConstructor<SendAuthMailJob>,
+            () => new SendAuthMailJob(mailSender),
+            "SendAuthMailJob"
+        );
+
+        container.registerFrameworkTransientFactory(
+            PruneAuthTokensJob as unknown as ServiceConstructor<PruneAuthTokensJob>,
+            () => new PruneAuthTokensJob(tokenPruner),
+            "PruneAuthTokensJob"
+        );
+
+        frameworkJobs.register(container, SendAuthMailJob, "SendAuthMailJob");
+        frameworkJobs.register(container, PruneAuthTokensJob, "PruneAuthTokensJob");
+
+        const queueConfig = config.getOrFail<QueueConfigShape>("queue");
+        const queueConnectionName = settings.pruneQueueConnectionName ?? queueConfig.default;
+
+        if (queueConfig.connections[queueConnectionName]?.driver !== "database")
+        {
+            return;
+        }
+
+        (await container.resolve(FrameworkJobQueue))
+            .schedule("The Auth framework module")
+            .job(PruneAuthTokensJob, null, { connection: queueConnectionName })
+            .hourly()
+            .timezone("UTC");
+    }
+
+    /** Whether `config/mail.ts` names a sender for a mail that names none itself. */
+    private static hasDefaultMailSender(): boolean
+    {
+        const defaultSenderAddress = config<unknown>("mail.from.address", null);
+
+        return typeof defaultSenderAddress === "string" && defaultSenderAddress.trim() !== "";
     }
 
     /**

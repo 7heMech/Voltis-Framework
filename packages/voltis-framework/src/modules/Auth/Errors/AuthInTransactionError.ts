@@ -10,7 +10,10 @@ import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
  * or not the transaction commits, so a session could be saved for a
  * user whose row was then rolled back. `Auth.createUser()` and
  * `Auth.deleteUser()` may join the one read-write transaction open on
- * the users table's connection, and are refused inside any other.
+ * the users table's connection, and are refused inside any other. A
+ * call that sends an email is refused inside any transaction while
+ * `auth.mail.queued` is `false`, since a sent email cannot be taken
+ * back.
  *
  * The refusal is decided before anything is read or changed, and before
  * any address is looked up, so it never says whether an address has an
@@ -56,6 +59,11 @@ export class AuthInTransactionError extends AuthError
             case AuthTransactionRefusal.LeftRunningBySettledTransaction:
                 return `${call} was called by work a database transaction started and did not await, after that transaction ` +
                     "had settled. Await everything a transaction's work starts before the work returns.";
+            case AuthTransactionRefusal.DirectMailInsideTransaction:
+                return `${call} was called inside a database transaction while auth.mail.queued is false, so its email ` +
+                    "would be sent inside the transaction, and a rollback cannot take a sent email back. Make the call " +
+                    "once the transaction has returned, or set auth.mail.queued to true: a queued email waits for the " +
+                    "COMMIT, and a rollback drops it.";
             default:
                 return AuthInTransactionError.unknownRefusal(refusal);
         }

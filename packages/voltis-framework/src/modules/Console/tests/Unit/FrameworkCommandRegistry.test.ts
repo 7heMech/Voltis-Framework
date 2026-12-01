@@ -56,6 +56,10 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     // the app gives Auth.configure() as its modules boot, so the install
     // needs the booted application.
     ["auth:install-tables", FrameworkCommandTier.Application],
+    // The prune reads the tables config/auth.ts names, on the connection
+    // of the users table the app gives Auth.configure(), so it needs the
+    // booted application.
+    ["auth:prune", FrameworkCommandTier.Application],
     // The supervisor's commands are Bootless as the server:* ones are:
     // stop/status/restart must work even when the app's current code
     // would not boot, and the supervisor needs no config or env, since

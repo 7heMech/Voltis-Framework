@@ -4,6 +4,7 @@ import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
 import type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
+import type { DeleteUserOptions } from "@voltis/modules/Auth/Types/DeleteUserOptions";
 import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
 
 /**
@@ -26,8 +27,9 @@ export abstract class Auth
     public static readonly displayName: string = "Auth";
 
     /**
-     * Tells the framework which table is the app's users table. Called
-     * once, in the `boot()` of the module that declares the table.
+     * Tells the framework which table is the app's users table, and
+     * which of its mail classes is each of auth's emails. Called once,
+     * in the `boot()` of the module that declares the table.
      */
     public static configure(declaration: AuthDeclaration): void
     {
@@ -44,10 +46,15 @@ export abstract class Auth
         return await getGlobalAuthManager().createUser(input, options);
     }
 
-    /** Deletes a user and revokes their sessions. Answers whether there was a user to delete. */
-    public static async deleteUser(userId: AuthUserId): Promise<boolean>
+    /**
+     * Deletes a user and revokes their sessions, and answers whether
+     * there was a user to delete. The row is retired when the users
+     * table has soft deletes, unless `{ hardDelete: true }` is given,
+     * which deletes it for good.
+     */
+    public static async deleteUser(userId: AuthUserId, options?: DeleteUserOptions): Promise<boolean>
     {
-        return await getGlobalAuthManager().deleteUser(userId);
+        return await getGlobalAuthManager().deleteUser(userId, options);
     }
 
     /** The user with this id, or `null`. */

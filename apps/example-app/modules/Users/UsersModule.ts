@@ -2,21 +2,27 @@ import { Auth } from 'voltis/auth';
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import { Router } from 'voltis/http';
+import { ResetPasswordMail } from '@modules/Users/Application/Mail/ResetPasswordMail';
+import { SetYourPasswordMail } from '@modules/Users/Application/Mail/SetYourPasswordMail';
+import { SignInLinkMail } from '@modules/Users/Application/Mail/SignInLinkMail';
+import { VerifyEmailMail } from '@modules/Users/Application/Mail/VerifyEmailMail';
 import { users } from '@modules/Users/Infrastructure/Persistence/Schema/UsersTable';
 import { registerUsersRoutes } from '@modules/Users/Interface/Routes/users.routes';
 
 /**
- * The module that owns the app's users: their table, what the framework
- * is told about it, and the routes that sign a user up, in and out.
+ * The module that owns the app's users: their table, the emails the
+ * framework sends them, what the framework is told about both, and the
+ * routes that sign a user up, in and out, reset a password, verify an
+ * address and sign in by a mailed link.
  *
  * The framework cannot find the users table by itself, since the table
- * is this app's own code, so this module names it, once, as it boots.
- * From then on the web group's middleware loads the signed-in user of
- * each request, and Auth creates, deletes and finds users through that
- * table.
+ * is this app's own code, so this module names it, once, as it boots,
+ * with the app's mail class for each email auth sends. From then on
+ * the web group's middleware loads the signed-in user of each request,
+ * and Auth creates, deletes and finds users through that table.
  *
- * The routes need a database with the users table and the session
- * table installed: `bun voltis auth:install-tables`, then the two name
+ * The routes need a database with auth's tables and the session table
+ * installed: `bun voltis auth:install-tables`, then the two name
  * columns the command lists, and `bun voltis session:install-table`.
  */
 export class UsersModule extends Module
@@ -30,7 +36,19 @@ export class UsersModule extends Module
 
     public override async boot(container: ServiceContainer): Promise<void>
     {
-        Auth.configure({ users });
+        Auth.configure({
+            users,
+
+            // The app's own class for each email auth sends. Each
+            // extends a base of the framework's, which hands it the
+            // link or the code, and writes the email around it.
+            mail: {
+                passwordReset: ResetPasswordMail,
+                firstPassword: SetYourPasswordMail,
+                emailVerification: VerifyEmailMail,
+                magicLink: SignInLinkMail,
+            },
+        });
 
         const router = await container.resolve(Router);
         registerUsersRoutes(router);

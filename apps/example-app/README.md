@@ -237,7 +237,7 @@ apps/example-app/
     ├── Links/                URL generation, signed URLs and redirects
     ├── Security/             The default security response headers
     ├── Streaming/            Streamed responses and server-sent events
-    └── Users/                The app's users: the users table, Auth.configure(), and signing up, in and out
+    └── Users/                The app's users: the users table, the emails auth sends, Auth.configure(), and the account routes
 ```
 
 `bootstrap/App.ts` only constructs the `App` and supplies the per-channel kernels. CORS lives in `config/cors.ts` and is read directly by the framework. Routes are not wired here — each module registers its own routes from its `boot()` hook, and the framework auto-discovers modules at startup.

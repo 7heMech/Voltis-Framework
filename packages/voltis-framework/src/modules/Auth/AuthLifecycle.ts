@@ -1,12 +1,16 @@
 import type { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
 import { AuthNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthNotConfiguredError";
 import { AuthNotStartedError } from "@voltis/modules/Auth/Errors/AuthNotStartedError";
+import type { AuthMailReadiness } from "@voltis/modules/Auth/Internal/AuthMailReadiness";
 import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { EstablishedSessionCount } from "@voltis/modules/Auth/Internal/EstablishedSessionCount";
 import type { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
+import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
+import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
 import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
+import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
 import { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { StoredUserRow } from "@voltis/modules/Auth/Types/StoredUserRow";
@@ -50,6 +54,10 @@ export class AuthLifecycle implements RequestAuthBinding
         private readonly configuredAuth: ConfiguredAuth,
         private readonly transactionGate: AuthTransactionGate,
         private readonly passwordSignIn: PasswordSignIn,
+        private readonly passwordManager: PasswordManager,
+        private readonly magicLinkManager: MagicLinkManager,
+        private readonly sessionRevoker: UserSessionRevoker,
+        private readonly mailReadiness: AuthMailReadiness,
         private readonly frameworkEvents: FrameworkEventDispatcher,
         private readonly areSessionsEnabled: boolean,
         private readonly applicationUrl: string | null,
@@ -78,6 +86,9 @@ export class AuthLifecycle implements RequestAuthBinding
             this.configuredAuth,
             this.transactionGate,
             this.passwordSignIn,
+            this.passwordManager,
+            this.magicLinkManager,
+            this.sessionRevoker,
             this.frameworkEvents,
             loadedUser
         ));
@@ -131,24 +142,35 @@ export class AuthLifecycle implements RequestAuthBinding
      * user and the app never named its users table: every request to
      * such a route would fail. An app that uses no auth takes the
      * loader out of its web group, and nothing is asked of it here.
+     *
+     * In an app that did name its table, the auth emails it named mail
+     * classes for are checked too, whether or not a route loads the
+     * user: a mail class the container could not build, or a link that
+     * could not be built, stops the server.
      */
     public checkBeforeServing(servedRoutes: readonly ServedRoute[]): void
     {
         // The container only uses this class as a lookup token; the cast
         // bridges the strict variance on the constructor signature.
         const loaderIdentity = LoadAuthenticatedUserMiddleware as unknown as MiddlewareIdentity;
-
-        if (servedRoutes.some((servedRoute) => servedRoute.middleware.includes(loaderIdentity)) === false)
-        {
-            return;
-        }
+        const loadsSignedInUser = servedRoutes.some((servedRoute) => servedRoute.middleware.includes(loaderIdentity));
 
         if (this.configuredAuth.isConfigured === false)
         {
-            throw new AuthNotConfiguredError("A route that runs LoadAuthenticatedUserMiddleware");
+            if (loadsSignedInUser)
+            {
+                throw new AuthNotConfiguredError("A route that runs LoadAuthenticatedUserMiddleware");
+            }
+
+            return;
         }
 
-        this.warnOfInsecureApplicationUrl();
+        this.mailReadiness.checkBeforeServing();
+
+        if (loadsSignedInUser)
+        {
+            this.warnOfInsecureApplicationUrl();
+        }
     }
 
     /**

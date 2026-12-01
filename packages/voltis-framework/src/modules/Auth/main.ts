@@ -3,6 +3,27 @@ export { Auth } from "@voltis/modules/Auth/Auth";
 export { auth } from "@voltis/modules/Auth/Helpers/auth";
 export { AuthManager } from "@voltis/modules/Auth/AuthManager";
 
+// Passwords: the reset link, the first-password link, and setting and checking a password
+export { Passwords } from "@voltis/modules/Auth/Passwords";
+export { passwords } from "@voltis/modules/Auth/Helpers/passwords";
+export { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
+
+// Email verification: the code a signed-in user types in
+export { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
+export { emailVerification } from "@voltis/modules/Auth/Helpers/emailVerification";
+export { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
+
+// Magic sign-in links
+export { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
+export { magicLinks } from "@voltis/modules/Auth/Helpers/magicLinks";
+export { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
+
+// The bases an app's own auth mail classes extend
+export { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
+export { FirstPasswordMail } from "@voltis/modules/Auth/Mail/FirstPasswordMail";
+export { EmailVerificationMail } from "@voltis/modules/Auth/Mail/EmailVerificationMail";
+export { MagicLinkMail } from "@voltis/modules/Auth/Mail/MagicLinkMail";
+
 // The users table: the framework's columns, spread into the app's own table
 export { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
 
@@ -18,10 +39,17 @@ export { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
 export { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
 export { UserSignedOutEvent } from "@voltis/modules/Auth/Events/UserSignedOutEvent";
 export { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent";
+export { PasswordResetRequestedEvent } from "@voltis/modules/Auth/Events/PasswordResetRequestedEvent";
+export { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
+export { EmailVerifiedEvent } from "@voltis/modules/Auth/Events/EmailVerifiedEvent";
 
-// Value sets the events and errors carry
+// Value sets the calls answer with, and the events and errors carry
 export { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
 export { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
+export { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
+export { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
+export { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
+export { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 export { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
 
 // Exceptions — what a visitor did, answered by the HTTP layer
@@ -29,12 +57,17 @@ export { InvalidCredentialsException } from "@voltis/modules/Auth/Exceptions/Inv
 export { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
 export { AlreadyAuthenticatedException } from "@voltis/modules/Auth/Exceptions/AlreadyAuthenticatedException";
 export { EmailUnverifiedException } from "@voltis/modules/Auth/Exceptions/EmailUnverifiedException";
+export { IncorrectPasswordException } from "@voltis/modules/Auth/Exceptions/IncorrectPasswordException";
+export { InvalidResetLinkException } from "@voltis/modules/Auth/Exceptions/InvalidResetLinkException";
+export { InvalidMagicLinkException } from "@voltis/modules/Auth/Exceptions/InvalidMagicLinkException";
+export { InvalidVerificationCodeException } from "@voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
 
 // Errors — how the app is set up, or how a call was made
 export { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
 export { AuthConfigMissingError } from "@voltis/modules/Auth/Errors/AuthConfigMissingError";
 export { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
 export { AuthNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthNotConfiguredError";
+export { AuthFrameworkModuleMissingError } from "@voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
 export { AuthAlreadyConfiguredError } from "@voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
 export { AuthUsersTableError } from "@voltis/modules/Auth/Errors/AuthUsersTableError";
 export { AuthNotStartedError } from "@voltis/modules/Auth/Errors/AuthNotStartedError";
@@ -46,6 +79,11 @@ export { UnknownUserColumnError } from "@voltis/modules/Auth/Errors/UnknownUserC
 export { InvalidNewUserError } from "@voltis/modules/Auth/Errors/InvalidNewUserError";
 export { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
 export { UserInsertSkippedError } from "@voltis/modules/Auth/Errors/UserInsertSkippedError";
+export { AuthMailNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthMailNotConfiguredError";
+export { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassError";
+export { AuthMailRequestError } from "@voltis/modules/Auth/Errors/AuthMailRequestError";
+export { UnusablePasswordError } from "@voltis/modules/Auth/Errors/UnusablePasswordError";
+export { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
 
 // Types
 export type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
@@ -54,7 +92,17 @@ export type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 export type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
 export type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
 export type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
+export type { AuthMailClasses } from "@voltis/modules/Auth/Types/AuthMailClasses";
 export type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
+export type { DeleteUserOptions } from "@voltis/modules/Auth/Types/DeleteUserOptions";
+export type { ResetPasswordInput } from "@voltis/modules/Auth/Types/ResetPasswordInput";
+export type { SetPasswordOptions } from "@voltis/modules/Auth/Types/SetPasswordOptions";
+export type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePasswordInput";
+export type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
+export type { PasswordResetMailProps } from "@voltis/modules/Auth/Types/PasswordResetMailProps";
+export type { FirstPasswordMailProps } from "@voltis/modules/Auth/Types/FirstPasswordMailProps";
+export type { EmailVerificationMailProps } from "@voltis/modules/Auth/Types/EmailVerificationMailProps";
+export type { MagicLinkMailProps } from "@voltis/modules/Auth/Types/MagicLinkMailProps";
 export type { SignInCredentials } from "@voltis/modules/Auth/Types/SignInCredentials";
 export type { UserColumns } from "@voltis/modules/Auth/Types/UserColumns";
 export type { UserColumnsOptions } from "@voltis/modules/Auth/Types/UserColumnsOptions";

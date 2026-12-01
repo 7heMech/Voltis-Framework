@@ -43,12 +43,17 @@ Each is dispatched in the process that sent the mail, which is a queue worker fo
 | Event | Dispatched when |
 |---|---|
 | `UserCreatedEvent` | `Auth.createUser()` has inserted a user |
-| `UserDeletedEvent` | `Auth.deleteUser()` has deleted a user's row, or retired it when the users table has soft deletes, and has revoked the user's sessions |
-| `UserSignedInEvent` | A request's session, once saved, belongs to a user it did not belong to when the request began: a sign-in with `context.auth.authenticate()` or `context.auth.establishSession()`, or a user attached through `context.session` itself |
+| `UserDeletedEvent` | `Auth.deleteUser()` has deleted a user's row, or retired it when the users table has soft deletes and the call asked for no hard delete, and has revoked the user's sessions |
+| `UserSignedInEvent` | A request's session, once saved, belongs to a user it did not belong to when the request began: a sign-in with `context.auth.authenticate()`, `context.auth.authenticateWithMagicLink()` or `context.auth.establishSession()`, or a user attached through `context.session` itself |
 | `UserSignedOutEvent` | A request's session, once saved, no longer belongs to the user it belonged to when the request began: the user signed out, someone else signed in over their session, or the session was ended because its user is gone or their sessions were invalidated |
-| `SignInFailedEvent` | A sign-in with an address and a password failed, whatever the reason |
+| `SignInFailedEvent` | A sign-in with an address and a password, or with a magic link, failed, whatever the reason |
+| `PasswordResetRequestedEvent` | `Passwords.sendResetLink()` was called with a user's address, and their reset link was made and its email sent |
+| `PasswordChangedEvent` | A user's password was changed: by `Passwords.reset()`, by `context.auth.changePassword()` or by `Passwords.set()` |
+| `EmailVerifiedEvent` | A user's address was marked verified: by the code they typed in, with `EmailVerification.verify()`, or by a password reset on an account whose address had never been verified |
 
-`UserCreatedEvent` and `UserDeletedEvent` are dispatched once the write stands: after the COMMIT, when the call was made inside a database transaction, and never when that transaction rolls back. The two session events are dispatched once the session's save stands, before the response is sent, and carry the id of the session's row, never the ID in the visitor's cookie. `SignInFailedEvent` is dispatched inside the sign-in, before the failure is answered. It carries the address that was tried, which is personal data the framework itself never logs: a listener that records it is responsible for it.
+`UserCreatedEvent` and `UserDeletedEvent` are dispatched once the write stands: after the COMMIT, when the call was made inside a database transaction, and never when that transaction rolls back. The two session events are dispatched once the session's save stands, before the response is sent, and carry the id of the session's row, never the ID in the visitor's cookie. `SignInFailedEvent` is dispatched inside the sign-in, before the failure is answered. For a sign-in with a password it carries the address that was tried, which is personal data the framework itself never logs: a listener that records it is responsible for it. A failed magic link carries no address.
+
+`PasswordResetRequestedEvent` is dispatched where the link is made: by the queue worker that sends the email when auth mail is queued, and inside the call otherwise. It is never dispatched for an address with no account. `PasswordChangedEvent` is dispatched once the new password stands, after the sessions the change ends were revoked, and says how it was changed: `reset`, `change` or `set`. `EmailVerifiedEvent` is dispatched only when the user's row changed, so never for an address that was already verified. None of the three carries a password, a token, a code or an address.
 
 ---
 

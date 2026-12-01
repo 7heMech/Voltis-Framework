@@ -131,7 +131,7 @@ MAIL_MAILER=log
 #MAIL_PASSWORD=
 # starttls (port 587), tls (port 465), or none for a mail server on this machine.
 #MAIL_ENCRYPTION=starttls
-#MAIL_FROM_ADDRESS=hello@example.com
+MAIL_FROM_ADDRESS=hello@example.com
 #MAIL_FROM_NAME=
 # true keeps a record of each mail's outcome in the database. It needs a
 # database, and the table bun voltis mail:install-table creates.

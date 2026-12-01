@@ -1,0 +1,47 @@
+import { Job } from "@voltis/modules/Application/Job";
+import type { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
+import { Duration } from "@voltis/modules/DateTime/Duration";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+
+/**
+ * One of the framework's own jobs: it deletes the reset links, magic
+ * links and verification codes that have expired. The Auth module
+ * schedules it hourly, once, on the queue connection
+ * `auth.prune.queueConnection` names when that connection has the
+ * database driver, so however many workers serve it, one of them prunes
+ * each hour. `bun voltis auth:prune` runs the same prune by hand.
+ *
+ * It goes on the framework's own queue, which every worker serves. It
+ * gets one attempt: the next run deletes what a failed or interrupted
+ * one left. It does nothing in an app that never called
+ * `Auth.configure()`, and a table that does not exist is logged as a
+ * warning and does not fail it.
+ */
+export class PruneAuthTokensJob extends Job
+{
+    public static override readonly displayName: string = "PruneAuthTokensJob";
+
+    public static override readonly maxAttempts: number = 1;
+
+    /** Long enough for a large backlog; what one run leaves, the next deletes. */
+    public static override readonly timeout: Duration = Duration.ofMinutes(10);
+
+    public constructor(private readonly pruner: AuthTokenPruner)
+    {
+        super();
+    }
+
+    public async handle(): Promise<void>
+    {
+        const pruneReport = await this.pruner.prune();
+
+        if (pruneReport.outcome === "tables-missing")
+        {
+            log().channel("Auth").warn(
+                "The hourly prune of expired auth links and codes deleted nothing, because a table it reads does not " +
+                "exist. Create auth's tables with 'bun voltis auth:install-tables'.",
+                { table: pruneReport.missingTableName }
+            );
+        }
+    }
+}

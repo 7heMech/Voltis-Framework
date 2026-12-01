@@ -20,6 +20,7 @@ import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStat
 import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
 import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
 import { AuthInstallTablesCommand } from "@voltis/modules/Console/Commands/AuthInstallTablesCommand";
+import { AuthPruneCommand } from "@voltis/modules/Console/Commands/AuthPruneCommand";
 import { MailInstallTableCommand } from "@voltis/modules/Console/Commands/MailInstallTableCommand";
 import { MailPruneCommand } from "@voltis/modules/Console/Commands/MailPruneCommand";
 import { SessionInstallTableCommand } from "@voltis/modules/Console/Commands/SessionInstallTableCommand";
@@ -149,6 +150,11 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Application,
                 commandClass: AuthInstallTablesCommand,
                 create: () => new AuthInstallTablesCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: AuthPruneCommand,
+                create: () => new AuthPruneCommand(),
             },
             {
                 tier: FrameworkCommandTier.Application,

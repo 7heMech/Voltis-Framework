@@ -14,12 +14,17 @@
  * - `LeftRunningBySettledTransaction`: the call was made by work a
  *   transaction started and did not await, after that transaction had
  *   settled.
+ * - `DirectMailInsideTransaction`: the call sends an email, a
+ *   transaction is open around it, and `auth.mail.queued` is `false`,
+ *   so the email would be sent inside the transaction, where a rollback
+ *   could not take it back.
  */
 export const AuthTransactionRefusal = {
     InsideTransaction: "inside-transaction",
     TransactionCannotTakeWrite: "transaction-cannot-take-write",
     ManualHandleOpen: "manual-handle-open",
     LeftRunningBySettledTransaction: "left-running-by-settled-transaction",
+    DirectMailInsideTransaction: "direct-mail-inside-transaction",
 } as const;
 
 export type AuthTransactionRefusal = typeof AuthTransactionRefusal[keyof typeof AuthTransactionRefusal];

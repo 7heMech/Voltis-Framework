@@ -7,14 +7,15 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 
 /**
  * Implements `voltis auth:install-tables`: creates the app's users
- * table, with the framework's columns, or shows the SQL. It needs the
- * booted app, since the table's name, its key and its options come from
- * the declaration the app gave `Auth.configure()`, and it can run again
- * safely.
+ * table, with the framework's columns, and the three tables auth keeps
+ * its reset links, magic links and verification codes in, or shows the
+ * SQL. It needs the booted app, since the users table's name, its key
+ * and its options come from the declaration the app gave
+ * `Auth.configure()`, and it can run again safely.
  *
- * It creates the framework's columns only, and ends by naming each
- * column the declaration has and the table lacks, which the app adds to
- * the database itself.
+ * It creates the framework's columns of the users table only, and ends
+ * by naming each column the declaration has and the table lacks, which
+ * the app adds to the database itself.
  */
 export class AuthInstallTablesCommand extends Command
 {
@@ -25,7 +26,7 @@ export class AuthInstallTablesCommand extends Command
             description: "Show the SQL instead of running it"
         });
 
-    public static readonly description = "Create the users table, with the columns auth needs.";
+    public static readonly description = "Create the users table, with the columns auth needs, and the tables for its links and codes.";
 
     public async handle(input: Input<typeof AuthInstallTablesCommand.signature>): Promise<number>
     {
@@ -55,15 +56,16 @@ export class AuthInstallTablesCommand extends Command
         }
 
         const report = await installer.install();
-        const safeTableName = this.io.sanitise(`${report.schemaName}.${report.tableName}`);
+        const safeTableName = this.io.sanitise(report.usersTableName);
 
-        if (report.outcome === "created")
+        if (report.createdTables.length > 0)
         {
-            this.io.success(`Created the users table '${safeTableName}'.`);
+            this.io.success(`Created: ${this.sanitisedList(report.createdTables)}.`);
         }
-        else
+
+        if (report.existingTables.length > 0)
         {
-            this.io.comment(`The users table '${safeTableName}' is already installed.`);
+            this.io.comment(`Already installed: ${this.sanitisedList(report.existingTables)}.`);
         }
 
         if (report.declaredColumnsNotInDatabase.length > 0)
@@ -82,5 +84,10 @@ export class AuthInstallTablesCommand extends Command
         }
 
         return ExitCode.Success;
+    }
+
+    private sanitisedList(tableNames: readonly string[]): string
+    {
+        return tableNames.map((tableName) => this.io.sanitise(tableName)).join(", ");
     }
 }

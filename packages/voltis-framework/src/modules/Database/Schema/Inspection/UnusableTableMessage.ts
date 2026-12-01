@@ -36,8 +36,13 @@ export class UnusableTableMessage
             ` ${UnusableTableMessage.adviceFor(unusable, description, qualifiedName)}`;
     }
 
-    /** Why an install creates nothing, when what was found is not in the schema an install creates in. */
-    private static placementNoteFor(unusable: UnusableTableInspection, description: TableOwnerDescription): string
+    /**
+     * Why an install creates nothing, when what was found is not in the
+     * schema an install creates in, as a sentence that begins with a
+     * space. Empty when it is in that schema. A module that words the
+     * rest of its refusal itself adds this to it.
+     */
+    public static placementNoteFor(unusable: UnusableTableInspection, description: Pick<TableOwnerDescription, "installCommand">): string
     {
         if (unusable.placement === "after-creation-schema" && unusable.creationSchema !== null)
         {

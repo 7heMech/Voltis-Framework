@@ -1,12 +1,14 @@
 import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthTableMissingError } from "@voltis/modules/Auth/Errors/AuthTableMissingError";
 import { AuthTableInstaller } from "@voltis/modules/Auth/Install/AuthTableInstaller";
 import type { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
+import { MissingAuthTable } from "@voltis/modules/Auth/Internal/MissingAuthTable";
+import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
 import type { FrameworkUsersTable } from "@voltis/modules/Auth/Types/FrameworkUsersTable";
+import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
 import type { StoredUserRow } from "@voltis/modules/Auth/Types/StoredUserRow";
 import type { UserCredentials } from "@voltis/modules/Auth/Types/UserCredentials";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import { Clock } from "@voltis/modules/DateTime/Clock";
@@ -27,13 +29,15 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   updates here match live rows only.
  * - **A key outside the id column's domain runs no query,** since
  *   sending one could fail the statement, and a transaction with it.
+ * - **A change to a user's links and codes is made under a lock on the
+ *   user's row,** taken first, by `lockRow()`. Two requests for one
+ *   user therefore take turns, and every such transaction takes its
+ *   locks in one order, the user's row and then the link or code rows,
+ *   so no two of them can wait on each other.
  */
 export class UsersTable
 {
     public static readonly displayName: string = "UsersTable";
-
-    /** What Postgres answers a statement that names a table it does not have. */
-    private static readonly UNDEFINED_TABLE_SQL_STATE: string = "42P01";
 
     private readonly definition: TableDefinition;
 
@@ -72,10 +76,13 @@ export class UsersTable
         return this.definition.softDeleteColumn !== null;
     }
 
-    /** What creates the table in the database, for `auth:install-tables`. */
-    public async tableInstaller(): Promise<AuthTableInstaller>
+    /**
+     * What creates the table in the database, with the three tables of
+     * links and codes that refer to it, for `auth:install-tables`.
+     */
+    public async tableInstaller(tableNames: AuthTableNames): Promise<AuthTableInstaller>
     {
-        return new AuthTableInstaller(await this.database.connectionNamed(await this.connectionName()), this.definition);
+        return new AuthTableInstaller(await this.database.connectionNamed(await this.connectionName()), this.definition, tableNames);
     }
 
     /** The name of the connection the table is on. */
@@ -102,7 +109,7 @@ export class UsersTable
 
         const connection = await this.writeConnection();
 
-        return await this.namingMissingTable(async () => await connection.insert(users)
+        return await MissingAuthTable.naming(this.definition.name, async () => await connection.insert(users)
             .values(columnValues as unknown as FrameworkUsersTable["$insert"])
             .onConflict(users.email)
             .doNothing()
@@ -116,7 +123,7 @@ export class UsersTable
 
         const connection = await this.writeConnection();
 
-        return await this.namingMissingTable(async () => await connection.from(users)
+        return await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
             .select(users.$except(users.passwordHash))
             .where(users.id.eq(UsersTable.idCellOf(userId)))
             .first());
@@ -144,7 +151,7 @@ export class UsersTable
 
         const connection = await this.writeConnection();
 
-        return await this.namingMissingTable(async () => await connection.from(users)
+        return await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
             .select(users.$except(users.passwordHash))
             .where(users.email.eq(emailAddress))
             .first());
@@ -162,7 +169,7 @@ export class UsersTable
         const byAddress = connection.from(users).where(users.email.eq(emailAddress));
         const everyRow = this.retiresRows ? byAddress.withTrashed() : byAddress;
 
-        return await this.namingMissingTable(async () => await everyRow.exists());
+        return await MissingAuthTable.naming(this.definition.name, async () => await everyRow.exists());
     }
 
     /**
@@ -175,10 +182,128 @@ export class UsersTable
 
         const connection = await this.writeConnection();
 
-        return await this.namingMissingTable(async () => await connection.from(users)
+        return await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
             .select(users.id, users.passwordHash, users.sessionsInvalidatedCount)
             .where(users.email.eq(emailAddress))
             .first());
+    }
+
+    /** What checking a password needs of the user with this id, in one read. */
+    public async credentialsById(userId: SessionUserId): Promise<UserCredentials | null>
+    {
+        const users = this.table;
+
+        const connection = await this.writeConnection();
+
+        return await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
+            .select(users.id, users.passwordHash, users.sessionsInvalidatedCount)
+            .where(users.id.eq(UsersTable.idCellOf(userId)))
+            .first());
+    }
+
+    /**
+     * Runs `work` in a transaction of its own on the users table's
+     * connection, and answers what it returns. Statements made on that
+     * connection while it runs are part of the transaction, and an
+     * error thrown from `work` rolls every one of them back.
+     */
+    public async transaction<ResultType>(work: () => Promise<ResultType>): Promise<ResultType>
+    {
+        const connection = await this.database.connectionNamed(await this.connectionName());
+
+        return await connection.transaction(async () => await work());
+    }
+
+    /**
+     * Runs `work` in a transaction of its own that first locks the
+     * user's row, and hands it that row, or `null` when no live row has
+     * the id. The lock is held until `work` returns, so another request
+     * that locks the same user waits for it.
+     */
+    public async lockRow<ResultType>(
+        userId: unknown,
+        work: (lockedUser: LockedUserRow | null) => Promise<ResultType>
+    ): Promise<ResultType>
+    {
+        return await this.transaction(async () => await work(this.isReadableId(userId) ? await this.readRowForUpdate(userId) : null));
+    }
+
+    /**
+     * Stores a new password hash on a locked user's row, and answers
+     * the user's sessions-invalidated count as the same statement left
+     * it. The count is raised by one when the change ends the user's
+     * sessions, and the address is marked verified when the change
+     * proves the mailbox, each in the statement that writes the hash.
+     */
+    public async storePasswordHash(
+        lockedUser: LockedUserRow,
+        newHash: string,
+        change: { readonly raisesSessionsInvalidatedCount: boolean; readonly marksEmailVerified: boolean }
+    ): Promise<number>
+    {
+        const users = this.table;
+        const connection = await this.writeConnection();
+
+        const updatedRow = await MissingAuthTable.naming(this.definition.name, async () => await connection.update(users)
+            .set({
+                passwordHash: newHash,
+                ...(change.raisesSessionsInvalidatedCount ? { sessionsInvalidatedCount: UsersTable.countRaisedByOne(users) } : {}),
+                ...(change.marksEmailVerified ? { emailVerifiedAt: Clock.now() } : {}),
+            })
+            .where(users.id.eq(UsersTable.idCellOf(lockedUser.id)))
+            .returning(users.sessionsInvalidatedCount)
+            .firstOrFail());
+
+        return updatedRow.sessionsInvalidatedCount;
+    }
+
+    /**
+     * Stores `newHash` for a user whose stored hash is still
+     * `verifiedHash`, raising the sessions-invalidated count by one in
+     * the same statement when the change ends the user's other
+     * sessions. Answers the count as that statement left it, or `null`
+     * when no row was changed: the password was changed by another
+     * request since it was verified, or the user is gone.
+     */
+    public async changePasswordHash(
+        userId: SessionUserId,
+        verifiedHash: string,
+        newHash: string,
+        raisesSessionsInvalidatedCount: boolean
+    ): Promise<number | null>
+    {
+        const users = this.table;
+        const liveRowsOnly = this.liveRowCondition();
+        const update = (await this.writeConnection()).update(users)
+            .set({
+                passwordHash: newHash,
+                ...(raisesSessionsInvalidatedCount ? { sessionsInvalidatedCount: UsersTable.countRaisedByOne(users) } : {}),
+            })
+            .where(users.id.eq(UsersTable.idCellOf(userId)))
+            .where(users.passwordHash.eq(verifiedHash));
+
+        const guardedUpdate = liveRowsOnly === null ? update : update.where(liveRowsOnly);
+        const updatedRow = await MissingAuthTable.naming(this.definition.name, 
+            async () => await guardedUpdate.returning(users.sessionsInvalidatedCount).first()
+        );
+
+        return updatedRow === null ? null : updatedRow.sessionsInvalidatedCount;
+    }
+
+    /**
+     * Marks a locked user's address verified, and answers whether that
+     * changed the row: an address already verified is left as it is.
+     */
+    public async markEmailVerified(lockedUser: LockedUserRow): Promise<boolean>
+    {
+        const users = this.table;
+        const connection = await this.writeConnection();
+
+        return await MissingAuthTable.naming(this.definition.name, async () => await connection.update(users)
+            .set({ emailVerifiedAt: Clock.now() })
+            .where(users.id.eq(UsersTable.idCellOf(lockedUser.id)))
+            .where(users.emailVerifiedAt.isNull())
+            .execute()) === 1;
     }
 
     /**
@@ -189,37 +314,31 @@ export class UsersTable
      */
     public async replacePasswordHash(userId: SessionUserId, verifiedHash: string, newHash: string): Promise<boolean>
     {
-        const users = this.table;
-        const liveRowsOnly = this.liveRowCondition();
-        const update = (await this.writeConnection()).update(users)
-            .set({ passwordHash: newHash })
-            .where(users.id.eq(UsersTable.idCellOf(userId)))
-            .where(users.passwordHash.eq(verifiedHash));
-
-        const guardedUpdate = liveRowsOnly === null ? update : update.where(liveRowsOnly);
-
-        return await this.namingMissingTable(async () => await guardedUpdate.execute()) === 1;
+        return await this.changePasswordHash(userId, verifiedHash, newHash, false) !== null;
     }
 
     /**
      * Deletes a user's row, or retires it when the table has soft
-     * deletes, and answers the id of the row it removed, or `null` when
-     * there was no live row to remove.
+     * deletes and `hardDelete` is `false`, and answers the id of the
+     * row it removed, or `null` when there was no row to remove: no
+     * live row for a retirement, and no row at all for a delete.
      *
      * The id answered is the one the table holds, which the session
      * store and the events are given: a caller's spelling of it, such
      * as an integer written as text, finds the row and is no id a
      * session was ever attached under.
      */
-    public async remove(userId: SessionUserId): Promise<SessionUserId | null>
+    public async remove(userId: SessionUserId, removal: { readonly hardDelete: boolean }): Promise<SessionUserId | null>
     {
         const users = this.table;
         const connection = await this.writeConnection();
         const softDeleteProperty = this.definition.softDeleteColumn;
 
-        if (softDeleteProperty === null)
+        // A delete names its row by id alone, so it removes a retired
+        // user's row as it does a live one.
+        if (softDeleteProperty === null || removal.hardDelete)
         {
-            const deletedRow = await this.namingMissingTable(async () => await connection.delete(users)
+            const deletedRow = await MissingAuthTable.naming(this.definition.name, async () => await connection.delete(users)
                 .where(users.id.eq(UsersTable.idCellOf(userId)))
                 .returning(users.id)
                 .first());
@@ -228,7 +347,7 @@ export class UsersTable
         }
 
         const retiredAt: Instant = Clock.now();
-        const retiredRow = await this.namingMissingTable(async () => await connection.update(users)
+        const retiredRow = await MissingAuthTable.naming(this.definition.name, async () => await connection.update(users)
             .set({ [softDeleteProperty]: retiredAt } as unknown as FrameworkUsersTable["$update"])
             .where(users.id.eq(UsersTable.idCellOf(userId)))
             .where(users.$column(softDeleteProperty as keyof FrameworkUsersTable["$definitions"] & string).isNull())
@@ -236,6 +355,49 @@ export class UsersTable
             .first());
 
         return retiredRow === null ? null : retiredRow.id;
+    }
+
+    /**
+     * The user's row, read under a lock that lasts until the
+     * transaction around the read ends, or `null` when no live row has
+     * the id. Whether the account has a password is asked of the
+     * database, so the hash itself is not read.
+     */
+    private async readRowForUpdate(userId: SessionUserId): Promise<LockedUserRow | null>
+    {
+        const users = this.table;
+        const connection = await this.writeConnection();
+
+        const lockedRow = await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
+            .select(
+                users.id,
+                users.email,
+                users.emailVerifiedAt,
+                users.sessionsInvalidatedCount,
+                sql<boolean>`${users.passwordHash} is not null`.as("hasPassword")
+            )
+            .where(users.id.eq(UsersTable.idCellOf(userId)))
+            .lockForUpdate()
+            .first());
+
+        if (lockedRow === null)
+        {
+            return null;
+        }
+
+        return {
+            id: lockedRow.id,
+            emailAddress: lockedRow.email,
+            emailVerifiedAt: lockedRow.emailVerifiedAt,
+            hasPassword: lockedRow.hasPassword,
+            sessionsInvalidatedCount: lockedRow.sessionsInvalidatedCount,
+        };
+    }
+
+    /** The sessions-invalidated count, one higher, as the database computes it. */
+    private static countRaisedByOne(users: FrameworkUsersTable)
+    {
+        return sql<number>`${users.sessionsInvalidatedCount} + 1`;
     }
 
     /**
@@ -261,29 +423,11 @@ export class UsersTable
     }
 
     /**
-     * Runs a statement, and names the users table when the database
-     * does not have it: an app that declared the table and never
-     * created it is told what to run, in place of the server's own
-     * error.
+     * The write side of the connection the users table is on. The Auth
+     * module's own tables of links and codes are on the same
+     * connection, and are read and written through this too.
      */
-    private async namingMissingTable<ResultType>(runStatement: () => Promise<ResultType>): Promise<ResultType>
-    {
-        try
-        {
-            return await runStatement();
-        }
-        catch (failure)
-        {
-            if (failure instanceof QueryExecutionError && failure.sqlState === UsersTable.UNDEFINED_TABLE_SQL_STATE)
-            {
-                throw new AuthTableMissingError(this.definition.name, { cause: failure });
-            }
-
-            throw failure;
-        }
-    }
-
-    private async writeConnection(): Promise<DatabaseConnection["write"]>
+    public async writeConnection(): Promise<DatabaseConnection["write"]>
     {
         return (await this.database.connectionNamed(await this.connectionName())).write;
     }

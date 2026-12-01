@@ -1,4 +1,4 @@
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthFrameworkModuleMissingError } from "@voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
@@ -44,10 +44,7 @@ export class AuthDatabaseSource
     {
         if (this.container.has(DatabaseManager) === false)
         {
-            throw new AuthConfigInvalidError(
-                "auth",
-                "users are kept in a database, and this app has not registered the Database module."
-            );
+            throw new AuthFrameworkModuleMissingError("Database", "Auth reads and writes its users through the Database module");
         }
 
         return await this.container.resolve(DatabaseManager);

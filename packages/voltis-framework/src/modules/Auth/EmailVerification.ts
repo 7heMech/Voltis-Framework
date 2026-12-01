@@ -1,0 +1,57 @@
+import type { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
+import type { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
+import { getGlobalEmailVerifier, setGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+
+/**
+ * Static facade for email verification: mailing a user their code, and
+ * marking their address verified when they type it in.
+ *
+ *   ```ts
+ *   await EmailVerification.send(context.auth.userOrFail());
+ *   await EmailVerification.verify(context.auth.userOrFail(), input.code);
+ *   ```
+ *
+ * Both take the signed-in user, so an address is verified only from
+ * the account's own session. Each call delegates to the bound
+ * `EmailVerifier`, which code with a constructor can also inject by its
+ * type: the facade and the injected object are the same instance.
+ */
+export abstract class EmailVerification
+{
+    public static readonly displayName: string = "EmailVerification";
+
+    /**
+     * Mails the user a verification code, and answers what it did:
+     * `requested`, `too-soon` or `already-verified`.
+     */
+    public static async send(user: AuthUser): Promise<VerificationSendOutcome>
+    {
+        return await getGlobalEmailVerifier().send(user);
+    }
+
+    /**
+     * Marks the user's address verified when `code` is the code mailed
+     * to it. A code that does not pass throws
+     * `InvalidVerificationCodeException`.
+     */
+    public static async verify(user: AuthUser, code: string): Promise<void>
+    {
+        await getGlobalEmailVerifier().verify(user, code);
+    }
+
+    /**
+     * Replaces the bound verifier. For tests: an injected
+     * `EmailVerifier` resolved before the call is not replaced with it.
+     */
+    public static bind(verifier: EmailVerifier): void
+    {
+        setGlobalEmailVerifier(verifier);
+    }
+
+    /** The bound `EmailVerifier`. */
+    public static current(): EmailVerifier
+    {
+        return getGlobalEmailVerifier();
+    }
+}

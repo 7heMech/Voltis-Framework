@@ -1,15 +1,17 @@
-/** What `auth:install-tables` did for one table. */
+/** What `auth:install-tables` did. Each table is named with its schema. */
 export type AuthTableInstallReport = {
-    readonly tableName: string;
+    /** The tables the install created. */
+    readonly createdTables: readonly string[];
 
-    /** The schema the table is in. */
-    readonly schemaName: string;
+    /** The tables that were already installed, which it left as they were. */
+    readonly existingTables: readonly string[];
 
-    readonly outcome: "created" | "already-installed";
+    /** The users table. */
+    readonly usersTableName: string;
 
     /**
-     * The columns the table's declaration names that the table in the
-     * database does not have. The install creates the framework's
+     * The columns the users table's declaration names that the table in
+     * the database does not have. The install creates the framework's
      * columns only, so these are the app's own, still to be added.
      */
     readonly declaredColumnsNotInDatabase: readonly string[];

@@ -4,23 +4,26 @@ import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError
 import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
 import { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
 import { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
+import type { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
 import type { AuthTableInstaller } from "@voltis/modules/Auth/Install/AuthTableInstaller";
+import { AuthCallInput } from "@voltis/modules/Auth/Internal/AuthCallInput";
 import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
 import { NewUserInputReader } from "@voltis/modules/Auth/Internal/NewUserInputReader";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
 import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
+import type { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
 import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
+import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
 import type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
+import type { DeleteUserOptions } from "@voltis/modules/Auth/Types/DeleteUserOptions";
 import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import type { HashManager } from "@voltis/modules/Hashing/HashManager";
-import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 
 /**
@@ -53,15 +56,20 @@ export class AuthManager
         private readonly hashManager: HashManager,
         private readonly transactionGate: AuthTransactionGate,
         private readonly sessionRevoker: UserSessionRevoker,
-        private readonly frameworkEvents: FrameworkEventDispatcher
+        private readonly frameworkEvents: FrameworkEventDispatcher,
+        private readonly linkStore: AuthLinkStore,
+        private readonly codeStore: VerificationCodeStore,
+        private readonly tableNames: AuthTableNames
     ) {}
 
     /**
-     * Tells the framework which table is the app's users table. Called
-     * once, in the `boot()` of the module that declares the table: a
-     * second call throws `AuthAlreadyConfiguredError`, and a table that
-     * cannot be the users table throws `AuthUsersTableError`, naming
-     * the column.
+     * Tells the framework which table is the app's users table, and
+     * which of its mail classes is each of auth's emails. Called once,
+     * in the `boot()` of the module that declares the table: a second
+     * call throws `AuthAlreadyConfiguredError`, a table that cannot be
+     * the users table throws `AuthUsersTableError`, naming the column,
+     * and a mail class that is not on its email's base throws
+     * `AuthMailClassError`, naming the key.
      */
     public configure(declaration: AuthDeclaration): void
     {
@@ -129,26 +137,59 @@ export class AuthManager
     }
 
     /**
-     * Deletes a user, or retires the row when the users table has soft
-     * deletes, and answers whether there was a user to delete. Once the
-     * delete stands, every session of the user is revoked. Rows of the
-     * app's own that refer to the user are the app's to remove.
+     * Deletes a user, and answers whether there was a user to delete.
+     * The row is retired and kept when the users table has soft
+     * deletes, and deleted otherwise. `{ hardDelete: true }` deletes
+     * the row whatever the table declares, a retired user's row
+     * included, so a user retired earlier can be removed for good.
+     *
+     * The user's reset links, magic links and verification codes are
+     * deleted with the row, and once the delete stands, every session
+     * of the user is revoked. Rows of the app's own that refer to the
+     * user are the app's to remove first: one that still refers to
+     * them, through a foreign key with no action, makes the database
+     * refuse a delete, and nothing is then deleted.
      */
-    public async deleteUser(userId: AuthUserId): Promise<boolean>
+    public async deleteUser(userId: AuthUserId, options?: DeleteUserOptions): Promise<boolean>
     {
-        const usersTable = this.configuredAuth.usersTable("Auth.deleteUser()");
-        const usersTableWrite = await this.transactionGate.placeUsersTableWrite("Auth.deleteUser()", await usersTable.connectionName());
+        const call = "Auth.deleteUser()";
+        const usersTable = this.configuredAuth.usersTable(call);
+        const hardDelete = AuthCallInput.readBooleanOption(call, options, "hardDelete", false);
+        const usersTableWrite = await this.transactionGate.placeUsersTableWrite(call, await usersTable.connectionName());
 
         // An id the key column could never hold names no user, and is
         // never sent: the statement would fail, and a transaction with it.
-        const removedUserId = usersTable.isReadableId(userId) ? await usersTable.remove(userId) : null;
+        if (usersTable.isReadableId(userId) === false)
+        {
+            return false;
+        }
+
+        // The row first and what refers to it after, as one write: the
+        // caller's transaction when the write joined one, and a
+        // transaction of its own otherwise.
+        const removeUserWithLinksAndCodes = async (): Promise<SessionUserId | null> =>
+        {
+            const removedRowId = await usersTable.remove(userId, { hardDelete: hardDelete });
+
+            if (removedRowId !== null)
+            {
+                await this.linkStore.deleteEveryLinkOf(removedRowId);
+                await this.codeStore.deleteEveryCodeOf(removedRowId);
+            }
+
+            return removedRowId;
+        };
+
+        const removedUserId = usersTableWrite.joinsOpenTransaction
+            ? await removeUserWithLinksAndCodes()
+            : await usersTable.transaction(removeUserWithLinksAndCodes);
 
         if (removedUserId === null)
         {
             return false;
         }
 
-        const wasRetired = usersTable.retiresRows;
+        const wasRetired = usersTable.retiresRows && hardDelete === false;
 
         await usersTableWrite.runOnceWriteStands(async () => await this.signOutAndReportDeleted(removedUserId, wasRetired));
 
@@ -206,50 +247,32 @@ export class AuthManager
     }
 
     /**
-     * What `auth:install-tables` creates the users table with, and
-     * checks it against.
+     * What `auth:install-tables` creates auth's tables with, and checks
+     * them against: the users table, and the three tables of links and
+     * codes.
      */
     public async tableInstaller(): Promise<AuthTableInstaller>
     {
-        return await this.configuredAuth.usersTable("auth:install-tables").tableInstaller();
+        return await this.configuredAuth.usersTable("auth:install-tables").tableInstaller(this.tableNames);
     }
 
     /**
      * What follows a delete that stands: the user's sessions are
-     * revoked, then the event is dispatched. The event goes out whether
-     * or not the revocation succeeded, since the user is gone either
-     * way, and a revocation that failed is thrown after it. A session
-     * the revocation missed stops working at its next request, when
-     * the loader finds no row for its user.
+     * revoked, then the event is dispatched, whether or not the
+     * revocation succeeded, since the user is gone either way.
      */
     private async signOutAndReportDeleted(userId: SessionUserId, wasRetired: boolean): Promise<void>
     {
-        let revocationFailure: unknown = null;
-
-        try
-        {
-            await this.sessionRevoker.revokeEverySessionOf(userId);
-        }
-        catch (caughtFailure)
-        {
-            revocationFailure = caughtFailure;
-
-            log().channel("Auth").error(
-                "A deleted user's sessions could not be revoked. Each stops working at its next request, when no row is " +
-                "found for its user, and an open stream of theirs stays open until its session expires.",
-                {
-                    error: ThrownValueDescriber.messageOf(caughtFailure),
-                    stack: ThrownValueDescriber.stackOf(caughtFailure),
-                }
-            );
-        }
-
-        await this.frameworkEvents.dispatch(new UserDeletedEvent(userId, wasRetired));
-
-        if (revocationFailure !== null)
-        {
-            throw revocationFailure;
-        }
+        await this.sessionRevoker.revokeThenDispatch({
+            userId: userId,
+            revocation: {
+                kind: "revoke",
+                revokeSessions: async () => await this.sessionRevoker.revokeEverySessionOf(userId),
+                failureMessage: "A deleted user's sessions could not be revoked. Each stops working at its next request, " +
+                    "when no row is found for its user, and an open stream of theirs stays open until its session expires.",
+            },
+            events: [new UserDeletedEvent(userId, wasRetired)],
+        });
     }
 
     private static readEmailVerifiedOption(options: CreateUserOptions | undefined): boolean

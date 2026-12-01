@@ -1,3 +1,4 @@
+import type { AuthMailClasses } from "@voltis/modules/Auth/Types/AuthMailClasses";
 import type { ConfigurableUsersTable } from "@voltis/modules/Auth/Types/ConfigurableUsersTable";
 
 /**
@@ -12,4 +13,12 @@ export interface AuthDeclaration
      * block names. Auth reads and writes users through it.
      */
     readonly users: ConfigurableUsersTable;
+
+    /**
+     * The app's mail classes for the emails auth sends: the password
+     * reset, the first password, the verification code and the magic
+     * link. Each extends a base of the framework's, and the app writes
+     * its subject and its bodies.
+     */
+    readonly mail?: AuthMailClasses;
 }

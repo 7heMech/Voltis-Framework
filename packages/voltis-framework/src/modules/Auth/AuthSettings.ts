@@ -1,5 +1,6 @@
 import type { AuthConfigShape, AuthPagesConfig } from "@voltis/modules/Auth/Config/AuthConfig";
 import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
+import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
 
 /**
  * The auth settings as the module reads them: `config/auth.ts` with
@@ -141,6 +142,16 @@ export class AuthSettings
             : AuthSettings.millisecondsOf(authConfig.streams?.recheckInterval, AuthSettings.DEFAULT_STREAM_RECHECK_INTERVAL_MS);
 
         this.pruneQueueConnectionName = authConfig.prune?.queueConnection ?? null;
+    }
+
+    /** The names of the three tables auth keeps its links and codes in. */
+    public get tableNames(): AuthTableNames
+    {
+        return {
+            resetTokens: this.resetTokensTableName,
+            magicLinks: this.magicLinksTableName,
+            verificationCodes: this.verificationCodesTableName,
+        };
     }
 
     /** Builds the settings from an `auth.*` tree `AuthConfigValidator` has passed. */

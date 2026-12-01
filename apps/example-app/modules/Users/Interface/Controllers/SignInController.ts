@@ -1,4 +1,4 @@
-import { Auth } from 'voltis/auth';
+import { Auth, EmailVerification } from 'voltis/auth';
 import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
 import { SignInRequest } from '@modules/Users/Interface/Requests/SignInRequest';
 import { SignUpRequest } from '@modules/Users/Interface/Requests/SignUpRequest';
@@ -26,8 +26,9 @@ export class SignInControllerDefinition extends Controller
     public static readonly displayName: string = 'SignInController';
 
     /**
-     * Creates the user, then signs them in. An address that is already
-     * a user's is answered as a failed check of the email field.
+     * Creates the user, signs them in, then mails them the code that
+     * verifies their address. An address that is already a user's is
+     * answered as a failed check of the email field.
      */
     public async signUp(context: Context): Promise<HttpResponse>
     {
@@ -40,6 +41,8 @@ export class SignInControllerDefinition extends Controller
         });
 
         const signedInUser = await context.auth.establishSession(user);
+
+        await EmailVerification.send(signedInUser);
 
         return context.response.json(UserResource.make(signedInUser), HttpStatus.CREATED);
     }

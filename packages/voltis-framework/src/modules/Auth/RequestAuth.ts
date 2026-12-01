@@ -1,15 +1,24 @@
+import { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
 import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
 import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
 import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
+import { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
 import { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent";
 import { InvalidCredentialsException } from "@voltis/modules/Auth/Exceptions/InvalidCredentialsException";
+import { InvalidMagicLinkException } from "@voltis/modules/Auth/Exceptions/InvalidMagicLinkException";
+import { AuthCallInput } from "@voltis/modules/Auth/Internal/AuthCallInput";
 import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { EstablishedSessionCount } from "@voltis/modules/Auth/Internal/EstablishedSessionCount";
 import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
 import type { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
+import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
+import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
+import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePasswordInput";
+import type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
 import type { SignInCredentials } from "@voltis/modules/Auth/Types/SignInCredentials";
 import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import type { Context } from "@voltis/modules/Http/Context";
@@ -26,8 +35,9 @@ import { Result } from "@voltis/modules/Utilities/Result/Result";
  *   context by the middleware that loads the signed-in user, and holds
  *   that request's user and nothing else. No singleton holds a user.
  * - **Signing in is `authenticate()`, called once, by a sign-in
- *   route.** The check a protected route makes is the middleware's, on
- *   every request, with nothing to call.
+ *   route,** or `authenticateWithMagicLink()`, by the route a magic
+ *   link's page posts to. The check a protected route makes is the
+ *   middleware's, on every request, with nothing to call.
  * - **Every change of the session's user gives it a new id and a new
  *   CSRF token,** and signing in over another user's session starts
  *   from an empty one.
@@ -60,6 +70,9 @@ export class RequestAuth
         private readonly configuredAuth: ConfiguredAuth,
         private readonly transactionGate: AuthTransactionGate,
         private readonly passwordSignIn: PasswordSignIn,
+        private readonly passwordManager: PasswordManager,
+        private readonly magicLinkManager: MagicLinkManager,
+        private readonly sessionRevoker: UserSessionRevoker,
         private readonly frameworkEvents: FrameworkEventDispatcher,
         loadedUser: { readonly id: SessionUserId; readonly user: AuthUser } | null
     )
@@ -129,8 +142,8 @@ export class RequestAuth
         await this.transactionGate.requireOutsideTransaction("context.auth.authenticate()");
 
         const check = await this.passwordSignIn.check(
-            RequestAuth.ownValueOf(credentials, "email"),
-            RequestAuth.ownValueOf(credentials, "password")
+            AuthCallInput.ownValueOf(credentials, "email"),
+            AuthCallInput.ownValueOf(credentials, "password")
         );
 
         if (check.outcome === "failed")
@@ -161,7 +174,7 @@ export class RequestAuth
         await this.transactionGate.requireOutsideTransaction("context.auth.establishSession()");
 
         const usersTable = this.configuredAuth.usersTable("context.auth.establishSession()");
-        const userId: unknown = RequestAuth.ownValueOf(user, "id");
+        const userId: unknown = AuthCallInput.ownValueOf(user, "id");
         const establishedUser = usersTable.isReadableId(userId)
             ? await this.attachUserToSession(userId, null, SignInMethod.Direct)
             : null;
@@ -172,6 +185,87 @@ export class RequestAuth
         }
 
         return establishedUser;
+    }
+
+    /**
+     * Signs a user in with the token a magic link carried, and answers
+     * the user. The link is used up, and nothing else about the account
+     * changes: no password is changed, no other session is signed out,
+     * and the address is not verified by it.
+     *
+     * A token that signs nobody in throws `InvalidMagicLinkException`,
+     * with one message whatever the reason, which is answered as a
+     * failed check of the `token` field.
+     */
+    public async authenticateWithMagicLink(token: string): Promise<AuthUser>
+    {
+        await this.transactionGate.requireOutsideTransaction("context.auth.authenticateWithMagicLink()");
+
+        const linkUse = await this.magicLinkManager.useLink(token);
+
+        if (linkUse.outcome === "refused")
+        {
+            return await this.reportFailedMagicLink(linkUse.userId, linkUse.reason);
+        }
+
+        const user = await this.attachUserToSession(linkUse.userId, linkUse.sessionsInvalidatedCount, SignInMethod.MagicLink);
+
+        // The user was deleted between the use of their link and the
+        // read of their row, so there is nobody to sign in.
+        if (user === null)
+        {
+            return await this.reportFailedMagicLink(linkUse.userId, SignInFailureReason.MagicLinkUnusable);
+        }
+
+        return user;
+    }
+
+    /**
+     * Changes the signed-in user's password, after checking their
+     * current one. Their other sessions are signed out, unless
+     * `{ invalidateOtherSessions: false }` is given, and this session
+     * goes on, with a new id. Their outstanding reset links and magic
+     * links are deleted either way.
+     *
+     * A guest is answered with a `401`. A current password that is not
+     * the user's throws `IncorrectPasswordException`, which is answered
+     * as a failed check of the `currentPassword` field.
+     */
+    public async changePassword(input: ChangePasswordInput, options?: ChangePasswordOptions): Promise<void>
+    {
+        const call = "context.auth.changePassword()";
+        const userId = this.currentUserId;
+
+        if (userId === null)
+        {
+            throw new UnauthorisedException();
+        }
+
+        await this.transactionGate.requireOutsideTransaction(call);
+
+        const endsOtherSessions = AuthCallInput.readBooleanOption(call, options, "invalidateOtherSessions", true);
+        const sessionsInvalidatedCount = await this.passwordManager.changePasswordOf(userId, input, endsOtherSessions);
+
+        // This session goes on under the user's count as the change
+        // left it, so it is the one session the change does not end.
+        const session = this.context.session;
+
+        EstablishedSessionCount.write(session, sessionsInvalidatedCount);
+        session.regenerate();
+
+        await this.sessionRevoker.revokeThenDispatch({
+            userId: userId,
+            revocation: endsOtherSessions
+                ? {
+                    kind: "revoke",
+                    revokeSessions: async () => await session.revokeOthers(),
+                    failureMessage: "A user's password was changed, and their other sessions could not be revoked. Each " +
+                        "stops working at its next request, when its sessions-invalidated count is found to be older than " +
+                        "the user's, and an open stream of theirs stays open until its session expires.",
+                }
+                : { kind: "none" },
+            events: [new PasswordChangedEvent(userId, PasswordChangeReason.Change, endsOtherSessions)],
+        });
     }
 
     /**
@@ -277,19 +371,25 @@ export class RequestAuth
         return Result.error(new InvalidCredentialsException());
     }
 
+    /**
+     * Tells the app's listeners that a sign-in with a magic link
+     * failed, logs it, and throws the one failure every such sign-in
+     * gets. The event and the log record hold no address and no token.
+     */
+    private async reportFailedMagicLink(userId: SessionUserId | null, reason: SignInFailureReason): Promise<never>
+    {
+        log().channel("Auth").debug(
+            "A sign-in with a magic link failed. The link's token is left out of this record.",
+            { method: this.context.request.method, path: this.context.request.path, reason: reason, userId: userId }
+        );
+
+        await this.frameworkEvents.dispatch(new SignInFailedEvent(null, userId, reason));
+
+        throw new InvalidMagicLinkException();
+    }
+
     private static countOf(storedRow: Readonly<Record<string, unknown>>): number
     {
         return storedRow["sessionsInvalidatedCount"] as number;
-    }
-
-    /**
-     * An object's own property, or `undefined`: a value inherited from a
-     * prototype is never read as input.
-     */
-    private static ownValueOf(holder: unknown, propertyName: string): unknown
-    {
-        return typeof holder === "object" && holder !== null && Object.hasOwn(holder, propertyName)
-            ? Reflect.get(holder, propertyName)
-            : undefined;
     }
 }
