@@ -243,6 +243,40 @@ export class InMemorySessionDriver implements SessionDriver
         return this.sessionsById.delete(InMemorySessionDriver.keyOf(sessionId)) ? 1 : 0;
     }
 
+    public async deleteUnlessReplacedOrLocked(
+        sessionId: string,
+        loadedTokenHash: string,
+        ownLockOwner: string | null,
+        now: Instant
+    ): Promise<number>
+    {
+        this.receive("deleteUnlessReplacedOrLocked");
+
+        if (ownLockOwner !== null)
+        {
+            InMemorySessionDriver.requireLockOwner(ownLockOwner);
+        }
+
+        const stored = this.fencedSession(sessionId, loadedTokenHash);
+
+        if (stored === null)
+        {
+            return 0;
+        }
+
+        const hasLiveLease = stored.lockedUntil !== null && stored.lockedUntil.isAfter(now);
+        const isOwnLease = ownLockOwner !== null && stored.lockOwner === ownLockOwner.toLowerCase();
+
+        if (hasLiveLease && isOwnLease === false)
+        {
+            return 0;
+        }
+
+        this.sessionsById.delete(InMemorySessionDriver.keyOf(sessionId));
+
+        return 1;
+    }
+
     public async deleteByIdForUser(sessionId: string, userId: SessionUserId): Promise<number>
     {
         this.receive("deleteByIdForUser");

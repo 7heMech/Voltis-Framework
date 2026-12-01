@@ -27,6 +27,20 @@ export class FeatureApp
     // otherwise bleed into the next test.
     private static readonly activeFeatureApps = new Set<FeatureApp>();
 
+    /**
+     * The codes a removal of a fixture's `storage/` folder fails with
+     * while something outside the test still holds a file in it, such
+     * as a file-sync tool reading the log the app just closed. The same
+     * removal succeeds once that reader lets go.
+     */
+    private static readonly TRANSIENT_REMOVAL_FAILURE_CODES: ReadonlySet<string> = new Set(["EPERM", "EBUSY", "ENOTEMPTY"]);
+
+    /** How many times the removal of a fixture's `storage/` folder is tried before its failure is thrown. */
+    private static readonly STORAGE_REMOVAL_ATTEMPTS: number = 5;
+
+    /** The pause between two tries, so five tries wait 200ms in all at most. */
+    private static readonly STORAGE_REMOVAL_RETRY_PAUSE_MS: number = 50;
+
     private readonly application: Application;
     private readonly basePath: string;
     private servedBaseUrl: string | null;
@@ -117,7 +131,7 @@ export class FeatureApp
         try
         {
             await this.application.shutdown();
-            await rm(joinPath(this.basePath, "storage"), { recursive: true, force: true });
+            await FeatureApp.removeStorageFolder(joinPath(this.basePath, "storage"));
         }
         finally
         {
@@ -125,6 +139,37 @@ export class FeatureApp
             // retried by a later test's shutdownAll — the failure is surfaced
             // once, not repeated into every subsequent afterEach.
             FeatureApp.activeFeatureApps.delete(this);
+        }
+    }
+
+    /**
+     * Removes a fixture's `storage/` folder, trying again a few times
+     * when the removal fails with one of the transient codes. The
+     * last try's failure is thrown, as is any other failure at once, so
+     * a folder that truly cannot be removed still fails the test.
+     */
+    private static async removeStorageFolder(storagePath: string): Promise<void>
+    {
+        for (let attempt = 1; ; attempt += 1)
+        {
+            try
+            {
+                await rm(storagePath, { recursive: true, force: true });
+
+                return;
+            }
+            catch (removalFailure)
+            {
+                const failureCode = (removalFailure as NodeJS.ErrnoException).code;
+                const isTransient = failureCode !== undefined && FeatureApp.TRANSIENT_REMOVAL_FAILURE_CODES.has(failureCode);
+
+                if (isTransient === false || attempt >= FeatureApp.STORAGE_REMOVAL_ATTEMPTS)
+                {
+                    throw removalFailure;
+                }
+
+                await Bun.sleep(FeatureApp.STORAGE_REMOVAL_RETRY_PAUSE_MS);
+            }
         }
     }
 

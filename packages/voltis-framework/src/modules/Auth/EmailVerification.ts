@@ -1,7 +1,7 @@
 import type { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
-import type { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
 import { getGlobalEmailVerifier, setGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
 
 /**
  * Static facade for email verification: mailing a user their code, and
@@ -22,10 +22,12 @@ export abstract class EmailVerification
     public static readonly displayName: string = "EmailVerification";
 
     /**
-     * Mails the user a verification code, and answers what it did:
-     * `requested`, `too-soon` or `already-verified`.
+     * Mails the user a verification code, and answers what it did, as
+     * `outcome`: `requested`, `too-soon`, `already-verified` or
+     * `send-failed`. A failed send carries its `error`, and is answered,
+     * never thrown.
      */
-    public static async send(user: AuthUser): Promise<VerificationSendOutcome>
+    public static async send(user: AuthUser): Promise<VerificationSendReport>
     {
         return await getGlobalEmailVerifier().send(user);
     }

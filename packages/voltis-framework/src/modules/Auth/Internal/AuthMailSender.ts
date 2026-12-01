@@ -6,7 +6,9 @@ import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 import { AuthMailSendOutcome } from "@voltis/modules/Auth/Enums/AuthMailSendOutcome";
 import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
 import { AuthFrameworkModuleMissingError } from "@voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
+import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
 import { AuthMailNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthMailNotConfiguredError";
+import { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
 import { PasswordResetRequestedEvent } from "@voltis/modules/Auth/Events/PasswordResetRequestedEvent";
 import type { AuthLinkAddress, LinkMailKind } from "@voltis/modules/Auth/Internal/AuthLinkAddress";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
@@ -74,9 +76,11 @@ type SecretIssue =
  *   verification of an address already verified, for a magic link to an
  *   address that is not verified, for a first password of an account
  *   that has one, or within the gap of the last link or code.
- * - **A send that fails leaves nothing behind.** The link or code is
- *   deleted before the failure is thrown on, so the gap does not hold
- *   back the person's next request.
+ * - **A send that fails leaves nothing behind, and is thrown as
+ *   `AuthMailNotSentError`.** The link or code is deleted first, so the
+ *   gap does not hold back the person's next request. The error holds
+ *   what the mailer threw as its cause. An error of the Auth module's
+ *   own, such as a missing framework module, is thrown as it is.
  * - **No log record and no error of its own holds the token, the code
  *   or the link.**
  */
@@ -152,7 +156,7 @@ export class AuthMailSender
         {
             await this.deleteUnsentSecret(issue.userId, issue.secret);
 
-            throw sendFailure;
+            throw sendFailure instanceof AuthError ? sendFailure : new AuthMailNotSentError(mailKind, sendFailure);
         }
 
         if (mailKind === AuthMailKind.PasswordReset)
@@ -267,7 +271,11 @@ export class AuthMailSender
     {
         if (secret.kind === "code")
         {
-            return { code: VerificationCodeFormat.formatForDisplay(secret.code), expiresAt: expiresAt };
+            return {
+                code: VerificationCodeFormat.formatForDisplay(secret.code),
+                expiresAt: expiresAt,
+                verifyUrl: await this.linkAddress.ofVerifyEmailPage(),
+            };
         }
 
         const linkUrl = await this.linkAddress.of(secret.mailKind, secret.token);

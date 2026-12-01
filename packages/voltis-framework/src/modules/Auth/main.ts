@@ -82,6 +82,7 @@ export { UserInsertSkippedError } from "@voltis/modules/Auth/Errors/UserInsertSk
 export { AuthMailNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthMailNotConfiguredError";
 export { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassError";
 export { AuthMailRequestError } from "@voltis/modules/Auth/Errors/AuthMailRequestError";
+export { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
 export { UnusablePasswordError } from "@voltis/modules/Auth/Errors/UnusablePasswordError";
 export { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
 
@@ -98,6 +99,8 @@ export type { DeleteUserOptions } from "@voltis/modules/Auth/Types/DeleteUserOpt
 export type { ResetPasswordInput } from "@voltis/modules/Auth/Types/ResetPasswordInput";
 export type { SetPasswordOptions } from "@voltis/modules/Auth/Types/SetPasswordOptions";
 export type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePasswordInput";
+export type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
+export type { FirstPasswordLinkReport } from "@voltis/modules/Auth/Types/FirstPasswordLinkReport";
 export type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
 export type { PasswordResetMailProps } from "@voltis/modules/Auth/Types/PasswordResetMailProps";
 export type { FirstPasswordMailProps } from "@voltis/modules/Auth/Types/FirstPasswordMailProps";

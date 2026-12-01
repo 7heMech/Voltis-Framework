@@ -25,6 +25,7 @@ import { setGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalM
 import { setGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
 import { GuestRefusal } from "@voltis/modules/Auth/Internal/GuestRefusal";
 import { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
+import { RequestSessionControl } from "@voltis/modules/Auth/Internal/RequestSessionControl";
 import { SessionChangeReporter } from "@voltis/modules/Auth/Internal/SessionChangeReporter";
 import { StoredPasswordCheck } from "@voltis/modules/Auth/Internal/StoredPasswordCheck";
 import { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
@@ -190,6 +191,7 @@ export class AuthFrameworkModule extends FrameworkModule
             passwordManager,
             magicLinkManager,
             sessionRevoker,
+            new RequestSessionControl(container),
             new AuthMailReadiness(
                 configuredAuth,
                 container,

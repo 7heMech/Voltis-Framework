@@ -260,6 +260,59 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             expect(await driver.deleteById(record.id)).toBe(0);
         });
 
+        test("deleteUnlessReplacedOrLocked() deletes a session that still holds the loaded hash and has no lease, and answers 0 once it is gone", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+
+            await driver.create(record);
+
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW)).toBe(1);
+            expect((await driver.find(record.tokenHash)).outcome).toBe("none");
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW)).toBe(0);
+        });
+
+        test("deleteUnlessReplacedOrLocked() leaves a session another request gave a new ID, which deleteById() would have ended", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+            const rotated = SessionToken.issue();
+
+            await driver.create(record);
+            await driver.save({ ...saveFor(record), token: { change: "rotated", tokenHash: rotated.hash } });
+
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW)).toBe(0);
+            expect((await driver.find(rotated.hash)).outcome).toBe("found");
+        });
+
+        test("deleteUnlessReplacedOrLocked() leaves a session another owner holds the lease of, until the lease lapses", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+            const leaseEnds = NOW.plus({ seconds: 30 });
+
+            await driver.create(record);
+            await driver.acquireLock(record.id, record.tokenHash, FIRST_OWNER, NOW, leaseEnds);
+
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW.plus({ seconds: 29 }))).toBe(0);
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, SECOND_OWNER, NOW.plus({ seconds: 29 }))).toBe(0);
+            expect((await driver.find(record.tokenHash)).outcome).toBe("found");
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, leaseEnds)).toBe(1);
+        });
+
+        test("deleteUnlessReplacedOrLocked() deletes a session whose lease the caller holds itself, naming its owner in either case", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+
+            await driver.create(record);
+            await driver.acquireLock(record.id, record.tokenHash, OWNER, NOW, NOW.plus({ seconds: 30 }));
+
+            await expect(driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, "not-a-uuid", NOW)).rejects.toThrow("invalid input syntax for type uuid");
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, OWNER.toUpperCase(), NOW)).toBe(1);
+            expect((await driver.find(record.tokenHash)).outcome).toBe("none");
+        });
+
         test("a session revoked while a request ran is never stored again by that request's save or touch", async () =>
         {
             const driver = await context.createDriver();

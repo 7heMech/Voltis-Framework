@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import type { Context } from "@voltis/modules/Http/Context";
 import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
@@ -246,6 +247,17 @@ function textOfRecords(records: readonly LogRecord[]): string
 }
 
 /** A promise a case resolves by hand, to hold a request mid-flight while another runs. */
+/**
+ * Ends the session of a route's request as a framework module does when
+ * it judges the session out of date. A route's context is the request's
+ * own `Context` object under a narrower type, and the lifecycle keys
+ * each request's session by that object, so the cast changes nothing.
+ */
+function endSessionAsJudged(harness: SessionKernelHarness, context: RouteContext): void
+{
+    harness.wiring.lifecycle.invalidateUnlessReplacedOrLocked(context as unknown as Context);
+}
+
 function gate(): { readonly opened: Promise<void>; readonly open: () => void }
 {
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -618,6 +630,267 @@ describe("SessionFinalise — once per request, and fenced on the ID it loaded",
         await slow;
 
         expect(harness.wiring.driver.storedRecord(seeded.record.id)).toEqual(rotatedRecord);
+    });
+});
+
+describe("SessionFinalise — a session ended over what the request read with it", () =>
+{
+    SessionTestWiring.installIsolation();
+
+    let capture: ReturnType<typeof installCapturingLogger>;
+    let transport: CapturingTransport;
+
+    beforeEach(() =>
+    {
+        capture = installCapturingLogger();
+        transport = capture.transport;
+        getGlobalLogger().setLevel(LogLevel.DEBUG);
+    });
+
+    afterEach(() =>
+    {
+        capture.restore();
+    });
+
+    /**
+     * A route that judges its session out of date once `held` opens,
+     * as the Auth module's loader does for a session made before its
+     * user was last signed out everywhere, and then writes a value.
+     */
+    function routeThatEndsItsSession(
+        harness: SessionKernelHarness,
+        entered: ReturnType<typeof gate>,
+        held: ReturnType<typeof gate>,
+        options: { readonly locked?: boolean } = {}
+    ): void
+    {
+        harness.route("POST", "/judged-out-of-date", async (context) =>
+        {
+            context.session.get(CartSession.coupon);
+            entered.open();
+            await held.opened;
+            endSessionAsJudged(harness, context);
+            context.session.put(CartSession.coupon, "WRITTEN-AFTER");
+
+            return context.response.json({ ok: true });
+        }, options);
+    }
+
+    test("the request sees an empty session at once: no id, no user and none of the values it loaded", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+        const seen: { id: string | null; userId: unknown; coupon: string | undefined }[] = [];
+
+        harness.route("POST", "/judged-out-of-date", (context) =>
+        {
+            endSessionAsJudged(harness, context);
+            seen.push({ id: context.session.id, userId: context.session.userId, coupon: context.session.get(CartSession.coupon) });
+
+            return context.response.json({ ok: true });
+        });
+
+        const seeded = await harness.wiring.withSession({ userId: 42, values: { "cart.coupon": "SPRING" } });
+
+        await harness.send("/judged-out-of-date", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+
+        expect(seen).toEqual([{ id: null, userId: null, coupon: undefined }]);
+    });
+
+    test("a session still as the request loaded it is deleted, its cookie expired, and what was written afterwards starts a new session", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+        const entered = gate();
+        const held = gate();
+
+        routeThatEndsItsSession(harness, entered, held);
+        held.open();
+
+        const seeded = await harness.wiring.withSession({ userId: 42, values: { "cart.coupon": "SPRING" } });
+        const sent = await harness.send("/judged-out-of-date", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+        const stored = harness.wiring.driver.storedRecords();
+
+        expect(writesMadeBy(harness)).toEqual(["deleteUnlessReplacedOrLocked", "create"]);
+        expect(harness.wiring.driver.storedRecord(seeded.record.id)).toBeNull();
+        expect(stored).toHaveLength(1);
+        expect(stored[0]?.userId).toBeNull();
+        expect(stored[0] === undefined ? null : SessionTestWiring.applicationValuesOf(stored[0])).toEqual({ "cart.coupon": "WRITTEN-AFTER" });
+        expect(sent.sessionSetCookie).not.toBeNull();
+    });
+
+    test("a session another request gave a new ID meanwhile is left, with no cookie sent and nothing the request wrote stored", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+        const entered = gate();
+        const held = gate();
+
+        routeThatEndsItsSession(harness, entered, held);
+        harness.route("POST", "/rotate", (context) =>
+        {
+            context.session.regenerate();
+
+            return context.response.json({ ok: true });
+        });
+
+        const seeded = await harness.wiring.withSession({ userId: 42, values: { "cart.coupon": "SPRING" } });
+        const judged = harness.send("/judged-out-of-date", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+
+        await entered.opened;
+
+        const rotation = await harness.send("/rotate", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+        const rotatedRecord = harness.wiring.driver.storedRecord(seeded.record.id);
+
+        held.open();
+
+        const left = await judged;
+
+        // A sign-out would have deleted the row by its id. This ending
+        // applies only to the session as the request loaded it, and the
+        // other request's new ID is the browser's cookie now.
+        expect(rotation.sessionSetCookie).not.toBeNull();
+        expect(left.response.status).toBe(200);
+        expect(left.setCookies).toEqual([]);
+        expect(harness.wiring.driver.storedRecord(seeded.record.id)).toEqual(rotatedRecord);
+        expect(rotatedRecord?.userId).toBe(42);
+        expect(harness.wiring.driver.storedRecords()).toHaveLength(1);
+        expect(harness.wiring.driver.callsOf("create")).toBe(0);
+        expect(harness.wiring.driver.callsOf("deleteById")).toBe(0);
+
+        const records = await recordsCapturedOnChannel(transport, "Session");
+
+        expect(records.map((record) => [record.levelName, record.message.startsWith("A request's session was judged out of date and was not deleted")])).toEqual([["DEBUG", true]]);
+        expect(textOfRecords(records)).not.toContain(seeded.record.tokenHash);
+    });
+
+    test("a session another request holds the lock of is left, and that request's save then stands", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+        const entered = gate();
+        const held = gate();
+        const lockTaken = gate();
+        const lockHeld = gate();
+
+        routeThatEndsItsSession(harness, entered, held);
+        harness.route("POST", "/change-under-lock", async (context) =>
+        {
+            lockTaken.open();
+            await lockHeld.opened;
+            context.session.put(CartSession.coupon, "SAVED-UNDER-LOCK");
+            context.session.regenerate();
+
+            return context.response.json({ ok: true });
+        }, { locked: true });
+
+        const seeded = await harness.wiring.withSession({ userId: 42, values: { "cart.coupon": "SPRING" } });
+        const underLock = harness.send("/change-under-lock", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+
+        await lockTaken.opened;
+        held.open();
+
+        const left = await harness.send("/judged-out-of-date", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+
+        // The row still holds the ID both requests loaded it by. Only
+        // the other request's lock keeps this one from deleting it.
+        expect(left.setCookies).toEqual([]);
+        expect(harness.wiring.driver.storedRecord(seeded.record.id)?.tokenHash).toBe(seeded.record.tokenHash);
+
+        lockHeld.open();
+
+        const saved = await underLock;
+        const stored = harness.wiring.driver.storedRecord(seeded.record.id);
+
+        expect(saved.sessionSetCookie).not.toBeNull();
+        expect(stored?.userId).toBe(42);
+        expect(stored === null ? null : SessionTestWiring.applicationValuesOf(stored)).toEqual({ "cart.coupon": "SAVED-UNDER-LOCK" });
+        expect(harness.wiring.driver.storedRecords()).toHaveLength(1);
+    });
+
+    test("a request that holds the session's lock itself deletes the session it judged, since no other request is changing it", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+        const entered = gate();
+        const held = gate();
+
+        routeThatEndsItsSession(harness, entered, held, { locked: true });
+        held.open();
+
+        const seeded = await harness.wiring.withSession({ userId: 42, values: { "cart.coupon": "SPRING" } });
+        const sent = await harness.send("/judged-out-of-date", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+
+        expect(harness.wiring.driver.storedRecord(seeded.record.id)).toBeNull();
+        expect(sent.sessionSetCookie).not.toBeNull();
+        expect(await recordsCapturedOnChannel(transport, "Session")).toEqual([]);
+    });
+
+    test("a sign-out in the same request, before or after, still deletes a session another request gave a new ID", async () =>
+    {
+        for (const order of ["sign-out first", "sign-out second"] as const)
+        {
+            const harness = SessionKernelHarness.create();
+            const entered = gate();
+            const held = gate();
+
+            harness.route("POST", "/judged-and-signed-out", async (context) =>
+            {
+                context.session.get(CartSession.coupon);
+                entered.open();
+                await held.opened;
+
+                if (order === "sign-out first")
+                {
+                    context.session.invalidate();
+                    endSessionAsJudged(harness, context);
+                }
+                else
+                {
+                    endSessionAsJudged(harness, context);
+                    context.session.invalidate();
+                }
+
+                return context.response.json({ ok: true });
+            });
+            harness.route("POST", "/rotate", (context) =>
+            {
+                context.session.regenerate();
+
+                return context.response.json({ ok: true });
+            });
+
+            const seeded = await harness.wiring.withSession({ userId: 42 });
+            const signOut = harness.send("/judged-and-signed-out", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+
+            await entered.opened;
+            await harness.send("/rotate", { method: "POST", cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+            held.open();
+
+            const signedOut = await signOut;
+
+            expect(harness.wiring.driver.storedRecords()).toEqual([]);
+            expect(signedOut.setCookies).toHaveLength(1);
+            expect(signedOut.setCookies[0]).toContain("Max-Age=0");
+        }
+    });
+
+    test("after the response is finalised it throws SessionClosedError, and on a route with no session it names the middleware", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+
+        harness.route("GET", "/with-session", (context) => context.response.json({ ok: true }));
+        harness.plainRoute("GET", "/without-session", (context) =>
+        {
+            endSessionAsJudged(harness, context);
+
+            return context.response.json({ ok: true });
+        });
+
+        const finalised = await harness.send("/with-session", { headers: { Accept: "application/json" } });
+        const closedFailure = FailureCapture.thrown(
+            () => harness.wiring.lifecycle.invalidateUnlessReplacedOrLocked(finalised.context),
+            SessionClosedError
+        );
+        const withoutSession = await harness.send("/without-session", { headers: { Accept: "application/json" } });
+
+        expect(closedFailure.message).toContain("invalidateUnlessReplacedOrLocked()");
+        expect(withoutSession.response.status).toBe(500);
     });
 });
 

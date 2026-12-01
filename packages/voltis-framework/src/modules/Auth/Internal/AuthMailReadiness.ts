@@ -29,10 +29,11 @@ export class AuthMailReadiness
 
     /**
      * Stops the server from starting when a mail class the app named
-     * for an auth email is one the container could not build, or when a
-     * mailed link could not be built because `app.url` is empty. Warns
-     * when the app's mail has no default sender, and, in production,
-     * when a reset link or a magic link is not sent by a queue worker.
+     * for an auth email is one the container could not build, or when
+     * `app.url` is empty, since every auth email holds a full address
+     * built on it. Warns when the app's mail has no default sender,
+     * and, in production, when a reset link or a magic link is not sent
+     * by a queue worker.
      */
     public checkBeforeServing(): void
     {
@@ -49,9 +50,7 @@ export class AuthMailReadiness
             MailClassGuard.requirePlaced(this.container, mailClass);
         }
 
-        const sendsLinks = [...mailClasses.keys()].some((mailKind) => mailKind !== AuthMailKind.EmailVerification);
-
-        if (sendsLinks && this.applicationUrl === "")
+        if (this.applicationUrl === "")
         {
             throw new AuthConfigInvalidError(
                 "app.url",

@@ -16,7 +16,9 @@ import type { SessionWriteOutcome } from "@voltis/modules/Session/Types/SessionW
  * record of activity, are fenced on the hash it loaded the session by:
  * once the session's ID has been rotated, or the session revoked, they
  * write nothing. A request that invalidates its session is not fenced:
- * it deletes the row by its id, whatever ID the row holds by then.
+ * it deletes the row by its id, whatever ID the row holds by then. The
+ * one fenced deletion is `deleteUnlessReplacedOrLocked()`, for a
+ * session ended over what a request read with it.
  */
 export interface SessionDriver
 {
@@ -47,6 +49,16 @@ export interface SessionDriver
 
     /** Deletes one session by its id, whoever it belongs to. Answers how many rows went. */
     deleteById(sessionId: string): Promise<number>;
+
+    /**
+     * Deletes one session by its id, only while it still holds the ID
+     * the caller loaded it by and no other request holds an unexpired
+     * lease on it: `ownLockOwner` is the owner of the lease the caller
+     * itself holds, or `null` when it holds none. Answers how many rows
+     * went, which is 0 for a session another request has given a new
+     * ID, holds the lease of, or has already deleted.
+     */
+    deleteUnlessReplacedOrLocked(sessionId: string, loadedTokenHash: string, ownLockOwner: string | null, now: Instant): Promise<number>;
 
     /** Deletes one session by its id, only when it belongs to `userId`. */
     deleteByIdForUser(sessionId: string, userId: SessionUserId): Promise<number>;

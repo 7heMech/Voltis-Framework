@@ -29,6 +29,10 @@ export class SignInControllerDefinition extends Controller
      * Creates the user, signs them in, then mails them the code that
      * verifies their address. An address that is already a user's is
      * answered as a failed check of the email field.
+     *
+     * A code that could not be mailed does not fail the sign-up: the
+     * account is made and signed in by then, and the verify page's
+     * "send me a new code" button asks for another.
      */
     public async signUp(context: Context): Promise<HttpResponse>
     {

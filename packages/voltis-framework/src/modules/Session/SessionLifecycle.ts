@@ -21,6 +21,7 @@ import type { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginChe
 import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
 import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
 import { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
+import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
 import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
 import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
 import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
@@ -75,6 +76,14 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   session even when another request gave it a new ID meanwhile; what
  *   the request wrote afterwards is then stored as a new session, in a
  *   second statement.
+ * - **A session ended over what a request read is deleted only as that
+ *   request loaded it.** `invalidateUnlessReplacedOrLocked()` is how
+ *   another framework module ends a session it judged out of date.
+ *   Its deletion applies only while the row still holds the ID the
+ *   request loaded it by and no other request holds its lock, since
+ *   such a request may be changing the very thing that was judged. A
+ *   deletion that finds otherwise deletes nothing, and nothing more
+ *   is written or sent for the request.
  * - **The ID changes whenever the user does.** A user attached or
  *   detached is saved with a new ID in the same statement, so the ID a
  *   visitor held before signing in never names the signed-in session.
@@ -364,6 +373,48 @@ export class SessionLifecycle implements RequestSessionBinding
         startedSession.state.reload(request.lockOutcome.record.values);
     }
 
+    /**
+     * Invalidates the request's session over what the request read with
+     * it, for another framework module: the Auth module calls it for a
+     * session that was made before its user was last signed out
+     * everywhere.
+     *
+     * For the request it is `session.invalidate()`: the values are
+     * removed now, and the session reads as having no id and no user.
+     * The difference is at the save. The stored row is deleted only
+     * while it still holds the ID this request loaded it by and no
+     * other request holds its lock. Another request of the same session
+     * that holds the lock, or has given the session a new ID, may have
+     * changed what this request judged it by, so its row is left, the
+     * browser's cookie is left, and nothing this request wrote to the
+     * session afterwards is stored.
+     *
+     * With sessions turned off it does nothing.
+     */
+    public invalidateUnlessReplacedOrLocked(context: Context): void
+    {
+        if (this.settings.isEnabled === false)
+        {
+            return;
+        }
+
+        const startedSession = this.startedSessions.get(context);
+
+        if (startedSession === undefined)
+        {
+            throw new SessionNotStartedError("no-session-middleware");
+        }
+
+        if (startedSession.state.isClosed)
+        {
+            throw new SessionClosedError("invalidateUnlessReplacedOrLocked()");
+        }
+
+        startedSession.state.noteUse();
+        startedSession.state.clear();
+        startedSession.identity.invalidateUnlessReplacedOrLocked();
+    }
+
     /** One ask for the lock, with the instant the lease it asked for runs out. */
     private async requestLock(
         driver: SessionDriver,
@@ -542,6 +593,9 @@ export class SessionLifecycle implements RequestSessionBinding
      *   it or attached a user;
      * - a stored session the request invalidated: its row is deleted, and
      *   what the request wrote afterwards is stored as a new session;
+     * - a stored session invalidated over what the request read: the same,
+     *   unless another request gave the session a new ID or holds its
+     *   lock, in which case nothing is deleted or stored;
      * - any other stored session: its changes are saved, or its activity
      *   written, when either is due.
      */
@@ -554,16 +608,36 @@ export class SessionLifecycle implements RequestSessionBinding
             return await this.createIfThereIsSomethingToStore(startedSession, now, [], { change: "unchanged" }, "unchanged");
         }
 
-        if (startedSession.identity.wasInvalidated === false)
+        const invalidation = startedSession.identity.invalidation;
+
+        if (invalidation === "not-requested")
         {
             return await this.saveStoredSession(context, startedSession, loadedRecord, now);
         }
 
-        // By the row's id alone, never the ID the request loaded it by:
-        // a sign-out must end the session even when another request gave
-        // it a new ID meanwhile. A row another request already deleted
-        // leaves nothing to report.
-        const deletedCount = await (await this.driverSource.driver()).deleteById(loadedRecord.id);
+        const driver = await this.driverSource.driver();
+        const heldLock = startedSession.lock;
+
+        // A sign-out deletes by the row's id alone, never the ID the
+        // request loaded it by: it must end the session even when
+        // another request gave it a new ID meanwhile. A row another
+        // request already deleted leaves nothing to report.
+        const deletedCount = invalidation === "unconditional"
+            ? await driver.deleteById(loadedRecord.id)
+            : await driver.deleteUnlessReplacedOrLocked(
+                loadedRecord.id,
+                loadedRecord.tokenHash,
+                heldLock.state === "held" ? heldLock.owner : null,
+                now
+            );
+
+        if (invalidation === "unless-replaced-or-locked" && deletedCount === 0)
+        {
+            SessionLifecycle.reportLeftToAnotherRequest(context);
+
+            return SessionLifecycle.nothingToCarry("superseded", "superseded", null);
+        }
+
         const client = startedSession.client;
 
         return await this.createIfThereIsSomethingToStore(
@@ -931,6 +1005,23 @@ export class SessionLifecycle implements RequestSessionBinding
     {
         log().channel("Session").debug(
             "A request's session changes were not saved: the session's ID was rotated, or the session revoked, while the request ran.",
+            { method: context.request.method, path: context.request.path }
+        );
+    }
+
+    /**
+     * Records a session that was to be ended over what the request read
+     * with it, and was left as it is: another request gave it a new ID,
+     * holds its lock, or had already deleted it. It is ordinary for a
+     * request that overlaps a change of password made on the same
+     * session, so it is recorded at debug level.
+     */
+    private static reportLeftToAnotherRequest(context: Context): void
+    {
+        log().channel("Session").debug(
+            "A request's session was judged out of date and was not deleted: another request gave the session a new ID, " +
+            "holds its lock, or had already deleted it while the request ran. Nothing of this request's session was stored, " +
+            "and its cookie was left as it is.",
             { method: context.request.method, path: context.request.path }
         );
     }

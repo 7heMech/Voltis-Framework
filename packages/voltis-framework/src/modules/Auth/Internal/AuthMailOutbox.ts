@@ -1,13 +1,15 @@
 import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
+import { AuthMailHandOverOutcome } from "@voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
 import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import type { AuthMailSendOutcome } from "@voltis/modules/Auth/Enums/AuthMailSendOutcome";
 import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
 import { AuthMailNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthMailNotConfiguredError";
+import { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
 import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
 import type { AuthMailSender } from "@voltis/modules/Auth/Internal/AuthMailSender";
 import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { AuthMailHandOverReport } from "@voltis/modules/Auth/Types/AuthMailHandOverReport";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -26,6 +28,12 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  * - **Not queued, the email is sent inside the call,** which is refused
  *   inside a database transaction, since a sent email cannot be taken
  *   back by a rollback.
+ * - **An email that could not be sent inside the call is answered, not
+ *   thrown.** That is the email sent with `auth.mail.queued` off, and
+ *   the one queued on a `sync` connection, whose job runs inside the
+ *   call. The call that asked for it has done its own work by then, so
+ *   it answers `send-failed` where its caller can say so, and the
+ *   failure is logged. A failure to queue the email is still thrown.
  */
 export class AuthMailOutbox
 {
@@ -65,15 +73,16 @@ export class AuthMailOutbox
     }
 
     /**
-     * Hands one email on, and answers what the sender did with it, or
-     * `queued` when a job now holds it. A failure to queue it, or to
-     * send it, is thrown.
+     * Hands one email on, and answers what came of it: what the sender
+     * did with it, `queued` when a job now holds it, or `send-failed`,
+     * with the error, when it was to be sent inside the call and could
+     * not be. A failure to queue it is thrown.
      */
-    public async handOver(mailKind: AuthMailKind, userId: SessionUserId): Promise<AuthMailSendOutcome | "queued">
+    public async handOver(mailKind: AuthMailKind, userId: SessionUserId): Promise<AuthMailHandOverReport>
     {
         if (this.settings.isMailQueued === false)
         {
-            return await this.sender.send(mailKind, userId);
+            return await this.sendInsideTheCall(mailKind, userId);
         }
 
         if (this.container.has(FrameworkJobQueue) === false)
@@ -85,23 +94,77 @@ export class AuthMailOutbox
             );
         }
 
-        await (await this.container.resolve(FrameworkJobQueue)).pushToApplicationQueue(
-            SendAuthMailJob,
-            { kind: mailKind, userId: userId },
+        try
+        {
+            await (await this.container.resolve(FrameworkJobQueue)).pushToApplicationQueue(
+                SendAuthMailJob,
+                { kind: mailKind, userId: userId },
+                {
+                    ...(this.settings.mailQueueConnectionName === null ? {} : { connection: this.settings.mailQueueConnectionName }),
+                    ...(this.settings.mailQueueName === null ? {} : { queue: this.settings.mailQueueName }),
+                }
+            );
+        }
+        catch (queueFailure)
+        {
+            // A `sync` connection runs the job inside the push, and
+            // throws the job's own failure here once the job's
+            // exception handlers have reported it, so it is not logged
+            // a second time.
+            if (queueFailure instanceof AuthMailNotSentError)
             {
-                ...(this.settings.mailQueueConnectionName === null ? {} : { connection: this.settings.mailQueueConnectionName }),
-                ...(this.settings.mailQueueName === null ? {} : { queue: this.settings.mailQueueName }),
+                return { outcome: AuthMailHandOverOutcome.SendFailed, error: queueFailure };
             }
-        );
 
-        return "queued";
+            throw queueFailure;
+        }
+
+        return { outcome: AuthMailHandOverOutcome.Queued };
+    }
+
+    /**
+     * Sends one email now, with `auth.mail.queued` off. An email the
+     * mailer could not send is logged here, since a caller that does
+     * not read the answer would otherwise lose it, and answered as
+     * `send-failed` with its error.
+     */
+    private async sendInsideTheCall(mailKind: AuthMailKind, userId: SessionUserId): Promise<AuthMailHandOverReport>
+    {
+        try
+        {
+            return { outcome: await this.sender.send(mailKind, userId) };
+        }
+        catch (sendFailure)
+        {
+            if (sendFailure instanceof AuthMailNotSentError === false)
+            {
+                throw sendFailure;
+            }
+
+            log().channel("Auth").error(
+                "An auth email could not be sent from inside the call that asked for it. The link or code made for it " +
+                "was deleted, so the person can ask for another email at once. The call did not fail: it answered " +
+                "'send-failed', with this error, where it answers what it did, and as it does for every address where " +
+                "it must not say whether an address has an account.",
+                {
+                    mailKind: mailKind,
+                    userId: userId,
+                    error: ThrownValueDescriber.messageOf(sendFailure),
+                    stack: ThrownValueDescriber.stackOf(sendFailure),
+                }
+            );
+
+            return { outcome: AuthMailHandOverOutcome.SendFailed, error: sendFailure };
+        }
     }
 
     /**
      * Hands one email on for a call whose answer must be the same for
-     * every address. A failure to queue or send it is logged, with the
-     * user's id and never their address, and is not thrown: thrown, it
-     * would tell the caller that the address has an account.
+     * every address. Whatever came of it, the call answers the same. A
+     * failure that `handOver()` throws, such as a queue that could not
+     * be written to, is logged here, with the user's id and never their
+     * address, and is not thrown: thrown, it would tell the caller that
+     * the address has an account.
      */
     public async handOverWithOneAnswer(mailKind: AuthMailKind, userId: SessionUserId): Promise<void>
     {
@@ -112,7 +175,7 @@ export class AuthMailOutbox
         catch (handOverFailure)
         {
             log().channel("Auth").error(
-                "An auth email could not be queued or sent. The call that asked for it answered as it does for every " +
+                "An auth email could not be made or queued. The call that asked for it answered as it does for every " +
                 "address, so its answer does not say that this one has an account, and the person was told nothing " +
                 "went wrong. They can ask for another email.",
                 {

@@ -2,7 +2,7 @@ import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
 import { VerificationCodeFormat } from "@voltis/modules/Auth/Codes/VerificationCodeFormat";
 import type { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
 import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthMailSendOutcome } from "@voltis/modules/Auth/Enums/AuthMailSendOutcome";
+import { AuthMailHandOverOutcome } from "@voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
 import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
 import { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
 import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
@@ -13,6 +13,7 @@ import type { AuthMailOutbox } from "@voltis/modules/Auth/Internal/AuthMailOutbo
 import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
 import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 
@@ -61,15 +62,21 @@ export class EmailVerifier
 
     /**
      * Mails the user a verification code, which replaces any earlier
-     * one, and answers what it did: `requested`, `too-soon` when a code
-     * was sent less than `auth.verification.resendAfter` ago, or
-     * `already-verified`. Nothing is sent for the last two.
+     * one, and answers what it did, as `outcome`: `requested`,
+     * `too-soon` when a code was sent less than
+     * `auth.verification.resendAfter` ago, `already-verified`, or
+     * `send-failed` when the email was sent inside this call and the
+     * mailer could not send it, with the `error` that says why. Nothing
+     * is sent for the last three.
      *
-     * A user who no longer exists throws `UserNotFoundError`, and an
-     * email that could not be queued or sent is thrown, since the
-     * caller is the account's own signed-in user.
+     * A failed send is answered and not thrown because the caller's own
+     * work has been done by then: a sign-up that has made its user
+     * should not fail over an email the user can ask for again. A
+     * caller that should fail throws the answer's `error`. A user who
+     * no longer exists throws `UserNotFoundError`, and an email that
+     * could not be queued is thrown.
      */
-    public async send(user: AuthUser): Promise<VerificationSendOutcome>
+    public async send(user: AuthUser): Promise<VerificationSendReport>
     {
         const call = "EmailVerification.send()";
         const usersTable = this.configuredAuth.usersTable(call);
@@ -86,7 +93,7 @@ export class EmailVerifier
 
         if (storedRow["emailVerifiedAt"] !== null)
         {
-            return VerificationSendOutcome.AlreadyVerified;
+            return { outcome: VerificationSendOutcome.AlreadyVerified };
         }
 
         const storedUserId = storedRow["id"] as SessionUserId;
@@ -99,19 +106,23 @@ export class EmailVerifier
             this.settings.verificationResendAfterMs
         ))
         {
-            return VerificationSendOutcome.TooSoon;
+            return { outcome: VerificationSendOutcome.TooSoon };
         }
 
-        switch (await this.mailOutbox.handOver(AuthMailKind.EmailVerification, storedUserId))
+        const handOver = await this.mailOutbox.handOver(AuthMailKind.EmailVerification, storedUserId);
+
+        switch (handOver.outcome)
         {
-            case AuthMailSendOutcome.TooSoon:
-                return VerificationSendOutcome.TooSoon;
-            case AuthMailSendOutcome.AlreadyVerified:
-                return VerificationSendOutcome.AlreadyVerified;
-            case AuthMailSendOutcome.UserGone:
+            case AuthMailHandOverOutcome.TooSoon:
+                return { outcome: VerificationSendOutcome.TooSoon };
+            case AuthMailHandOverOutcome.AlreadyVerified:
+                return { outcome: VerificationSendOutcome.AlreadyVerified };
+            case AuthMailHandOverOutcome.UserGone:
                 throw new UserNotFoundError(await usersTable.findByIdStatementText());
+            case AuthMailHandOverOutcome.SendFailed:
+                return { outcome: VerificationSendOutcome.SendFailed, error: handOver.error };
             default:
-                return VerificationSendOutcome.Requested;
+                return { outcome: VerificationSendOutcome.Requested };
         }
     }
 

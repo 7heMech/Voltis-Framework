@@ -1,7 +1,7 @@
 import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
 import { AuthLinkKind } from "@voltis/modules/Auth/Enums/AuthLinkKind";
 import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthMailSendOutcome } from "@voltis/modules/Auth/Enums/AuthMailSendOutcome";
+import { AuthMailHandOverOutcome } from "@voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
 import { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
 import { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
 import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
@@ -20,6 +20,7 @@ import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
 import type { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
 import { AuthLinkTokenFormat } from "@voltis/modules/Auth/Links/AuthLinkTokenFormat";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
+import type { FirstPasswordLinkReport } from "@voltis/modules/Auth/Types/FirstPasswordLinkReport";
 import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
 import type { ResetPasswordInput } from "@voltis/modules/Auth/Types/ResetPasswordInput";
 import type { SetPasswordOptions } from "@voltis/modules/Auth/Types/SetPasswordOptions";
@@ -110,10 +111,13 @@ export class PasswordManager
      * reach it. The link lasts `auth.passwords.firstPasswordLinkExpiry`
      * and is used by `reset()`, as a reset link is.
      *
-     * A user who does not exist throws `UserNotFoundError`, and an
-     * email that could not be queued or sent is thrown.
+     * The answer's `outcome` is `send-failed` when the email was sent
+     * inside this call and the mailer could not send it, with the
+     * `error` that says why. A user who does not exist throws
+     * `UserNotFoundError`, and an email that could not be queued is
+     * thrown.
      */
-    public async sendFirstPasswordLink(userId: AuthUserId): Promise<FirstPasswordLinkOutcome>
+    public async sendFirstPasswordLink(userId: AuthUserId): Promise<FirstPasswordLinkReport>
     {
         const call = "Passwords.sendFirstPasswordLink()";
         const usersTable = this.configuredAuth.usersTable(call);
@@ -129,24 +133,28 @@ export class PasswordManager
 
         if (credentials.passwordHash !== null)
         {
-            return FirstPasswordLinkOutcome.AlreadyHasPassword;
+            return { outcome: FirstPasswordLinkOutcome.AlreadyHasPassword };
         }
 
         if (await this.linkStore.wasIssuedWithin(AuthLinkKind.PasswordReset, credentials.id, this.settings.resetLinkResendAfterMs))
         {
-            return FirstPasswordLinkOutcome.TooSoon;
+            return { outcome: FirstPasswordLinkOutcome.TooSoon };
         }
 
-        switch (await this.mailOutbox.handOver(AuthMailKind.FirstPassword, credentials.id))
+        const handOver = await this.mailOutbox.handOver(AuthMailKind.FirstPassword, credentials.id);
+
+        switch (handOver.outcome)
         {
-            case AuthMailSendOutcome.TooSoon:
-                return FirstPasswordLinkOutcome.TooSoon;
-            case AuthMailSendOutcome.AlreadyHasPassword:
-                return FirstPasswordLinkOutcome.AlreadyHasPassword;
-            case AuthMailSendOutcome.UserGone:
+            case AuthMailHandOverOutcome.TooSoon:
+                return { outcome: FirstPasswordLinkOutcome.TooSoon };
+            case AuthMailHandOverOutcome.AlreadyHasPassword:
+                return { outcome: FirstPasswordLinkOutcome.AlreadyHasPassword };
+            case AuthMailHandOverOutcome.UserGone:
                 throw new UserNotFoundError(await usersTable.findByIdStatementText());
+            case AuthMailHandOverOutcome.SendFailed:
+                return { outcome: FirstPasswordLinkOutcome.SendFailed, error: handOver.error };
             default:
-                return FirstPasswordLinkOutcome.Requested;
+                return { outcome: FirstPasswordLinkOutcome.Requested };
         }
     }
 

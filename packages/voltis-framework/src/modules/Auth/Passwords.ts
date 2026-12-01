@@ -1,7 +1,7 @@
 import { getGlobalPasswordManager, setGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
 import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
-import type { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
+import type { FirstPasswordLinkReport } from "@voltis/modules/Auth/Types/FirstPasswordLinkReport";
 import type { ResetPasswordInput } from "@voltis/modules/Auth/Types/ResetPasswordInput";
 import type { SetPasswordOptions } from "@voltis/modules/Auth/Types/SetPasswordOptions";
 
@@ -34,10 +34,12 @@ export abstract class Passwords
     }
 
     /**
-     * Sends a first-password link to an account made with no password.
-     * For the app's own code: no visitor's form should reach it.
+     * Sends a first-password link to an account made with no password,
+     * and answers what it did, as `outcome`. A failed send carries its
+     * `error`, and is answered, never thrown. For the app's own code: no
+     * visitor's form should reach it.
      */
-    public static async sendFirstPasswordLink(userId: AuthUserId): Promise<FirstPasswordLinkOutcome>
+    public static async sendFirstPasswordLink(userId: AuthUserId): Promise<FirstPasswordLinkReport>
     {
         return await getGlobalPasswordManager().sendFirstPasswordLink(userId);
     }

@@ -191,6 +191,28 @@ export class DatabaseSessionDriver implements SessionDriver
             .execute());
     }
 
+    /**
+     * One conditional DELETE, so the row's ID and its lease are judged
+     * in the statement that deletes it: no other request can rotate the
+     * ID or take the lease between the check and the deletion.
+     */
+    public async deleteUnlessReplacedOrLocked(
+        sessionId: string,
+        loadedTokenHash: string,
+        ownLockOwner: string | null,
+        now: Instant
+    ): Promise<number>
+    {
+        const sessions = this.sessions;
+        const hasNoLiveLease = or(sessions.lockedUntil.isNull(), sessions.lockedUntil.lte(now));
+
+        return await this.translatingMissingTableError(async () => await this.connection.write.delete(sessions)
+            .where(sessions.id.eq(sessionId))
+            .where(sessions.tokenHash.eq(loadedTokenHash))
+            .where(ownLockOwner === null ? hasNoLiveLease : or(hasNoLiveLease, sessions.lockOwner.eq(ownLockOwner)))
+            .execute());
+    }
+
     public async deleteByIdForUser(sessionId: string, userId: SessionUserId): Promise<number>
     {
         const sessions = this.sessions;

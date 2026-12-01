@@ -6,6 +6,7 @@ import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTran
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { EstablishedSessionCount } from "@voltis/modules/Auth/Internal/EstablishedSessionCount";
 import type { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
+import type { RequestSessionControl } from "@voltis/modules/Auth/Internal/RequestSessionControl";
 import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
 import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
@@ -39,6 +40,13 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   everywhere since it was made.** A session whose user has no row, or
  *   whose sessions-invalidated count is not the row's, is invalidated,
  *   and the request goes on as a guest.
+ * - **A session another request is changing is not deleted.** A change
+ *   of password writes the user's row before its request saves the
+ *   session, and holds the session's lock between the two. A request
+ *   that reads the session in that time is a guest, and leaves the
+ *   session's row and cookie as they are: an out-of-date session is
+ *   deleted only while it still holds the ID this request loaded it by
+ *   and no other request holds its lock.
  * - **A read that fails is thrown.** Answering as a guest would sign
  *   the visitor out over a fault of the database's.
  * - **The response is marked private to caches,** since what a route in
@@ -57,6 +65,7 @@ export class AuthLifecycle implements RequestAuthBinding
         private readonly passwordManager: PasswordManager,
         private readonly magicLinkManager: MagicLinkManager,
         private readonly sessionRevoker: UserSessionRevoker,
+        private readonly sessionControl: RequestSessionControl,
         private readonly mailReadiness: AuthMailReadiness,
         private readonly frameworkEvents: FrameworkEventDispatcher,
         private readonly areSessionsEnabled: boolean,
@@ -79,7 +88,7 @@ export class AuthLifecycle implements RequestAuthBinding
 
         context.response.forbidSharedCaching();
 
-        const loadedUser = this.areSessionsEnabled ? await this.loadUserOf(context.session) : null;
+        const loadedUser = this.areSessionsEnabled ? await this.loadUserOf(context) : null;
 
         this.requestAuths.set(context, new RequestAuth(
             context,
@@ -89,6 +98,7 @@ export class AuthLifecycle implements RequestAuthBinding
             this.passwordManager,
             this.magicLinkManager,
             this.sessionRevoker,
+            this.sessionControl,
             this.frameworkEvents,
             loadedUser
         ));
@@ -174,11 +184,12 @@ export class AuthLifecycle implements RequestAuthBinding
     }
 
     /**
-     * The user a session belongs to, with their id, or `null` when it
-     * belongs to nobody who can still be signed in.
+     * The user the request's session belongs to, with their id, or
+     * `null` when it belongs to nobody who can still be signed in.
      */
-    private async loadUserOf(session: RequestSession): Promise<{ readonly id: SessionUserId; readonly user: AuthUser } | null>
+    private async loadUserOf(context: Context): Promise<{ readonly id: SessionUserId; readonly user: AuthUser } | null>
     {
+        const session = context.session;
         const sessionUserId = session.userId;
 
         if (sessionUserId === null)
@@ -189,9 +200,16 @@ export class AuthLifecycle implements RequestAuthBinding
         const usersTable = this.configuredAuth.usersTable("LoadAuthenticatedUserMiddleware");
         const storedRow = usersTable.isReadableId(sessionUserId) ? await usersTable.findById(sessionUserId) : null;
 
-        if (storedRow === null || this.isStillEstablished(session, storedRow) === false)
+        if (storedRow === null)
         {
             session.invalidate();
+
+            return null;
+        }
+
+        if (this.isStillEstablished(session, storedRow) === false)
+        {
+            await this.sessionControl.invalidateUnlessReplacedOrLocked(context);
 
             return null;
         }

@@ -12,6 +12,7 @@ import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAut
 import { EstablishedSessionCount } from "@voltis/modules/Auth/Internal/EstablishedSessionCount";
 import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
 import type { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
+import type { RequestSessionControl } from "@voltis/modules/Auth/Internal/RequestSessionControl";
 import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
 import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
@@ -73,6 +74,7 @@ export class RequestAuth
         private readonly passwordManager: PasswordManager,
         private readonly magicLinkManager: MagicLinkManager,
         private readonly sessionRevoker: UserSessionRevoker,
+        private readonly sessionControl: RequestSessionControl,
         private readonly frameworkEvents: FrameworkEventDispatcher,
         loadedUser: { readonly id: SessionUserId; readonly user: AuthUser } | null
     )
@@ -227,6 +229,14 @@ export class RequestAuth
      * goes on, with a new id. Their outstanding reset links and magic
      * links are deleted either way.
      *
+     * The request holds its session's lock from before the password is
+     * written until the session is saved. Another request of the same
+     * session that runs meanwhile reads the user as changed and the
+     * session as not yet saved, and would end the session as out of
+     * date; the lock is what makes it leave the session alone. A wait
+     * for the lock that outlasts `session.lock.wait` is answered with a
+     * `503`.
+     *
      * A guest is answered with a `401`. A current password that is not
      * the user's throws `IncorrectPasswordException`, which is answered
      * as a failed check of the `currentPassword` field.
@@ -244,6 +254,12 @@ export class RequestAuth
         await this.transactionGate.requireOutsideTransaction(call);
 
         const endsOtherSessions = AuthCallInput.readBooleanOption(call, options, "invalidateOtherSessions", true);
+
+        // A lock is given only on the ID this request loaded the session
+        // by, and a change of the session's user always changes that ID,
+        // so the session it now holds the lock of is still this user's.
+        await this.sessionControl.takeLock(this.context);
+
         const sessionsInvalidatedCount = await this.passwordManager.changePasswordOf(userId, input, endsOtherSessions);
 
         // This session goes on under the user's count as the change

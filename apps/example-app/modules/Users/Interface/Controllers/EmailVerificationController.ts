@@ -15,13 +15,17 @@ export class EmailVerificationControllerDefinition extends Controller
     /**
      * The "send me a new code" button posts here. The answer says what
      * happened, so the page can: `requested`, `too-soon` when a code
-     * was sent a moment ago, or `already-verified`.
+     * was sent a moment ago, `already-verified`, or `send-failed` when
+     * the email is sent inside the request and the mail server could
+     * not take it, after which the button can be pressed again at once.
+     * Only the outcome is sent: why a send failed is for the server's
+     * log, which the framework has already written.
      */
     public async send(context: Context): Promise<HttpResponse>
     {
-        const outcome = await EmailVerification.send(context.auth.userOrFail());
+        const sent = await EmailVerification.send(context.auth.userOrFail());
 
-        return context.response.json({ outcome: outcome });
+        return context.response.json({ outcome: sent.outcome });
     }
 
     /**
