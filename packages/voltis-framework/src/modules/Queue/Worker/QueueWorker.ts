@@ -473,23 +473,26 @@ export class QueueWorker
 
     /**
      * Logs that the worker stopped, why, and what it did meanwhile, and
-     * hands the ending back.
+     * hands the ending back. The run time is read once, so the message
+     * and the record's `runtimeMs` give the same number.
      */
     private reportEnding(ending: QueueWorkerEnding): QueueWorkerEnding
     {
-        this.channel().info(`The queue worker stopped: ${this.describeEnding(ending)}`, {
+        const runtimeMs = Math.round(this.elapsedMs());
+
+        this.channel().info(`The queue worker stopped: ${this.describeEnding(ending, runtimeMs)}`, {
             worker: this.dependencies.workerId,
             connection: this.options.connectionName,
             reason: ending.reason,
             jobsTaken: this.jobsTaken,
-            runtimeMs: Math.round(this.elapsedMs()),
+            runtimeMs: runtimeMs,
             ...(ending.reason === "job-outlived-timeout" ? { job: ending.jobName, jobId: ending.jobId } : {}),
         });
 
         return ending;
     }
 
-    private describeEnding(ending: QueueWorkerEnding): string
+    private describeEnding(ending: QueueWorkerEnding, runtimeMs: number): string
     {
         const jobsTaken = `${this.jobsTaken} ${this.jobsTaken === 1 ? "job" : "jobs"}`;
         const freshWorker = "so whatever runs it can start a fresh worker.";
@@ -501,7 +504,7 @@ export class QueueWorker
             case "max-jobs":
                 return `it took ${jobsTaken}, the most it was started to take (--max-jobs), ${freshWorker}`;
             case "max-runtime":
-                return `it ran for ${Math.round(this.elapsedMs())} ms, reaching the longest it was started to run ` +
+                return `it ran for ${runtimeMs} ms, reaching the longest it was started to run ` +
                     `(--max-seconds), ${freshWorker}`;
             case "lease-thread-lost":
                 return `its lease thread died, and it takes no job without one, ${freshWorker}`;
