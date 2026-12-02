@@ -34,6 +34,7 @@ import type { SignInCredentials } from "@voltis/modules/Auth/Types/SignInCredent
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { Context } from "@voltis/modules/Http/Context";
 import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
+import type { RequestLogUserIds } from "@voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
@@ -111,7 +112,7 @@ export class RequestAuth
         this.impersonationAtStart = loaded.impersonationAtStart;
         this.impersonationEndReason = loaded.impersonationEndedBy;
         this.establishedStamp = loaded.establishedStamp;
-        this.writeUserIdsForLogRecords();
+        this.attachUserIdsReaderForLogRecords();
     }
 
     /**
@@ -376,7 +377,6 @@ export class RequestAuth
         this.sessionUser = null;
         this.impersonation = null;
         this.establishedStamp = null;
-        this.writeUserIdsForLogRecords();
     }
 
     /**
@@ -471,7 +471,6 @@ export class RequestAuth
 
         this.impersonation = { details: details, target: target };
         this.impersonationStartReason = reason;
-        this.writeUserIdsForLogRecords();
 
         return target.user;
     }
@@ -502,7 +501,6 @@ export class RequestAuth
 
         this.impersonation = null;
         this.impersonationEndReason = ImpersonationEndReason.Stopped;
-        this.writeUserIdsForLogRecords();
     }
 
     /**
@@ -581,9 +579,11 @@ export class RequestAuth
     }
 
     /**
-     * Writes who the request now acts as to the logger's request frame,
-     * so every record logged from here on carries the ids. Called each
-     * time the request's user changes.
+     * Attaches this request's reader of its user ids to the logger's
+     * request frame, once, as the request's user is loaded. Each record
+     * then reads the ids from this object's own fields, so a sign-in, a
+     * sign-out and the start or end of signing in as another user show
+     * in the next record with nothing more to call.
      *
      * The HTTP kernel enters a frame around every request, so a call
      * with none is a context built outside the kernel, as a test
@@ -591,13 +591,11 @@ export class RequestAuth
      * recorded at debug level: the request goes on, and its records
      * carry no user ids.
      */
-    private writeUserIdsForLogRecords(): void
+    private attachUserIdsReaderForLogRecords(): void
     {
-        const actingUser = this.actingUser();
-        const impersonatorId = this.impersonation === null || this.sessionUser === null ? null : this.sessionUser.id;
-        const userIdsWrite = RequestLogFrame.writeUserIds(actingUser === null ? null : actingUser.id, impersonatorId);
+        const readerAttachment = RequestLogFrame.attachUserIdsReader(() => this.userIdsForLogRecords());
 
-        if (userIdsWrite === "no-frame")
+        if (readerAttachment === "no-frame")
         {
             log().channel("Auth").debug(
                 "The request's user ids could not be added to its log records, because the code is not running inside " +
@@ -606,6 +604,17 @@ export class RequestAuth
                 { method: this.context.request.method, path: this.context.request.path }
             );
         }
+    }
+
+    /** The ids a log record carries: the user the request acts as, and the session's own user while signed in as another. */
+    private userIdsForLogRecords(): RequestLogUserIds
+    {
+        const actingUser = this.actingUser();
+
+        return {
+            userId: actingUser === null ? null : actingUser.id,
+            impersonatorId: this.impersonation === null || this.sessionUser === null ? null : this.sessionUser.id,
+        };
     }
 
     /** What is never done while signed in as another user: signing in as anyone, and changing a password. */
@@ -718,7 +727,6 @@ export class RequestAuth
         this.sessionUser = { id: storedUserId, user: UserSnapshot.of(storedRow) };
         this.establishedStamp = establishedStamp;
         this.methodOfSignIn = method;
-        this.writeUserIdsForLogRecords();
 
         return this.sessionUser.user;
     }

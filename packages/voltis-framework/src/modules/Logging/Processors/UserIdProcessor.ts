@@ -14,8 +14,10 @@ import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
  * request does not carry that request's user. A record made before the
  * request's user was loaded carries neither.
  *
- * The ids are read from the logger's request frame, where the Auth
- * module writes them each time the request's user changes.
+ * The ids are read from the logger's request frame at each record,
+ * through the reader the Auth module attaches when it loads the
+ * request's user, so they are the ids as they are when the record is
+ * logged.
  */
 export class UserIdProcessor implements ProcessorContract
 {

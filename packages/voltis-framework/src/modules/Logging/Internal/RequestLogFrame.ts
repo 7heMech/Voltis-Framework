@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { RequestLogUserIds, RequestLogUserIdsReader } from "@voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
 
 /**
  * The storage box lives on `globalThis` so every bundle copy shares ONE
@@ -8,16 +9,21 @@ import { AsyncLocalStorage } from "node:async_hooks";
  */
 const REQUEST_LOG_FRAME_STORAGE_KEY = Symbol.for("voltis.framework.RequestLogFrame.storage");
 
-/** The ids of the user a request acts as, which change as the request signs a user in or out. */
-type RequestLogUserIds = {
-    userId: string | number | null;
-    impersonatorId: string | number | null;
+/**
+ * Where a frame finds the reader of its request's user ids. One holder
+ * is shared by a frame and every frame entered inside it, so a reader
+ * attached in either is read by both.
+ */
+type RequestLogUserIdsHolder = {
+    reader: RequestLogUserIdsReader | null;
 };
 
 type RequestLogFrameStore = {
     readonly requestId: string | null;
-    readonly userIds: RequestLogUserIds;
+    readonly userIdsHolder: RequestLogUserIdsHolder;
 };
+
+const NO_USER_IDS: RequestLogUserIds = Object.freeze({ userId: null, impersonatorId: null });
 
 type RequestLogFrameStorageBox = {
     readonly storage: AsyncLocalStorage<RequestLogFrameStore>;
@@ -34,10 +40,14 @@ type RequestLogFrameStorageBox = {
  * - **A frame follows its async work,** across awaits and timers, so a
  *   record logged anywhere downstream reads the frame of the request
  *   that caused it.
- * - **The user ids start empty and are written by the Auth module,**
- *   each time the request's user changes: Logging never imports Auth,
- *   and Auth writes through {@link writeUserIds}.
- * - **A frame entered inside another keeps the outer one's user ids,**
+ * - **The user ids are read, at each record, from a reader the Auth
+ *   module attaches** through {@link attachUserIdsReader} when it loads
+ *   the request's user. The reader answers from the request's sign-in
+ *   as it is at that moment, so a sign-in, a sign-out or the start of
+ *   signing in as another user shows in the next record with nothing
+ *   else to call. Until a reader is attached, a record carries no user
+ *   ids. Logging never imports Auth.
+ * - **A frame entered inside another reads the outer one's user ids,**
  *   since it is the same request acting as the same user. A job runs in
  *   an async context of its own, with no outer frame, so it never
  *   carries the user of the request that queued it.
@@ -59,7 +69,7 @@ export class RequestLogFrame
         return storage.run(
             {
                 requestId: requestId,
-                userIds: outerFrame === undefined ? { userId: null, impersonatorId: null } : outerFrame.userIds,
+                userIdsHolder: outerFrame === undefined ? { reader: null } : outerFrame.userIdsHolder,
             },
             callback
         );
@@ -74,26 +84,31 @@ export class RequestLogFrame
     }
 
     /**
-     * The ids of the user the request around the calling code acts as:
-     * `userId` is `null` for a guest, and `impersonatorId` is the user
-     * behind them while signed in as another user, `null` otherwise.
-     * Both are `null` outside any frame.
+     * The ids of the user the request around the calling code acts as
+     * now, as its attached reader answers them. Both are `null` outside
+     * any frame, and in a frame with no reader attached.
      */
-    public static currentUserIds(): { readonly userId: string | number | null; readonly impersonatorId: string | number | null }
+    public static currentUserIds(): RequestLogUserIds
     {
         const currentFrame = RequestLogFrame.readStorage().getStore();
 
-        return currentFrame === undefined ? { userId: null, impersonatorId: null } : currentFrame.userIds;
+        if (currentFrame === undefined || currentFrame.userIdsHolder.reader === null)
+        {
+            return NO_USER_IDS;
+        }
+
+        return currentFrame.userIdsHolder.reader();
     }
 
     /**
-     * Records who the request around the calling code acts as, from
-     * here on, and answers `written`. Called by the Auth module each
-     * time that changes. Outside any frame there is no request to
-     * record it for: nothing is written, and it answers `no-frame`, for
-     * the caller to report.
+     * Attaches the reader the request around the calling code answers
+     * its user ids from, for every record logged in it from here on,
+     * and answers `attached`. A second reader attached in the same
+     * request takes the place of the first. Outside any frame there is
+     * no request to attach it to: nothing is attached, and it answers
+     * `no-frame`, for the caller to report.
      */
-    public static writeUserIds(userId: string | number | null, impersonatorId: string | number | null): "written" | "no-frame"
+    public static attachUserIdsReader(reader: RequestLogUserIdsReader): "attached" | "no-frame"
     {
         const currentFrame = RequestLogFrame.readStorage().getStore();
 
@@ -102,10 +117,9 @@ export class RequestLogFrame
             return "no-frame";
         }
 
-        currentFrame.userIds.userId = userId;
-        currentFrame.userIds.impersonatorId = impersonatorId;
+        currentFrame.userIdsHolder.reader = reader;
 
-        return "written";
+        return "attached";
     }
 
     private static readStorage(): AsyncLocalStorage<RequestLogFrameStore>
