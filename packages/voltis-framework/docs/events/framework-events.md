@@ -50,10 +50,14 @@ Each is dispatched in the process that sent the mail, which is a queue worker fo
 | `PasswordResetRequestedEvent` | `Passwords.sendResetLink()` was called with a user's address, and their reset link was made and its email sent |
 | `PasswordChangedEvent` | A user's password was changed: by `Passwords.reset()`, by `context.auth.changePassword()` or by `Passwords.set()` |
 | `EmailVerifiedEvent` | A user's address was marked verified: by the code they typed in, with `EmailVerification.verify()`, or by a password reset on an account whose address had never been verified |
+| `ImpersonationStartedEvent` | A user was signed in as another user, with `context.auth.impersonate()`: the impersonator's session, once saved, records who they act as |
+| `ImpersonationEndedEvent` | Signing in as another user ended: it was stopped, it reached its time limit, the app's rule no longer allows it, the other user is gone, or the impersonator's session ended |
 
 `UserCreatedEvent` and `UserDeletedEvent` are dispatched once the write stands: after the COMMIT, when the call was made inside a database transaction, and never when that transaction rolls back. The two session events are dispatched once the session's save stands, before the response is sent, and carry the id of the session's row, never the ID in the visitor's cookie. `SignInFailedEvent` is dispatched inside the sign-in, before the failure is answered. For a sign-in with a password it carries the address that was tried, which is personal data the framework itself never logs: a listener that records it is responsible for it. A failed magic link carries no address.
 
 `PasswordResetRequestedEvent` is dispatched where the link is made: by the queue worker that sends the email when auth mail is queued, and inside the call otherwise. It is never dispatched for an address with no account. `PasswordChangedEvent` is dispatched once the new password stands, after the sessions the change ends were revoked, and says how it was changed: `reset`, `change` or `set`. `EmailVerifiedEvent` is dispatched only when the user's row changed, so never for an address that was already verified. None of the three carries a password, a token, a code or an address.
+
+`ImpersonationStartedEvent` and `ImpersonationEndedEvent` are dispatched once the session's save stands, before the response is sent. Each carries the id of the impersonator and of the user they act as, and the id of the session's row. The first also carries the reason given to `impersonate()`, whether it is read-only and how long it may last, and the second why it ended: `stopped`, `time-limit`, `rule-refused`, `user-gone` or `session-ended`. The session stays the impersonator's own throughout, so neither `UserSignedInEvent` nor `UserSignedOutEvent` is dispatched when one starts or stops. One that ends because the impersonator signed out is reported beside that sign-out.
 
 ---
 

@@ -4,7 +4,7 @@ import type { StoredUserRow } from "@voltis/modules/Auth/Types/StoredUserRow";
 /**
  * Makes the copy of a users row that the framework hands out as a
  * user: `context.user`, and every user `Auth` answers with. The copy
- * leaves out the password hash and the sessions-invalidated count, and
+ * leaves out the password hash and the sessions-invalidated stamp, and
  * cannot be changed, so no code that is handed a user can alter what
  * the rest of the request sees.
  *
@@ -18,7 +18,7 @@ export class UserSnapshot
     public static readonly displayName: string = "UserSnapshot";
 
     /** The columns of a users row that never leave the Auth module. */
-    private static readonly WITHHELD_COLUMNS: ReadonlySet<string> = new Set(["passwordHash", "sessionsInvalidatedCount"]);
+    private static readonly WITHHELD_COLUMNS: ReadonlySet<string> = new Set(["passwordHash", "sessionsInvalidatedStamp"]);
 
     /**
      * The user a stored row is handed out as. `AuthUser` is the type

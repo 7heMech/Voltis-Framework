@@ -363,6 +363,78 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             expect(listedIds.toSorted()).toEqual([justBeforeDeadline.id, idleAlmost.id].toSorted());
         });
 
+        test("findLiveOwnersByIds() answers each live session named with its user, a guest's with none, and leaves out an id no session has", async () =>
+        {
+            const driver = await context.createDriver();
+            const firstUsers = sessionRecord({ userId: firstUser });
+            const secondUsers = sessionRecord({ userId: secondUser });
+            const guest = sessionRecord({ userId: null });
+            const notAskedFor = sessionRecord({ userId: firstUser });
+
+            for (const record of [firstUsers, secondUsers, guest, notAskedFor])
+            {
+                await driver.create(record);
+            }
+
+            const owners = await driver.findLiveOwnersByIds([firstUsers.id, secondUsers.id, guest.id, Bun.randomUUIDv7()], NOW, IDLE_SINCE);
+            const userIdBySessionId = new Map(owners.map((owner) => [owner.id, owner.userId]));
+
+            expect(owners).toHaveLength(3);
+            expect(String(userIdBySessionId.get(firstUsers.id))).toBe(String(firstUser));
+            expect(String(userIdBySessionId.get(secondUsers.id))).toBe(String(secondUser));
+            expect(userIdBySessionId.get(guest.id)).toBeNull();
+            expect(userIdBySessionId.has(notAskedFor.id)).toBe(false);
+        });
+
+        test("findLiveOwnersByIds() and findLiveByIds() leave out a session at its absolute deadline and one unused for exactly the idle timeout, as a listing does", async () =>
+        {
+            const driver = await context.createDriver();
+            const atDeadline = sessionRecord({ userId: firstUser, expiresAt: NOW });
+            const justBeforeDeadline = sessionRecord({ userId: firstUser, expiresAt: NOW.plus({ milliseconds: 1 }) });
+            const idleExactly = sessionRecord({ userId: firstUser, lastActivityAt: IDLE_SINCE });
+            const idleAlmost = sessionRecord({ userId: firstUser, lastActivityAt: IDLE_SINCE.plus({ milliseconds: 1 }) });
+            const everyId = [atDeadline.id, justBeforeDeadline.id, idleExactly.id, idleAlmost.id];
+
+            for (const record of [atDeadline, justBeforeDeadline, idleExactly, idleAlmost])
+            {
+                await driver.create(record);
+            }
+
+            const liveOwnerIds = (await driver.findLiveOwnersByIds(everyId, NOW, IDLE_SINCE)).map((owner) => owner.id);
+            const liveRecordIds = (await driver.findLiveByIds(everyId, NOW, IDLE_SINCE)).map((record) => record.id);
+
+            expect(liveOwnerIds.toSorted()).toEqual([justBeforeDeadline.id, idleAlmost.id].toSorted());
+            expect(liveRecordIds.toSorted()).toEqual([justBeforeDeadline.id, idleAlmost.id].toSorted());
+        });
+
+        test("findLiveByIds() answers each live session named as its whole record, with its stored values, and a deleted one is left out", async () =>
+        {
+            const driver = await context.createDriver();
+            const kept = sessionRecord({ userId: firstUser });
+            const deleted = sessionRecord({ userId: firstUser });
+
+            await driver.create(kept);
+            await driver.create(deleted);
+            await driver.deleteById(deleted.id);
+
+            const records = await driver.findLiveByIds([kept.id, deleted.id], NOW, IDLE_SINCE);
+
+            expect(records).toHaveLength(1);
+            expect(records[0]?.id).toBe(kept.id);
+            expect(records[0]?.tokenHash).toBe(kept.tokenHash);
+            expect(records[0]?.values).toEqual(STORED_VALUES);
+        });
+
+        test("a read of no session ids answers none, from either read", async () =>
+        {
+            const driver = await context.createDriver();
+
+            await driver.create(sessionRecord({ userId: firstUser }));
+
+            expect(await driver.findLiveOwnersByIds([], NOW, IDLE_SINCE)).toEqual([]);
+            expect(await driver.findLiveByIds([], NOW, IDLE_SINCE)).toEqual([]);
+        });
+
         test("sessions with the same last activity are listed in the order of their ids", async () =>
         {
             const driver = await context.createDriver();

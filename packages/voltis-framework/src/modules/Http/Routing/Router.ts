@@ -434,18 +434,33 @@ export class Router
 
         return this.definitionsToCompile().map((routeDefinition): ServedRoute =>
         {
-            const globalMiddlewareStack = this.middlewareStackBuilder.buildGlobalMiddlewareStack(
-                middlewareGlobalRegistry,
-                routeDefinition.metadata.middleware.excluded.map(asResolvedMiddlewareIdentity)
-            );
-            const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(routeDefinition);
-
             return {
                 method: routeDefinition.method,
                 path: routeDefinition.path,
-                middleware: [...globalMiddlewareStack, ...routeMiddlewareStack].map(resolveMiddlewareIdentity),
+                middleware: this.middlewareThatRunsFor(routeDefinition, middlewareGlobalRegistry),
             };
         });
+    }
+
+    /**
+     * What identifies each middleware that runs for one route: the
+     * global middleware and the route's own built stack, without what
+     * the route removed. The kernel asks this for the route a request
+     * matched, and {@link servedRoutes} for every route as the server
+     * starts, so both read one list.
+     */
+    public middlewareThatRunsFor(
+        routeDefinition: RouteDefinition,
+        middlewareGlobalRegistry: MiddlewareGlobalRegistry
+    ): readonly MiddlewareIdentity[]
+    {
+        const globalMiddlewareStack = this.middlewareStackBuilder.buildGlobalMiddlewareStack(
+            middlewareGlobalRegistry,
+            routeDefinition.metadata.middleware.excluded.map(asResolvedMiddlewareIdentity)
+        );
+        const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(routeDefinition);
+
+        return [...globalMiddlewareStack, ...routeMiddlewareStack].map(resolveMiddlewareIdentity);
     }
 
     /**

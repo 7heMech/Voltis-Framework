@@ -14,7 +14,7 @@ import { softDeletes, table, text, timestamps } from 'voltis/database';
 export const users = table('users', {
     /**
      * The framework's columns: id, email, passwordHash, emailVerifiedAt
-     * and sessionsInvalidatedCount. userColumns({ id: 'uuid' }) gives the
+     * and sessionsInvalidatedStamp. userColumns({ id: 'uuid' }) gives the
      * table a uuid key, with session.userIdType set to 'uuid' to match.
      */
     ...userColumns(),

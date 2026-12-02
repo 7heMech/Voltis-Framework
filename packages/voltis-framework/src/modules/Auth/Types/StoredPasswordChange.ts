@@ -5,10 +5,10 @@ export type StoredPasswordChange = {
     /** The user's id as the table holds it. */
     readonly userId: SessionUserId;
 
-    /** The user's sessions-invalidated count as the write left it. */
-    readonly sessionsInvalidatedCount: number;
+    /** The user's sessions-invalidated stamp as the write left it. */
+    readonly sessionsInvalidatedStamp: string;
 
-    /** Whether the write raised the count, which ends the sessions made under the old one. */
+    /** Whether the write replaced the stamp, which ends the sessions made under the old one. */
     readonly endedSessions: boolean;
 
     /** Whether the write marked the user's address verified. */

@@ -211,21 +211,15 @@ export class HttpKernel
      * outcome recorder rides beside the store, so the store is disposed
      * with how the request actually ended.
      *
-     * When the request has an id, all of that runs inside the logger's
-     * request-id scope, so every record logged for the request carries
-     * the id: the handler's, each exception layer's, and those written
-     * while the response is finalised.
+     * All of that runs inside the logger's request frame, so every
+     * record logged for the request carries the request's id, when it
+     * has one, and the ids of the user it acts as: the handler's, each
+     * exception layer's, and those written while the response is
+     * finalised.
      */
     public async handle(context: Context): Promise<Response>
     {
-        const requestId = context.request.id;
-
-        if (requestId === null)
-        {
-            return await this.handleWithinRequestScope(context);
-        }
-
-        return await log().runWithRequestId(requestId, () => this.handleWithinRequestScope(context));
+        return await log().runWithRequestId(context.request.id, () => this.handleWithinRequestScope(context));
     }
 
     private async handleWithinRequestScope(context: Context): Promise<Response>
@@ -344,6 +338,15 @@ export class HttpKernel
                     context,
                     routeResolveResult.handle.definition.method,
                     routeResolveResult.handle.definition.path
+                );
+
+                // Recorded before any middleware runs, since a middleware
+                // of the web group reads which middleware the route's own
+                // stack holds.
+                const matchedRouteDefinition = routeResolveResult.handle.definition;
+
+                context.recordMatchedRouteMiddleware(
+                    () => this.router.middlewareThatRunsFor(matchedRouteDefinition, this.middlewareGlobalRegistry)
                 );
 
                 this.enforceBodySizeLimit(

@@ -33,7 +33,7 @@ export class UsersTableGuard
         { propertyName: "email", sqlTypes: ["citext"], isNullable: false },
         { propertyName: "passwordHash", sqlTypes: ["text"], isNullable: true },
         { propertyName: "emailVerifiedAt", sqlTypes: ["timestamptz"], isNullable: true },
-        { propertyName: "sessionsInvalidatedCount", sqlTypes: ["int4"], isNullable: false },
+        { propertyName: "sessionsInvalidatedStamp", sqlTypes: ["text"], isNullable: false },
     ];
 
     /**
@@ -52,7 +52,7 @@ export class UsersTableGuard
 
         UsersTableGuard.requireKey(definition, sessionUserIdType);
         UsersTableGuard.requireUniqueEmail(definition);
-        UsersTableGuard.requireCountStartsAtDefault(definition);
+        UsersTableGuard.requireStampFillsItself(definition);
     }
 
     /**
@@ -145,14 +145,15 @@ export class UsersTableGuard
         }
     }
 
-    /** `createUser()` leaves the count out of its insert, so the column must fill itself. */
-    private static requireCountStartsAtDefault(definition: TableDefinition): void
+    /** `createUser()` leaves the stamp out of its insert, so the column must fill itself. */
+    private static requireStampFillsItself(definition: TableDefinition): void
     {
-        if (UsersTableGuard.columnOf(definition, "sessionsInvalidatedCount").defaultValue === null)
+        if (UsersTableGuard.columnOf(definition, "sessionsInvalidatedStamp").defaultValue === null)
         {
             throw new AuthUsersTableError(
-                "sessionsInvalidatedCount",
-                "its 'sessionsInvalidatedCount' column must have a default of 0."
+                "sessionsInvalidatedStamp",
+                "its 'sessionsInvalidatedStamp' column must have a default that gives each row a random value, as " +
+                "userColumns() declares it: text().default(genRandomUuid())."
             );
         }
     }

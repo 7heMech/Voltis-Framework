@@ -13,7 +13,7 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
  * can carry anything:
  *
  * - **The framework's own columns never come from input.** `id`,
- *   `passwordHash`, `emailVerifiedAt` and `sessionsInvalidatedCount`
+ *   `passwordHash`, `emailVerifiedAt` and `sessionsInvalidatedStamp`
  *   are refused, so no request sets its own id, hash, verified state or
  *   count.
  * - **A key that is not a column of the users table is refused,** so a
@@ -33,7 +33,7 @@ export class NewUserInputReader
         "id",
         "passwordHash",
         "emailVerifiedAt",
-        "sessionsInvalidatedCount",
+        "sessionsInvalidatedStamp",
     ]);
 
     public static read(input: unknown, usersTable: TableDefinition): NewUserValues

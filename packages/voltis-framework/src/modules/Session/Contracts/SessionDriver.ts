@@ -1,6 +1,7 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { SessionFindOutcome } from "@voltis/modules/Session/Types/SessionFindOutcome";
 import type { SessionLockOutcome, SessionLockRelease } from "@voltis/modules/Session/Types/SessionLockOutcome";
+import type { SessionOwner } from "@voltis/modules/Session/Types/SessionOwner";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
@@ -46,6 +47,23 @@ export interface SessionDriver
      * counts as in use.
      */
     listForUser(userId: SessionUserId, now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>;
+
+    /**
+     * The sessions among `sessionIds` that have not expired, judged as
+     * `listForUser()` judges one, each with the user it belongs to. An
+     * id no stored session has, and a session that has expired or whose
+     * row cannot be read, is left out. Every id given is a uuid, and a
+     * read of no ids runs no statement.
+     */
+    findLiveOwnersByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionOwner[]>;
+
+    /**
+     * The same sessions as `findLiveOwnersByIds()` answers, each as its
+     * whole record, for a caller that reads a stored value. It reads
+     * every stored value of each session, so it is asked only for the
+     * sessions whose values are needed.
+     */
+    findLiveByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>;
 
     /** Deletes one session by its id, whoever it belongs to. Answers how many rows went. */
     deleteById(sessionId: string): Promise<number>;

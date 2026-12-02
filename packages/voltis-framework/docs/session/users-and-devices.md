@@ -151,7 +151,7 @@ export class DevicesControllerDefinition extends Controller
 export const DevicesController = bindController(DevicesControllerDefinition);
 ```
 
-- **`listForUser()`** answers the user's sessions that have not expired, the most recently used first. A page marks the current one where `id` equals `currentSessionId`.
+- **`listForUser()`** answers the user's sessions that have not expired, the most recently used first. A page marks the current one where `id` equals `currentSessionId`. A session whose user is signed in as another user stays its own user's: it is listed among the impersonator's sessions, never the other user's, and revoking the impersonator's sessions ends it.
 - **`revokeForUser(userId, sessionId)`** deletes the session only when it belongs to `userId`. The session id comes straight from the request, and a user can never sign out someone else's device with it: another user's id, an unknown id, or one that is not a uuid all answer `{ outcome: 'not-found' }` and delete nothing.
 - **`session.revokeOthers()`** signs out every other device of the session's user and answers how many it deleted.
 

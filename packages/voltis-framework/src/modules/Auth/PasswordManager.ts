@@ -39,10 +39,10 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  * - **A link works once, for the address it was mailed to.** `reset()`
  *   uses it, under a lock on the user's row.
  * - **A new password ends the sessions made under the old one.** The
- *   user's sessions-invalidated count is raised in the statement that
- *   writes the hash, so a session stops working at its next request
- *   whether or not deleting it succeeded. A call that is told to keep
- *   the sessions does not raise it.
+ *   user's sessions-invalidated stamp is replaced in the statement
+ *   that writes the hash, so a session stops working at its next
+ *   request whether or not deleting it succeeded. A call that is told
+ *   to keep the sessions leaves the stamp as it is.
  * - **A reset proves the mailbox.** On an account whose address was
  *   never verified it marks the address verified and always ends every
  *   session, whatever the call was told: whoever made the account may
@@ -267,14 +267,14 @@ export class PasswordManager
      * `context.auth.changePassword()`: it checks the current password,
      * then writes the new hash, guarded by the hash that was just
      * verified, with the user's links deleted in the same transaction.
-     * Answers the user's sessions-invalidated count as the write left
-     * it, which is raised when `endsOtherSessions` is set.
+     * Answers the user's sessions-invalidated stamp as the write left
+     * it, which is a new one when `endsOtherSessions` is set.
      *
      * A current password that is not the user's throws
      * `IncorrectPasswordException`, and so does a password that another
      * request changed between the check and the write.
      */
-    public async changePasswordOf(userId: SessionUserId, input: unknown, endsOtherSessions: boolean): Promise<number>
+    public async changePasswordOf(userId: SessionUserId, input: unknown, endsOtherSessions: boolean): Promise<string>
     {
         const call = "context.auth.changePassword()";
         const usersTable = this.configuredAuth.usersTable(call);
@@ -292,29 +292,29 @@ export class PasswordManager
 
         const newHash = await this.hashManager.make(newPassword);
         const linkStore = this.linkStore;
-        const sessionsInvalidatedCount = await usersTable.transaction(async function(): Promise<number | null>
+        const sessionsInvalidatedStamp = await usersTable.transaction(async function(): Promise<string | null>
         {
-            const countAfterChange = await usersTable.changePasswordHash(
+            const stampAfterChange = await usersTable.changePasswordHash(
                 userId,
                 currentPasswordCheck.verifiedHash,
                 newHash,
                 endsOtherSessions
             );
 
-            if (countAfterChange !== null)
+            if (stampAfterChange !== null)
             {
                 await linkStore.deleteEveryLinkOf(userId);
             }
 
-            return countAfterChange;
+            return stampAfterChange;
         });
 
-        if (sessionsInvalidatedCount === null)
+        if (sessionsInvalidatedStamp === null)
         {
             throw new IncorrectPasswordException();
         }
 
-        return sessionsInvalidatedCount;
+        return sessionsInvalidatedStamp;
     }
 
     /**
@@ -329,8 +329,8 @@ export class PasswordManager
         change: { readonly endsSessions: boolean; readonly marksEmailVerified: boolean }
     ): Promise<StoredPasswordChange>
     {
-        const sessionsInvalidatedCount = await usersTable.storePasswordHash(lockedUser, newHash, {
-            raisesSessionsInvalidatedCount: change.endsSessions,
+        const sessionsInvalidatedStamp = await usersTable.storePasswordHash(lockedUser, newHash, {
+            replacesSessionsInvalidatedStamp: change.endsSessions,
             marksEmailVerified: change.marksEmailVerified,
         });
 
@@ -338,7 +338,7 @@ export class PasswordManager
 
         return {
             userId: lockedUser.id,
-            sessionsInvalidatedCount: sessionsInvalidatedCount,
+            sessionsInvalidatedStamp: sessionsInvalidatedStamp,
             endedSessions: change.endsSessions,
             verifiedEmail: change.marksEmailVerified,
         };
@@ -361,8 +361,10 @@ export class PasswordManager
                     kind: "revoke",
                     revokeSessions: async () => await this.sessionRevoker.revokeEverySessionOf(userId),
                     failureMessage: "A user's password was changed, and their sessions could not be revoked. Each stops " +
-                        "working at its next request, when its sessions-invalidated count is found to be older than the " +
-                        "user's, and an open stream of theirs stays open until its session expires.",
+                        "working at its next request, when its sessions-invalidated stamp is found not to be the user's, and " +
+                        "an open stream of theirs is ended at the next recheck of open streams. With " +
+                        "auth.streams.recheckInterval set to null there is no recheck, and such a stream stays open " +
+                        "until its client disconnects.",
                 }
                 : { kind: "none" },
             events: [

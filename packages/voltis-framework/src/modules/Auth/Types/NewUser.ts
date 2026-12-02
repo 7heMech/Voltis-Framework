@@ -5,11 +5,11 @@ import type { UsersTableNotDeclared } from "@voltis/modules/Auth/Types/UsersTabl
  * What `Auth.createUser()` takes: the users table's own insert shape,
  * with `password` in place of `passwordHash`, and without the columns
  * only the framework sets (`id`, `emailVerifiedAt` and
- * `sessionsInvalidatedCount`). The password may be left out, for an
+ * `sessionsInvalidatedStamp`). The password may be left out, for an
  * account someone else makes for a person.
  */
 export type NewUser = [DeclaredUsersTable] extends [never]
     ? UsersTableNotDeclared
     : DeclaredUsersTable extends { readonly $insert: infer InsertType }
-        ? Omit<InsertType, "id" | "passwordHash" | "emailVerifiedAt" | "sessionsInvalidatedCount"> & { readonly password?: string }
+        ? Omit<InsertType, "id" | "passwordHash" | "emailVerifiedAt" | "sessionsInvalidatedStamp"> & { readonly password?: string }
         : never;

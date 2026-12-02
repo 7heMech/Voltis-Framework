@@ -4,7 +4,7 @@ import type { ReservedUserColumn } from "@voltis/modules/Auth/Types/ReservedUser
 /**
  * Thrown by `Auth.createUser()`, before any SQL, when its input holds a
  * column only the framework sets: `id`, `passwordHash`,
- * `emailVerifiedAt` or `sessionsInvalidatedCount`.
+ * `emailVerifiedAt` or `sessionsInvalidatedStamp`.
  *
  * TypeScript refuses these for a typed caller. This is what a
  * JavaScript caller, or an object spread from a request's body, meets
@@ -40,7 +40,7 @@ export class ReservedUserColumnError extends AuthError
             case "emailVerifiedAt":
                 return "To mark the address verified, pass `{ emailVerified: true }` as the second argument.";
             case "id":
-            case "sessionsInvalidatedCount":
+            case "sessionsInvalidatedStamp":
                 return "Leave it out: it is filled in when the user is made.";
             default:
                 return ReservedUserColumnError.unknownColumn(columnName);

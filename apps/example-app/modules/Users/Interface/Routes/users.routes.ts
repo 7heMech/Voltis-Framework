@@ -1,15 +1,17 @@
-import { RequireGuestMiddleware } from 'voltis/auth';
+import { AllowWritesWhileImpersonatingMiddleware, RequireGuestMiddleware } from 'voltis/auth';
 import type { Router } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
 import { EmailVerificationController } from '@modules/Users/Interface/Controllers/EmailVerificationController';
+import { ImpersonationController } from '@modules/Users/Interface/Controllers/ImpersonationController';
 import { MagicLinkController } from '@modules/Users/Interface/Controllers/MagicLinkController';
 import { PasswordResetController } from '@modules/Users/Interface/Controllers/PasswordResetController';
 import { SignInController } from '@modules/Users/Interface/Controllers/SignInController';
 import { UserController } from '@modules/Users/Interface/Controllers/UserController';
+import { RequireAdminMiddleware } from '@modules/Users/Interface/Middleware/RequireAdminMiddleware';
 
 /**
- * The routes of the app's users. What a page changes is under /action
- * and what it reads is under /data, each answering JSON.
+ * The routes of the app's users and its admins. What a page changes is
+ * under /action and what it reads is under /data, each answering JSON.
  */
 export function registerUsersRoutes(router: Router): void
 {
@@ -27,8 +29,12 @@ export function registerUsersRoutes(router: Router): void
             .name('users.sign-in');
 
         // A POST, so the CSRF check covers it: no other site's page can
-        // sign a visitor out.
-        group.post('/action/users/sign-out', SignInController.signOut).name('users.sign-out');
+        // sign a visitor out. The mark lets it through while an admin is
+        // signed in as another user in read-only mode, where signing
+        // out and stopping are the two changes that are still allowed.
+        group.post('/action/users/sign-out', SignInController.signOut)
+            .middleware(AllowWritesWhileImpersonatingMiddleware)
+            .name('users.sign-out');
 
         // A forgotten password: asking for the link, and using it. Each
         // answers the same whether or not the address has an account.
@@ -55,5 +61,26 @@ export function registerUsersRoutes(router: Router): void
         // code, and the code they type in.
         group.post('/action/users/email/verification-code', EmailVerificationController.send).name('users.email.send-code');
         group.post('/action/users/email/verify', EmailVerificationController.verify).name('users.email.verify');
+
+        // A stream the signed-in user's page keeps open. The framework
+        // ends it when their session ends.
+        group.get('/data/users/me/activity', UserController.activity).name('users.activity');
+
+        // Stopping being signed in as another user. It is not an admin
+        // route: while it lasts the request acts as the other user, who
+        // is no admin. The mark lets this POST through read-only mode.
+        group.post('/action/admin/impersonation/stop', ImpersonationController.stop)
+            .middleware(AllowWritesWhileImpersonatingMiddleware)
+            .name('admin.impersonation.stop');
+    });
+
+    // The app's admin routes: a signed-in user who is an admin. The
+    // framework has no roles yet, so the app's own middleware reads the
+    // users table's isAdmin column.
+    router.group({ middleware: [HttpGroup.Web, HttpGroup.Auth, RequireAdminMiddleware] }, (group) =>
+    {
+        // Signing the admin in as another user. The rule given to
+        // Auth.configure() decides whether this admin may, for this user.
+        group.post('/action/admin/impersonation', ImpersonationController.start).name('admin.impersonation.start');
     });
 }

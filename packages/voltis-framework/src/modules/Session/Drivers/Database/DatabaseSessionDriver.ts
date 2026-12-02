@@ -15,6 +15,7 @@ import { SessionTableMissingError } from "@voltis/modules/Session/Errors/Session
 import type { DeclaredSessionTable } from "@voltis/modules/Session/Types/DeclaredSessionTable";
 import type { SessionFindOutcome } from "@voltis/modules/Session/Types/SessionFindOutcome";
 import type { SessionLockOutcome, SessionLockRelease } from "@voltis/modules/Session/Types/SessionLockOutcome";
+import type { SessionOwner } from "@voltis/modules/Session/Types/SessionOwner";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
@@ -166,6 +167,65 @@ export class DatabaseSessionDriver implements SessionDriver
             .where(sessions.expiresAt.gt(now))
             .where(sessions.lastActivityAt.gt(idleSince))
             .orderBy(sessions.lastActivityAt.desc(), sessions.id.asc())
+            .get());
+        const records: SessionRecord[] = [];
+
+        for (const row of rows)
+        {
+            const reading = SessionRowReader.read(row, this.userIdType);
+
+            if (reading.outcome === "read")
+            {
+                records.push(reading.record);
+            }
+        }
+
+        return records;
+    }
+
+    /** A row the reader refuses is left out, so its session is answered as not live. */
+    public async findLiveOwnersByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionOwner[]>
+    {
+        if (sessionIds.length === 0)
+        {
+            return [];
+        }
+
+        const sessions = this.sessions;
+        const rows = await this.translatingMissingTableError(async () => await this.connection.write.from(sessions)
+            .select(sessions.id, sessions.userId)
+            .where(sessions.id.in(sessionIds))
+            .where(sessions.expiresAt.gt(now))
+            .where(sessions.lastActivityAt.gt(idleSince))
+            .get());
+        const owners: SessionOwner[] = [];
+
+        for (const row of rows)
+        {
+            const reading = SessionRowReader.readOwner(row, this.userIdType);
+
+            if (reading.outcome === "read")
+            {
+                owners.push(reading.owner);
+            }
+        }
+
+        return owners;
+    }
+
+    /** A row the reader refuses is left out, so its session is answered as not live. */
+    public async findLiveByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>
+    {
+        if (sessionIds.length === 0)
+        {
+            return [];
+        }
+
+        const sessions = this.sessions;
+        const rows = await this.translatingMissingTableError(async () => await this.storedRows()
+            .where(sessions.id.in(sessionIds))
+            .where(sessions.expiresAt.gt(now))
+            .where(sessions.lastActivityAt.gt(idleSince))
             .get());
         const records: SessionRecord[] = [];
 

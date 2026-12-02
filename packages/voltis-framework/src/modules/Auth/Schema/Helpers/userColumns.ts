@@ -2,8 +2,8 @@ import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
 import type { UserColumns } from "@voltis/modules/Auth/Types/UserColumns";
 import type { UserColumnsOptions } from "@voltis/modules/Auth/Types/UserColumnsOptions";
 import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
+import { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
@@ -11,7 +11,7 @@ import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrim
 /**
  * The framework's part of a users table, spread into the app's own
  * column map, `...userColumns()`: `id`, `email`, `passwordHash`,
- * `emailVerifiedAt` and `sessionsInvalidatedCount`. The app adds its
+ * `emailVerifiedAt` and `sessionsInvalidatedStamp`. The app adds its
  * own columns beside them. `userColumns({ id: 'uuid' })` gives the
  * table a uuid key in place of the bigint one.
  *
@@ -26,7 +26,7 @@ export function userColumns<IdType extends UserIdType = "bigint">(options?: User
         email: citext().unique(),
         passwordHash: text().nullable(),
         emailVerifiedAt: timestamptz(3).nullable(),
-        sessionsInvalidatedCount: integer().default(0),
+        sessionsInvalidatedStamp: text().default(genRandomUuid()),
     };
 
     return columns as UserColumns<IdType>;

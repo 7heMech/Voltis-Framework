@@ -5,6 +5,7 @@ import { AuthUnavailableError } from "@voltis/modules/Http/Auth/Errors/AuthUnava
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
@@ -86,6 +87,9 @@ export class Context
     // Flipped by the kernel as it finalises the response, after which no
     // listener can be registered.
     private responseFinalised: boolean = false;
+    // Set once by the kernel, before any middleware runs: what lists the
+    // middleware that run for this request's route.
+    private matchedRouteMiddlewareSource: (() => readonly MiddlewareIdentity[]) | null = null;
 
     private constructor(
         request: HttpRequest,
@@ -374,6 +378,32 @@ export class Context
         this.responseFinalised = true;
 
         return this.responseFinalisedListeners.splice(0);
+    }
+
+    /**
+     * Framework wiring for the kernel, which calls it once, before any
+     * middleware runs: records what lists the middleware that run for
+     * the route this request matched, the global ones and the route's
+     * own built stack together. It is given as a function so the list
+     * is built only for a request that asks for it.
+     *
+     * The first record stands. A later call changes nothing, so no code
+     * that runs for the request can alter what a framework check reads.
+     */
+    public recordMatchedRouteMiddleware(listMiddleware: () => readonly MiddlewareIdentity[]): void
+    {
+        this.matchedRouteMiddlewareSource ??= listMiddleware;
+    }
+
+    /**
+     * Framework wiring: what identifies each middleware that runs for
+     * the route this request matched, a class, or the instance itself
+     * for one registered as an object. Empty for a request that matched
+     * no route, and on a context the kernel did not handle.
+     */
+    public matchedRouteMiddleware(): readonly MiddlewareIdentity[]
+    {
+        return this.matchedRouteMiddlewareSource === null ? [] : this.matchedRouteMiddlewareSource();
     }
 
     /**

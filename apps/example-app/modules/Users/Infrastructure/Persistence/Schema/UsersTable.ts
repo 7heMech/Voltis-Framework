@@ -1,5 +1,5 @@
 import { userColumns } from 'voltis/auth';
-import { softDeletes, table, text, timestamps } from 'voltis/database';
+import { boolean, softDeletes, table, text, timestamps } from 'voltis/database';
 
 /**
  * The app's users table. The framework reads and writes a user through
@@ -7,14 +7,14 @@ import { softDeletes, table, text, timestamps } from 'voltis/database';
  *
  * `bun voltis auth:install-tables` creates the table in the database
  * with the framework's columns, the two timestamps and deleted_at. A
- * column of your own, such as the two names here, you add to the
- * database yourself, and the command names each one the table still
- * lacks.
+ * column of your own, such as the two names and isAdmin here, you add
+ * to the database yourself, and the command names each one the table
+ * still lacks.
  */
 export const users = table('users', {
     /**
      * The framework's columns: id, email, passwordHash, emailVerifiedAt
-     * and sessionsInvalidatedCount. userColumns({ id: 'uuid' }) gives the
+     * and sessionsInvalidatedStamp. userColumns({ id: 'uuid' }) gives the
      * table a uuid key, with session.userIdType set to 'uuid' to match.
      */
     ...userColumns(),
@@ -22,6 +22,15 @@ export const users = table('users', {
     // The app's own columns. Add, rename or remove them as the app needs.
     firstName: text(),
     lastName: text(),
+
+    /**
+     * Whether the user is one of the app's admins. RequireAdminMiddleware
+     * reads it for an admin-only route, and the rule UsersModule gives
+     * Auth.configure() reads it to decide who may sign in as another
+     * user. One column is as far as this app goes: the framework has no
+     * roles or permissions yet.
+     */
+    isAdmin: boolean().default(false),
 
     ...timestamps(),
 

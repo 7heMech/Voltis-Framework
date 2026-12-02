@@ -109,7 +109,7 @@ export class MagicLinkManager
             return {
                 outcome: "usable",
                 userId: lockedUser.id,
-                sessionsInvalidatedCount: lockedUser.sessionsInvalidatedCount,
+                sessionsInvalidatedStamp: lockedUser.sessionsInvalidatedStamp,
             };
         });
     }

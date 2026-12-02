@@ -17,6 +17,8 @@ import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/Sessio
 import { PruneExpiredSessionsJob } from "@voltis/modules/Session/FrameworkJobs/PruneExpiredSessionsJob";
 import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
+import { StoredSessionReader } from "@voltis/modules/Session/Internal/StoredSessionReader";
 import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
 import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
 import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
@@ -98,13 +100,29 @@ export class SessionFrameworkModule extends FrameworkModule
         // header can be matched.
         const originCheck = new CsrfOriginCheck(config<string | null>("app.url", null));
 
-        const manager = new SessionManager(settings, driverSource, frameworkEvents);
+        const revocationReporter = new SessionRevocationReporter(frameworkEvents);
+        const manager = new SessionManager(settings, driverSource, revocationReporter);
         const lifecycle = new SessionLifecycle(
             settings,
             driverSource,
             new SessionCookie(settings, isProductionEnvironment),
             frameworkEvents,
-            originCheck
+            originCheck,
+            revocationReporter
+        );
+
+        // The two that follow are how another framework module reaches
+        // stored sessions outside a request: to be told of a revocation,
+        // and to read a stored session.
+        container.registerFrameworkSingleton(
+            SessionRevocationReporter as unknown as ServiceConstructor<SessionRevocationReporter>,
+            revocationReporter,
+            "SessionRevocationReporter"
+        );
+        container.registerFrameworkSingleton(
+            StoredSessionReader as unknown as ServiceConstructor<StoredSessionReader>,
+            new StoredSessionReader(settings, driverSource),
+            "StoredSessionReader"
         );
 
         container.registerFrameworkSingleton(

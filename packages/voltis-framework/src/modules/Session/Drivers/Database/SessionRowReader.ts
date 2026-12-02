@@ -2,6 +2,7 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionValueDomain } from "@voltis/modules/Session/Internal/SessionValueDomain";
 import type { SessionCellReading } from "@voltis/modules/Session/Types/SessionCellReading";
+import type { SessionOwnerReading } from "@voltis/modules/Session/Types/SessionOwnerReading";
 import type { SessionRowReading } from "@voltis/modules/Session/Types/SessionRowReading";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 import type { StoredSessionRow } from "@voltis/modules/Session/Types/StoredSessionRow";
@@ -95,6 +96,28 @@ export class SessionRowReader
                 expiresAt: expiresAt.value,
             },
         };
+    }
+
+    /**
+     * Judges a row read with its id and user alone, as `read()` judges a
+     * whole row: the owner, or the first of the two fields that is not
+     * what its column holds.
+     */
+    public static readOwner(row: { readonly id: unknown; readonly userId: unknown }, userIdType: SessionUserIdType): SessionOwnerReading
+    {
+        if (SessionRowReader.isUuid(row.id) === false)
+        {
+            return { outcome: "refused", field: "id" };
+        }
+
+        const userId = SessionRowReader.userIdOf(row.userId, userIdType);
+
+        if (userId.outcome === "invalid")
+        {
+            return { outcome: "refused", field: "user_id" };
+        }
+
+        return { outcome: "read", owner: { id: row.id, userId: userId.value } };
     }
 
     public static isUuid(value: unknown): value is string

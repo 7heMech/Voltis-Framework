@@ -24,8 +24,10 @@ import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdTy
 import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
 import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import type { StartedSession } from "@voltis/modules/Session/Internal/StartedSession";
+import { StoredSessionReader } from "@voltis/modules/Session/Internal/StoredSessionReader";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
@@ -141,6 +143,12 @@ export class SessionTestWiring
     /** The manager over the same store and settings, as code outside a request reaches it. */
     public readonly manager: SessionManager;
 
+    /** What tells framework listeners of each revocation the lifecycle and the manager make. */
+    public readonly revocationReporter: SessionRevocationReporter;
+
+    /** Reads stored sessions outside a request, as another framework module does. */
+    public readonly storedSessionReader: StoredSessionReader;
+
     public readonly cookieManager: CookieManager;
 
     private constructor(options: SessionTestWiringOptions)
@@ -159,15 +167,18 @@ export class SessionTestWiring
         const driverSource = new FixedSessionDriverSource(this.settings, this.driver, SessionTestWiring.databaseContainerWith(options.databaseManager ?? null));
         const frameworkEvents = options.frameworkEvents ?? FrameworkEventDispatcher.withoutDispatcher();
 
+        this.revocationReporter = new SessionRevocationReporter(frameworkEvents);
         this.originCheck = new CsrfOriginCheck(options.applicationUrl === undefined ? SessionTestWiring.DEFAULT_APPLICATION_URL : options.applicationUrl);
         this.lifecycle = new SessionLifecycle(
             this.settings,
             driverSource,
             new SessionCookie(this.settings, isProduction),
             frameworkEvents,
-            this.originCheck
+            this.originCheck,
+            this.revocationReporter
         );
-        this.manager = new SessionManager(this.settings, driverSource, frameworkEvents);
+        this.manager = new SessionManager(this.settings, driverSource, this.revocationReporter);
+        this.storedSessionReader = new StoredSessionReader(this.settings, driverSource);
     }
 
     public static create(options: SessionTestWiringOptions = {}): SessionTestWiring

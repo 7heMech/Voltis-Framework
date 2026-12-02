@@ -3,6 +3,7 @@ import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDri
 import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import type { SessionFindOutcome } from "@voltis/modules/Session/Types/SessionFindOutcome";
 import type { SessionLockOutcome, SessionLockRelease } from "@voltis/modules/Session/Types/SessionLockOutcome";
+import type { SessionOwner } from "@voltis/modules/Session/Types/SessionOwner";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
@@ -236,6 +237,20 @@ export class InMemorySessionDriver implements SessionDriver
             .map((record) => InMemorySessionDriver.copyOf(record));
     }
 
+    public async findLiveOwnersByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionOwner[]>
+    {
+        this.receive("findLiveOwnersByIds");
+
+        return this.liveRecordsAmong(sessionIds, now, idleSince).map((record) => ({ id: record.id, userId: record.userId }));
+    }
+
+    public async findLiveByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>
+    {
+        this.receive("findLiveByIds");
+
+        return this.liveRecordsAmong(sessionIds, now, idleSince).map((record) => InMemorySessionDriver.copyOf(record));
+    }
+
     public async deleteById(sessionId: string): Promise<number>
     {
         this.receive("deleteById");
@@ -447,6 +462,24 @@ export class InMemorySessionDriver implements SessionDriver
         }
 
         return deletedCount;
+    }
+
+    /** The stored sessions among `sessionIds` that have not expired, in no promised order. */
+    private liveRecordsAmong(sessionIds: readonly string[], now: Instant, idleSince: Instant): readonly SessionRecord[]
+    {
+        const records: SessionRecord[] = [];
+
+        for (const sessionKey of new Set(sessionIds.map((sessionId) => InMemorySessionDriver.keyOf(sessionId))))
+        {
+            const stored = this.sessionsById.get(sessionKey);
+
+            if (stored !== undefined && stored.record.expiresAt.isAfter(now) && stored.record.lastActivityAt.isAfter(idleSince))
+            {
+                records.push(stored.record);
+            }
+        }
+
+        return records;
     }
 
     /** As the column compares: a `bigint` by its digits, a `uuid` whatever its case. */

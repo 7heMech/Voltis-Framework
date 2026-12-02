@@ -30,7 +30,8 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  * sentinel when the server drains in-flight requests, so producers and
  * handlers stop their upstream work through the one signal they already
  * observe. Consumers distinguish the cases by identity against that
- * sentinel when they need to.
+ * sentinel when they need to. A streamed response whose session ended
+ * is aborted the same way, with {@link sessionEndedReason}.
  *
  * One broker exists per request: constructed in `HttpServer`'s fetch
  * closure and threaded into both `HttpRequest` (the read side) and
@@ -53,6 +54,18 @@ export class RequestAbortBroker
      */
     public static readonly serverShutdownReason: DOMException = new DOMException(
         "The server is shutting down before the response completed.",
+        "AbortError"
+    );
+
+    /**
+     * The shared abort reason for a streamed response that was ended
+     * because its session ended. It is an `AbortError`-named
+     * `DOMException`, as every reason here is, and code that must tell
+     * this ending from a client disconnect or a shutdown compares
+     * `signal.reason` against this sentinel by identity.
+     */
+    public static readonly sessionEndedReason: DOMException = new DOMException(
+        "The session this response was streamed for ended before the response completed.",
         "AbortError"
     );
 
@@ -163,6 +176,17 @@ export class RequestAbortBroker
     public abortForServerShutdown(): void
     {
         this.controller.abort(RequestAbortBroker.serverShutdownReason);
+    }
+
+    /**
+     * Abort because the session the response is streamed for ended, so
+     * the producer's upstream work stops through the signal it already
+     * observes. Called by the stream's own session-end ending.
+     * Idempotent, like every abort.
+     */
+    public abortForSessionEnd(): void
+    {
+        this.controller.abort(RequestAbortBroker.sessionEndedReason);
     }
 
     /**

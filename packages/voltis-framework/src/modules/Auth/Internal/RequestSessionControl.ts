@@ -6,8 +6,8 @@ import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 /**
  * What the Auth module asks of the session system for one request's
  * session, beyond what `context.session` offers application code: its
- * lock, and an ending that applies only to the session as the request
- * loaded it.
+ * lock, an ending that applies only to the session as the request
+ * loaded it, and a new ID and CSRF token without a change of user.
  *
  * The two are used together so that a request never ends a session
  * while another request of the same session is changing what it was
@@ -55,6 +55,22 @@ export class RequestSessionControl
         if (lifecycle !== null)
         {
             lifecycle.invalidateUnlessReplacedOrLocked(context);
+        }
+    }
+
+    /**
+     * Gives the request's session a new ID and a new CSRF token, and
+     * keeps its user: what starting and stopping an impersonation do,
+     * so the ID and the token a page held before never go on working
+     * after.
+     */
+    public async replaceIdAndCsrfToken(context: Context): Promise<void>
+    {
+        const lifecycle = await this.sessionLifecycle();
+
+        if (lifecycle !== null)
+        {
+            lifecycle.replaceIdAndCsrfToken(context);
         }
     }
 

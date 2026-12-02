@@ -87,6 +87,7 @@ const FAILURE_REASON_LIST: Record<ScopeFailureReason, ScopeFailureReason> = {
     "disconnected": "disconnected",
     "timed-out": "timed-out",
     "shutdown": "shutdown",
+    "session-ended": "session-ended",
 };
 const FAILURE_REASONS: readonly ScopeFailureReason[] = Object.values(FAILURE_REASON_LIST);
 

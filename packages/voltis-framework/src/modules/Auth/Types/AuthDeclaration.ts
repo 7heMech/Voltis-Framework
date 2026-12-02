@@ -1,5 +1,6 @@
 import type { AuthMailClasses } from "@voltis/modules/Auth/Types/AuthMailClasses";
 import type { ConfigurableUsersTable } from "@voltis/modules/Auth/Types/ConfigurableUsersTable";
+import type { ImpersonationRule } from "@voltis/modules/Auth/Types/ImpersonationRule";
 
 /**
  * What an app tells the framework with `Auth.configure()`: the things
@@ -21,4 +22,12 @@ export interface AuthDeclaration
      * its subject and its bodies.
      */
     readonly mail?: AuthMailClasses;
+
+    /**
+     * Who may sign in as whom, for `context.auth.impersonate()`: given
+     * the signed-in user and the user they ask to be signed in as, it
+     * allows it only by answering exactly `true`. It is asked again on
+     * every request made while it lasts. With no rule, nobody can.
+     */
+    readonly allowImpersonationWhen?: ImpersonationRule;
 }

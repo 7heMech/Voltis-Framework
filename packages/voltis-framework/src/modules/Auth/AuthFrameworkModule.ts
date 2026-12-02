@@ -24,6 +24,8 @@ import { setGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmai
 import { setGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
 import { setGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
 import { GuestRefusal } from "@voltis/modules/Auth/Internal/GuestRefusal";
+import { ImpersonationRuleCheck } from "@voltis/modules/Auth/Internal/ImpersonationRuleCheck";
+import { AuthenticatedStreamRegistry } from "@voltis/modules/Auth/Internal/AuthenticatedStreamRegistry";
 import { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
 import { RequestSessionControl } from "@voltis/modules/Auth/Internal/RequestSessionControl";
 import { SessionChangeReporter } from "@voltis/modules/Auth/Internal/SessionChangeReporter";
@@ -31,7 +33,9 @@ import { StoredPasswordCheck } from "@voltis/modules/Auth/Internal/StoredPasswor
 import { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
 import { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
+import { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
 import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
+import { RefuseWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/RefuseWhileImpersonatingMiddleware";
 import { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
 import { RequireGuestMiddleware } from "@voltis/modules/Auth/Middleware/RequireGuestMiddleware";
 import { RequireVerifiedEmailMiddleware } from "@voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
@@ -44,12 +48,15 @@ import { Events } from "@voltis/modules/Events/Events";
 import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import { getGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { getGlobalMailManager, hasGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
 import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
 import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import type { SessionFinaliseReport } from "@voltis/modules/Session/Types/SessionFinaliseReport";
+import type { SessionRevocationScope } from "@voltis/modules/Session/Types/SessionRevocationScope";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 
 /**
@@ -69,8 +76,8 @@ const REQUIRED_AUTH_CONFIG_KEYS: readonly string[] = [
  *                   `Passwords`, `EmailVerification` and `MagicLinks`
  *                   facades, and registers the four services behind
  *                   them, the `AuthLifecycle` that each request's
- *                   `context.auth` is read through, and the four
- *                   middleware. It takes the dispatcher the auth events
+ *                   `context.auth` is read through, the registry of
+ *                   open streams, and the six middleware. It takes the dispatcher the auth events
  *                   go through from the Events module, the hash manager
  *                   from the Hashing module's slot and the mail manager
  *                   from the Mail module's, all of which register
@@ -83,7 +90,12 @@ const REQUIRED_AUTH_CONFIG_KEYS: readonly string[] = [
  *                   names is one `config/queue.ts` declares, has the
  *                   session's lifecycle tell this module how each
  *                   request's session was saved, which is what the
- *                   sign-in and sign-out events are reported from, and
+ *                   sign-in, sign-out and impersonation events are
+ *                   reported from and what open streams are registered
+ *                   and ended by, has the session's revocation reporter
+ *                   tell it of each revocation, which ends the streams
+ *                   of the sessions covered, warns in production when
+ *                   the recheck of open streams is turned off, and
  *                   registers the module's two jobs: the one that sends
  *                   a queued auth email, and the hourly prune of
  *                   expired links and codes, which it schedules on a
@@ -91,7 +103,9 @@ const REQUIRED_AUTH_CONFIG_KEYS: readonly string[] = [
  *                   modules' services are registered by then, since
  *                   every module registers before any boots.
  *
- *   - `shutdown()`  has nothing to close.
+ *   - `shutdown()`  stops the timer that rechecks open streams and
+ *                   forgets them. The server ends the streams
+ *                   themselves as it drains.
  *
  * The app names its users table itself, with `Auth.configure()`, as its
  * own modules boot. Until it has, nothing is read or written.
@@ -162,6 +176,8 @@ export class AuthFrameworkModule extends FrameworkModule
             frameworkEvents
         );
         const mailOutbox = new AuthMailOutbox(configuredAuth, transactionGate, mailSender, container, settings);
+        const impersonationRuleCheck = new ImpersonationRuleCheck(configuredAuth);
+        const openStreams = new AuthenticatedStreamRegistry(configuredAuth, impersonationRuleCheck, container, settings.streamRecheckIntervalMs);
         const manager = new AuthManager(
             configuredAuth,
             hashManager,
@@ -170,7 +186,8 @@ export class AuthFrameworkModule extends FrameworkModule
             frameworkEvents,
             linkStore,
             codeStore,
-            settings.tableNames
+            settings.tableNames,
+            openStreams
         );
         const passwordManager = new PasswordManager(
             configuredAuth,
@@ -185,13 +202,18 @@ export class AuthFrameworkModule extends FrameworkModule
         const emailVerifier = new EmailVerifier(configuredAuth, transactionGate, codeStore, mailOutbox, frameworkEvents, settings);
         const magicLinkManager = new MagicLinkManager(configuredAuth, linkStore, mailOutbox, settings);
         const lifecycle = new AuthLifecycle(
-            configuredAuth,
-            transactionGate,
-            new PasswordSignIn(configuredAuth, hashManager, passwordCheck),
-            passwordManager,
-            magicLinkManager,
-            sessionRevoker,
-            new RequestSessionControl(container),
+            {
+                configuredAuth: configuredAuth,
+                transactionGate: transactionGate,
+                passwordSignIn: new PasswordSignIn(configuredAuth, hashManager, passwordCheck),
+                passwordManager: passwordManager,
+                magicLinkManager: magicLinkManager,
+                sessionRevoker: sessionRevoker,
+                sessionControl: new RequestSessionControl(container),
+                impersonationRuleCheck: impersonationRuleCheck,
+                frameworkEvents: frameworkEvents,
+                settings: settings,
+            },
             new AuthMailReadiness(
                 configuredAuth,
                 container,
@@ -200,7 +222,6 @@ export class AuthFrameworkModule extends FrameworkModule
                 AuthFrameworkModule.hasDefaultMailSender(),
                 isProductionEnvironment
             ),
-            frameworkEvents,
             areSessionsEnabled,
             applicationUrl,
             isProductionEnvironment
@@ -258,6 +279,16 @@ export class AuthFrameworkModule extends FrameworkModule
             "SessionChangeReporter"
         );
 
+        // Registered so that `boot()` can connect it to the session's
+        // saves and revocations, and `shutdown()` can clear it: one
+        // instance of this module serves every boot in the process, so
+        // neither hook can keep it in a field.
+        container.registerFrameworkSingleton(
+            AuthenticatedStreamRegistry as unknown as ServiceConstructor<AuthenticatedStreamRegistry>,
+            openStreams,
+            "AuthenticatedStreamRegistry"
+        );
+
         container.registerFrameworkSingleton(
             LoadAuthenticatedUserMiddleware as unknown as ServiceConstructor<LoadAuthenticatedUserMiddleware>,
             new LoadAuthenticatedUserMiddleware(lifecycle),
@@ -281,6 +312,18 @@ export class AuthFrameworkModule extends FrameworkModule
             new RequireVerifiedEmailMiddleware(lifecycle, guestRefusal, settings.pages.verifyEmail),
             "RequireVerifiedEmailMiddleware"
         );
+
+        container.registerFrameworkSingleton(
+            RefuseWhileImpersonatingMiddleware as unknown as ServiceConstructor<RefuseWhileImpersonatingMiddleware>,
+            new RefuseWhileImpersonatingMiddleware(lifecycle),
+            "RefuseWhileImpersonatingMiddleware"
+        );
+
+        container.registerFrameworkSingleton(
+            AllowWritesWhileImpersonatingMiddleware as unknown as ServiceConstructor<AllowWritesWhileImpersonatingMiddleware>,
+            new AllowWritesWhileImpersonatingMiddleware(),
+            "AllowWritesWhileImpersonatingMiddleware"
+        );
     }
 
     public override async boot(container: ServiceContainer): Promise<void>
@@ -291,13 +334,26 @@ export class AuthFrameworkModule extends FrameworkModule
         AuthFrameworkModule.requireDeclaredQueueConnection(settings.pruneQueueConnectionName, "auth.prune.queueConnection");
 
         await AuthFrameworkModule.listenToSessionSaves(container);
+        await AuthFrameworkModule.listenToSessionRevocations(container);
         await AuthFrameworkModule.registerFrameworkJobs(container, settings);
+
+        AuthFrameworkModule.warnOfUncheckedStreams(settings);
     }
 
-    public override shutdown(_container: ServiceContainer): void
+    public override async shutdown(container: ServiceContainer): Promise<void>
     {
-        // Nothing to close: users are read through the Database
-        // module's connections, which that module drains.
+        // Reached through the container this hook is given, never a
+        // field: one instance of this module serves every boot in the
+        // process. The server ends the streams themselves as it drains;
+        // this stops the recheck's timer and forgets them. Users are
+        // read through the Database module's connections, which that
+        // module drains.
+        const openStreamsToken = AuthenticatedStreamRegistry as unknown as ServiceConstructor<AuthenticatedStreamRegistry>;
+
+        if (container.has(openStreamsToken))
+        {
+            (await container.resolve(openStreamsToken)).clear();
+        }
     }
 
     /**
@@ -316,12 +372,72 @@ export class AuthFrameworkModule extends FrameworkModule
         }
 
         const reporter = await container.resolve(SessionChangeReporter as unknown as ServiceConstructor<SessionChangeReporter>);
+        const openStreams = await container.resolve(AuthenticatedStreamRegistry as unknown as ServiceConstructor<AuthenticatedStreamRegistry>);
+        const lifecycle = await container.resolve(AuthLifecycle as unknown as ServiceConstructor<AuthLifecycle>);
+        const sessionLifecycle = await container.resolve(sessionLifecycleToken);
+
+        // The streams are dealt with first and by a listener of their
+        // own: a stream that should end is ended whether or not
+        // reporting the events goes on to fail.
+        const trackOpenStreams = async function(finalised: SessionFinaliseReport): Promise<void>
+        {
+            await openStreams.noteSessionSaved(finalised, lifecycle.startedAuthOf(finalised.context));
+        };
+
         const reportSessionSave = async function(finalised: SessionFinaliseReport): Promise<void>
         {
             await reporter.report(finalised);
         };
 
-        (await container.resolve(sessionLifecycleToken)).addFinaliseListener(reportSessionSave);
+        sessionLifecycle.addFinaliseListener(trackOpenStreams);
+        sessionLifecycle.addFinaliseListener(reportSessionSave);
+    }
+
+    /**
+     * The open streams of a session end when the session is revoked:
+     * by the session manager, as "sign out everywhere" and a password
+     * reset do, and by a request's `session.revokeOthers()`. A kernel
+     * with no Session module revokes nothing.
+     */
+    private static async listenToSessionRevocations(container: ServiceContainer): Promise<void>
+    {
+        const revocationReporterToken = SessionRevocationReporter as unknown as ServiceConstructor<SessionRevocationReporter>;
+
+        if (container.has(revocationReporterToken) === false)
+        {
+            return;
+        }
+
+        const openStreams = await container.resolve(AuthenticatedStreamRegistry as unknown as ServiceConstructor<AuthenticatedStreamRegistry>);
+        const endStreamsOfRevokedSessions = function(scope: SessionRevocationScope): void
+        {
+            openStreams.endStreamsCoveredBy(scope);
+        };
+
+        (await container.resolve(revocationReporterToken)).addListener(endStreamsOfRevokedSessions);
+    }
+
+    /**
+     * Warns once, in production, that the recheck of open streams is
+     * turned off. Without it, a signed-in user's stream is ended only
+     * by what happens in its own server process, so some streams that
+     * should end stay open until their client disconnects.
+     */
+    private static warnOfUncheckedStreams(settings: AuthSettings): void
+    {
+        if (settings.streamRecheckIntervalMs !== null || config<string>("app.environment", "development") !== "production")
+        {
+            return;
+        }
+
+        log().channel("Auth").warn(
+            "auth.streams.recheckInterval is null, so the open streams of signed-in users are never rechecked. A stream " +
+            "is still ended when its session ends in this server process. It is not ended when its session is ended from " +
+            "another server process, when deleting its user's sessions fails after a password change or a deletion, or " +
+            "when signing in as another user reaches its time limit or its rule stops allowing it. Such a stream stays " +
+            "open until its client disconnects or the server stops. Set auth.streams.recheckInterval to a Duration to end " +
+            "these streams too."
+        );
     }
 
     /**

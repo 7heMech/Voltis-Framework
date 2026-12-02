@@ -7,6 +7,6 @@ export type UserCredentials = {
     /** The stored hash, or `null` for an account that has no password. */
     readonly passwordHash: string | null;
 
-    /** How many times the user has been signed out everywhere, as the same read found it. */
-    readonly sessionsInvalidatedCount: number;
+    /** The user's sessions-invalidated stamp, as the same read found it. */
+    readonly sessionsInvalidatedStamp: string;
 };

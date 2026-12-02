@@ -11,6 +11,7 @@ import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTran
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
 import { NewUserInputReader } from "@voltis/modules/Auth/Internal/NewUserInputReader";
+import type { AuthenticatedStreamRegistry } from "@voltis/modules/Auth/Internal/AuthenticatedStreamRegistry";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
 import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import type { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
@@ -32,7 +33,7 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  * the table the app named with `configure()`.
  *
  * - **Every user it hands out is a read-only copy** of the app's own
- *   row, without the password hash and the sessions-invalidated count.
+ *   row, without the password hash and the sessions-invalidated stamp.
  * - **The framework's own columns never come from input.** A new
  *   user's id, hash, verified state and count are set here alone.
  * - **A write may join the caller's transaction.** `createUser()` and
@@ -59,17 +60,20 @@ export class AuthManager
         private readonly frameworkEvents: FrameworkEventDispatcher,
         private readonly linkStore: AuthLinkStore,
         private readonly codeStore: VerificationCodeStore,
-        private readonly tableNames: AuthTableNames
+        private readonly tableNames: AuthTableNames,
+        private readonly openStreams: AuthenticatedStreamRegistry
     ) {}
 
     /**
-     * Tells the framework which table is the app's users table, and
-     * which of its mail classes is each of auth's emails. Called once,
-     * in the `boot()` of the module that declares the table: a second
-     * call throws `AuthAlreadyConfiguredError`, a table that cannot be
-     * the users table throws `AuthUsersTableError`, naming the column,
-     * and a mail class that is not on its email's base throws
-     * `AuthMailClassError`, naming the key.
+     * Tells the framework which table is the app's users table, which
+     * of its mail classes is each of auth's emails, and its rule for
+     * who may sign in as another user. Called once, in the `boot()` of
+     * the module that declares the table: a second call throws
+     * `AuthAlreadyConfiguredError`, a table that cannot be the users
+     * table throws `AuthUsersTableError`, naming the column, a mail
+     * class that is not on its email's base throws
+     * `AuthMailClassError`, naming the key, and a rule that is not a
+     * function throws `InvalidAuthOptionError`.
      */
     public configure(declaration: AuthDeclaration): void
     {
@@ -257,19 +261,26 @@ export class AuthManager
     }
 
     /**
-     * What follows a delete that stands: the user's sessions are
-     * revoked, then the event is dispatched, whether or not the
-     * revocation succeeded, since the user is gone either way.
+     * What follows a delete that stands: every open stream that acts
+     * as the user is ended, their own and one opened by a user signed
+     * in as them, then the user's sessions are revoked, then the event
+     * is dispatched, whether or not the revocation succeeded, since
+     * the user is gone either way.
      */
     private async signOutAndReportDeleted(userId: SessionUserId, wasRetired: boolean): Promise<void>
     {
+        this.openStreams.endStreamsActingAs(userId);
+
         await this.sessionRevoker.revokeThenDispatch({
             userId: userId,
             revocation: {
                 kind: "revoke",
                 revokeSessions: async () => await this.sessionRevoker.revokeEverySessionOf(userId),
                 failureMessage: "A deleted user's sessions could not be revoked. Each stops working at its next request, " +
-                    "when no row is found for its user, and an open stream of theirs stays open until its session expires.",
+                    "when no row is found for its user. Their open streams in this server process were ended as the " +
+                    "delete stood, and one in another process is ended at its next recheck of open streams. With " +
+                    "auth.streams.recheckInterval set to null there is no recheck, and such a stream stays open until " +
+                    "its client disconnects.",
             },
             events: [new UserDeletedEvent(userId, wasRetired)],
         });

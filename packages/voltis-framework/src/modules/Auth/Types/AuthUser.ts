@@ -4,11 +4,11 @@ import type { UsersTableNotDeclared } from "@voltis/modules/Auth/Types/UsersTabl
 /**
  * A user as the framework hands one out: the app's own users row,
  * read-only, without the password hash and the sessions-invalidated
- * count. `context.user`, `Auth.createUser()` and the finders all answer
+ * stamp. `context.user`, `Auth.createUser()` and the finders all answer
  * this type.
  */
 export type AuthUser = [DeclaredUsersTable] extends [never]
     ? UsersTableNotDeclared
     : DeclaredUsersTable extends { readonly $row: infer RowType }
-        ? Readonly<Omit<RowType, "passwordHash" | "sessionsInvalidatedCount">>
+        ? Readonly<Omit<RowType, "passwordHash" | "sessionsInvalidatedStamp">>
         : never;

@@ -14,6 +14,7 @@ import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
 import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
 import { MemoryProcessor } from "@voltis/modules/Logging/Processors/MemoryProcessor";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
+import { UserIdProcessor } from "@voltis/modules/Logging/Processors/UserIdProcessor";
 import { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";
 import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
@@ -33,6 +34,9 @@ import type {
 } from "@voltis/modules/Logging/Config/LoggingConfig";
 
 const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
+
+/** Whether records carry the ids of the user a request acts as when `logging.processors.userId` is left out. */
+const DEFAULT_USER_ID_PROCESSOR_ENABLED: boolean = true;
 
 export type LoggerConfiguratorOptions = {
     /**
@@ -154,10 +158,9 @@ export class LoggerConfigurator
             logger.setQueueMaxSize(configShape.queue.maxSize);
         }
 
-        // Wire the shared RequestIdProcessor into the Logger so log().runWithRequestId()
-        // works without userland needing to know about the processor instance directly.
-        // Only set it when the requestId processor is actually enabled; pass null
-        // otherwise so runWithRequestId() falls through to a plain callback execution.
+        // Hand the shared RequestIdProcessor to the Logger only when the
+        // requestId processor is enabled, and null otherwise, so that
+        // log().currentRequestId() answers null when no record carries the id.
         const requestIdEnabled = configShape.processors?.requestId ?? true;
         logger.setRequestIdProcessor(requestIdEnabled ? this.sharedRequestIdProcessor : null);
     }
@@ -434,6 +437,11 @@ export class LoggerConfigurator
         if (processorsConfig.requestId ?? true)
         {
             processors.push(this.sharedRequestIdProcessor);
+        }
+
+        if (processorsConfig.userId ?? DEFAULT_USER_ID_PROCESSOR_ENABLED)
+        {
+            processors.push(new UserIdProcessor());
         }
 
         if (processorsConfig.introspection ?? false)

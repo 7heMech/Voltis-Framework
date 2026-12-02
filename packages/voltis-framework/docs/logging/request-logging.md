@@ -193,7 +193,7 @@ await log().runWithRequestId('import-' + crypto.randomUUID(), async () => {
 });
 ```
 
-If the `requestId` processor is disabled in `config/logging.ts`, the callback executes as-is and no id is attached — the call is always safe to make.
+If the `requestId` processor is disabled in `config/logging.ts`, the callback still runs and no id is attached to its records — the call is always safe to make.
 
 ---
 

@@ -31,4 +31,12 @@ export type SessionFinaliseReport = {
     readonly userIdNow: SessionUserId | null;
 
     readonly save: SessionSaveOutcome;
+
+    /**
+     * The id of the session the request loaded, when the save ended it:
+     * its row is no longer stored. `null` otherwise. A request that
+     * invalidated its session and then stored values is told `saved`,
+     * for the new session, so this is what says the loaded one is gone.
+     */
+    readonly endedSessionId: string | null;
 };

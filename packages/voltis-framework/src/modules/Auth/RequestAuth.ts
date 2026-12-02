@@ -1,30 +1,41 @@
+import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
+import { ImpersonationRefusal } from "@voltis/modules/Auth/Enums/ImpersonationRefusal";
 import { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
 import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
 import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
+import { ImpersonationRuleMissingError } from "@voltis/modules/Auth/Errors/ImpersonationRuleMissingError";
+import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
+import { NotImpersonatingError } from "@voltis/modules/Auth/Errors/NotImpersonatingError";
 import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
 import { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
 import { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent";
+import { ImpersonationActiveException } from "@voltis/modules/Auth/Exceptions/ImpersonationActiveException";
+import { ImpersonationRefusedException } from "@voltis/modules/Auth/Exceptions/ImpersonationRefusedException";
 import { InvalidCredentialsException } from "@voltis/modules/Auth/Exceptions/InvalidCredentialsException";
 import { InvalidMagicLinkException } from "@voltis/modules/Auth/Exceptions/InvalidMagicLinkException";
 import { AuthCallInput } from "@voltis/modules/Auth/Internal/AuthCallInput";
-import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { EstablishedSessionCount } from "@voltis/modules/Auth/Internal/EstablishedSessionCount";
+import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
+import { EstablishedSessionStamp } from "@voltis/modules/Auth/Internal/EstablishedSessionStamp";
+import { ImpersonationState } from "@voltis/modules/Auth/Internal/ImpersonationState";
 import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
-import type { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
-import type { RequestSessionControl } from "@voltis/modules/Auth/Internal/RequestSessionControl";
-import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
-import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
-import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
+import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePasswordInput";
 import type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
+import type { IdentifiedUser } from "@voltis/modules/Auth/Types/IdentifiedUser";
+import type { ImpersonatedUser } from "@voltis/modules/Auth/Types/ImpersonatedUser";
+import type { ImpersonateOptions } from "@voltis/modules/Auth/Types/ImpersonateOptions";
+import type { ImpersonationChange } from "@voltis/modules/Auth/Types/ImpersonationChange";
+import type { LoadedSignIn } from "@voltis/modules/Auth/Types/LoadedSignIn";
+import type { RequestAuthServices } from "@voltis/modules/Auth/Types/RequestAuthServices";
+import type { SessionStanding } from "@voltis/modules/Auth/Types/SessionStanding";
 import type { SignInCredentials } from "@voltis/modules/Auth/Types/SignInCredentials";
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
+import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { Context } from "@voltis/modules/Http/Context";
 import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 import { Result } from "@voltis/modules/Utilities/Result/Result";
 
@@ -42,12 +53,21 @@ import { Result } from "@voltis/modules/Utilities/Result/Result";
  * - **Every change of the session's user gives it a new id and a new
  *   CSRF token,** and signing in over another user's session starts
  *   from an empty one.
+ * - **Signing in as another user never changes whose session it is.**
+ *   `impersonate()` records, in the impersonator's own session, who
+ *   they act as. `user` is the other user only while that record
+ *   holds, and `impersonator` is the session's own user. While it
+ *   lasts, the only changes to the session that are allowed are
+ *   stopping and signing out.
  * - **A call that changes the session is refused inside a database
  *   transaction,** with `AuthInTransactionError`: the session is saved
  *   as the response is sent, whether or not the transaction commits.
  *   Called after the request's session has closed, as in a streamed
  *   response's producer, it throws the session's own error. The reads
  *   answer there as anywhere.
+ * - **Every record logged for the request names who it acts as.** Each
+ *   change of the request's user is written to the logger's request
+ *   frame, as ids alone.
  */
 export class RequestAuth
 {
@@ -59,45 +79,80 @@ export class RequestAuth
      */
     public static readonly INTENDED_PATH_PARAMETER: string = "next";
 
-    private currentUser: AuthUser | null;
+    /** The session's own user: the impersonator, while signed in as another user. */
+    private sessionUser: IdentifiedUser | null;
 
-    private currentUserId: SessionUserId | null;
+    /** The impersonation in force, with the user the request acts as because of it. */
+    private impersonation: ImpersonatedUser | null;
+
+    /** What the session recorded as an impersonation when the request began. */
+    private readonly impersonationAtStart: ActiveImpersonation | null;
+
+    /** Why the impersonation the session recorded ended, once it has. */
+    private impersonationEndReason: ImpersonationEndReason | null;
+
+    /** The reason `impersonate()` was given by this request, for the event. It is never stored. */
+    private impersonationStartReason: string | null = null;
+
+    /** The sessions-invalidated stamp the session is established under. */
+    private establishedStamp: string | null;
 
     /** How the user was signed in by this request, or `null` when this request signed nobody in. */
     private methodOfSignIn: SignInMethod | null = null;
 
     public constructor(
         private readonly context: Context,
-        private readonly configuredAuth: ConfiguredAuth,
-        private readonly transactionGate: AuthTransactionGate,
-        private readonly passwordSignIn: PasswordSignIn,
-        private readonly passwordManager: PasswordManager,
-        private readonly magicLinkManager: MagicLinkManager,
-        private readonly sessionRevoker: UserSessionRevoker,
-        private readonly sessionControl: RequestSessionControl,
-        private readonly frameworkEvents: FrameworkEventDispatcher,
-        loadedUser: { readonly id: SessionUserId; readonly user: AuthUser } | null
+        private readonly services: RequestAuthServices,
+        loaded: LoadedSignIn
     )
     {
-        this.currentUser = loadedUser === null ? null : loadedUser.user;
-        this.currentUserId = loadedUser === null ? null : loadedUser.id;
+        this.sessionUser = loaded.sessionUser;
+        this.impersonation = loaded.impersonation;
+        this.impersonationAtStart = loaded.impersonationAtStart;
+        this.impersonationEndReason = loaded.impersonationEndedBy;
+        this.establishedStamp = loaded.establishedStamp;
+        this.writeUserIdsForLogRecords();
     }
 
-    /** The signed-in user, or `null` for a guest. The same value as `context.user`. */
+    /**
+     * The user the request acts as, or `null` for a guest: the signed-in
+     * user, or, while they are signed in as another user, that other
+     * user. The same value as `context.user`.
+     */
     public get user(): AuthUser | null
     {
-        return this.currentUser;
+        const actingUser = this.actingUser();
+
+        return actingUser === null ? null : actingUser.user;
     }
 
-    /** The signed-in user's id, or `null` for a guest. */
+    /** The id of the user the request acts as, or `null` for a guest. */
     public get id(): SessionUserId | null
     {
-        return this.currentUserId;
+        const actingUser = this.actingUser();
+
+        return actingUser === null ? null : actingUser.id;
     }
 
     public get isAuthenticated(): boolean
     {
-        return this.currentUser !== null;
+        return this.sessionUser !== null;
+    }
+
+    /** Whether the signed-in user is signed in as another user on this request. */
+    public get isImpersonating(): boolean
+    {
+        return this.impersonation !== null;
+    }
+
+    /**
+     * The user who is signed in as another user, for a banner or an
+     * audit record, or `null` when nobody is. It is the session's own
+     * user, and `user` is who they act as.
+     */
+    public get impersonator(): AuthUser | null
+    {
+        return this.impersonation === null || this.sessionUser === null ? null : this.sessionUser.user;
     }
 
     /**
@@ -109,15 +164,17 @@ export class RequestAuth
         return this.methodOfSignIn;
     }
 
-    /** The signed-in user, never `null`: a guest is answered with a `401`. */
+    /** The user the request acts as, never `null`: a guest is answered with a `401`. */
     public userOrFail(): AuthUser
     {
-        if (this.currentUser === null)
+        const actingUser = this.actingUser();
+
+        if (actingUser === null)
         {
             throw new UnauthorisedException();
         }
 
-        return this.currentUser;
+        return actingUser.user;
     }
 
     /**
@@ -127,7 +184,8 @@ export class RequestAuth
      *
      * A sign-in that fails throws `InvalidCredentialsException`, with
      * one message whatever the reason, which is answered as a failed
-     * check of the `email` field.
+     * check of the `email` field. While signed in as another user it
+     * throws `ImpersonationActiveException`.
      */
     public async authenticate(credentials: SignInCredentials): Promise<AuthUser>
     {
@@ -141,9 +199,10 @@ export class RequestAuth
      */
     public async tryAuthenticate(credentials: SignInCredentials): Promise<Result<AuthUser, InvalidCredentialsException>>
     {
-        await this.transactionGate.requireOutsideTransaction("context.auth.authenticate()");
+        await this.services.transactionGate.requireOutsideTransaction("context.auth.authenticate()");
+        this.refuseWhileImpersonating();
 
-        const check = await this.passwordSignIn.check(
+        const check = await this.services.passwordSignIn.check(
             AuthCallInput.ownValueOf(credentials, "email"),
             AuthCallInput.ownValueOf(credentials, "password")
         );
@@ -153,7 +212,7 @@ export class RequestAuth
             return await this.reportFailedSignIn(check.emailAddress, check.userId, check.reason);
         }
 
-        const user = await this.attachUserToSession(check.userId, check.sessionsInvalidatedCount, SignInMethod.Password);
+        const user = await this.attachUserToSession(check.userId, check.sessionsInvalidatedStamp, SignInMethod.Password);
 
         // The user was deleted between the check of their password and
         // the read of their row, so there is nobody to sign in.
@@ -169,13 +228,16 @@ export class RequestAuth
      * Signs in a user the app already holds, such as one who has just
      * signed up, and answers the user as the request now sees them. The
      * user is read again first: one who is gone throws
-     * `UserNotFoundError`. A guest's session keeps its values.
+     * `UserNotFoundError`. A guest's session keeps its values. While
+     * signed in as another user it throws
+     * `ImpersonationActiveException`.
      */
     public async establishSession(user: AuthUser): Promise<AuthUser>
     {
-        await this.transactionGate.requireOutsideTransaction("context.auth.establishSession()");
+        await this.services.transactionGate.requireOutsideTransaction("context.auth.establishSession()");
+        this.refuseWhileImpersonating();
 
-        const usersTable = this.configuredAuth.usersTable("context.auth.establishSession()");
+        const usersTable = this.services.configuredAuth.usersTable("context.auth.establishSession()");
         const userId: unknown = AuthCallInput.ownValueOf(user, "id");
         const establishedUser = usersTable.isReadableId(userId)
             ? await this.attachUserToSession(userId, null, SignInMethod.Direct)
@@ -197,20 +259,23 @@ export class RequestAuth
      *
      * A token that signs nobody in throws `InvalidMagicLinkException`,
      * with one message whatever the reason, which is answered as a
-     * failed check of the `token` field.
+     * failed check of the `token` field. While signed in as another
+     * user it throws `ImpersonationActiveException`, and the link is
+     * left unused.
      */
     public async authenticateWithMagicLink(token: string): Promise<AuthUser>
     {
-        await this.transactionGate.requireOutsideTransaction("context.auth.authenticateWithMagicLink()");
+        await this.services.transactionGate.requireOutsideTransaction("context.auth.authenticateWithMagicLink()");
+        this.refuseWhileImpersonating();
 
-        const linkUse = await this.magicLinkManager.useLink(token);
+        const linkUse = await this.services.magicLinkManager.useLink(token);
 
         if (linkUse.outcome === "refused")
         {
             return await this.reportFailedMagicLink(linkUse.userId, linkUse.reason);
         }
 
-        const user = await this.attachUserToSession(linkUse.userId, linkUse.sessionsInvalidatedCount, SignInMethod.MagicLink);
+        const user = await this.attachUserToSession(linkUse.userId, linkUse.sessionsInvalidatedStamp, SignInMethod.MagicLink);
 
         // The user was deleted between the use of their link and the
         // read of their row, so there is nobody to sign in.
@@ -239,45 +304,52 @@ export class RequestAuth
      *
      * A guest is answered with a `401`. A current password that is not
      * the user's throws `IncorrectPasswordException`, which is answered
-     * as a failed check of the `currentPassword` field.
+     * as a failed check of the `currentPassword` field. While signed in
+     * as another user it throws `ImpersonationActiveException`: neither
+     * user's password is changed that way.
      */
     public async changePassword(input: ChangePasswordInput, options?: ChangePasswordOptions): Promise<void>
     {
         const call = "context.auth.changePassword()";
-        const userId = this.currentUserId;
+        const sessionUser = this.sessionUser;
 
-        if (userId === null)
+        if (sessionUser === null)
         {
             throw new UnauthorisedException();
         }
 
-        await this.transactionGate.requireOutsideTransaction(call);
+        await this.services.transactionGate.requireOutsideTransaction(call);
+        this.refuseWhileImpersonating();
 
+        const userId = sessionUser.id;
         const endsOtherSessions = AuthCallInput.readBooleanOption(call, options, "invalidateOtherSessions", true);
 
         // A lock is given only on the ID this request loaded the session
         // by, and a change of the session's user always changes that ID,
         // so the session it now holds the lock of is still this user's.
-        await this.sessionControl.takeLock(this.context);
+        await this.services.sessionControl.takeLock(this.context);
 
-        const sessionsInvalidatedCount = await this.passwordManager.changePasswordOf(userId, input, endsOtherSessions);
+        const sessionsInvalidatedStamp = await this.services.passwordManager.changePasswordOf(userId, input, endsOtherSessions);
 
-        // This session goes on under the user's count as the change
+        // This session goes on under the user's stamp as the change
         // left it, so it is the one session the change does not end.
         const session = this.context.session;
 
-        EstablishedSessionCount.write(session, sessionsInvalidatedCount);
+        EstablishedSessionStamp.write(session, sessionsInvalidatedStamp);
+        this.establishedStamp = sessionsInvalidatedStamp;
         session.regenerate();
 
-        await this.sessionRevoker.revokeThenDispatch({
+        await this.services.sessionRevoker.revokeThenDispatch({
             userId: userId,
             revocation: endsOtherSessions
                 ? {
                     kind: "revoke",
                     revokeSessions: async () => await session.revokeOthers(),
                     failureMessage: "A user's password was changed, and their other sessions could not be revoked. Each " +
-                        "stops working at its next request, when its sessions-invalidated count is found to be older than " +
-                        "the user's, and an open stream of theirs stays open until its session expires.",
+                        "stops working at its next request, when its sessions-invalidated stamp is found not to be the " +
+                        "user's, and an open stream of theirs is ended at the next recheck of open streams. With " +
+                        "auth.streams.recheckInterval set to null there is no recheck, and such a stream stays open " +
+                        "until its client disconnects.",
                 }
                 : { kind: "none" },
             events: [new PasswordChangedEvent(userId, PasswordChangeReason.Change, endsOtherSessions)],
@@ -287,15 +359,150 @@ export class RequestAuth
     /**
      * Signs the user out: the session's values are removed now, and its
      * row is deleted as the response is sent. `context.user` is `null`
-     * for the rest of the request.
+     * for the rest of the request. Called while signed in as another
+     * user, it signs the impersonator out altogether.
      */
     public async invalidateSession(): Promise<void>
     {
-        await this.transactionGate.requireOutsideTransaction("context.auth.invalidateSession()");
+        await this.services.transactionGate.requireOutsideTransaction("context.auth.invalidateSession()");
 
         this.context.session.invalidate();
-        this.currentUser = null;
-        this.currentUserId = null;
+
+        if (this.impersonation !== null)
+        {
+            this.impersonationEndReason = ImpersonationEndReason.SessionEnded;
+        }
+
+        this.sessionUser = null;
+        this.impersonation = null;
+        this.establishedStamp = null;
+        this.writeUserIdsForLogRecords();
+    }
+
+    /**
+     * Signs the signed-in user in as `user`, and answers that user as
+     * the request now sees them: for the rest of the request, and on
+     * every request of this session until it ends, `context.user` is
+     * that user and `impersonator` is the one who is signed in.
+     *
+     * The session stays the impersonator's own. It is given a new id
+     * and a new CSRF token, and the values the app stored in it are
+     * removed. `readOnly` and `maxDuration` each default to the setting
+     * of that name under `auth.impersonation`, and `reason` to none.
+     *
+     * A guest is answered with a `401`. A user who is signed in as
+     * another user already, one naming themself, and one the app's rule
+     * does not answer `true` for, are refused with
+     * `ImpersonationRefusedException`. With no rule given to
+     * `Auth.configure()` it throws `ImpersonationRuleMissingError`, and
+     * a user who is gone throws `UserNotFoundError`.
+     */
+    public async impersonate(user: AuthUser, options?: ImpersonateOptions): Promise<AuthUser>
+    {
+        const call = "context.auth.impersonate()";
+
+        await this.services.transactionGate.requireOutsideTransaction(call);
+
+        const impersonator = this.sessionUser;
+
+        if (impersonator === null)
+        {
+            throw new UnauthorisedException();
+        }
+
+        if (this.impersonation !== null)
+        {
+            throw new ImpersonationRefusedException(ImpersonationRefusal.AlreadyImpersonating);
+        }
+
+        const givenUserId: unknown = AuthCallInput.ownValueOf(user, "id");
+
+        if (RequestAuth.isSameUserId(givenUserId, impersonator.id))
+        {
+            throw new ImpersonationRefusedException(ImpersonationRefusal.OwnAccount);
+        }
+
+        const isReadOnly = AuthCallInput.readBooleanOption(call, options, "readOnly", this.services.settings.impersonationIsReadOnly);
+        const maxDurationMs = this.readMaxDurationOption(call, options);
+        const reason = RequestAuth.readReasonOption(call, options);
+
+        // Read again by id: the row the rule is asked about, and the
+        // request then acts as, is the one the table holds now.
+        const usersTable = this.services.configuredAuth.usersTable(call);
+        const storedRow = usersTable.isReadableId(givenUserId) ? await usersTable.findById(givenUserId) : null;
+
+        if (storedRow === null)
+        {
+            throw new UserNotFoundError(await usersTable.findByIdStatementText());
+        }
+
+        const target: IdentifiedUser = { id: storedRow["id"] as SessionUserId, user: UserSnapshot.of(storedRow) };
+
+        // The id as the table holds it. The one the caller gave may be
+        // another spelling of the impersonator's own.
+        if (RequestAuth.isSameUserId(target.id, impersonator.id))
+        {
+            throw new ImpersonationRefusedException(ImpersonationRefusal.OwnAccount);
+        }
+
+        if (this.services.impersonationRuleCheck.hasRule === false)
+        {
+            throw new ImpersonationRuleMissingError();
+        }
+
+        if (await this.services.impersonationRuleCheck.allows(impersonator, target) === false)
+        {
+            throw new ImpersonationRefusedException(ImpersonationRefusal.Rule);
+        }
+
+        const details = ImpersonationState.buildImpersonation(
+            impersonator.id,
+            target.id,
+            Clock.now().toEpochMilliseconds(),
+            maxDurationMs,
+            isReadOnly
+        );
+        
+        const session = this.context.session;
+
+        session.flush();
+        ImpersonationState.write(session, details);
+        await this.services.sessionControl.replaceIdAndCsrfToken(this.context);
+
+        this.impersonation = { details: details, target: target };
+        this.impersonationStartReason = reason;
+        this.writeUserIdsForLogRecords();
+
+        return target.user;
+    }
+
+    /**
+     * Stops being signed in as another user: `context.user` is the
+     * impersonator again, for the rest of the request and from then on.
+     * The session is given a new id and a new CSRF token, and the
+     * values the app stored in it while it lasted are removed.
+     *
+     * Called by a user who is not signed in as another user it throws
+     * `NotImpersonatingError`.
+     */
+    public async stopImpersonating(): Promise<void>
+    {
+        await this.services.transactionGate.requireOutsideTransaction("context.auth.stopImpersonating()");
+
+        if (this.impersonation === null)
+        {
+            throw new NotImpersonatingError();
+        }
+
+        const session = this.context.session;
+
+        session.flush();
+        ImpersonationState.remove(session);
+        await this.services.sessionControl.replaceIdAndCsrfToken(this.context);
+
+        this.impersonation = null;
+        this.impersonationEndReason = ImpersonationEndReason.Stopped;
+        this.writeUserIdsForLogRecords();
     }
 
     /**
@@ -322,23 +529,169 @@ export class RequestAuth
     }
 
     /**
+     * Framework wiring, read once the request's session has been saved:
+     * how the session stands, for an open stream of the request to be
+     * held to, or `null` when the request ends as a guest.
+     */
+    public sessionStanding(): SessionStanding | null
+    {
+        if (this.sessionUser === null || this.establishedStamp === null)
+        {
+            return null;
+        }
+
+        return {
+            sessionUserId: this.sessionUser.id,
+            establishedStamp: this.establishedStamp,
+            impersonation: this.impersonation === null ? null : this.impersonation.details,
+        };
+    }
+
+    /**
+     * Framework wiring, read once the request's session has been saved:
+     * what the request changed about the session's impersonation. One
+     * that was in force when the request began and is not now has
+     * ended, and one in force now that was not then has started.
+     */
+    public impersonationChange(): ImpersonationChange
+    {
+        const atStart = this.impersonationAtStart;
+        const now = this.impersonation === null ? null : this.impersonation.details;
+
+        return {
+            ended: atStart !== null && now !== atStart
+                ? { impersonation: atStart, reason: this.impersonationEndReason ?? ImpersonationEndReason.SessionEnded }
+                : null,
+            started: now !== null && now !== atStart
+                ? { impersonation: now, reason: this.impersonationStartReason }
+                : null,
+        };
+    }
+
+    /** Framework wiring: the impersonation the session recorded when the request began, or `null` for none. */
+    public impersonationRecordedAtStart(): ActiveImpersonation | null
+    {
+        return this.impersonationAtStart;
+    }
+
+    /** The user the request acts as: the one signed in as, while impersonating, and the session's own otherwise. */
+    private actingUser(): IdentifiedUser | null
+    {
+        return this.impersonation === null ? this.sessionUser : this.impersonation.target;
+    }
+
+    /**
+     * Writes who the request now acts as to the logger's request frame,
+     * so every record logged from here on carries the ids. Called each
+     * time the request's user changes.
+     *
+     * The HTTP kernel enters a frame around every request, so a call
+     * with none is a context built outside the kernel, as a test
+     * builds one, or a fault in how the framework runs a request. It is
+     * recorded at debug level: the request goes on, and its records
+     * carry no user ids.
+     */
+    private writeUserIdsForLogRecords(): void
+    {
+        const actingUser = this.actingUser();
+        const impersonatorId = this.impersonation === null || this.sessionUser === null ? null : this.sessionUser.id;
+        const userIdsWrite = RequestLogFrame.writeUserIds(actingUser === null ? null : actingUser.id, impersonatorId);
+
+        if (userIdsWrite === "no-frame")
+        {
+            log().channel("Auth").debug(
+                "The request's user ids could not be added to its log records, because the code is not running inside " +
+                "the logger's request frame, which the HTTP kernel enters around every request. This request's records " +
+                "carry no user ids. A context built outside the kernel, as a test builds one, has no frame.",
+                { method: this.context.request.method, path: this.context.request.path }
+            );
+        }
+    }
+
+    /** What is never done while signed in as another user: signing in as anyone, and changing a password. */
+    private refuseWhileImpersonating(): void
+    {
+        if (this.impersonation !== null)
+        {
+            throw new ImpersonationActiveException();
+        }
+    }
+
+    /**
+     * How long an impersonation may last, in milliseconds: the call's
+     * `maxDuration`, or the app's setting when the call names none.
+     */
+    private readMaxDurationOption(call: string, options: unknown): number
+    {
+        const maxDuration: unknown = AuthCallInput.ownValueOf(options, "maxDuration");
+
+        if (maxDuration === undefined)
+        {
+            return this.services.settings.impersonationMaxDurationMs;
+        }
+
+        const maxDurationMs = AuthValueDomain.fixedMillisecondsOf(maxDuration);
+
+        if (maxDurationMs === null || ImpersonationState.isDuration(maxDurationMs) === false)
+        {
+            throw new InvalidAuthOptionError(
+                call,
+                "maxDuration",
+                "must be a Duration of a fixed length, longer than nothing, when it is given."
+            );
+        }
+
+        return maxDurationMs;
+    }
+
+    /**
+     * The reason `call` was given, with every control character and
+     * line separator removed, or `null` when it was given none or
+     * nothing is left of it. Text that is not well-formed is refused.
+     */
+    private static readReasonOption(call: string, options: unknown): string | null
+    {
+        const reason: unknown = AuthCallInput.ownValueOf(options, "reason");
+
+        if (reason === undefined)
+        {
+            return null;
+        }
+
+        if (typeof reason !== "string" || reason.isWellFormed() === false)
+        {
+            throw new InvalidAuthOptionError(call, "reason", "must be well-formed text when it is given.");
+        }
+
+        const readableReason = reason.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, "").trim();
+
+        return readableReason === "" ? null : readableReason;
+    }
+
+    /** Whether two user ids name one user, compared as text: a caller may hold an integer id as a string. */
+    private static isSameUserId(first: unknown, second: SessionUserId): boolean
+    {
+        return (typeof first === "string" || typeof first === "number") && String(first) === String(second);
+    }
+
+    /**
      * Makes `userId` the session's user and this request's user, and
      * answers the user, or `null` when no live row has that id.
      *
-     * The session keeps the sessions-invalidated count it is
-     * established under: `countReadWithCredentials` when a password was
-     * just checked, so the count is the one that belonged to that
+     * The session keeps the sessions-invalidated stamp it is
+     * established under: `stampReadWithCredentials` when a password was
+     * just checked, so the stamp is the one that belonged to that
      * password, and the row's own otherwise. A session that held
      * another user is invalidated first, so nothing of theirs is
      * carried over.
      */
     private async attachUserToSession(
         userId: SessionUserId,
-        countReadWithCredentials: number | null,
+        stampReadWithCredentials: string | null,
         method: SignInMethod
     ): Promise<AuthUser | null>
     {
-        const storedRow = await this.configuredAuth.usersTable("context.auth").findById(userId);
+        const storedRow = await this.services.configuredAuth.usersTable("context.auth").findById(userId);
 
         if (storedRow === null)
         {
@@ -357,14 +710,17 @@ export class RequestAuth
             session.invalidate();
         }
 
+        const establishedStamp = stampReadWithCredentials ?? RequestAuth.stampOf(storedRow);
+
         session.attachUser(storedUserId);
-        EstablishedSessionCount.write(session, countReadWithCredentials ?? RequestAuth.countOf(storedRow));
+        EstablishedSessionStamp.write(session, establishedStamp);
 
-        this.currentUser = UserSnapshot.of(storedRow);
-        this.currentUserId = storedUserId;
+        this.sessionUser = { id: storedUserId, user: UserSnapshot.of(storedRow) };
+        this.establishedStamp = establishedStamp;
         this.methodOfSignIn = method;
+        this.writeUserIdsForLogRecords();
 
-        return this.currentUser;
+        return this.sessionUser.user;
     }
 
     /**
@@ -382,7 +738,7 @@ export class RequestAuth
             { method: this.context.request.method, path: this.context.request.path, reason: reason, userId: userId }
         );
 
-        await this.frameworkEvents.dispatch(new SignInFailedEvent(emailAddress, userId, reason));
+        await this.services.frameworkEvents.dispatch(new SignInFailedEvent(emailAddress, userId, reason));
 
         return Result.error(new InvalidCredentialsException());
     }
@@ -399,13 +755,13 @@ export class RequestAuth
             { method: this.context.request.method, path: this.context.request.path, reason: reason, userId: userId }
         );
 
-        await this.frameworkEvents.dispatch(new SignInFailedEvent(null, userId, reason));
+        await this.services.frameworkEvents.dispatch(new SignInFailedEvent(null, userId, reason));
 
         throw new InvalidMagicLinkException();
     }
 
-    private static countOf(storedRow: Readonly<Record<string, unknown>>): number
+    private static stampOf(storedRow: Readonly<Record<string, unknown>>): string
     {
-        return storedRow["sessionsInvalidatedCount"] as number;
+        return storedRow["sessionsInvalidatedStamp"] as string;
     }
 }

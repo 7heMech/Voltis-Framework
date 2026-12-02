@@ -12,7 +12,7 @@ import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/
  */
 
 type _OutcomePins = [
-    Expect<Equal<ScopeFailureReason, "threw" | "producer-failed" | "disconnected" | "timed-out" | "shutdown">>,
+    Expect<Equal<ScopeFailureReason, "threw" | "producer-failed" | "disconnected" | "timed-out" | "shutdown" | "session-ended">>,
     Expect<Equal<ScopeOutcome, { readonly outcome: "completed" } | { readonly outcome: "failed"; readonly reason: ScopeFailureReason }>>,
     Expect<Equal<Parameters<RequestScopedInstanceStore["dispose"]>, [outcome: ScopeOutcome]>>,
 ];

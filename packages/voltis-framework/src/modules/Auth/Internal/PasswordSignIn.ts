@@ -60,7 +60,7 @@ export class PasswordSignIn
         return {
             outcome: "matched",
             userId: credentials.id,
-            sessionsInvalidatedCount: credentials.sessionsInvalidatedCount,
+            sessionsInvalidatedStamp: credentials.sessionsInvalidatedStamp,
         };
     }
 

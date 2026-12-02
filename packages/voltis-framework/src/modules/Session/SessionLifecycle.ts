@@ -18,6 +18,7 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
 import type { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
 import type { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginCheck";
+import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
 import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
 import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
 import { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
@@ -25,13 +26,14 @@ import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosed
 import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
 import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
 import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
 import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
 import { SessionUserAttachedEvent } from "@voltis/modules/Session/Events/SessionUserAttachedEvent";
 import { SessionUserDetachedEvent } from "@voltis/modules/Session/Events/SessionUserDetachedEvent";
 import { SessionClientReader } from "@voltis/modules/Session/Internal/SessionClientReader";
+import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import type { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
 import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
+import type { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
@@ -124,7 +126,8 @@ export class SessionLifecycle implements RequestSessionBinding
         private readonly driverSource: SessionDriverSource,
         private readonly cookie: SessionCookie,
         private readonly frameworkEvents: FrameworkEventDispatcher,
-        private readonly originCheck: CsrfOriginCheck
+        private readonly originCheck: CsrfOriginCheck,
+        private readonly revocationReporter: SessionRevocationReporter
     ) {}
 
     /**
@@ -286,6 +289,7 @@ export class SessionLifecycle implements RequestSessionBinding
                     userIdAtStart: loadedRecord === null ? null : loadedRecord.userId,
                     userIdNow: startedSession.identity.userId,
                     save: saved.outcome,
+                    endedSessionId: saved.endedSessionId,
                 });
             }
             catch (listenerFailure)
@@ -389,7 +393,10 @@ export class SessionLifecycle implements RequestSessionBinding
      * browser's cookie is left, and nothing this request wrote to the
      * session afterwards is stored.
      *
-     * With sessions turned off it does nothing.
+     * With sessions turned off it does nothing. With sessions on, it
+     * throws `SessionNotStartedError` on a request the session
+     * middleware did not run on, and `SessionClosedError` once the
+     * request's session has been saved.
      */
     public invalidateUnlessReplacedOrLocked(context: Context): void
     {
@@ -432,9 +439,46 @@ export class SessionLifecycle implements RequestSessionBinding
     }
 
     /**
+     * Gives the request's session a new ID and a new CSRF token, and
+     * keeps its user and its values, for another framework module: the
+     * Auth module calls it when the session's user starts or stops
+     * being signed in as another user. It is what a change of the
+     * session's user does to the ID and the token, without the change
+     * of user.
+     *
+     * With sessions turned off it does nothing. With sessions on, it
+     * throws `SessionNotStartedError` on a request the session
+     * middleware did not run on, and `SessionClosedError` once the
+     * request's session has been saved.
+     */
+    public replaceIdAndCsrfToken(context: Context): void
+    {
+        if (this.settings.isEnabled === false)
+        {
+            return;
+        }
+
+        const startedSession = this.startedSessions.get(context);
+
+        if (startedSession === undefined)
+        {
+            throw new SessionNotStartedError("no-session-middleware");
+        }
+
+        if (startedSession.state.isClosed)
+        {
+            throw new SessionClosedError("replaceIdAndCsrfToken()");
+        }
+
+        startedSession.state.noteUse();
+        startedSession.identity.requestRotation();
+        startedSession.state.write(SessionFrameworkKeys.CSRF_TOKEN, CsrfToken.generate());
+    }
+
+    /**
      * Deletes a user's sessions now, sparing the one named, for
-     * `session.revokeOthers()`, and dispatches the event that reports it
-     * when it deleted at least one.
+     * `session.revokeOthers()`, and reports the revocation, which
+     * dispatches its event when it deleted at least one.
      */
     private async revokeOtherSessions(userId: SessionUserId, sparedSessionId: string | null): Promise<number>
     {
@@ -442,12 +486,7 @@ export class SessionLifecycle implements RequestSessionBinding
 
         const revokedCount = await (await this.driverSource.driver()).deleteForUser(userId, sparedSessionId);
 
-        if (revokedCount > 0)
-        {
-            await this.frameworkEvents.dispatch(
-                new SessionsRevokedEvent({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount)
-            );
-        }
+        await this.revocationReporter.report({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount);
 
         return revokedCount;
     }
@@ -605,7 +644,7 @@ export class SessionLifecycle implements RequestSessionBinding
 
         if (loadedRecord === null)
         {
-            return await this.createIfThereIsSomethingToStore(startedSession, now, [], { change: "unchanged" }, "unchanged");
+            return await this.createIfThereIsSomethingToStore(startedSession, now, [], { change: "unchanged" }, "unchanged", null);
         }
 
         const invalidation = startedSession.identity.invalidation;
@@ -647,7 +686,8 @@ export class SessionLifecycle implements RequestSessionBinding
                 ? []
                 : [new SessionInvalidatedEvent(loadedRecord.id, loadedRecord.userId, client.ipAddress, client.userAgent)],
             { change: "expired", cookie: this.cookie.expiring(client.isSecureRequest) },
-            "ended"
+            "ended",
+            loadedRecord.id
         );
     }
 
@@ -657,14 +697,16 @@ export class SessionLifecycle implements RequestSessionBinding
      * stored, the response carries `cookieWhenNothingIsStored`, and the
      * save is reported as `outcomeWhenNothingIsStored`. `earlierEvents`
      * are the events of what was already written for this request,
-     * dispatched before the new session's own.
+     * dispatched before the new session's own, and `endedSessionId` is
+     * the session the request loaded when it has just ended it.
      */
     private async createIfThereIsSomethingToStore(
         startedSession: StartedSession,
         now: Instant,
         earlierEvents: readonly FrameworkEvent[],
         cookieWhenNothingIsStored: SessionCookieChange,
-        outcomeWhenNothingIsStored: "unchanged" | "ended"
+        outcomeWhenNothingIsStored: "unchanged" | "ended",
+        endedSessionId: string | null
     ): Promise<SessionSaveResult>
     {
         const { state, identity, client } = startedSession;
@@ -678,6 +720,7 @@ export class SessionLifecycle implements RequestSessionBinding
                 storedState: "in-step",
                 outcome: outcomeWhenNothingIsStored,
                 storedSessionId: null,
+                endedSessionId: endedSessionId,
                 events: earlierEvents,
             };
         }
@@ -705,6 +748,7 @@ export class SessionLifecycle implements RequestSessionBinding
             storedState: "in-step",
             outcome: "saved",
             storedSessionId: sessionId,
+            endedSessionId: endedSessionId,
             events: userId === null
                 ? [...earlierEvents, startedEvent]
                 : [
@@ -774,6 +818,7 @@ export class SessionLifecycle implements RequestSessionBinding
             storedState: "in-step",
             outcome: "saved",
             storedSessionId: loadedRecord.id,
+            endedSessionId: null,
             events: SessionLifecycle.eventsOfSavedSession(startedSession, loadedRecord),
         };
     }
@@ -1038,6 +1083,7 @@ export class SessionLifecycle implements RequestSessionBinding
             storedState: storedState,
             outcome: outcome,
             storedSessionId: storedSessionId,
+            endedSessionId: null,
             events: [],
         };
     }

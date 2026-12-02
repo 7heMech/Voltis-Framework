@@ -174,7 +174,7 @@ export class UsersTable
 
     /**
      * What a sign-in needs of the user with this address: the id, the hash
-     * and the sessions-invalidated count, in one read.
+     * and the sessions-invalidated stamp, in one read.
      */
     public async credentialsByEmail(emailAddress: string): Promise<UserCredentials | null>
     {
@@ -183,7 +183,7 @@ export class UsersTable
         const connection = await this.writeConnection();
 
         return await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
-            .select(users.id, users.passwordHash, users.sessionsInvalidatedCount)
+            .select(users.id, users.passwordHash, users.sessionsInvalidatedStamp)
             .where(users.email.eq(emailAddress))
             .first());
     }
@@ -196,9 +196,34 @@ export class UsersTable
         const connection = await this.writeConnection();
 
         return await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
-            .select(users.id, users.passwordHash, users.sessionsInvalidatedCount)
+            .select(users.id, users.passwordHash, users.sessionsInvalidatedStamp)
             .where(users.id.eq(UsersTable.idCellOf(userId)))
             .first());
+    }
+
+    /**
+     * The sessions-invalidated stamp of each user among `userIds` who
+     * still has a live row, keyed by the id as text. A user who is
+     * deleted or retired is not in the answer. One read, for the
+     * recheck of open streams.
+     */
+    public async stampsOfLiveUsers(userIds: readonly SessionUserId[]): Promise<ReadonlyMap<string, string>>
+    {
+        const readableIds = [...new Set(userIds.filter((userId) => this.isReadableId(userId)).map((userId) => UsersTable.idCellOf(userId)))];
+
+        if (readableIds.length === 0)
+        {
+            return new Map();
+        }
+
+        const users = this.table;
+        const connection = await this.writeConnection();
+        const rows = await MissingAuthTable.naming(this.definition.name, async () => await connection.from(users)
+            .select(users.id, users.sessionsInvalidatedStamp)
+            .where(users.id.in(readableIds))
+            .get());
+
+        return new Map(rows.map((row) => [String(row.id), row.sessionsInvalidatedStamp]));
     }
 
     /**
@@ -230,16 +255,17 @@ export class UsersTable
 
     /**
      * Stores a new password hash on a locked user's row, and answers
-     * the user's sessions-invalidated count as the same statement left
-     * it. The count is raised by one when the change ends the user's
-     * sessions, and the address is marked verified when the change
-     * proves the mailbox, each in the statement that writes the hash.
+     * the user's sessions-invalidated stamp as the same statement left
+     * it. The stamp is replaced with a new one when the change ends the
+     * user's sessions, and the address is marked verified when the
+     * change proves the mailbox, each in the statement that writes the
+     * hash.
      */
     public async storePasswordHash(
         lockedUser: LockedUserRow,
         newHash: string,
-        change: { readonly raisesSessionsInvalidatedCount: boolean; readonly marksEmailVerified: boolean }
-    ): Promise<number>
+        change: { readonly replacesSessionsInvalidatedStamp: boolean; readonly marksEmailVerified: boolean }
+    ): Promise<string>
     {
         const users = this.table;
         const connection = await this.writeConnection();
@@ -247,47 +273,47 @@ export class UsersTable
         const updatedRow = await MissingAuthTable.naming(this.definition.name, async () => await connection.update(users)
             .set({
                 passwordHash: newHash,
-                ...(change.raisesSessionsInvalidatedCount ? { sessionsInvalidatedCount: UsersTable.countRaisedByOne(users) } : {}),
+                ...(change.replacesSessionsInvalidatedStamp ? { sessionsInvalidatedStamp: UsersTable.newStamp() } : {}),
                 ...(change.marksEmailVerified ? { emailVerifiedAt: Clock.now() } : {}),
             })
             .where(users.id.eq(UsersTable.idCellOf(lockedUser.id)))
-            .returning(users.sessionsInvalidatedCount)
+            .returning(users.sessionsInvalidatedStamp)
             .firstOrFail());
 
-        return updatedRow.sessionsInvalidatedCount;
+        return updatedRow.sessionsInvalidatedStamp;
     }
 
     /**
      * Stores `newHash` for a user whose stored hash is still
-     * `verifiedHash`, raising the sessions-invalidated count by one in
-     * the same statement when the change ends the user's other
-     * sessions. Answers the count as that statement left it, or `null`
-     * when no row was changed: the password was changed by another
-     * request since it was verified, or the user is gone.
+     * `verifiedHash`, replacing the sessions-invalidated stamp in the
+     * same statement when the change ends the user's other sessions.
+     * Answers the stamp as that statement left it, or `null` when no
+     * row was changed: the password was changed by another request
+     * since it was verified, or the user is gone.
      */
     public async changePasswordHash(
         userId: SessionUserId,
         verifiedHash: string,
         newHash: string,
-        raisesSessionsInvalidatedCount: boolean
-    ): Promise<number | null>
+        replacesSessionsInvalidatedStamp: boolean
+    ): Promise<string | null>
     {
         const users = this.table;
         const liveRowsOnly = this.liveRowCondition();
         const update = (await this.writeConnection()).update(users)
             .set({
                 passwordHash: newHash,
-                ...(raisesSessionsInvalidatedCount ? { sessionsInvalidatedCount: UsersTable.countRaisedByOne(users) } : {}),
+                ...(replacesSessionsInvalidatedStamp ? { sessionsInvalidatedStamp: UsersTable.newStamp() } : {}),
             })
             .where(users.id.eq(UsersTable.idCellOf(userId)))
             .where(users.passwordHash.eq(verifiedHash));
 
         const guardedUpdate = liveRowsOnly === null ? update : update.where(liveRowsOnly);
         const updatedRow = await MissingAuthTable.naming(this.definition.name, 
-            async () => await guardedUpdate.returning(users.sessionsInvalidatedCount).first()
+            async () => await guardedUpdate.returning(users.sessionsInvalidatedStamp).first()
         );
 
-        return updatedRow === null ? null : updatedRow.sessionsInvalidatedCount;
+        return updatedRow === null ? null : updatedRow.sessionsInvalidatedStamp;
     }
 
     /**
@@ -373,7 +399,7 @@ export class UsersTable
                 users.id,
                 users.email,
                 users.emailVerifiedAt,
-                users.sessionsInvalidatedCount,
+                users.sessionsInvalidatedStamp,
                 sql<boolean>`${users.passwordHash} is not null`.as("hasPassword")
             )
             .where(users.id.eq(UsersTable.idCellOf(userId)))
@@ -390,14 +416,14 @@ export class UsersTable
             emailAddress: lockedRow.email,
             emailVerifiedAt: lockedRow.emailVerifiedAt,
             hasPassword: lockedRow.hasPassword,
-            sessionsInvalidatedCount: lockedRow.sessionsInvalidatedCount,
+            sessionsInvalidatedStamp: lockedRow.sessionsInvalidatedStamp,
         };
     }
 
-    /** The sessions-invalidated count, one higher, as the database computes it. */
-    private static countRaisedByOne(users: FrameworkUsersTable)
+    /** A new sessions-invalidated stamp, which the database makes: the text of a random UUID. */
+    private static newStamp()
     {
-        return sql<number>`${users.sessionsInvalidatedCount} + 1`;
+        return sql<string>`gen_random_uuid()::text`;
     }
 
     /**

@@ -197,7 +197,7 @@ export class AuthSchemaSql
             [usersTable.column("email").columnName, "citext not null"],
             [usersTable.column("passwordHash").columnName, "text"],
             [usersTable.column("emailVerifiedAt").columnName, "timestamptz(3)"],
-            [usersTable.column("sessionsInvalidatedCount").columnName, "integer not null default 0"],
+            [usersTable.column("sessionsInvalidatedStamp").columnName, "text not null default gen_random_uuid()::text"],
         ];
 
         if (usersTable.timestampColumns !== null)

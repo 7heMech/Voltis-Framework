@@ -5,5 +5,5 @@ export interface AuthColumnsOfRow
     readonly email: string;
     readonly passwordHash: string | null;
     readonly emailVerifiedAt: unknown;
-    readonly sessionsInvalidatedCount: number;
+    readonly sessionsInvalidatedStamp: string;
 }

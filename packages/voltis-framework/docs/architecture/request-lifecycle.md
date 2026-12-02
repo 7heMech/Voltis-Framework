@@ -236,7 +236,7 @@ Every disposal listener receives a `ScopeOutcome`, a type exported from
 // Illustrative — the shape a disposal listener receives.
 type ScopeOutcome =
     | { readonly outcome: "completed" }
-    | { readonly outcome: "failed"; readonly reason: "threw" | "producer-failed" | "disconnected" | "shutdown" | "timed-out" };
+    | { readonly outcome: "failed"; readonly reason: "threw" | "producer-failed" | "disconnected" | "shutdown" | "timed-out" | "session-ended" };
 ```
 
 A failure carries why the scope failed, never the error itself: the exception
@@ -266,7 +266,9 @@ How each channel records it:
   the producer completes or calls `stream.close()`, `producer-failed` when
   the producer fails after the headers were sent (the abort's reason instead,
   if the request's signal had already fired), `disconnected` on a client
-  cancellation or a failed heartbeat, and `shutdown` on the shutdown drain. A
+  cancellation or a failed heartbeat, `shutdown` on the shutdown drain, and
+  `session-ended` when the stream of a signed-in user was ended because their
+  session ended or stopped being theirs. A
   streamed body the response discarded — a `HEAD` answer, a 304, a replaced
   body — adds no failure of its own, and a failure recorded before the stream
   settled still wins.

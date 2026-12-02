@@ -20,5 +20,13 @@ export type SessionSaveResult = {
      * superseded.
      */
     readonly storedSessionId: string | null;
+
+    /**
+     * The id of the session the request loaded, when this save ended
+     * it: the request invalidated it, and its row was deleted or found
+     * already gone. `null` when the save ended no stored session, a
+     * deletion that left the session to another request included.
+     */
+    readonly endedSessionId: string | null;
     readonly events: readonly FrameworkEvent[];
 };

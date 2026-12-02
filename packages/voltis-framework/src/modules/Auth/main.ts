@@ -32,6 +32,8 @@ export { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware
 export { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
 export { RequireGuestMiddleware } from "@voltis/modules/Auth/Middleware/RequireGuestMiddleware";
 export { RequireVerifiedEmailMiddleware } from "@voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
+export { RefuseWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/RefuseWhileImpersonatingMiddleware";
+export { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
 
 // Events — framework events an app listens to
 export { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
@@ -42,6 +44,8 @@ export { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent
 export { PasswordResetRequestedEvent } from "@voltis/modules/Auth/Events/PasswordResetRequestedEvent";
 export { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
 export { EmailVerifiedEvent } from "@voltis/modules/Auth/Events/EmailVerifiedEvent";
+export { ImpersonationStartedEvent } from "@voltis/modules/Auth/Events/ImpersonationStartedEvent";
+export { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
 
 // Value sets the calls answer with, and the events and errors carry
 export { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
@@ -51,6 +55,8 @@ export { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/Verification
 export { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
 export { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 export { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
+export { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
+export { ImpersonationRefusal } from "@voltis/modules/Auth/Enums/ImpersonationRefusal";
 
 // Exceptions — what a visitor did, answered by the HTTP layer
 export { InvalidCredentialsException } from "@voltis/modules/Auth/Exceptions/InvalidCredentialsException";
@@ -61,6 +67,10 @@ export { IncorrectPasswordException } from "@voltis/modules/Auth/Exceptions/Inco
 export { InvalidResetLinkException } from "@voltis/modules/Auth/Exceptions/InvalidResetLinkException";
 export { InvalidMagicLinkException } from "@voltis/modules/Auth/Exceptions/InvalidMagicLinkException";
 export { InvalidVerificationCodeException } from "@voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
+export { ImpersonationRefusedException } from "@voltis/modules/Auth/Exceptions/ImpersonationRefusedException";
+export { ImpersonationReadOnlyException } from "@voltis/modules/Auth/Exceptions/ImpersonationReadOnlyException";
+export { ImpersonationEndedException } from "@voltis/modules/Auth/Exceptions/ImpersonationEndedException";
+export { ImpersonationActiveException } from "@voltis/modules/Auth/Exceptions/ImpersonationActiveException";
 
 // Errors — how the app is set up, or how a call was made
 export { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
@@ -85,6 +95,8 @@ export { AuthMailRequestError } from "@voltis/modules/Auth/Errors/AuthMailReques
 export { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
 export { UnusablePasswordError } from "@voltis/modules/Auth/Errors/UnusablePasswordError";
 export { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
+export { ImpersonationRuleMissingError } from "@voltis/modules/Auth/Errors/ImpersonationRuleMissingError";
+export { NotImpersonatingError } from "@voltis/modules/Auth/Errors/NotImpersonatingError";
 
 // Types
 export type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
@@ -102,6 +114,8 @@ export type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePassw
 export type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
 export type { FirstPasswordLinkReport } from "@voltis/modules/Auth/Types/FirstPasswordLinkReport";
 export type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
+export type { ImpersonateOptions } from "@voltis/modules/Auth/Types/ImpersonateOptions";
+export type { ImpersonationRule } from "@voltis/modules/Auth/Types/ImpersonationRule";
 export type { PasswordResetMailProps } from "@voltis/modules/Auth/Types/PasswordResetMailProps";
 export type { FirstPasswordMailProps } from "@voltis/modules/Auth/Types/FirstPasswordMailProps";
 export type { EmailVerificationMailProps } from "@voltis/modules/Auth/Types/EmailVerificationMailProps";

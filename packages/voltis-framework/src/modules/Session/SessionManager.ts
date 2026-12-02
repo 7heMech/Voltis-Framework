@@ -1,16 +1,14 @@
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
 import type { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/SessionTableInstaller";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
 import type { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
 import { SessionIdentifiers } from "@voltis/modules/Session/Internal/SessionIdentifiers";
+import type { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import type { SessionRevocation } from "@voltis/modules/Session/Types/SessionRevocation";
-import type { SessionRevocationScope } from "@voltis/modules/Session/Types/SessionRevocationScope";
 import type { SessionSummary } from "@voltis/modules/Session/Types/SessionSummary";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 
@@ -43,7 +41,7 @@ export class SessionManager
     public constructor(
         private readonly settings: SessionSettings,
         private readonly driverSource: SessionDriverSource,
-        private readonly frameworkEvents: FrameworkEventDispatcher
+        private readonly revocationReporter: SessionRevocationReporter
     ) {}
 
     /** Whether `session.enabled` is on. */
@@ -83,7 +81,7 @@ export class SessionManager
 
         const revokedCount = await (await this.driverSource.driver()).deleteByIdForUser(sessionId, userId);
 
-        await this.reportRevoked({ kind: "one-session", sessionId: sessionId }, revokedCount);
+        await this.revocationReporter.report({ kind: "one-session", sessionId: sessionId }, revokedCount);
 
         return SessionManager.revocationOf(revokedCount);
     }
@@ -100,7 +98,7 @@ export class SessionManager
 
         const revokedCount = await (await this.driverSource.driver()).deleteById(sessionId);
 
-        await this.reportRevoked({ kind: "one-session", sessionId: sessionId }, revokedCount);
+        await this.revocationReporter.report({ kind: "one-session", sessionId: sessionId }, revokedCount);
 
         return SessionManager.revocationOf(revokedCount);
     }
@@ -120,7 +118,7 @@ export class SessionManager
         const sparedSessionId = SessionIdentifiers.isSessionId(exceptSessionId) ? exceptSessionId : null;
         const revokedCount = await (await this.driverSource.driver()).deleteForUser(userId, sparedSessionId);
 
-        await this.reportRevoked({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount);
+        await this.revocationReporter.report({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount);
 
         return revokedCount;
     }
@@ -135,7 +133,7 @@ export class SessionManager
 
         const revokedCount = await (await this.driverSource.driver()).deleteEverySession();
 
-        await this.reportRevoked({ kind: "everyone" }, revokedCount);
+        await this.revocationReporter.report({ kind: "everyone" }, revokedCount);
 
         return revokedCount;
     }
@@ -166,17 +164,6 @@ export class SessionManager
     private idleSince(now: Instant): Instant
     {
         return now.minus(Duration.ofMilliseconds(this.settings.idleTimeoutMs));
-    }
-
-    /** Reports a revocation that deleted at least one session; one that found none has nothing to report. */
-    private async reportRevoked(scope: SessionRevocationScope, revokedCount: number): Promise<void>
-    {
-        if (revokedCount === 0)
-        {
-            return;
-        }
-
-        await this.frameworkEvents.dispatch(new SessionsRevokedEvent(scope, revokedCount));
     }
 
     private static revocationOf(revokedCount: number): SessionRevocation

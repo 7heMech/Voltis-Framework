@@ -20,5 +20,5 @@ export type LockedUserRow = {
     /** Whether the account has a password. The hash itself is never read here. */
     readonly hasPassword: boolean;
 
-    readonly sessionsInvalidatedCount: number;
+    readonly sessionsInvalidatedStamp: string;
 };

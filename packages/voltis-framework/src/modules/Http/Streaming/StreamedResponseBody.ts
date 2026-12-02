@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ScopeFailureReason, ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
@@ -42,7 +44,9 @@ export type EventStreamCallback = (stream: EventStreamWriter) => void | Promise<
  *     the stream is armed (inside the handler) is captured and explicitly
  *     re-entered around the producer's start, so request-scoped facades
  *     and the per-request instance store stay reachable for the stream's
- *     whole life. Explicit by design: Bun 1.4.2 happens to restore the
+ *     whole life, and the producer starts inside the async context
+ *     captured with it, so the logger's request fields are the
+ *     request's too. Explicit by design: Bun 1.4.2 happens to restore the
  *     construction-time async context around underlying-source callbacks,
  *     but no spec mandates that, and this contract must not hang on an
  *     undocumented engine nicety. The kernel keeps the request's store
@@ -64,6 +68,12 @@ export type EventStreamCallback = (stream: EventStreamWriter) => void | Promise<
  *     the heartbeat — the invariants the server's active-request registry
  *     leans on: broker release is what untracks an in-flight request, and
  *     `endForServerShutdown()` is one more terminal state obeying them.
+ *   - **A stream ended from outside its request is ended as its own
+ *     request.** `endForSessionEnd()` is called by whatever noticed the
+ *     session end: another request, or a timer. It runs its teardown
+ *     inside the async context captured when the stream was armed, so
+ *     the request's scope frame and its log fields are the stream's own,
+ *     and nothing of the caller's request is in reach.
  */
 export class StreamedResponseBody
 {
@@ -105,6 +115,10 @@ export class StreamedResponseBody
     // paths does, and for good when the body was discarded and something
     // else ended the request.
     private requestOutcome: ScopeOutcome | null;
+    // Runs a callback in the async context that was current when the
+    // stream was armed: every async-local value of the request, its scope
+    // frame and the logger's request fields among them.
+    private readonly runInArmedContext: <CallbackReturn>(callback: () => CallbackReturn) => CallbackReturn;
 
     private constructor(
         broker: RequestAbortBroker,
@@ -122,6 +136,7 @@ export class StreamedResponseBody
         this.ended = false;
         this.requestOutcome = null;
         this.capturedRequestScopeFrame = RequestScope.currentFrame();
+        this.runInArmedContext = AsyncLocalStorage.snapshot();
         this.runUserProducer = buildProducer(this);
         this.readableStream = this.buildReadable();
     }
@@ -253,7 +268,8 @@ export class StreamedResponseBody
      * The listener receives how the stream ended the request: completed
      * on producer completion or an explicit close; failed on a producer
      * failure (`producer-failed`), a consumer cancellation or a failed
-     * heartbeat (`disconnected`), or the shutdown drain (`shutdown`). A
+     * heartbeat (`disconnected`), the shutdown drain (`shutdown`), or the
+     * ending of its session (`session-ended`). A
      * producer failure after the signal fired reports the abort that
      * caused it. A release this engine did not make — its body was
      * discarded (a HEAD answer, a 304, a replaced body) and whoever owns
@@ -358,10 +374,11 @@ export class StreamedResponseBody
         }
         catch (controllerError)
         {
-            // The controller was already closed or errored — the stream is
-            // finished either way; record the race rather than swallow it.
+            // The controller was already closed or errored, so the stream
+            // is finished either way. The race is recorded, not swallowed.
             log().channel("HTTP").debug(
-                "Ending a response stream for shutdown found its controller already terminal — nothing further to tear down.",
+                "A response stream was being ended because the server is shutting down, and it was already closed or " +
+                "errored, so there was nothing more to close.",
                 {
                     ...this.describeRequestForLog(),
                     error: ThrownValueDescriber.messageOf(controllerError),
@@ -370,6 +387,36 @@ export class StreamedResponseBody
         }
 
         this.releaseRequest({ outcome: "failed", reason: "shutdown" });
+    }
+
+    /**
+     * Terminal transition for a stream whose session ended: the user
+     * signed out, was signed out everywhere or was deleted, or the
+     * session stopped being theirs. The Auth module calls it, from
+     * another request or from its recheck timer.
+     *
+     * The whole ending runs inside the async context captured when the
+     * stream was armed. The teardown it sets off, which disposes the
+     * request's instance store, therefore runs as this stream's own
+     * request, and every record it logs carries this request's id.
+     *
+     * The request signal is aborted with the shared session-ended
+     * sentinel, so the producer's upstream work stops, and the wire is
+     * ended by stream kind, as a shutdown ends it:
+     *
+     *   - **Event streams close cleanly** after a best-effort final
+     *     comment frame. An `EventSource` client then reconnects, and
+     *     that request is answered as any request of an ended session
+     *     is, which stops it.
+     *   - **Finite streams are errored**, never closed: a body cut off
+     *     part-way must surface as detectable truncation.
+     *
+     * Idempotent past any terminal state, and releases the broker
+     * exactly once like every other terminal path.
+     */
+    public endForSessionEnd(): void
+    {
+        this.runInArmedContext(() => this.endForSessionEndWithinArmedContext());
     }
 
     /**
@@ -402,10 +449,11 @@ export class StreamedResponseBody
             }
             catch (controllerError)
             {
-                // Routine: an enqueue that failed usually means the
-                // controller is already terminal.
+                // Expected: an enqueue that failed usually means the
+                // controller is already closed or errored.
                 log().channel("HTTP").debug(
-                    "Erroring a response stream after a failed heartbeat found its controller already terminal — nothing further to tear down.",
+                    "A response stream was being ended because a heartbeat could not be written to it, and it was already " +
+                    "closed or errored, so there was nothing more to close.",
                     {
                         ...this.describeRequestForLog(),
                         error: ThrownValueDescriber.messageOf(controllerError),
@@ -415,6 +463,54 @@ export class StreamedResponseBody
 
             this.releaseRequest({ outcome: "failed", reason: "disconnected" });
         }
+    }
+
+    private endForSessionEndWithinArmedContext(): void
+    {
+        if (this.ended === true)
+        {
+            return;
+        }
+
+        const closesCleanly = this.isEventStream;
+
+        this.markEnded();
+        this.broker.abortForSessionEnd();
+        this.cancelRelaySource(this.broker.signal.reason);
+
+        try
+        {
+            if (closesCleanly === true)
+            {
+                // Only a consumed stream has a client to receive the frame;
+                // an armed-but-unread body just closes.
+                if (this.producerStarted === true)
+                {
+                    this.controller?.enqueue(StreamedResponseBody.toBytes(": session ended\n\n"));
+                }
+
+                this.controller?.close();
+            }
+            else
+            {
+                this.controller?.error(this.broker.signal.reason);
+            }
+        }
+        catch (controllerError)
+        {
+            // The controller was already closed or errored, so the stream
+            // is finished either way.
+            log().channel("HTTP").debug(
+                "A response stream was being ended because its session ended, and it was already closed or errored, " +
+                "so there was nothing more to close.",
+                {
+                    ...this.describeRequestForLog(),
+                    error: ThrownValueDescriber.messageOf(controllerError),
+                }
+            );
+        }
+
+        this.releaseRequest({ outcome: "failed", reason: "session-ended" });
     }
 
     private buildReadable(): ReadableStream<Uint8Array>
@@ -460,21 +556,24 @@ export class StreamedResponseBody
     }
 
     /**
-     * Start the producer inside the request-scope frame captured when the
-     * stream was armed, so its entire async graph — every chunk write,
-     * every awaited continuation — observes the request's frame and can
-     * resolve request-scoped services. With no captured frame (hand-built
+     * Start the producer inside the async context and the request-scope
+     * frame captured when the stream was armed, so its entire async graph
+     * — every chunk write, every awaited continuation — observes the
+     * request's frame, can resolve request-scoped services, and logs
+     * under the request's own fields. With no captured frame (hand-built
      * responses, arming outside any scope) the producer runs frameless,
      * exactly as a plain call would.
      */
     private startProducerWithinCapturedRequestScope(): Promise<void>
     {
-        if (this.capturedRequestScopeFrame === null)
+        const capturedRequestScopeFrame = this.capturedRequestScopeFrame;
+
+        if (capturedRequestScopeFrame === null)
         {
-            return this.runProducer();
+            return this.runInArmedContext(() => this.runProducer());
         }
 
-        return RequestScope.run(this.capturedRequestScopeFrame, () => this.runProducer());
+        return this.runInArmedContext(() => RequestScope.run(capturedRequestScopeFrame, () => this.runProducer()));
     }
 
     private async runProducer(): Promise<void>
@@ -554,7 +653,8 @@ export class StreamedResponseBody
         catch (controllerError)
         {
             log().channel("HTTP").debug(
-                "Erroring a response stream after its producer failed found its controller already terminal — nothing further to tear down.",
+                "A response stream was being ended because its producer failed, and it was already closed or errored, " +
+                "so there was nothing more to close.",
                 {
                     ...this.describeRequestForLog(),
                     error: ThrownValueDescriber.messageOf(controllerError),
@@ -568,8 +668,8 @@ export class StreamedResponseBody
     /**
      * Why a producer failure ended the request. A producer that failed
      * because the signal fired (an upstream fetch it aborted) is the
-     * signal's cause — the client going away, or the shutdown drain —
-     * not a fault of its own.
+     * signal's cause — the client going away, the shutdown drain, or
+     * the ending of its session — not a fault of its own.
      */
     private producerFailureReason(): ScopeFailureReason
     {

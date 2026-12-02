@@ -1,6 +1,5 @@
 import type { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
 import type { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
-import type { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
 import type { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
 import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
 import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
@@ -28,9 +27,9 @@ export type UserColumns<IdType extends UserIdType = "bigint"> = {
     readonly emailVerifiedAt: TemporalColumnDefinition<Override<Fresh<Instant>, { nullable: true }>, "timestamptz">;
 
     /**
-     * How many times the user has been signed out everywhere. A session
-     * keeps the count it was made under, and stops working once the
-     * user's count has gone up.
+     * A random value the database fills in, replaced with a new one each
+     * time the user is signed out everywhere. A session keeps the stamp
+     * it was made under, and stops working once the user has another.
      */
-    readonly sessionsInvalidatedCount: NumericColumnDefinition<Override<Fresh<number>, { hasDefault: true }>, "int4">;
+    readonly sessionsInvalidatedStamp: TextColumnDefinition<Override<Fresh<string>, { hasDefault: true }>, "text">;
 };

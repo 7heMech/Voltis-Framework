@@ -73,6 +73,13 @@ export type LoggingProcessorsConfig = {
     readonly memory?: boolean;
     readonly env?: boolean;
     readonly requestId?: boolean;
+
+    /**
+     * Adds the id of the user a signed-in request acts as to every
+     * record logged while it runs, and the id of the user behind them
+     * while signed in as another user. On unless set to `false`.
+     */
+    readonly userId?: boolean;
     readonly timestamp?: boolean;
 };
 

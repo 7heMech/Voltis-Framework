@@ -13,7 +13,8 @@ import { registerUsersRoutes } from '@modules/Users/Interface/Routes/users.route
  * The module that owns the app's users: their table, the emails the
  * framework sends them, what the framework is told about both, and the
  * routes that sign a user up, in and out, reset a password, verify an
- * address and sign in by a mailed link.
+ * address, sign in by a mailed link, and sign an admin in as another
+ * user.
  *
  * The framework cannot find the users table by itself, since the table
  * is this app's own code, so this module names it, once, as it boots,
@@ -22,8 +23,9 @@ import { registerUsersRoutes } from '@modules/Users/Interface/Routes/users.route
  * and Auth creates, deletes and finds users through that table.
  *
  * The routes need a database with auth's tables and the session table
- * installed: `bun voltis auth:install-tables`, then the two name
- * columns the command lists, and `bun voltis session:install-table`.
+ * installed: `bun voltis auth:install-tables`, then the columns of
+ * the app's own that the command lists, and
+ * `bun voltis session:install-table`.
  */
 export class UsersModule extends Module
 {
@@ -48,6 +50,13 @@ export class UsersModule extends Module
                 emailVerification: VerifyEmailMail,
                 magicLink: SignInLinkMail,
             },
+
+            // Who may sign in as another user, for support: an admin,
+            // as anyone who is not one. The framework asks this when it
+            // starts and again on every request while it lasts, and
+            // only an answer of exactly true allows it. With no rule
+            // here, nobody could.
+            allowImpersonationWhen: (signedInUser, targetUser) => signedInUser.isAdmin && targetUser.isAdmin === false,
         });
 
         const router = await container.resolve(Router);

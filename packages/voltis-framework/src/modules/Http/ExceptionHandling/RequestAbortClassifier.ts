@@ -51,13 +51,29 @@ export class RequestAbortClassifier
     }
 
     /**
+     * Whether the request's signal was aborted because the session its
+     * response was streamed for ended: an identity check against the
+     * broker's shared sentinel.
+     */
+    public static isSessionEndAbort(signal: AbortSignal): boolean
+    {
+        return signal.reason === RequestAbortBroker.sessionEndedReason;
+    }
+
+    /**
      * Why the request's scope failed, for a request whose signal has
-     * already fired: `shutdown` when the drain aborted it, otherwise
+     * already fired: `shutdown` when the drain aborted it,
+     * `session-ended` when its session's ending did, otherwise
      * `disconnected`.
      */
     public static abortFailureReason(signal: AbortSignal): ScopeFailureReason
     {
-        return RequestAbortClassifier.isServerShutdownAbort(signal) ? "shutdown" : "disconnected";
+        if (RequestAbortClassifier.isServerShutdownAbort(signal))
+        {
+            return "shutdown";
+        }
+
+        return RequestAbortClassifier.isSessionEndAbort(signal) ? "session-ended" : "disconnected";
     }
 
     /**
