@@ -4,6 +4,7 @@ import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup, Router } from 'voltis/http';
 import { LoadAuthenticatedUserMiddleware, RequireAuthenticatedUserMiddleware } from 'voltis/auth';
 import { SessionMiddleware, VerifyCsrfTokenMiddleware } from 'voltis/session';
+import { registerCsrfTokenRoutes } from '@shared/Interface/Routes/csrf.routes';
 import { registerShellRoutes } from '@shared/Interface/Routes/shell.routes';
 
 export class SharedModule extends Module
@@ -40,6 +41,7 @@ export class SharedModule extends Module
     public override async boot(container: ServiceContainer): Promise<void>
     {
         const router = await container.resolve(Router);
+        registerCsrfTokenRoutes(router);
         registerShellRoutes(router);
     }
 }

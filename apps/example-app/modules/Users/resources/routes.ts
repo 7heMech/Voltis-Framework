@@ -1,23 +1,27 @@
 import type { PageRoute } from '@shared/resources/PageRoute';
 import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
 
-// The users module's pages, for the Vue router. Each address comes from the
-// page-path file the server's routes read too. A page's component is loaded
-// when the page is first opened, so each page is its own file in the build.
-//
-// What a page needs of sign-in is said in its `meta`, which
-// shared/resources/auth.ts reads before the page opens:
-//
-// - `usesAuth`: the page works for a visitor, and shows the set-up steps
-//   in its place until sign-in is set up.
-// - `requiresAuth`: a visitor who is not signed in is sent to the sign-in
-//   page.
-// - `requiresVerifiedEmail`: a signed-in user whose email address is not
-//   verified is sent to the verify page.
-//
-// These save a visitor from opening a page that would be refused. The
-// protection itself is the middleware on the server's routes, in
-// Interface/Routes/users.routes.ts.
+/**
+ * The users module's pages, for the Vue router. Each address comes from the
+ * page-path file the server's routes read too. A page's component is loaded
+ * when the page is first opened, so each page is its own file in the build.
+ *
+ * What a page needs of sign-in is said in its `meta`, which
+ * shared/resources/auth.ts reads before the page opens:
+ *
+ * - `usesAuth`: the page is part of signing in and works for a visitor.
+ *   Until sign-in is set up, and while the server cannot say who is
+ *   signed in, App.vue shows the set-up steps, or that the page cannot
+ *   load, in its place, as it does for the two fields below.
+ * - `requiresAuth`: a visitor who is not signed in is sent to the sign-in
+ *   page.
+ * - `requiresVerifiedEmail`: a signed-in user whose email address is not
+ *   verified is sent to the verify page.
+ *
+ * These save a visitor from opening a page that would be refused. The
+ * protection itself is the middleware on the server's routes, in
+ * Interface/Routes/users.routes.ts.
+ */
 export const usersRoutes: PageRoute[] = [
     {
         path: usersPages.signIn,

@@ -65,7 +65,7 @@ shared/
     Session/            ← session schemas several modules read (optional; a module's own lives in its Interface/Session/)
     Views/              ← views several modules render (optional): layouts in Layouts/, error views in Errors/, and AppShellView, the Vue application's shell
     Controllers/        ← controllers no one module owns (optional), such as AppShellController, which returns the shell
-    Routes/             ← routes no one module owns (optional), such as the fallback route
+    Routes/             ← routes no one module owns (optional), such as the fallback route and the route the browser's client asks for a CSRF token (csrf.routes.ts)
     Exceptions/         ← global userland exception handlers (optional)
       <Name>ExceptionHandler.ts
   resources/          ← browser code the modules share (optional): the entry (main.ts), App.vue, the Vue router, the client, who is signed in (auth.ts), a not-found page, components several modules' pages use (components/)

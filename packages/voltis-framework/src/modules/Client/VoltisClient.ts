@@ -1,4 +1,5 @@
 import { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
+import { CsrfTokenUnavailableError } from "./Errors/CsrfTokenUnavailableError";
 import { EmailUnverifiedError } from "./Errors/EmailUnverifiedError";
 import { RedirectedRequestError } from "./Errors/RedirectedRequestError";
 import { RequestFailedError } from "./Errors/RequestFailedError";
@@ -44,17 +45,23 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  * - On every method but `GET`, the session's CSRF token, in the
  *   `X-CSRF-Token` header: the one the last answer carried, or, before
  *   any answer has carried one, the one in the page's `csrf-token` meta
- *   tag. A page with neither sends none.
+ *   tag. A client given a `csrfTokenPath` that holds neither asks that
+ *   route for the token first, and sends the request once it has one.
+ *   A client with no such path sends none.
  *
  * The token needs no code. Every answer that carries one in its
  * `X-CSRF-Token` header gives the client the current token, which it
  * keeps and writes into the page's `csrf-token` meta tag, adding the tag
  * to a page that has none, so hand-written `fetch()` code that reads the
- * tag has it too. A request the server refuses because its token is
- * missing or out of date (a `403` whose code is `csrf_token_mismatch`)
- * is sent once more, with the token that answer carried. The server
- * refuses such a request before any of the application's code runs, so
- * nothing is done twice. A request is never sent a third time.
+ * tag has it too. A token belongs to one session: once the application
+ * has ended that session, as when the person signs out, it calls
+ * `forgetCsrfToken()`, and the next request that needs a token asks
+ * `csrfTokenPath` for the new one. A request the server refuses because
+ * its token is missing or out of date (a `403` whose code is
+ * `csrf_token_mismatch`) is sent once more, with the token that answer
+ * carried. The server refuses such a request before any of the
+ * application's code runs, so nothing is done twice. A request is never
+ * sent a third time.
  *
  * What comes back:
  *
@@ -72,6 +79,8 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *   failure: a `422` in the validation shape, as a query the server
  *   refused gets, throws that `ValidationFailedError`, with its
  *   fields' messages.
+ * - A request that needed a token the client could not get from
+ *   `csrfTokenPath` is not sent, and throws `CsrfTokenUnavailableError`.
  * - A `401`, from every method, runs the `onUnauthenticated` option
  *   and then throws `UnauthenticatedError`, so an application answers a
  *   lost sign-in in one place.
@@ -121,13 +130,25 @@ export class VoltisClient
     private readonly onUnauthenticated: (() => void | Promise<void>) | null;
     private readonly onEmailUnverified: (() => void | Promise<void>) | null;
 
-    /** The token the latest answer that carried one gave, or `null` while no answer has. */
+    /** The route asked for the session's CSRF token before a request that needs one, or `null` when none was named. */
+    private readonly csrfTokenPath: string | null;
+
+    /** The token the latest answer that carried one gave, or `null` while the client holds none. */
     private latestCsrfToken: string | null = null;
+
+    /**
+     * The answer of the request for a token that is on its way, or `null`
+     * when none is. Requests that need a token at the same moment wait for
+     * this one answer, so a page asks for one token, and the server makes
+     * one session for it, however many requests it starts at once.
+     */
+    private pendingCsrfTokenAnswer: Promise<ClientAnswer> | null = null;
 
     public constructor(options: VoltisClientOptions = {})
     {
         this.onUnauthenticated = options.onUnauthenticated ?? null;
         this.onEmailUnverified = options.onEmailUnverified ?? null;
+        this.csrfTokenPath = options.csrfTokenPath ?? null;
 
         // The browser's own `window`, read through the few members the
         // client uses: the framework's type-check has no browser types.
@@ -177,6 +198,21 @@ export class VoltisClient
         return await this.requestWithInput<DataType, InputType>("PATCH", path, input, options);
     }
 
+    /**
+     * Forgets the CSRF token the client holds, and empties the page's
+     * `csrf-token` meta tag, for when the application has ended the
+     * session the token belonged to: right after the person signs out,
+     * or when the server says nobody is signed in. A request that needs
+     * a token then asks `csrfTokenPath` for the new one first. Without
+     * this, the next such request sends the old token, is refused, and
+     * is sent once more with the new one the refusal carried.
+     */
+    public forgetCsrfToken(): void
+    {
+        this.latestCsrfToken = null;
+        this.page.document.querySelector(VoltisClient.CSRF_META_SELECTOR)?.setAttribute("content", "");
+    }
+
     private async requestWithoutInput<DataType>(
         method: string,
         path: string,
@@ -218,18 +254,26 @@ export class VoltisClient
     }
 
     /**
-     * Sends the request and reads the server's answer. A request the
-     * server refused for its CSRF token is sent once more, with the token
-     * that refusal carried, and the second answer is the one handed back,
-     * whatever it is. A refusal that carried no token is handed back as it
-     * is. Two answers are never handed back, and throw: a `401`, and a
-     * `403` that says the signed-in user's email address is not verified.
+     * Sends the request and reads the server's answer. A request that
+     * sends the CSRF token first gets one from `csrfTokenPath`, when the
+     * client holds none. A request the server refused for its CSRF token
+     * is sent once more, with the token that refusal carried, and the
+     * second answer is the one handed back, whatever it is. A refusal
+     * that carried no token is handed back as it is. Two answers are
+     * never handed back, and throw: a `401`, and a `403` that says the
+     * signed-in user's email address is not verified.
      */
     private async exchange(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<ClientAnswer>
     {
         // Resolved before anything is sent, so the token only ever goes to
         // the page's own origin.
         const address = this.resolveOwnOriginAddress(path);
+
+        if (method !== "GET")
+        {
+            await this.askForCsrfTokenWhenNoneIsHeld(method, path, options);
+        }
+
         const firstAnswer = await this.sendOnce(method, path, address, input, options);
         const answer = VoltisClient.canBeSentAgainWithNewToken(method, firstAnswer)
             ? await this.sendOnce(method, path, address, input, options)
@@ -262,6 +306,114 @@ export class VoltisClient
         }
 
         return answer;
+    }
+
+    /**
+     * Gets the session's CSRF token from `csrfTokenPath` before a
+     * request that sends it, when the client holds none and the page's
+     * meta tag has none. A client with no `csrfTokenPath`, or one that
+     * holds a token, sends nothing here. An answer outside `2xx` throws
+     * `CsrfTokenUnavailableError`, so the request is not sent. A `2xx`
+     * answer that carried no token, as a route that keeps no session
+     * gives, leaves the request to be sent without one, for the server
+     * to judge.
+     *
+     * A caller's `signal` ends its own wait, and leaves the request for
+     * the token to the callers still waiting for it.
+     */
+    private async askForCsrfTokenWhenNoneIsHeld(method: string, path: string, options: ClientRequestOptions): Promise<void>
+    {
+        const csrfTokenPath = this.csrfTokenPath;
+
+        if (csrfTokenPath === null || this.heldCsrfToken() !== null)
+        {
+            return;
+        }
+
+        options.signal?.throwIfAborted();
+
+        const tokenAnswer = await VoltisClient.waitUnlessAborted(this.csrfTokenAnswerFrom(csrfTokenPath), options.signal);
+
+        if (tokenAnswer.ok === false)
+        {
+            throw new CsrfTokenUnavailableError(
+                `The server answered GET ${csrfTokenPath} with ${tokenAnswer.status} when asked for a CSRF token, so ${method} ${path} was not sent.`,
+                tokenAnswer.status,
+                tokenAnswer.body.value
+            );
+        }
+    }
+
+    /**
+     * The answer to the request for a token: the one on its way, or a new
+     * one. A new request is sent at the call; the promise is its answer.
+     * `sendOnce()` keeps the token the answer's header carries. Once the
+     * request has settled, either way, it is no longer the one on its
+     * way, so the next request that finds no token held asks again.
+     */
+    private csrfTokenAnswerFrom(csrfTokenPath: string): Promise<ClientAnswer>
+    {
+        if (this.pendingCsrfTokenAnswer !== null)
+        {
+            return this.pendingCsrfTokenAnswer;
+        }
+
+        const tokenAnswer = this.sendCsrfTokenRequest(csrfTokenPath);
+
+        const forgetSettledRequest = (): void =>
+        {
+            if (this.pendingCsrfTokenAnswer === tokenAnswer)
+            {
+                this.pendingCsrfTokenAnswer = null;
+            }
+        };
+
+        this.pendingCsrfTokenAnswer = tokenAnswer;
+        tokenAnswer.then(forgetSettledRequest, forgetSettledRequest);
+
+        return tokenAnswer;
+    }
+
+    /** Sends the `GET` for a token. A path that leaves the page's origin rejects, as any request's does. */
+    private async sendCsrfTokenRequest(csrfTokenPath: string): Promise<ClientAnswer>
+    {
+        return await this.sendOnce("GET", csrfTokenPath, this.resolveOwnOriginAddress(csrfTokenPath), undefined, {});
+    }
+
+    /**
+     * Waits for `work`, or rejects with the signal's reason as soon as
+     * `signal` is aborted, whichever comes first. `work` itself goes on,
+     * for anyone else who waits for it.
+     */
+    private static async waitUnlessAborted<ValueType>(work: Promise<ValueType>, signal: AbortSignal | undefined): Promise<ValueType>
+    {
+        if (signal === undefined)
+        {
+            return await work;
+        }
+
+        return await new Promise<ValueType>((resolveWait, rejectWait) =>
+        {
+            const rejectWithAbortReason = (): void =>
+            {
+                rejectWait(signal.reason);
+            };
+
+            const settleWithValue = (value: ValueType): void =>
+            {
+                signal.removeEventListener("abort", rejectWithAbortReason);
+                resolveWait(value);
+            };
+
+            const settleWithFailure = (failure: unknown): void =>
+            {
+                signal.removeEventListener("abort", rejectWithAbortReason);
+                rejectWait(failure);
+            };
+
+            signal.addEventListener("abort", rejectWithAbortReason, { once: true });
+            work.then(settleWithValue, settleWithFailure);
+        });
     }
 
     /**
@@ -304,14 +456,11 @@ export class VoltisClient
     {
         const headers: Record<string, string> = { "Accept": VoltisClient.JSON_MEDIA_TYPE };
 
-        if (method !== "GET")
-        {
-            const csrfToken = this.latestCsrfToken ?? this.readCsrfTokenFromPage();
+        const csrfToken = method === "GET" ? null : this.heldCsrfToken();
 
-            if (csrfToken !== null)
-            {
-                headers[VoltisClient.CSRF_HEADER_NAME] = csrfToken;
-            }
+        if (csrfToken !== null)
+        {
+            headers[VoltisClient.CSRF_HEADER_NAME] = csrfToken;
         }
 
         const init: RequestInit = {
@@ -369,6 +518,12 @@ export class VoltisClient
         this.writeCsrfTokenToPage(csrfToken);
 
         return true;
+    }
+
+    /** The token to send: the one the client holds, else the page's meta tag's, else none. */
+    private heldCsrfToken(): string | null
+    {
+        return this.latestCsrfToken ?? this.readCsrfTokenFromPage();
     }
 
     /**

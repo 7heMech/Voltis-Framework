@@ -33,4 +33,5 @@ export { RequestFailedError } from "./Errors/RequestFailedError";
 export { UnauthenticatedError } from "./Errors/UnauthenticatedError";
 export { EmailUnverifiedError } from "./Errors/EmailUnverifiedError";
 export { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
+export { CsrfTokenUnavailableError } from "./Errors/CsrfTokenUnavailableError";
 export { RedirectedRequestError } from "./Errors/RedirectedRequestError";

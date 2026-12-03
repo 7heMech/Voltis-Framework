@@ -34,10 +34,21 @@ async function moveKeepingNext(pagePath: string): Promise<void>
  *
  * The call that was refused still throws once the page has moved, so the
  * code that made it stops there.
+ *
+ * The pages open with no CSRF token, so before the first request that
+ * needs one, the client asks /data/csrf-token for it
+ * (shared/Interface/Routes/csrf.routes.ts). After the person signs out,
+ * the page calls client.forgetCsrfToken(), since the token belonged to
+ * the session that ended, and the next such request asks again.
  */
 export const client = new VoltisClient({
+    csrfTokenPath: '/data/csrf-token',
+
     onUnauthenticated: async function (): Promise<void>
     {
+        // The session most often ended while the page was open, and its
+        // token with it.
+        client.forgetCsrfToken();
         auth.forgetUser();
 
         await moveKeepingNext(usersPages.signIn);

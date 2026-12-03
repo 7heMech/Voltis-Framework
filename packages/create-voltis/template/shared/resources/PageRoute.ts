@@ -1,8 +1,14 @@
 import type { RouteMeta, RouteRecordRaw } from 'vue-router';
 
-// What a page's route declares for it, read through to.meta: the title the
-// browser shows for the page, and what the page needs of sign-in. The three
-// sign-in fields are read by shared/resources/auth.ts, before the page opens.
+/**
+ * What a page's route declares for it, read through to.meta: the title
+ * the browser shows for the page, and whether the page needs to know who
+ * is signed in. The three sign-in fields are read before the page opens,
+ * by shared/resources/auth.ts, and by App.vue, which shows the set-up
+ * steps, or that the page cannot load, in place of a page with any of
+ * them while sign-in is not set up or the server cannot say who is
+ * signed in.
+ */
 declare module 'vue-router'
 {
     interface RouteMeta
@@ -10,9 +16,11 @@ declare module 'vue-router'
         title: string;
 
         /**
-         * The page uses sign-in without needing a signed-in user, as the
-         * sign-in page itself does. While sign-in is not set up, it shows
-         * the set-up steps in its place.
+         * The page is part of signing in and needs no signed-in user: the
+         * sign-in, sign-up and forgotten-password pages, and the pages a
+         * mailed link opens. It still needs sign-in set up and the server
+         * to answer who is signed in, as a page with either field below
+         * does.
          */
         usesAuth?: boolean;
 

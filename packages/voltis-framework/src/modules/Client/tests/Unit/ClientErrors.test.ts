@@ -4,6 +4,7 @@ import { readdirSync } from "node:fs";
 import { ClientError } from "@voltis/modules/Client/Errors/ClientError";
 import { EmailUnverifiedException } from "@voltis/modules/Auth/Exceptions/EmailUnverifiedException";
 import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOriginRequestError";
+import { CsrfTokenUnavailableError } from "@voltis/modules/Client/Errors/CsrfTokenUnavailableError";
 import { EmailUnverifiedError } from "@voltis/modules/Client/Errors/EmailUnverifiedError";
 import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
@@ -21,6 +22,7 @@ const CAUSE = new Error("the cause");
 
 const CATALOGUE: readonly (readonly [string, ClientError, string])[] = [
     ["CrossOriginRequestError", new CrossOriginRequestError({ cause: CAUSE }), "client-cross-origin-request"],
+    ["CsrfTokenUnavailableError", new CsrfTokenUnavailableError("The server answered GET /data/csrf-token with 500 when asked for a CSRF token, so POST / was not sent.", 500, null, { cause: CAUSE }), "client-csrf-token-unavailable"],
     ["EmailUnverifiedError", new EmailUnverifiedError("The server answered GET / with 403: the signed-in user's email address is not verified.", null, { cause: CAUSE }), "client-email-unverified"],
     ["RedirectedRequestError", new RedirectedRequestError("POST", "/action/events", { cause: CAUSE }), "client-request-redirected"],
     ["RequestFailedError", new RequestFailedError("The server answered GET / with 500.", 500, null, { cause: CAUSE }), "client-request-failed"],

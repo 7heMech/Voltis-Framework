@@ -1,12 +1,23 @@
 import { reactive } from 'vue';
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
+import { RequestFailedError } from 'voltis/client';
 import type { VoltisClient } from 'voltis/client';
 import type { AuthSetupJson } from '@modules/Users/Interface/Resources/AuthSetupJson';
 import type { CurrentUserJson } from '@modules/Users/Interface/Resources/CurrentUserJson';
 import type { UserJson } from '@modules/Users/Interface/Resources/UserJson';
 import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
 
+/**
+ * Why the page could not learn who is signed in: the server could not be
+ * reached at all, or it answered with an error of its own, as it does
+ * while it cannot reach its database.
+ */
+export type CurrentUserLoadFailure = 'server-unreachable' | 'server-error';
+
 type CurrentUserState = {
+    /** Why the last read of the server failed, or null when it answered. */
+    loadFailure: CurrentUserLoadFailure | null;
+
     /** Whether sign-in is set up, or null until the server has said. */
     setup: AuthSetupJson | null;
 
@@ -28,6 +39,7 @@ type CurrentUserState = {
 class CurrentUserStore
 {
     private readonly state: CurrentUserState = reactive<CurrentUserState>({
+        loadFailure: null,
         setup: null,
         user: null,
     });
@@ -45,6 +57,18 @@ class CurrentUserStore
     public get setupSteps(): AuthSetupJson['steps']
     {
         return this.state.setup === null ? [] : this.state.setup.steps;
+    }
+
+    /**
+     * Why the page could not learn who is signed in, or null when the
+     * server answered. While it is set, App.vue shows PageUnavailable in
+     * place of any page whose route needs to know who is signed in (its
+     * meta has `usesAuth`, `requiresAuth` or `requiresVerifiedEmail`),
+     * which would otherwise take the person for signed out.
+     */
+    public get loadFailure(): CurrentUserLoadFailure | null
+    {
+        return this.state.loadFailure;
     }
 
     /** Whether the server has said that sign-in is not set up yet. */
@@ -76,6 +100,7 @@ class CurrentUserStore
             const { data: setup } = await client.get<AuthSetupJson>('/data/users/setup');
 
             this.state.setup = setup;
+            this.state.loadFailure = null;
 
             if (setup.installed === false)
             {
@@ -90,9 +115,11 @@ class CurrentUserStore
         }
         catch (loadError)
         {
-            // The pages still open, as a visitor's. One that needs the
-            // server says so itself when its own request fails.
+            // The server could not say, which is not the same as nobody
+            // being signed in: App.vue shows PageUnavailable in place of a
+            // page whose route needs to know, and the next page asks again.
             this.firstLoad = null;
+            this.state.loadFailure = loadError instanceof RequestFailedError ? 'server-error' : 'server-unreachable';
             console.error('The page could not ask the server who is signed in.', loadError);
         }
     }
@@ -137,8 +164,10 @@ class CurrentUserStore
             await this.load(client);
 
             // While sign-in is not set up nobody can be signed in, and
-            // App.vue shows the set-up steps in the page's place.
-            if (this.needsSetup)
+            // App.vue shows the set-up steps in the page's place. While the
+            // server could not say who is signed in, App.vue says that in
+            // the page's place instead of sending the person to sign in.
+            if (this.needsSetup || this.loadFailure !== null)
             {
                 return true;
             }

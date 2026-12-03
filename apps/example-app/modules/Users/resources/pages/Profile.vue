@@ -317,19 +317,27 @@ async function changePassword(): Promise<void>
 
 // --- Signing out
 
+const signOutProblem = ref<string | null>(null);
+
 async function signOut(): Promise<void>
 {
+    signOutProblem.value = null;
+
     try
     {
         await client.post('/action/users/sign-out');
     }
     catch (signOutError)
     {
+        // Still signed in: the page says so, in its own words, and stays.
+        signOutProblem.value = 'We could not sign you out just now. Try again.';
         console.error('The profile page could not post to /action/users/sign-out.', signOutError);
 
         return;
     }
 
+    // The token belonged to the session that just ended.
+    client.forgetCsrfToken();
     auth.forgetUser();
 
     await router.push(usersPages.signIn);
@@ -442,6 +450,7 @@ async function signOut(): Promise<void>
 
         <h2>Sign out</h2>
         <button class="button button-quiet" type="button" @click="signOut">Sign out</button>
+        <p v-if="signOutProblem" class="problem">{{ signOutProblem }}</p>
     </main>
 </template>
 

@@ -49,7 +49,7 @@ async function signUp(): Promise<void>
         // became of the code's email. Verifying can be left for later.
         auth.setUser(response.data);
 
-        await router.push({ path: usersPages.verifyEmail, state: { codeWasJustAskedFor: true } });
+        await router.push({ path: usersPages.verifyEmail, state: { codeAskedForAt: Date.now() } });
     }
     catch (signUpError)
     {

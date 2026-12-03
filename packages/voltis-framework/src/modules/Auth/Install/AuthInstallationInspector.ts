@@ -27,14 +27,19 @@ import { SessionManager } from "@voltis/modules/Session/SessionManager";
  * show what is left to do when they have not.
  *
  * - **A database that cannot be reached is an answer, never a thrown
- *   error.** Its reason is logged on the `Auth` channel, and the answer
- *   says only that the database could not be reached.
+ *   error.** The answer says only that the database could not be
+ *   reached. The reason is logged on the `Auth` channel as a warning the
+ *   first time, and at debug level for every read after it until the
+ *   database is reached again, since a page that asks at every load
+ *   would otherwise log one warning per visitor for as long as it is
+ *   down.
  * - **A yes is remembered** for as long as this object lives, which is
  *   one boot, so an installed app reads its tables' shapes once. A no
  *   is read again at every call, since what puts it right is run while
  *   the app is up.
  *
- * It holds that one yes, and nothing about any request or any user.
+ * It holds that one yes and whether the database was last out of reach,
+ * and nothing about any request or any user.
  */
 export class AuthInstallationInspector
 {
@@ -54,6 +59,9 @@ export class AuthInstallationInspector
 
     /** Whether an earlier read found nothing missing. */
     private isKnownToBeInstalled: boolean = false;
+
+    /** Whether the last read could not reach the database, so its warning has been logged. */
+    private wasDatabaseUnreachable: boolean = false;
 
     public constructor(
         private readonly configuredAuth: ConfiguredAuth,
@@ -149,6 +157,8 @@ export class AuthInstallationInspector
             const sessionTableGaps = this.keepsSessions() ? await this.findSessionTableGaps() : [];
             const authTableGaps = this.configuredAuth.isConfigured ? await this.findAuthTableGaps() : [];
 
+            this.wasDatabaseUnreachable = false;
+
             return { database: [], tables: [...sessionTableGaps, ...authTableGaps] };
         }
         catch (databaseFailure)
@@ -170,14 +180,7 @@ export class AuthInstallationInspector
                 throw databaseFailure;
             }
 
-            log().channel("Auth").warn(
-                "Auth could not read whether its tables are installed, because the database could not be reached. " +
-                "Auth.installationStatus() answered that the database is unreachable.",
-                {
-                    error: ThrownValueDescriber.messageOf(databaseFailure),
-                    stack: ThrownValueDescriber.stackOf(databaseFailure),
-                }
-            );
+            this.reportUnreachableDatabase(databaseFailure);
 
             return {
                 database: [{
@@ -188,6 +191,31 @@ export class AuthInstallationInspector
                 tables: [],
             };
         }
+    }
+
+    /**
+     * Logs why the database could not be reached: as a warning when the
+     * read before reached it, and at debug level while it stays out of
+     * reach.
+     */
+    private reportUnreachableDatabase(databaseFailure: unknown): void
+    {
+        const message = "Auth could not read whether its tables are installed, because the database could not be reached. " +
+            "Auth.installationStatus() answered that the database is unreachable.";
+        const failureContext = {
+            error: ThrownValueDescriber.messageOf(databaseFailure),
+            stack: ThrownValueDescriber.stackOf(databaseFailure),
+        };
+
+        if (this.wasDatabaseUnreachable)
+        {
+            log().channel("Auth").debug(message, failureContext);
+
+            return;
+        }
+
+        this.wasDatabaseUnreachable = true;
+        log().channel("Auth").warn(message, failureContext);
     }
 
     /** Whether the app keeps sessions: the Session module is there, and `session.enabled` is on. */

@@ -3,11 +3,16 @@ import { ref } from 'vue';
 import { auth } from '@shared/resources/auth';
 import { client } from '@shared/resources/client';
 
-// What a page that uses sign-in shows until sign-in is set up: each thing
-// that is missing, with the command that puts it right. App.vue shows it in
-// the page's place.
-//
-// TODO: link to the set-up guide once the documentation site exists.
+/**
+ * Shown by App.vue in place of a page whose route needs to know who is
+ * signed in, one whose meta has `usesAuth`, `requiresAuth` or
+ * `requiresVerifiedEmail`, until sign-in is set up: each thing that is
+ * missing, with the command that puts it right. In production the server
+ * says only whether sign-in is set up, so the page then says that signing
+ * in is not available.
+ *
+ * TODO: link to the set-up guide once the documentation site exists.
+ */
 
 const isChecking = ref(false);
 
@@ -24,9 +29,9 @@ async function checkAgain(): Promise<void>
 
 <template>
     <main class="page">
-        <h1>Sign-in is not set up yet</h1>
-
         <template v-if="auth.setupSteps.length > 0">
+            <h1>Sign-in is not set up yet</h1>
+
             <p class="muted">
                 This page needs a database with a few tables in it. Here is what is left to do, in order.
                 Run each command in the application's folder.
@@ -40,9 +45,12 @@ async function checkAgain(): Promise<void>
             </ol>
         </template>
 
-        <p v-else class="muted">
-            Signing in is not available at the moment.
-        </p>
+        <!-- In production the server says only that sign-in is not ready, which may also be the database being down. -->
+        <template v-else>
+            <h1>Signing in isn't available right now</h1>
+
+            <p class="muted">Try again in a moment.</p>
+        </template>
 
         <button class="button" type="button" :disabled="isChecking" @click="checkAgain">
             Check again

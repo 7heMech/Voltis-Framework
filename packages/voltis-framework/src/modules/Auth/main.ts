@@ -90,6 +90,7 @@ export { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigIn
 export { AuthNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthNotConfiguredError";
 export { AuthFrameworkModuleMissingError } from "@voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
 export { AuthAlreadyConfiguredError } from "@voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
+export { AuthConfiguredTooLateError } from "@voltis/modules/Auth/Errors/AuthConfiguredTooLateError";
 export { AuthUsersTableError } from "@voltis/modules/Auth/Errors/AuthUsersTableError";
 export { AuthNotStartedError } from "@voltis/modules/Auth/Errors/AuthNotStartedError";
 export { AuthInTransactionError } from "@voltis/modules/Auth/Errors/AuthInTransactionError";

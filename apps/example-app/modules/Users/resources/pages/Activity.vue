@@ -68,11 +68,14 @@ async function signOutHere(): Promise<void>
     }
     catch (signOutError)
     {
+        show('We could not sign you out just now. Try again.');
         console.error('The activity page could not post to /action/users/sign-out.', signOutError);
 
         return;
     }
 
+    // The token belonged to the session that just ended.
+    client.forgetCsrfToken();
     auth.forgetUser();
     show('You signed out.');
 }

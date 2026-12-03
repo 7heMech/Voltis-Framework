@@ -82,12 +82,24 @@ export class AuthManager
      * `AuthAlreadyConfiguredError`, a table that cannot be the users
      * table throws `AuthUsersTableError`, naming the column, a mail
      * class that is not on its email's base throws
-     * `AuthMailClassError`, naming the key, and a rule that is not a
-     * function throws `InvalidAuthOptionError`.
+     * `AuthMailClassError`, naming the key, a rule that is not a
+     * function throws `InvalidAuthOptionError`, and a call made once
+     * every module has booted throws `AuthConfiguredTooLateError`.
      */
     public configure(declaration: AuthDeclaration): void
     {
         this.configuredAuth.configure(declaration);
+    }
+
+    /**
+     * Refuses every later `configure()`. The kernel calls it once every
+     * module has booted, before the server takes a request or a command
+     * runs, so the users table never changes, or first appears, while
+     * the app is running.
+     */
+    public closeConfiguration(): void
+    {
+        this.configuredAuth.close();
     }
 
     /**

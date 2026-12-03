@@ -20,6 +20,7 @@ const router = useRouter();
 
 const secondsLeft = ref(props.impersonation.secondsLeft);
 const isStopping = ref(false);
+const stopProblem = ref<string | null>(null);
 
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -53,6 +54,7 @@ onUnmounted(() =>
 async function stop(): Promise<void>
 {
     isStopping.value = true;
+    stopProblem.value = null;
 
     try
     {
@@ -62,6 +64,8 @@ async function stop(): Promise<void>
     }
     catch (stopError)
     {
+        // Still signed in as the other user: the banner says so, and stays.
+        stopProblem.value = 'We could not stop just now. Try again.';
         console.error('The banner could not post to /action/admin/impersonation/stop.', stopError);
     }
     finally
@@ -76,10 +80,16 @@ async function stop(): Promise<void>
         {{ impersonation.impersonator.firstName }} {{ impersonation.impersonator.lastName }} is signed in as
         <strong>{{ auth.user?.email }}</strong>. It ends in {{ timeLeft }}.
         <button class="banner-button" type="button" :disabled="isStopping" @click="stop">Stop</button>
+        <span v-if="stopProblem" class="banner-problem">{{ stopProblem }}</span>
     </p>
 </template>
 
 <style scoped>
+.banner-problem {
+    margin-left: 0.5rem;
+    font-weight: 600;
+}
+
 .banner-button {
     margin-left: 0.5rem;
     padding: 0.125rem 0.625rem;

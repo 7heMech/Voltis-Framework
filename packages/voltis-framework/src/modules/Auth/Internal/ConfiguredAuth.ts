@@ -1,6 +1,7 @@
 import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 import type { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
 import { AuthAlreadyConfiguredError } from "@voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
+import { AuthConfiguredTooLateError } from "@voltis/modules/Auth/Errors/AuthConfiguredTooLateError";
 import { AuthNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthNotConfiguredError";
 import { AuthUsersTableError } from "@voltis/modules/Auth/Errors/AuthUsersTableError";
 import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
@@ -33,6 +34,9 @@ export class ConfiguredAuth
 
     private configuredImpersonationRule: ImpersonationRule | null = null;
 
+    /** Whether every module has booted, after which nothing more is configured. */
+    private isClosed: boolean = false;
+
     public constructor(
         private readonly database: AuthDatabaseSource,
         private readonly sessionUserIdType: UserIdType
@@ -43,19 +47,30 @@ export class ConfiguredAuth
         return this.configuredUsersTable !== null;
     }
 
+    /** Refuses every later declaration. The kernel calls it once every module has booted. */
+    public close(): void
+    {
+        this.isClosed = true;
+    }
+
     /**
-     * Takes the app's declaration, once. The table, the mail classes
-     * and the rule are checked at the call, so a table that cannot be
-     * the users table, a class that is not on its email's base, or a
-     * rule that is not a function, fails the boot of the module that
-     * declared it, naming the column or the key. Nothing is kept from a
-     * declaration that is refused.
+     * Takes the app's declaration, once, while the modules boot. The
+     * table, the mail classes and the rule are checked at the call, so a
+     * table that cannot be the users table, a class that is not on its
+     * email's base, or a rule that is not a function, fails the boot of
+     * the module that declared it, naming the column or the key. Nothing
+     * is kept from a declaration that is refused.
      */
     public configure(declaration: unknown): void
     {
         if (this.configuredUsersTable !== null)
         {
             throw new AuthAlreadyConfiguredError();
+        }
+
+        if (this.isClosed)
+        {
+            throw new AuthConfiguredTooLateError();
         }
 
         if (typeof declaration !== "object" || declaration === null)

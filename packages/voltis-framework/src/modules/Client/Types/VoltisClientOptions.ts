@@ -25,6 +25,25 @@ export type VoltisClientOptions = {
     readonly onEmailUnverified?: () => void | Promise<void>;
 
     /**
+     * Where the client asks for the session's CSRF token: the path of a
+     * `GET` route of the application's own, in the web group, that makes
+     * the session's token and answers with no content, such as
+     * `/data/csrf-token`. The token reaches the client in the answer's
+     * `X-CSRF-Token` header, as it does from every route in that group.
+     *
+     * Before a request that sends the token, a client that holds none,
+     * and finds none in the page's `csrf-token` meta tag, asks here
+     * first, so the request is never refused for lacking one. When the
+     * route answers outside `2xx`, the request is not sent and the call
+     * throws `CsrfTokenUnavailableError`.
+     *
+     * Left out, a request is sent with whatever token the client holds,
+     * or with none, and a refusal for its token that carries the current
+     * one is sent once more with it.
+     */
+    readonly csrfTokenPath?: string;
+
+    /**
      * What requests are sent with. The browser's `fetch` when left out.
      * For code that runs the client where there is no browser, such as a
      * test.

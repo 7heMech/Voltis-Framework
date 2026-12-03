@@ -23,6 +23,7 @@ import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
+import { AuthManager } from "@voltis/modules/Auth/AuthManager";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
@@ -208,6 +209,17 @@ export class SystemKernel
 
         kernelLog.debug("Booting modules...");
         await moduleRegistrar.bootAll(this.serviceContainer);
+
+        // Auth.configure() belongs in a module's boot(): with every module
+        // booted, a later call is refused, so the users table is fixed
+        // before the first request or command. A kernel without the Auth
+        // module has nothing to close.
+        const authManagerConstructor = AuthManager as unknown as ServiceConstructor<AuthManager>;
+
+        if (this.serviceContainer.has(authManagerConstructor))
+        {
+            (await this.serviceContainer.resolve(authManagerConstructor)).closeConfiguration();
+        }
 
         kernelLog.debug("Compiling routes...");
         this.router.compile(this.serviceContainer, this.middlewareGroupRegistry, this.middlewareAliasRegistry);

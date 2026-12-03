@@ -41,11 +41,20 @@ const problem = ref<string | null>(null);
 /** How the code stands, as the server last said, or null when it had nothing to show. */
 const codeStatus = ref<VerificationCodeJson | null>(null);
 
-/** A code was asked for moments ago: by sign-up, which says so as it sends the person here, or by this page. */
-const wasJustAskedFor = ref(history.state?.codeWasJustAskedFor === true);
+/**
+ * When a code was last asked for, by this browser's clock: by sign-up,
+ * which says so as it sends the person here, or by this page. It is kept
+ * in the browser's history entry for the page, so a reload counts the
+ * email's time to arrive from when the code was asked for, not from the
+ * reload. Null when the page was opened some other way.
+ */
+const codeAskedForAt = ref<number | null>(readCodeAskedForAt());
+
+/** A code was asked for, so the page says it was sent and gives the email its time to arrive. */
+const wasJustAskedFor = computed(() => codeAskedForAt.value !== null);
 
 /** The email has had its time to arrive, so the page offers to send another. */
-const offersNewCode = ref(wasJustAskedFor.value === false);
+const offersNewCode = ref(codeAskedForAt.value === null);
 
 let readAgainTimer: ReturnType<typeof setTimeout> | undefined;
 let offerNewCodeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -73,9 +82,9 @@ onMounted(async () =>
 
     await readCodeStatus();
 
-    if (wasJustAskedFor.value)
+    if (codeAskedForAt.value !== null)
     {
-        waitForTheEmail();
+        waitForTheEmail(codeAskedForAt.value);
     }
 });
 
@@ -104,20 +113,51 @@ async function readCodeStatus(): Promise<void>
     }
 }
 
+/** When the history entry says a code was asked for, or null when it says nothing of one. */
+function readCodeAskedForAt(): number | null
+{
+    const askedForAt: unknown = history.state?.codeAskedForAt;
+
+    return typeof askedForAt === 'number' && Number.isFinite(askedForAt) ? askedForAt : null;
+}
+
+/** Records that a code was asked for now, in the page's history entry, so a reload still knows. */
+function rememberCodeAskedForNow(): number
+{
+    const askedForAt = Date.now();
+
+    history.replaceState({ ...history.state, codeAskedForAt: askedForAt }, '');
+    codeAskedForAt.value = askedForAt;
+
+    return askedForAt;
+}
+
 /**
  * After a code is asked for: asks once more what became of its email, by
  * when a queue worker has normally sent it, and a little later offers to
  * send another. The button is held back until then, so the email has time
- * to arrive.
+ * to arrive. Both are counted from when the code was asked for, so after
+ * a reload the page waits only for what is left of each.
  */
-function waitForTheEmail(): void
+function waitForTheEmail(askedForAt: number): void
 {
     clearTimeout(readAgainTimer);
     clearTimeout(offerNewCodeTimer);
-    offersNewCode.value = false;
 
-    readAgainTimer = setTimeout(() => void readCodeStatus(), READ_AGAIN_AFTER_MS);
-    offerNewCodeTimer = setTimeout(() => { offersNewCode.value = true; }, OFFER_NEW_CODE_AFTER_MS);
+    const waitedMs = Math.max(0, Date.now() - askedForAt);
+
+    // A reload after the second read was due has just read, as it opened.
+    if (waitedMs < READ_AGAIN_AFTER_MS)
+    {
+        readAgainTimer = setTimeout(() => void readCodeStatus(), READ_AGAIN_AFTER_MS - waitedMs);
+    }
+
+    offersNewCode.value = waitedMs >= OFFER_NEW_CODE_AFTER_MS;
+
+    if (offersNewCode.value === false)
+    {
+        offerNewCodeTimer = setTimeout(() => { offersNewCode.value = true; }, OFFER_NEW_CODE_AFTER_MS - waitedMs);
+    }
 }
 
 async function sendNewCode(): Promise<void>
@@ -144,8 +184,7 @@ async function sendNewCode(): Promise<void>
                 // replaces, so it is forgotten until the page asks again.
                 codeStatus.value = null;
                 codeErrors.value = [];
-                wasJustAskedFor.value = true;
-                waitForTheEmail();
+                waitForTheEmail(rememberCodeAskedForNow());
                 break;
 
             case 'too-soon':

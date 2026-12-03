@@ -44,6 +44,7 @@ describe("voltis/client export surface", () =>
         expect(Object.keys(clientBarrel).sort()).toEqual([
             "ClientError",
             "CrossOriginRequestError",
+            "CsrfTokenUnavailableError",
             "EmailUnverifiedError",
             "RedirectedRequestError",
             "RequestFailedError",
