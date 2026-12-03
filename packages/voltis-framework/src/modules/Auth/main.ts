@@ -23,6 +23,8 @@ export { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
 export { FirstPasswordMail } from "@voltis/modules/Auth/Mail/FirstPasswordMail";
 export { EmailVerificationMail } from "@voltis/modules/Auth/Mail/EmailVerificationMail";
 export { MagicLinkMail } from "@voltis/modules/Auth/Mail/MagicLinkMail";
+export { EmailChangeCodeMail } from "@voltis/modules/Auth/Mail/EmailChangeCodeMail";
+export { EmailChangeNoticeMail } from "@voltis/modules/Auth/Mail/EmailChangeNoticeMail";
 
 // The users table: the framework's columns, spread into the app's own table
 export { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
@@ -44,6 +46,8 @@ export { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent
 export { PasswordResetRequestedEvent } from "@voltis/modules/Auth/Events/PasswordResetRequestedEvent";
 export { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
 export { EmailVerifiedEvent } from "@voltis/modules/Auth/Events/EmailVerifiedEvent";
+export { EmailChangeRequestedEvent } from "@voltis/modules/Auth/Events/EmailChangeRequestedEvent";
+export { EmailChangedEvent } from "@voltis/modules/Auth/Events/EmailChangedEvent";
 export { ImpersonationStartedEvent } from "@voltis/modules/Auth/Events/ImpersonationStartedEvent";
 export { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
 
@@ -53,6 +57,10 @@ export { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureRea
 export { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
 export { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
 export { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
+export { EmailChangeRequestOutcome } from "@voltis/modules/Auth/Enums/EmailChangeRequestOutcome";
+export { EmailChangeResendOutcome } from "@voltis/modules/Auth/Enums/EmailChangeResendOutcome";
+export { PendingEmailChangeCodeState } from "@voltis/modules/Auth/Enums/PendingEmailChangeCodeState";
+export { EmailChangeReason } from "@voltis/modules/Auth/Enums/EmailChangeReason";
 export { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 export { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
 export { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
@@ -61,6 +69,7 @@ export { ImpersonationRefusal } from "@voltis/modules/Auth/Enums/ImpersonationRe
 // Exceptions — what a visitor did, answered by the HTTP layer
 export { InvalidCredentialsException } from "@voltis/modules/Auth/Exceptions/InvalidCredentialsException";
 export { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
+export { EmailUnchangedException } from "@voltis/modules/Auth/Exceptions/EmailUnchangedException";
 export { AlreadyAuthenticatedException } from "@voltis/modules/Auth/Exceptions/AlreadyAuthenticatedException";
 export { EmailUnverifiedException } from "@voltis/modules/Auth/Exceptions/EmailUnverifiedException";
 export { IncorrectPasswordException } from "@voltis/modules/Auth/Exceptions/IncorrectPasswordException";
@@ -94,6 +103,7 @@ export { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassErr
 export { AuthMailRequestError } from "@voltis/modules/Auth/Errors/AuthMailRequestError";
 export { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
 export { UnusablePasswordError } from "@voltis/modules/Auth/Errors/UnusablePasswordError";
+export { UnusableEmailAddressError } from "@voltis/modules/Auth/Errors/UnusableEmailAddressError";
 export { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
 export { ImpersonationRuleMissingError } from "@voltis/modules/Auth/Errors/ImpersonationRuleMissingError";
 export { NotImpersonatingError } from "@voltis/modules/Auth/Errors/NotImpersonatingError";
@@ -114,12 +124,20 @@ export type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePassw
 export type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
 export type { FirstPasswordLinkReport } from "@voltis/modules/Auth/Types/FirstPasswordLinkReport";
 export type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
+export type { RequestEmailChangeInput } from "@voltis/modules/Auth/Types/RequestEmailChangeInput";
+export type { ConfirmEmailChangeOptions } from "@voltis/modules/Auth/Types/ConfirmEmailChangeOptions";
+export type { ChangeEmailOptions } from "@voltis/modules/Auth/Types/ChangeEmailOptions";
+export type { EmailChangeRequestReport } from "@voltis/modules/Auth/Types/EmailChangeRequestReport";
+export type { EmailChangeResendReport } from "@voltis/modules/Auth/Types/EmailChangeResendReport";
+export type { PendingEmailChange } from "@voltis/modules/Auth/Types/PendingEmailChange";
 export type { ImpersonateOptions } from "@voltis/modules/Auth/Types/ImpersonateOptions";
 export type { ImpersonationRule } from "@voltis/modules/Auth/Types/ImpersonationRule";
 export type { PasswordResetMailProps } from "@voltis/modules/Auth/Types/PasswordResetMailProps";
 export type { FirstPasswordMailProps } from "@voltis/modules/Auth/Types/FirstPasswordMailProps";
 export type { EmailVerificationMailProps } from "@voltis/modules/Auth/Types/EmailVerificationMailProps";
 export type { MagicLinkMailProps } from "@voltis/modules/Auth/Types/MagicLinkMailProps";
+export type { EmailChangeCodeMailProps } from "@voltis/modules/Auth/Types/EmailChangeCodeMailProps";
+export type { EmailChangeNoticeMailProps } from "@voltis/modules/Auth/Types/EmailChangeNoticeMailProps";
 export type { SignInCredentials } from "@voltis/modules/Auth/Types/SignInCredentials";
 export type { UserColumns } from "@voltis/modules/Auth/Types/UserColumns";
 export type { UserColumnsOptions } from "@voltis/modules/Auth/Types/UserColumnsOptions";
@@ -131,6 +149,7 @@ export type {
     AuthPagesConfig,
     AuthPasswordsConfig,
     AuthVerificationConfig,
+    AuthEmailChangeConfig,
     AuthMagicLinksConfig,
     AuthImpersonationConfig,
     AuthMailConfig,

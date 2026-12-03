@@ -17,8 +17,8 @@ export interface AuthDeclaration
 
     /**
      * The app's mail classes for the emails auth sends: the password
-     * reset, the first password, the verification code and the magic
-     * link. Each extends a base of the framework's, and the app writes
+     * reset, the first password, the verification code, the magic link,
+     * and the code and the notice for a change of email address. Each extends a base of the framework's, and the app writes
      * its subject and its bodies.
      */
     readonly mail?: AuthMailClasses;

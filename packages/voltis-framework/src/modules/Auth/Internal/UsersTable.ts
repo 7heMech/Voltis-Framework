@@ -173,6 +173,22 @@ export class UsersTable
     }
 
     /**
+     * Whether a row other than this user's holds the address, a retired
+     * user's included: such an address cannot be given to the user.
+     */
+    public async isEmailHeldByAnotherUser(userId: SessionUserId, emailAddress: string): Promise<boolean>
+    {
+        const users = this.table;
+        const connection = await this.writeConnection();
+        const byAddress = connection.from(users)
+            .where(users.email.eq(emailAddress))
+            .where(users.id.ne(UsersTable.idCellOf(userId)));
+        const everyRow = this.retiresRows ? byAddress.withTrashed() : byAddress;
+
+        return await MissingAuthTable.naming(this.definition.name, async () => await everyRow.exists());
+    }
+
+    /**
      * What a sign-in needs of the user with this address: the id, the hash
      * and the sessions-invalidated stamp, in one read.
      */
@@ -254,17 +270,23 @@ export class UsersTable
     }
 
     /**
-     * Stores a new password hash on a locked user's row, and answers
-     * the user's sessions-invalidated stamp as the same statement left
-     * it. The stamp is replaced with a new one when the change ends the
+     * Updates a locked user's row to a new password hash, in place of
+     * whatever hash it held, and answers the user's
+     * sessions-invalidated stamp as the same statement left it. No
+     * current password is checked: it is for a reset or first-password
+     * link and for `Passwords.set()`. The user's own change goes through
+     * `changePasswordHash()`, which writes only while the row holds the
+     * hash their current password was checked against.
+     *
+     * The stamp is replaced with a new one when the change ends the
      * user's sessions, and the address is marked verified when the
      * change proves the mailbox, each in the statement that writes the
      * hash.
      */
-    public async storePasswordHash(
+    public async updatePasswordHash(
         lockedUser: LockedUserRow,
         newHash: string,
-        change: { readonly replacesSessionsInvalidatedStamp: boolean; readonly marksEmailVerified: boolean }
+        options: { readonly replacesSessionsInvalidatedStamp: boolean; readonly marksEmailVerified: boolean }
     ): Promise<string>
     {
         const users = this.table;
@@ -273,8 +295,43 @@ export class UsersTable
         const updatedRow = await MissingAuthTable.naming(this.definition.name, async () => await connection.update(users)
             .set({
                 passwordHash: newHash,
-                ...(change.replacesSessionsInvalidatedStamp ? { sessionsInvalidatedStamp: UsersTable.newStamp() } : {}),
-                ...(change.marksEmailVerified ? { emailVerifiedAt: Clock.now() } : {}),
+                ...(options.replacesSessionsInvalidatedStamp ? { sessionsInvalidatedStamp: UsersTable.newStamp() } : {}),
+                ...(options.marksEmailVerified ? { emailVerifiedAt: Clock.now() } : {}),
+            })
+            .where(users.id.eq(UsersTable.idCellOf(lockedUser.id)))
+            .returning(users.sessionsInvalidatedStamp)
+            .firstOrFail());
+
+        return updatedRow.sessionsInvalidatedStamp;
+    }
+
+    /**
+     * Updates a locked user's row to the new email address, in place of
+     * the one it held, and answers the user's sessions-invalidated
+     * stamp as the same statement left it. The address's verified state
+     * is written with it: marked verified when the change proved the
+     * address, and cleared otherwise, since nobody has proved the new
+     * one. The stamp is replaced with a new one when the change ends
+     * the user's sessions.
+     *
+     * An address another row holds makes the database refuse the
+     * statement, with `UniqueViolationError`, and the transaction
+     * around it is rolled back.
+     */
+    public async updateEmailAddress(
+        lockedUser: LockedUserRow,
+        newEmailAddress: string,
+        options: { readonly marksEmailVerified: boolean; readonly replacesSessionsInvalidatedStamp: boolean }
+    ): Promise<string>
+    {
+        const users = this.table;
+        const connection = await this.writeConnection();
+
+        const updatedRow = await MissingAuthTable.naming(this.definition.name, async () => await connection.update(users)
+            .set({
+                email: newEmailAddress,
+                emailVerifiedAt: options.marksEmailVerified ? Clock.now() : null,
+                ...(options.replacesSessionsInvalidatedStamp ? { sessionsInvalidatedStamp: UsersTable.newStamp() } : {}),
             })
             .where(users.id.eq(UsersTable.idCellOf(lockedUser.id)))
             .returning(users.sessionsInvalidatedStamp)

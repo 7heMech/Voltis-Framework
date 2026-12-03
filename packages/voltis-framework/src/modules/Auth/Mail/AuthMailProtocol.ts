@@ -20,6 +20,10 @@ export class AuthMailProtocol
 
     public static readonly MAGIC_LINK_BRAND: unique symbol = Symbol.for("voltis.framework.AuthMailProtocol.magicLink");
 
+    public static readonly EMAIL_CHANGE_CODE_BRAND: unique symbol = Symbol.for("voltis.framework.AuthMailProtocol.emailChangeCode");
+
+    public static readonly EMAIL_CHANGE_NOTICE_BRAND: unique symbol = Symbol.for("voltis.framework.AuthMailProtocol.emailChangeNotice");
+
     /**
      * Every auth email: the key `Auth.configure()` names its class
      * under, and the base that class extends.
@@ -48,6 +52,16 @@ export class AuthMailProtocol
             declarationKey: "magicLink",
             baseClassName: "MagicLinkMail",
             brand: AuthMailProtocol.MAGIC_LINK_BRAND,
+        },
+        [AuthMailKind.EmailChangeCode]: {
+            declarationKey: "emailChangeCode",
+            baseClassName: "EmailChangeCodeMail",
+            brand: AuthMailProtocol.EMAIL_CHANGE_CODE_BRAND,
+        },
+        [AuthMailKind.EmailChangeNotice]: {
+            declarationKey: "emailChangeNotice",
+            baseClassName: "EmailChangeNoticeMail",
+            brand: AuthMailProtocol.EMAIL_CHANGE_NOTICE_BRAND,
         },
     };
 

@@ -26,12 +26,29 @@ export class VerificationCodesTable
             // never accepted for another.
             purpose: text(),
 
-            // The address the code was mailed to. A code works only while
-            // it is still its user's address.
-            email: citext(),
-            codeHash: text("code_hash"),
+            // The address the code is mailed to. A code for the account's
+            // own address works only while it is still that address. A
+            // row for a change of address holds the address the change
+            // is to, and a cancelled change's row holds none.
+            email: citext().nullable(),
+
+            // The code's hash, or none: a change of address is written
+            // before its code is made, and a cancelled change keeps none.
+            codeHash: text("code_hash").nullable(),
             failedAttempts: integer("failed_attempts").default(0),
-            expiresAt: timestamptz(3, "expires_at"),
+
+            // When the code stops working, or none while the row has no
+            // code.
+            expiresAt: timestamptz(3, "expires_at").nullable(),
+
+            // When the email that carries a change of address's code
+            // could not be sent, or none. Such a change is kept, with no
+            // code, so that a page can say what happened.
+            sendFailedAt: timestamptz(3, "send_failed_at").nullable(),
+
+            // When the row was written, which for a change of address is
+            // when its code was asked for. It is never rewritten: a new
+            // code for a change is a new row.
             createdAt: timestamptz(3, "created_at").default(now()),
         });
     }

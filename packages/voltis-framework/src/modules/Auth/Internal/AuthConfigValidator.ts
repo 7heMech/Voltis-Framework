@@ -93,6 +93,8 @@ export class AuthConfigValidator
         AuthConfigValidator.validateDuration(authConfig.verification?.resendAfter, "auth.verification.resendAfter");
         AuthConfigValidator.validateDuration(authConfig.magicLinks?.linkExpiry, "auth.magicLinks.linkExpiry");
         AuthConfigValidator.validateDuration(authConfig.magicLinks?.resendAfter, "auth.magicLinks.resendAfter");
+        AuthConfigValidator.validateDuration(authConfig.emailChange?.pendingExpiry, "auth.emailChange.pendingExpiry");
+        AuthConfigValidator.requireChangeToOutliveItsCode(authConfig);
 
         const maxAttempts: unknown = authConfig.verification?.maxAttempts;
 
@@ -101,6 +103,29 @@ export class AuthConfigValidator
             throw new AuthConfigInvalidError(
                 "auth.verification.maxAttempts",
                 "must be a whole number of wrong tries, at least 1 and small enough to count with exactly."
+            );
+        }
+    }
+
+    /**
+     * A change of address is confirmed with its code, so the change
+     * must wait at least as long as a code works: one dropped sooner
+     * would leave a code in a mailbox that still looks usable and
+     * confirms nothing. Both lengths have passed `validateDuration()`.
+     */
+    private static requireChangeToOutliveItsCode(authConfig: AuthConfigShape): void
+    {
+        const pendingExpiryMs = AuthValueDomain.fixedMillisecondsOf(authConfig.emailChange?.pendingExpiry)
+            ?? AuthSettings.DEFAULT_EMAIL_CHANGE_PENDING_EXPIRY_MS;
+        const codeExpiryMs = AuthValueDomain.fixedMillisecondsOf(authConfig.verification?.codeExpiry)
+            ?? AuthSettings.DEFAULT_VERIFICATION_CODE_EXPIRY_MS;
+
+        if (pendingExpiryMs < codeExpiryMs)
+        {
+            throw new AuthConfigInvalidError(
+                "auth.emailChange.pendingExpiry",
+                "must not be shorter than auth.verification.codeExpiry: a change of address is confirmed with its " +
+                "code, so it must wait at least as long as the code works."
             );
         }
     }

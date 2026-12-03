@@ -27,6 +27,7 @@ import type { SetPasswordOptions } from "@voltis/modules/Auth/Types/SetPasswordO
 import type { StoredPasswordChange } from "@voltis/modules/Auth/Types/StoredPasswordChange";
 import type { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
 
 /**
  * Passwords, behind the `Passwords` facade and the `passwords()`
@@ -65,6 +66,7 @@ export class PasswordManager
         private readonly passwordCheck: StoredPasswordCheck,
         private readonly transactionGate: AuthTransactionGate,
         private readonly linkStore: AuthLinkStore,
+        private readonly codeStore: VerificationCodeStore,
         private readonly mailOutbox: AuthMailOutbox,
         private readonly sessionRevoker: UserSessionRevoker,
         private readonly settings: AuthSettings
@@ -101,7 +103,7 @@ export class PasswordManager
             return;
         }
 
-        await this.mailOutbox.handOverWithOneAnswer(AuthMailKind.PasswordReset, userId);
+        await this.mailOutbox.handOverWithOneAnswer({ kind: AuthMailKind.PasswordReset, userId: userId });
     }
 
     /**
@@ -141,7 +143,7 @@ export class PasswordManager
             return { outcome: FirstPasswordLinkOutcome.TooSoon };
         }
 
-        const handOver = await this.mailOutbox.handOver(AuthMailKind.FirstPassword, credentials.id);
+        const handOver = await this.mailOutbox.handOver({ kind: AuthMailKind.FirstPassword, userId: credentials.id });
 
         switch (handOver.outcome)
         {
@@ -320,7 +322,10 @@ export class PasswordManager
     /**
      * Writes a new hash on a locked user's row and deletes the user's
      * reset links and magic links, inside the transaction that holds
-     * the lock.
+     * the lock. A change of email address the user had waiting is
+     * deleted with them: a password set through a link, or by the
+     * app's own code, is how an account is taken back, and it must
+     * leave no change waiting that someone else asked for.
      */
     private async storeNewHash(
         usersTable: UsersTable,
@@ -329,12 +334,13 @@ export class PasswordManager
         change: { readonly endsSessions: boolean; readonly marksEmailVerified: boolean }
     ): Promise<StoredPasswordChange>
     {
-        const sessionsInvalidatedStamp = await usersTable.storePasswordHash(lockedUser, newHash, {
+        const sessionsInvalidatedStamp = await usersTable.updatePasswordHash(lockedUser, newHash, {
             replacesSessionsInvalidatedStamp: change.endsSessions,
             marksEmailVerified: change.marksEmailVerified,
         });
 
         await this.linkStore.deleteEveryLinkOf(lockedUser.id);
+        await this.codeStore.deleteAddressChangeOf(lockedUser.id);
 
         return {
             userId: lockedUser.id,

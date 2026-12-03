@@ -14,6 +14,8 @@ export type AuthConfigShape = {
 
     readonly verification?: AuthVerificationConfig;
 
+    readonly emailChange?: AuthEmailChangeConfig;
+
     readonly magicLinks?: AuthMagicLinksConfig;
 
     readonly impersonation?: AuthImpersonationConfig;
@@ -85,6 +87,16 @@ export type AuthVerificationConfig = {
 
     /** The table verification codes are kept in. */
     readonly table?: string;
+};
+
+export type AuthEmailChangeConfig = {
+    /**
+     * How long a change of email address a user asked for is kept while
+     * it waits to be confirmed, counted from when its newest code was
+     * asked for. Its code works for `verification.codeExpiry`, which
+     * this must not be shorter than.
+     */
+    readonly pendingExpiry?: Duration;
 };
 
 export type AuthMagicLinksConfig = {

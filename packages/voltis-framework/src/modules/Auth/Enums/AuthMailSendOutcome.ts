@@ -11,7 +11,10 @@
  * - `AlreadyHasPassword`: a first-password link was asked for, and the
  *   account has a password.
  * - `TooSoon`: a link or code of that kind was made for the user less
- *   than its gap ago.
+ *   than its `resendAfter` setting ago.
+ * - `NoChangeWaiting`: a code for a change of address was asked for,
+ *   and no change of the user's waits for one: it was cancelled,
+ *   confirmed or dropped since the email was asked for.
  *
  * Nothing is made or sent for any outcome but `Sent`.
  */
@@ -22,6 +25,7 @@ export const AuthMailSendOutcome = {
     NotVerified: "not-verified",
     AlreadyHasPassword: "already-has-password",
     TooSoon: "too-soon",
+    NoChangeWaiting: "no-change-waiting",
 } as const;
 
 export type AuthMailSendOutcome = typeof AuthMailSendOutcome[keyof typeof AuthMailSendOutcome];

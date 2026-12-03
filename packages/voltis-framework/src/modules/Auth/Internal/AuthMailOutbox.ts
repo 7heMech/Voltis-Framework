@@ -10,18 +10,19 @@ import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTran
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
 import type { AuthMailHandOverReport } from "@voltis/modules/Auth/Types/AuthMailHandOverReport";
+import type { SendAuthMailRequest } from "@voltis/modules/Auth/Types/SendAuthMailRequest";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Where a call that asks for an auth email hands it on: to the queue,
  * as the framework's own job, when `auth.mail.queued` is on, and to the
  * sender itself, inside the call, when it is off.
  *
- * - **Queued, the job carries which email and the user's id.** It
+ * - **Queued, the job carries which email and the user's id,** and for
+ *   the notice of a changed address, the two addresses as well. It
  *   follows the queue's own contract inside a database transaction: it
  *   joins the transaction or waits for its COMMIT, and a rollback drops
  *   it. On a `sync` connection the job runs inside the call.
@@ -78,11 +79,11 @@ export class AuthMailOutbox
      * with the error, when it was to be sent inside the call and could
      * not be. A failure to queue it is thrown.
      */
-    public async handOver(mailKind: AuthMailKind, userId: SessionUserId): Promise<AuthMailHandOverReport>
+    public async handOver(request: SendAuthMailRequest): Promise<AuthMailHandOverReport>
     {
         if (this.settings.isMailQueued === false)
         {
-            return await this.sendInsideTheCall(mailKind, userId);
+            return await this.sendInsideTheCall(request);
         }
 
         if (this.container.has(FrameworkJobQueue) === false)
@@ -98,7 +99,7 @@ export class AuthMailOutbox
         {
             await (await this.container.resolve(FrameworkJobQueue)).pushToApplicationQueue(
                 SendAuthMailJob,
-                { kind: mailKind, userId: userId },
+                request,
                 {
                     ...(this.settings.mailQueueConnectionName === null ? {} : { connection: this.settings.mailQueueConnectionName }),
                     ...(this.settings.mailQueueName === null ? {} : { queue: this.settings.mailQueueName }),
@@ -128,11 +129,11 @@ export class AuthMailOutbox
      * not read the answer would otherwise lose it, and answered as
      * `send-failed` with its error.
      */
-    private async sendInsideTheCall(mailKind: AuthMailKind, userId: SessionUserId): Promise<AuthMailHandOverReport>
+    private async sendInsideTheCall(request: SendAuthMailRequest): Promise<AuthMailHandOverReport>
     {
         try
         {
-            return { outcome: await this.sender.send(mailKind, userId) };
+            return { outcome: await this.sender.send(request) };
         }
         catch (sendFailure)
         {
@@ -142,13 +143,14 @@ export class AuthMailOutbox
             }
 
             log().channel("Auth").error(
-                "An auth email could not be sent from inside the call that asked for it. The link or code made for it " +
-                "was deleted, so the person can ask for another email at once. The call did not fail: it answered " +
+                "An auth email could not be sent from inside the call that asked for it. A link or a verification code " +
+                "made for it was deleted, and a change of email address it carried the code for is kept as one whose code " +
+                "could not be sent. Either way the person can ask for another email at once. The call did not fail: it answered " +
                 "'send-failed', with this error, where it answers what it did, and as it does for every address where " +
                 "it must not say whether an address has an account.",
                 {
-                    mailKind: mailKind,
-                    userId: userId,
+                    mailKind: request.kind,
+                    userId: request.userId,
                     error: ThrownValueDescriber.messageOf(sendFailure),
                     stack: ThrownValueDescriber.stackOf(sendFailure),
                 }
@@ -166,11 +168,11 @@ export class AuthMailOutbox
      * address, and is not thrown: thrown, it would tell the caller that
      * the address has an account.
      */
-    public async handOverWithOneAnswer(mailKind: AuthMailKind, userId: SessionUserId): Promise<void>
+    public async handOverWithOneAnswer(request: SendAuthMailRequest): Promise<void>
     {
         try
         {
-            await this.handOver(mailKind, userId);
+            await this.handOver(request);
         }
         catch (handOverFailure)
         {
@@ -179,8 +181,8 @@ export class AuthMailOutbox
                 "address, so its answer does not say that this one has an account, and the person was told nothing " +
                 "went wrong. They can ask for another email.",
                 {
-                    mailKind: mailKind,
-                    userId: userId,
+                    mailKind: request.kind,
+                    userId: request.userId,
                     error: ThrownValueDescriber.messageOf(handOverFailure),
                     stack: ThrownValueDescriber.stackOf(handOverFailure),
                 }

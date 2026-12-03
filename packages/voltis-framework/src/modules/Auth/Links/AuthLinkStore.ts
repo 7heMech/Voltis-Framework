@@ -26,8 +26,9 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   was mailed to the address its user still has. Two requests with one
  *   token cannot both delete the row.
  * - **Every time is the database's own.** A link's expiry is computed
- *   in the statement that inserts it, and the gap between two links and
- *   a link's expiry are judged against the database's clock, so the
+ *   in the statement that inserts it, and both the wait before another
+ *   link is sent and a link's expiry are judged against the database's
+ *   clock, so the
  *   clocks of an app's servers never have to agree.
  * - **Making and using a link are done under a lock on the user's
  *   row,** which the caller takes first with `UsersTable.lockRow()`.

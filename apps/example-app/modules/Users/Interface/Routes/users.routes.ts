@@ -1,6 +1,7 @@
 import { AllowWritesWhileImpersonatingMiddleware, RequireGuestMiddleware } from 'voltis/auth';
 import type { Router } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
+import { EmailChangeController } from '@modules/Users/Interface/Controllers/EmailChangeController';
 import { EmailVerificationController } from '@modules/Users/Interface/Controllers/EmailVerificationController';
 import { ImpersonationController } from '@modules/Users/Interface/Controllers/ImpersonationController';
 import { MagicLinkController } from '@modules/Users/Interface/Controllers/MagicLinkController';
@@ -61,6 +62,17 @@ export function registerUsersRoutes(router: Router): void
         // code, and the code they type in.
         group.post('/action/users/email/verification-code', EmailVerificationController.send).name('users.email.send-code');
         group.post('/action/users/email/verify', EmailVerificationController.verify).name('users.email.verify');
+
+        // Changing the signed-in user's own address: asking for the
+        // change, typing in the code sent to the new address, and what
+        // the account page does with a change that waits. None carries
+        // the mark for signing in as another user: the framework
+        // refuses each of them there, apart from the read.
+        group.post('/action/users/email/change', EmailChangeController.request).name('users.email.change.request');
+        group.post('/action/users/email/change/confirm', EmailChangeController.confirm).name('users.email.change.confirm');
+        group.get('/data/users/me/email-change', EmailChangeController.pending).name('users.email.change.pending');
+        group.post('/action/users/email/change/resend', EmailChangeController.resend).name('users.email.change.resend');
+        group.post('/action/users/email/change/cancel', EmailChangeController.cancel).name('users.email.change.cancel');
 
         // A stream the signed-in user's page keeps open. The framework
         // ends it when their session ends.

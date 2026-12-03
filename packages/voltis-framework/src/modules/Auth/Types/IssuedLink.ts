@@ -5,8 +5,8 @@ import type { Instant } from "@voltis/modules/DateTime/Instant";
  *
  * - `issued`: a link was stored. `token` is the one copy of its token,
  *   which goes into the email and is kept nowhere else.
- * - `too-soon`: a link of that kind was made for the user less than the
- *   gap ago, and nothing was stored.
+ * - `too-soon`: a link of that kind was made for the user less than its
+ *   `resendAfter` setting ago, and nothing was stored.
  */
 export type IssuedLink =
     | {

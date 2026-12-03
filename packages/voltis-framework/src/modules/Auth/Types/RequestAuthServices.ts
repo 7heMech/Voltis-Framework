@@ -8,6 +8,7 @@ import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessi
 import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
 import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
 import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
+import type { EmailAddressChange } from "@voltis/modules/Auth/Internal/EmailAddressChange";
 
 /**
  * The services every request's `context.auth` works through. They are
@@ -20,6 +21,7 @@ export type RequestAuthServices = {
     readonly passwordSignIn: PasswordSignIn;
     readonly passwordManager: PasswordManager;
     readonly magicLinkManager: MagicLinkManager;
+    readonly emailAddressChange: EmailAddressChange;
     readonly sessionRevoker: UserSessionRevoker;
     readonly sessionControl: RequestSessionControl;
     readonly impersonationRuleCheck: ImpersonationRuleCheck;

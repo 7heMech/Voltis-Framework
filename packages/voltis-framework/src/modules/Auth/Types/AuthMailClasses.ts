@@ -1,4 +1,6 @@
 import type { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { EmailChangeCodeMailProps } from "@voltis/modules/Auth/Types/EmailChangeCodeMailProps";
+import type { EmailChangeNoticeMailProps } from "@voltis/modules/Auth/Types/EmailChangeNoticeMailProps";
 import type { EmailVerificationMailProps } from "@voltis/modules/Auth/Types/EmailVerificationMailProps";
 import type { FirstPasswordMailProps } from "@voltis/modules/Auth/Types/FirstPasswordMailProps";
 import type { MagicLinkMailProps } from "@voltis/modules/Auth/Types/MagicLinkMailProps";
@@ -27,4 +29,16 @@ export type AuthMailClasses = {
 
     /** The magic sign-in email: a class that extends `MagicLinkMail`. */
     readonly magicLink?: MailClass<MagicLinkMailProps> & { readonly [AuthMailProtocol.MAGIC_LINK_BRAND]: true };
+
+    /**
+     * The email that carries the code for a change of address, sent to
+     * the new address: a class that extends `EmailChangeCodeMail`.
+     */
+    readonly emailChangeCode?: MailClass<EmailChangeCodeMailProps> & { readonly [AuthMailProtocol.EMAIL_CHANGE_CODE_BRAND]: true };
+
+    /**
+     * The notice that an address was changed, sent to the address the
+     * account had before: a class that extends `EmailChangeNoticeMail`.
+     */
+    readonly emailChangeNotice?: MailClass<EmailChangeNoticeMailProps> & { readonly [AuthMailProtocol.EMAIL_CHANGE_NOTICE_BRAND]: true };
 };

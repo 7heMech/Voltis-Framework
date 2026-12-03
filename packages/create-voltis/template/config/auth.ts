@@ -82,6 +82,16 @@ export const authConfig: AuthConfigShape = {
         table: 'email_verification_codes',
     },
 
+    emailChange: {
+        /**
+         * How long a change of email address a user asked for waits to
+         * be confirmed before it is dropped, counted from when its
+         * newest code was sent. Its code works for the shorter time
+         * above, and the user can have a new one sent while it waits.
+         */
+        pendingExpiry: Duration.ofDays(2),
+    },
+
     magicLinks: {
         // How long a magic sign-in link works for.
         linkExpiry: Duration.ofMinutes(5),

@@ -2,6 +2,8 @@ import { Auth } from 'voltis/auth';
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import { Router } from 'voltis/http';
+import { ConfirmNewEmailMail } from '@modules/Users/Application/Mail/ConfirmNewEmailMail';
+import { EmailChangedNoticeMail } from '@modules/Users/Application/Mail/EmailChangedNoticeMail';
 import { ResetPasswordMail } from '@modules/Users/Application/Mail/ResetPasswordMail';
 import { SetYourPasswordMail } from '@modules/Users/Application/Mail/SetYourPasswordMail';
 import { SignInLinkMail } from '@modules/Users/Application/Mail/SignInLinkMail';
@@ -13,8 +15,8 @@ import { registerUsersRoutes } from '@modules/Users/Interface/Routes/users.route
  * The module that owns the app's users: their table, the emails the
  * framework sends them, what the framework is told about both, and the
  * routes that sign a user up, in and out, reset a password, verify an
- * address, sign in by a mailed link, and sign an admin in as another
- * user.
+ * address, change an address, sign in by a mailed link, and sign an
+ * admin in as another user.
  *
  * The framework cannot find the users table by itself, since the table
  * is this app's own code, so this module names it, once, as it boots,
@@ -49,6 +51,8 @@ export class UsersModule extends Module
                 firstPassword: SetYourPasswordMail,
                 emailVerification: VerifyEmailMail,
                 magicLink: SignInLinkMail,
+                emailChangeCode: ConfirmNewEmailMail,
+                emailChangeNotice: EmailChangedNoticeMail,
             },
 
             // Who may sign in as another user, for support: an admin,

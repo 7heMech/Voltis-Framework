@@ -38,14 +38,14 @@ export class AuthSchemaSql
     private static readonly LINK_INDEXES: readonly { readonly suffix: string; readonly column: string; readonly isUnique: boolean }[] = [
         // What a link is found by. Unique, so no two links share a token.
         { suffix: "_token_hash_idx", column: "token_hash", isUnique: true },
-        // For a user's links: the gap between two, and the earlier ones a new one replaces.
+        // For a user's links: the wait before another is sent, and the earlier ones a new one replaces.
         { suffix: "_user_id_idx", column: UserIdReferenceColumn.COLUMN_NAME, isUnique: false },
         // For the prune of expired links.
         { suffix: "_expires_at_idx", column: "expires_at", isUnique: false },
     ];
 
     private static readonly CODE_INDEXES: readonly { readonly suffix: string; readonly column: string; readonly isUnique: boolean }[] = [
-        // For a user's codes: the newest one, and the gap between two.
+        // For a user's codes: the newest one, and the wait before another is sent.
         { suffix: "_user_id_idx", column: UserIdReferenceColumn.COLUMN_NAME, isUnique: false },
         // For the prune of expired codes.
         { suffix: "_expires_at_idx", column: "expires_at", isUnique: false },
@@ -163,10 +163,11 @@ export class AuthSchemaSql
                     ["id", "uuid primary key"],
                     [UserIdReferenceColumn.COLUMN_NAME, AuthSchemaSql.userReferenceTypeOf(usersTable)],
                     ["purpose", "text not null"],
-                    ["email", "citext not null"],
-                    ["code_hash", "text not null"],
+                    ["email", "citext"],
+                    ["code_hash", "text"],
                     ["failed_attempts", "integer not null default 0"],
-                    ["expires_at", "timestamptz(3) not null"],
+                    ["expires_at", "timestamptz(3)"],
+                    ["send_failed_at", "timestamptz(3)"],
                     ["created_at", "timestamptz(3) not null default now()"],
                 ];
         }

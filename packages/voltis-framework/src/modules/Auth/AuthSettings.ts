@@ -22,7 +22,10 @@ export class AuthSettings
 
     public static readonly DEFAULT_VERIFICATION_MAX_ATTEMPTS: number = 5;
 
-    /** The gap between two reset links, two codes or two magic links sent to one user. */
+    /** How long a change of email address waits to be confirmed before it is dropped. */
+    public static readonly DEFAULT_EMAIL_CHANGE_PENDING_EXPIRY_MS: number = 2 * 24 * 60 * 60 * 1000;
+
+    /** How long a user waits before another reset link, code or magic link is sent to them. */
     public static readonly DEFAULT_RESEND_AFTER_MS: number = 2 * 60 * 1000;
 
     public static readonly DEFAULT_RESET_TOKENS_TABLE_NAME: string = "reset_tokens";
@@ -57,6 +60,12 @@ export class AuthSettings
     public readonly verificationResendAfterMs: number;
 
     public readonly verificationCodesTableName: string;
+
+    /**
+     * How long a change of email address waits to be confirmed, from
+     * when its newest code was asked for, before it is dropped.
+     */
+    public readonly emailChangePendingExpiryMs: number;
 
     public readonly magicLinkExpiryMs: number;
 
@@ -119,6 +128,10 @@ export class AuthSettings
             authConfig.verification?.resendAfter, AuthSettings.DEFAULT_RESEND_AFTER_MS
         );
         this.verificationCodesTableName = authConfig.verification?.table ?? AuthSettings.DEFAULT_VERIFICATION_CODES_TABLE_NAME;
+
+        this.emailChangePendingExpiryMs = AuthSettings.millisecondsOf(
+            authConfig.emailChange?.pendingExpiry, AuthSettings.DEFAULT_EMAIL_CHANGE_PENDING_EXPIRY_MS
+        );
 
         this.magicLinkExpiryMs = AuthSettings.millisecondsOf(
             authConfig.magicLinks?.linkExpiry, AuthSettings.DEFAULT_MAGIC_LINK_EXPIRY_MS

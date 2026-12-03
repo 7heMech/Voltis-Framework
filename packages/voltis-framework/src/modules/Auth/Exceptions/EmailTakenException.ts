@@ -2,8 +2,9 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
 
 /**
  * Thrown by `Auth.createUser()` when the address already belongs to a
- * user, a retired one included. Two calls racing for one address cannot
- * both succeed: the insert itself skips the second.
+ * user, a retired one included, and by a change of email address when
+ * another account has the address it is to. Two calls racing for one
+ * address cannot both succeed: the database refuses the second.
  *
  * It extends `ValidationException`, so it is answered exactly as a
  * failed check of the `email` field is: a `422` for a script, and a

@@ -23,6 +23,7 @@ import { setGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthMa
 import { setGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
 import { setGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
 import { setGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
+import { EmailAddressChange } from "@voltis/modules/Auth/Internal/EmailAddressChange";
 import { GuestRefusal } from "@voltis/modules/Auth/Internal/GuestRefusal";
 import { ImpersonationRuleCheck } from "@voltis/modules/Auth/Internal/ImpersonationRuleCheck";
 import { AuthenticatedStreamRegistry } from "@voltis/modules/Auth/Internal/AuthenticatedStreamRegistry";
@@ -176,6 +177,15 @@ export class AuthFrameworkModule extends FrameworkModule
             frameworkEvents
         );
         const mailOutbox = new AuthMailOutbox(configuredAuth, transactionGate, mailSender, container, settings);
+        const emailAddressChange = new EmailAddressChange(
+            configuredAuth,
+            passwordCheck,
+            codeStore,
+            linkStore,
+            mailOutbox,
+            frameworkEvents,
+            settings
+        );
         const impersonationRuleCheck = new ImpersonationRuleCheck(configuredAuth);
         const openStreams = new AuthenticatedStreamRegistry(configuredAuth, impersonationRuleCheck, container, settings.streamRecheckIntervalMs);
         const manager = new AuthManager(
@@ -187,7 +197,8 @@ export class AuthFrameworkModule extends FrameworkModule
             linkStore,
             codeStore,
             settings.tableNames,
-            openStreams
+            openStreams,
+            emailAddressChange
         );
         const passwordManager = new PasswordManager(
             configuredAuth,
@@ -195,6 +206,7 @@ export class AuthFrameworkModule extends FrameworkModule
             passwordCheck,
             transactionGate,
             linkStore,
+            codeStore,
             mailOutbox,
             sessionRevoker,
             settings
@@ -208,6 +220,7 @@ export class AuthFrameworkModule extends FrameworkModule
                 passwordSignIn: new PasswordSignIn(configuredAuth, hashManager, passwordCheck),
                 passwordManager: passwordManager,
                 magicLinkManager: magicLinkManager,
+                emailAddressChange: emailAddressChange,
                 sessionRevoker: sessionRevoker,
                 sessionControl: new RequestSessionControl(container),
                 impersonationRuleCheck: impersonationRuleCheck,
@@ -269,7 +282,7 @@ export class AuthFrameworkModule extends FrameworkModule
 
         container.registerFrameworkSingleton(
             AuthTokenPruner as unknown as ServiceConstructor<AuthTokenPruner>,
-            new AuthTokenPruner(configuredAuth, linkStore, codeStore),
+            new AuthTokenPruner(configuredAuth, linkStore, codeStore, settings),
             "AuthTokenPruner"
         );
 

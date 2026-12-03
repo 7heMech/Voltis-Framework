@@ -6,8 +6,10 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 
 /**
  * Implements `voltis auth:prune`: deletes the reset links, magic links
- * and verification codes that have expired, the same prune the
- * framework schedules hourly on a database queue connection. It is for
+ * and verification codes that have expired, and the changes of email
+ * address that waited `auth.emailChange.pendingExpiry` unconfirmed,
+ * the same prune the framework schedules hourly on a database queue
+ * connection. It is for
  * an app whose queue cannot run that schedule, run by hand or by cron.
  */
 export class AuthPruneCommand extends Command
@@ -50,12 +52,13 @@ export class AuthPruneCommand extends Command
 
                 if (deletedCount === 0)
                 {
-                    this.io.comment("There were no expired auth links or codes to delete.");
+                    this.io.comment("There were no expired auth links, codes or unconfirmed changes of address to delete.");
                 }
                 else
                 {
                     this.io.success(
-                        `Deleted ${pruneReport.deletedLinkCount} expired link(s) and ${pruneReport.deletedCodeCount} expired code(s).`
+                        `Deleted ${pruneReport.deletedLinkCount} expired link(s), and ${pruneReport.deletedCodeCount} expired ` +
+                        "code(s) and unconfirmed change(s) of address."
                     );
                 }
 

@@ -18,20 +18,23 @@ import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
 import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
 import type { NewVerificationCode } from "@voltis/modules/Auth/Types/NewVerificationCode";
 import type { SendAuthMailRequest } from "@voltis/modules/Auth/Types/SendAuthMailRequest";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { Instant } from "@voltis/modules/DateTime/Instant";
 import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { MailManager } from "@voltis/modules/Mail/MailManager";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 
+/** An auth email that carries a code the user types in. */
+type CodeMailKind = typeof AuthMailKind.EmailVerification | typeof AuthMailKind.EmailChangeCode;
+
 /**
  * One email to send, with what had to be made for it before the user's
- * row is locked: a verification email's code, whose hashing takes a
- * moment the lock should not be held for.
+ * row is locked: the code of an email that carries one, whose hashing
+ * takes a moment the lock should not be held for.
  */
 type PreparedMail =
-    | { readonly mailKind: typeof AuthMailKind.EmailVerification; readonly newCode: NewVerificationCode }
+    | { readonly mailKind: CodeMailKind; readonly newCode: NewVerificationCode }
     | { readonly mailKind: LinkMailKind };
 
 /** The link or code made for one email, kept until the email has been handed to the mailer. */
@@ -47,6 +50,9 @@ type IssuedSecret =
     }
     | {
         readonly kind: "code";
+
+        /** The email the code is for, which decides what its mail class is handed. */
+        readonly mailKind: CodeMailKind;
         readonly codeId: string;
         readonly code: string;
     };
@@ -65,7 +71,10 @@ type SecretIssue =
 /**
  * The one class that sends an auth email. Given which email and the
  * user's id, it makes the email's link or code, and sends the mail
- * class the app named for that email to the user's address.
+ * class the app named for that email to the user's address. The code
+ * for a change of address goes to the address the change is to, which
+ * the waiting change's row holds, and the notice of a change goes to
+ * the address the account had, which its request carries.
  *
  * - **The link or code is made here, by whatever sends the email:** a
  *   queue worker when auth mail is queued, and the calling request
@@ -75,12 +84,18 @@ type SecretIssue =
  *   judged too: nothing is made for a user who is gone, for a
  *   verification of an address already verified, for a magic link to an
  *   address that is not verified, for a first password of an account
- *   that has one, or within the gap of the last link or code.
- * - **A send that fails leaves nothing behind, and is thrown as
- *   `AuthMailNotSentError`.** The link or code is deleted first, so the
- *   gap does not hold back the person's next request. The error holds
- *   what the mailer threw as its cause. An error of the Auth module's
- *   own, such as a missing framework module, is thrown as it is.
+ *   that has one, for a user who was sent a link or code of that kind
+ *   less than its `resendAfter` setting ago, or for a change of
+ *   address that no longer waits for a code.
+ * - **A send that fails leaves nothing that can be used, and is thrown
+ *   as `AuthMailNotSentError`.** A link or a verification code is
+ *   deleted first, so it does not count towards the wait before the
+ *   person can ask again. A change of address is kept with its code
+ *   removed and the failure recorded, so a page can say its code could
+ *   not be sent, and it does not count towards that wait either. The
+ *   error holds what the mailer threw as its cause. An error of the
+ *   Auth module's own, such as a missing framework module, is thrown as
+ *   it is.
  * - **No log record and no error of its own holds the token, the code
  *   or the link.**
  */
@@ -109,15 +124,16 @@ export class AuthMailSender
     {
         const request = SendAuthMailRequestReader.read(payload, this.configuredAuth.usersTable("A queued auth email"));
 
-        return { request: request, sendOutcome: await this.send(request.kind, request.userId) };
+        return { request: request, sendOutcome: await this.send(request) };
     }
 
     /**
-     * Sends one auth email to the user with this id, and answers what
-     * it did. An id the users table's key could not hold names no user.
+     * Sends the auth email `request` names, and answers what it did.
+     * An id the users table's key could not hold names no user.
      */
-    public async send(mailKind: AuthMailKind, userId: unknown): Promise<AuthMailSendOutcome>
+    public async send(request: SendAuthMailRequest): Promise<AuthMailSendOutcome>
     {
+        const mailKind = request.kind;
         const usersTable = this.configuredAuth.usersTable("An auth email");
         const mailClass = this.configuredAuth.mailClassFor(mailKind);
 
@@ -138,10 +154,29 @@ export class AuthMailSender
 
         const mailManager = this.mailManager;
 
-        const preparedMail: PreparedMail = mailKind === AuthMailKind.EmailVerification
-            ? { mailKind: mailKind, newCode: await this.codeStore.makeCode() }
-            : { mailKind: mailKind };
-        const issue = await usersTable.lockRow(userId, async (lockedUser) => await this.issueSecretFor(preparedMail, lockedUser));
+        // The notice needs nothing made and no row read: it reports a
+        // change that has been made, to an address the request carries.
+        if (request.kind === AuthMailKind.EmailChangeNotice)
+        {
+            try
+            {
+                await mailManager.to(request.previousEmail).send(mailClass, {
+                    newEmail: request.newEmail,
+                    changedAt: Instant.fromEpochMilliseconds(request.changedAtMs),
+                });
+            }
+            catch (sendFailure)
+            {
+                throw sendFailure instanceof AuthError ? sendFailure : new AuthMailNotSentError(mailKind, sendFailure);
+            }
+
+            return AuthMailSendOutcome.Sent;
+        }
+
+        const preparedMail: PreparedMail = request.kind === AuthMailKind.EmailVerification || request.kind === AuthMailKind.EmailChangeCode
+            ? { mailKind: request.kind, newCode: await this.codeStore.makeCode() }
+            : { mailKind: request.kind };
+        const issue = await usersTable.lockRow(request.userId, async (lockedUser) => await this.issueSecretFor(preparedMail, lockedUser));
 
         if (issue.outcome === "refused")
         {
@@ -154,7 +189,7 @@ export class AuthMailSender
         }
         catch (sendFailure)
         {
-            await this.deleteUnsentSecret(issue.userId, issue.secret);
+            await this.withdrawUnsentSecret(issue.userId, issue.secret);
 
             throw sendFailure instanceof AuthError ? sendFailure : new AuthMailNotSentError(mailKind, sendFailure);
         }
@@ -184,6 +219,8 @@ export class AuthMailSender
                 return lockedUser.emailVerifiedAt !== null
                     ? { outcome: "refused", reason: AuthMailSendOutcome.AlreadyVerified }
                     : await this.issueCodeFor(lockedUser, preparedMail.newCode);
+            case AuthMailKind.EmailChangeCode:
+                return await this.issueAddressChangeCodeFor(lockedUser, preparedMail.newCode);
             case AuthMailKind.MagicLink:
                 return lockedUser.emailVerifiedAt === null
                     ? { outcome: "refused", reason: AuthMailSendOutcome.NotVerified }
@@ -259,7 +296,35 @@ export class AuthMailSender
             userId: lockedUser.id,
             emailAddress: lockedUser.emailAddress,
             expiresAt: issuedCode.expiresAt,
-            secret: { kind: "code", codeId: issuedCode.codeId, code: newCode.code },
+            secret: { kind: "code", mailKind: AuthMailKind.EmailVerification, codeId: issuedCode.codeId, code: newCode.code },
+        };
+    }
+
+    /**
+     * Issues the code of the user's pending change of address, to be
+     * mailed to the address the change is to. The wait for the next
+     * code was checked when the change, or its new code, was asked for.
+     */
+    private async issueAddressChangeCodeFor(lockedUser: LockedUserRow, newCode: NewVerificationCode): Promise<SecretIssue>
+    {
+        const issuedCode = await this.codeStore.issueAddressChangeCode(
+            lockedUser,
+            newCode,
+            this.settings.verificationCodeExpiryMs,
+            this.settings.emailChangePendingExpiryMs
+        );
+
+        if (issuedCode.outcome === "no-change-waiting")
+        {
+            return { outcome: "refused", reason: AuthMailSendOutcome.NoChangeWaiting };
+        }
+
+        return {
+            outcome: "issued",
+            userId: lockedUser.id,
+            emailAddress: issuedCode.emailAddress,
+            expiresAt: issuedCode.expiresAt,
+            secret: { kind: "code", mailKind: AuthMailKind.EmailChangeCode, codeId: issuedCode.codeId, code: newCode.code },
         };
     }
 
@@ -271,11 +336,11 @@ export class AuthMailSender
     {
         if (secret.kind === "code")
         {
-            return {
-                code: VerificationCodeFormat.formatForDisplay(secret.code),
-                expiresAt: expiresAt,
-                verifyUrl: await this.linkAddress.ofVerifyEmailPage(),
-            };
+            const displayedCode = VerificationCodeFormat.formatForDisplay(secret.code);
+
+            return secret.mailKind === AuthMailKind.EmailVerification
+                ? { code: displayedCode, expiresAt: expiresAt, verifyUrl: await this.linkAddress.ofVerifyEmailPage() }
+                : { code: displayedCode, expiresAt: expiresAt };
         }
 
         const linkUrl = await this.linkAddress.of(secret.mailKind, secret.token);
@@ -292,12 +357,17 @@ export class AuthMailSender
     }
 
     /**
-     * Deletes the link or code of an email that could not be sent. A
-     * delete that fails too is logged and not thrown: the send's own
-     * failure is what the caller is told, and the row left behind
-     * only holds back the person's next request until the gap passes.
+     * Takes back what was made for an email that could not be sent, so
+     * that nothing unsent can be used or counts towards the wait before
+     * the person can ask again. A link or a verification code is
+     * deleted. A change of address keeps its row, with the code removed
+     * and the time of the failure, so that a page can say its code
+     * could not be sent.
+     *
+     * A failure here is logged and not thrown: the send's own failure
+     * is what the caller is told.
      */
-    private async deleteUnsentSecret(userId: SessionUserId, secret: IssuedSecret): Promise<void>
+    private async withdrawUnsentSecret(userId: SessionUserId, secret: IssuedSecret): Promise<void>
     {
         try
         {
@@ -305,21 +375,26 @@ export class AuthMailSender
             {
                 await this.linkStore.deleteById(secret.linkKind, secret.linkId);
             }
+            else if (secret.mailKind === AuthMailKind.EmailChangeCode)
+            {
+                await this.codeStore.recordFailedSendOf(secret.codeId);
+            }
             else
             {
                 await this.codeStore.deleteById(secret.codeId);
             }
         }
-        catch (deleteFailure)
+        catch (withdrawalFailure)
         {
             log().channel("Auth").error(
-                "An auth email could not be sent, and the link or code made for it could not be deleted either. It was " +
-                "never sent to anyone, so nobody can use it. Until the gap between two such emails has passed, the " +
-                "user's next request for one sends nothing.",
+                "An auth email could not be sent, and the link or code made for it could not be taken back either. It " +
+                "was never sent to anyone, so nobody can use it. Until the resendAfter setting for that kind of email has " +
+                "passed, the user's next request for one sends nothing, and a change of address it was for reads as " +
+                "waiting for a code that never arrives.",
                 {
                     userId: userId,
-                    error: ThrownValueDescriber.messageOf(deleteFailure),
-                    stack: ThrownValueDescriber.stackOf(deleteFailure),
+                    error: ThrownValueDescriber.messageOf(withdrawalFailure),
+                    stack: ThrownValueDescriber.stackOf(withdrawalFailure),
                 }
             );
         }

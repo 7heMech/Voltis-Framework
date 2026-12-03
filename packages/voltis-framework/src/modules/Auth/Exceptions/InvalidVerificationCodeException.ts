@@ -2,15 +2,17 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
 
 /**
  * Thrown by `EmailVerification.verify()` when the code the signed-in
- * user typed does not verify their address.
+ * user typed does not verify their address, and by
+ * `context.auth.confirmEmailChange()` when it does not confirm their
+ * change of address.
  *
  * It says which of two things happened, since only the account's own
  * signed-in user can reach it, so it tells nobody else anything: the
  * code was wrong and can be tried again, or no code of theirs works any
  * longer and a new one must be sent. The second covers a code that has
  * expired, one that has had its last wrong try, one a newer code
- * replaced, and one sent to an address the account has since moved away
- * from.
+ * replaced, one sent to an address the account has since moved away
+ * from, and a change of address that no longer waits.
  *
  * It extends `ValidationException`, so it is answered exactly as a
  * failed check of the `code` field is: a `422` for a script, and a

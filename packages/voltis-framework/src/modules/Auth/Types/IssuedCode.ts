@@ -5,7 +5,7 @@ import type { Instant } from "@voltis/modules/DateTime/Instant";
  *
  * - `issued`: a code was stored, as a hash.
  * - `too-soon`: a code for that purpose was made for the user less than
- *   the gap ago, and nothing was stored.
+ *   `auth.verification.resendAfter` ago, and nothing was stored.
  */
 export type IssuedCode =
     | {

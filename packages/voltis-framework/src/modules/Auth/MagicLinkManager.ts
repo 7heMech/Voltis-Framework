@@ -69,7 +69,7 @@ export class MagicLinkManager
             return;
         }
 
-        await this.mailOutbox.handOverWithOneAnswer(AuthMailKind.MagicLink, userId);
+        await this.mailOutbox.handOverWithOneAnswer({ kind: AuthMailKind.MagicLink, userId: userId });
     }
 
     /**

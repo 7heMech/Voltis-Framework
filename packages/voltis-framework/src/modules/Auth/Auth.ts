@@ -6,6 +6,7 @@ import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
 import type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
 import type { DeleteUserOptions } from "@voltis/modules/Auth/Types/DeleteUserOptions";
 import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
+import type { ChangeEmailOptions } from "@voltis/modules/Auth/Types/ChangeEmailOptions";
 
 /**
  * Static facade for the user store: any user, anywhere, with no
@@ -14,6 +15,7 @@ import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
  *   ```ts
  *   const user = await Auth.createUser({ email, password, firstName, lastName });
  *   const same = await Auth.findUser(user.id);
+ *   await Auth.changeEmail(user.id, 'ada@example.com');
  *   await Auth.deleteUser(user.id);
  *   ```
  *
@@ -55,6 +57,17 @@ export abstract class Auth
     public static async deleteUser(userId: AuthUserId, options?: DeleteUserOptions): Promise<boolean>
     {
         return await getGlobalAuthManager().deleteUser(userId, options);
+    }
+
+    /**
+     * Replaces a user's email address at once, and answers the user as
+     * they now are. By default the new address is unverified, the user
+     * is signed out everywhere, and a notice goes to the address the
+     * account had. Each default has an option that turns it off.
+     */
+    public static async changeEmail(userId: AuthUserId, emailAddress: string, options?: ChangeEmailOptions): Promise<AuthUser>
+    {
+        return await getGlobalAuthManager().changeEmail(userId, emailAddress, options);
     }
 
     /** The user with this id, or `null`. */

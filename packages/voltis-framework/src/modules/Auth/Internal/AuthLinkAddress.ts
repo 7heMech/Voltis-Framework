@@ -6,10 +6,14 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 
 /**
- * An auth email whose link carries a token: every one but the
- * verification email, whose link opens a page and carries nothing.
+ * An auth email whose link carries a token: the password reset, the
+ * first password and the magic link. The emails that carry a code, and
+ * the notice of a changed address, carry no token.
  */
-export type LinkMailKind = Exclude<AuthMailKind, typeof AuthMailKind.EmailVerification>;
+export type LinkMailKind =
+    | typeof AuthMailKind.PasswordReset
+    | typeof AuthMailKind.FirstPassword
+    | typeof AuthMailKind.MagicLink;
 
 /**
  * Builds the address a mailed link opens: the full URL of the app's own

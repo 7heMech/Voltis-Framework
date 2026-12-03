@@ -98,8 +98,9 @@ export class EmailVerifier
 
         const storedUserId = storedRow["id"] as SessionUserId;
 
-        // Read here for the answer. The sender judges the gap again,
-        // under the lock on the user's row, before it makes a code.
+        // Read here for the answer. The sender checks the wait for the
+        // next code again, under the lock on the user's row, before it
+        // makes a code.
         if (await this.codeStore.wasIssuedWithin(
             storedUserId,
             VerificationCodePurpose.VerifyCurrentAddress,
@@ -109,7 +110,7 @@ export class EmailVerifier
             return { outcome: VerificationSendOutcome.TooSoon };
         }
 
-        const handOver = await this.mailOutbox.handOver(AuthMailKind.EmailVerification, storedUserId);
+        const handOver = await this.mailOutbox.handOver({ kind: AuthMailKind.EmailVerification, userId: storedUserId });
 
         switch (handOver.outcome)
         {

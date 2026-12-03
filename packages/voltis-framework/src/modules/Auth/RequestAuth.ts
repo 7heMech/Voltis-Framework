@@ -1,3 +1,4 @@
+import { EmailChangeReason } from "@voltis/modules/Auth/Enums/EmailChangeReason";
 import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
 import { ImpersonationRefusal } from "@voltis/modules/Auth/Enums/ImpersonationRefusal";
 import { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
@@ -7,6 +8,7 @@ import { ImpersonationRuleMissingError } from "@voltis/modules/Auth/Errors/Imper
 import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
 import { NotImpersonatingError } from "@voltis/modules/Auth/Errors/NotImpersonatingError";
 import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
+import { EmailChangedEvent } from "@voltis/modules/Auth/Events/EmailChangedEvent";
 import { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
 import { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent";
 import { ImpersonationActiveException } from "@voltis/modules/Auth/Exceptions/ImpersonationActiveException";
@@ -23,12 +25,17 @@ import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImper
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePasswordInput";
 import type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
+import type { ConfirmEmailChangeOptions } from "@voltis/modules/Auth/Types/ConfirmEmailChangeOptions";
+import type { EmailChangeRequestReport } from "@voltis/modules/Auth/Types/EmailChangeRequestReport";
+import type { EmailChangeResendReport } from "@voltis/modules/Auth/Types/EmailChangeResendReport";
 import type { IdentifiedUser } from "@voltis/modules/Auth/Types/IdentifiedUser";
-import type { ImpersonatedUser } from "@voltis/modules/Auth/Types/ImpersonatedUser";
 import type { ImpersonateOptions } from "@voltis/modules/Auth/Types/ImpersonateOptions";
+import type { ImpersonatedUser } from "@voltis/modules/Auth/Types/ImpersonatedUser";
 import type { ImpersonationChange } from "@voltis/modules/Auth/Types/ImpersonationChange";
 import type { LoadedSignIn } from "@voltis/modules/Auth/Types/LoadedSignIn";
+import type { PendingEmailChange } from "@voltis/modules/Auth/Types/PendingEmailChange";
 import type { RequestAuthServices } from "@voltis/modules/Auth/Types/RequestAuthServices";
+import type { RequestEmailChangeInput } from "@voltis/modules/Auth/Types/RequestEmailChangeInput";
 import type { SessionStanding } from "@voltis/modules/Auth/Types/SessionStanding";
 import type { SignInCredentials } from "@voltis/modules/Auth/Types/SignInCredentials";
 import { Clock } from "@voltis/modules/DateTime/Clock";
@@ -66,9 +73,17 @@ import { Result } from "@voltis/modules/Utilities/Result/Result";
  *   Called after the request's session has closed, as in a streamed
  *   response's producer, it throws the session's own error. The reads
  *   answer there as anywhere.
- * - **Every record logged for the request names who it acts as.** Each
- *   change of the request's user is written to the logger's request
- *   frame, as ids alone.
+ * - **Every record logged for the request names who it acts as.** The
+ *   logger asks this object for the ids as each record is logged,
+ *   through a reader attached to its request frame, so a record always
+ *   names the request's user as they are at that moment.
+ * - **A change of email address waits until the new address is
+ *   proven.** `requestEmailChange()` checks the current password and
+ *   has a code sent to the new address, `confirmEmailChange()` makes
+ *   the change when that code is typed in, and until then
+ *   `pendingEmailChange()` reads the change that waits,
+ *   `resendEmailChangeCode()` has a new code sent, and
+ *   `cancelEmailChange()` drops it.
  */
 export class RequestAuth
 {
@@ -358,6 +373,208 @@ export class RequestAuth
     }
 
     /**
+     * Asks to change the signed-in user's email address, after checking
+     * their current password. A code goes to the new address, and until
+     * they type it in with `confirmEmailChange()`, nothing about the
+     * account changes: the change waits, in place of one that was
+     * waiting before.
+     *
+     * It answers what it did, as `outcome`: `requested`, `too-soon`
+     * when a code for a change of address was sent to the user less
+     * than `auth.verification.resendAfter` ago, to any address, or
+     * `send-failed` when the email was sent inside this call and the
+     * mailer could not send it, with the `error` that says why. A
+     * change whose email could not be sent, here or by a queue worker,
+     * is kept with its code read as `send-failed`, so a page can say
+     * so. A change that was saved dispatches `EmailChangeRequestedEvent`.
+     *
+     * A guest is answered with a `401`. The address the account already
+     * has throws `EmailUnchangedException`, a current password that is
+     * not the user's throws `IncorrectPasswordException`, as an account
+     * with no password does, and an address another account has throws
+     * `EmailTakenException`: each is answered as a failed check of its
+     * field. While signed in as another user it throws
+     * `ImpersonationActiveException`.
+     */
+    public async requestEmailChange(input: RequestEmailChangeInput): Promise<EmailChangeRequestReport>
+    {
+        const call = "context.auth.requestEmailChange()";
+
+        await this.services.transactionGate.requireOutsideTransaction(call);
+
+        const userId = this.sessionUserIdOrFail();
+
+        this.refuseWhileImpersonating();
+        await this.services.emailAddressChange.requireBothEmailsSendable(call);
+
+        return await this.services.emailAddressChange.request(userId, input);
+    }
+
+    /**
+     * Makes the change of address the signed-in user asked for, when
+     * `code` is the code that was mailed to the new address, and
+     * answers the user as they now are, who is `context.user` from
+     * here on. The new address is verified by it. The user's other
+     * sessions are signed out, unless
+     * `{ invalidateOtherSessions: false }` is given, and this session
+     * goes on, with a new id. Their outstanding links and codes are
+     * deleted, and a notice is sent to the address the account had,
+     * when that address had been verified.
+     *
+     * The request holds its session's lock from before the address is
+     * written until the session is saved, as `changePassword()` does
+     * and for the same reason. A wait for the lock that outlasts
+     * `session.lock.wait` is answered with a `503`.
+     *
+     * A guest is answered with a `401`. A code that does not pass
+     * throws `InvalidVerificationCodeException`, which says whether
+     * another try is allowed or a new code is needed, and an address
+     * another account took meanwhile throws `EmailTakenException`,
+     * with nothing changed. While signed in as another user it throws
+     * `ImpersonationActiveException`.
+     */
+    public async confirmEmailChange(code: string, options?: ConfirmEmailChangeOptions): Promise<AuthUser>
+    {
+        const call = "context.auth.confirmEmailChange()";
+
+        await this.services.transactionGate.requireOutsideTransaction(call);
+
+        const userId = this.sessionUserIdOrFail();
+
+        this.refuseWhileImpersonating();
+
+        const endsOtherSessions = AuthCallInput.readBooleanOption(call, options, "invalidateOtherSessions", true);
+
+        // A lock is given only on the ID this request loaded the session
+        // by, and a change of the session's user always changes that ID,
+        // so the session it now holds the lock of is still this user's.
+        await this.services.sessionControl.takeLock(this.context);
+
+        const { change, user } = await this.services.emailAddressChange.confirm(userId, code, endsOtherSessions);
+
+        // This session goes on under the user's stamp as the change
+        // left it, so it is the one session the change does not end.
+        const session = this.context.session;
+
+        EstablishedSessionStamp.write(session, change.sessionsInvalidatedStamp);
+        this.establishedStamp = change.sessionsInvalidatedStamp;
+        this.sessionUser = { id: change.userId, user: user };
+        session.regenerate();
+
+        try
+        {
+            await this.services.sessionRevoker.revokeThenDispatch({
+                userId: change.userId,
+                revocation: endsOtherSessions
+                    ? {
+                        kind: "revoke",
+                        revokeSessions: async () => await session.revokeOthers(),
+                        failureMessage: "A user's email address was changed, and their other sessions could not be " +
+                            "revoked. Each stops working at its next request, when its sessions-invalidated stamp is " +
+                            "found not to be the user's, and an open stream of theirs is ended at the next recheck of " +
+                            "open streams. With auth.streams.recheckInterval set to null there is no recheck, and such " +
+                            "a stream stays open until its client disconnects.",
+                    }
+                    : { kind: "none" },
+                events: [
+                    new EmailChangedEvent(
+                        change.userId,
+                        change.previousEmail,
+                        change.newEmail,
+                        EmailChangeReason.Confirmed,
+                        change.previousEmailWasVerified
+                    ),
+                ],
+            });
+        }
+        finally
+        {
+            if (change.previousEmailWasVerified)
+            {
+                await this.services.emailAddressChange.sendNoticeOf(change);
+            }
+        }
+
+        return user;
+    }
+
+    /**
+     * The change of email address that waits for the user the request
+     * acts as to confirm it, or `null` when none does: the new address,
+     * how its code stands, and when the change is dropped. For an
+     * account page, which shows it with a place to type the code, a
+     * way to have a new one sent and a way to cancel, and says so when
+     * its code could not be sent.
+     *
+     * A guest is answered with a `401`. It changes nothing, so it
+     * answers while signed in as another user too, with that user's
+     * waiting change.
+     */
+    public async pendingEmailChange(): Promise<PendingEmailChange | null>
+    {
+        const actingUser = this.actingUser();
+
+        if (actingUser === null)
+        {
+            throw new UnauthorisedException();
+        }
+
+        return await this.services.emailAddressChange.findPendingChange(actingUser.id);
+    }
+
+    /**
+     * Has a new code sent to the address the signed-in user's waiting
+     * change is to, in place of the code it had. It asks for no
+     * password: the password was checked when the change was asked
+     * for, and the new code goes only to the address chosen then.
+     *
+     * It answers what it did, as `outcome`: `requested`,
+     * `nothing-pending` when no change waits, `too-soon` when a code
+     * for a change of address was sent less than
+     * `auth.verification.resendAfter` ago, or `send-failed`, with its
+     * `error`, when the email was sent inside this call and could not
+     * be. A change whose last send failed can have its code sent again
+     * at once.
+     *
+     * A guest is answered with a `401`, and an address another account
+     * has taken since throws `EmailTakenException`. While signed in as
+     * another user it throws `ImpersonationActiveException`.
+     */
+    public async resendEmailChangeCode(): Promise<EmailChangeResendReport>
+    {
+        const call = "context.auth.resendEmailChangeCode()";
+
+        await this.services.transactionGate.requireOutsideTransaction(call);
+
+        const userId = this.sessionUserIdOrFail();
+
+        this.refuseWhileImpersonating();
+        await this.services.emailAddressChange.requireBothEmailsSendable(call);
+
+        return await this.services.emailAddressChange.resendCode(userId);
+    }
+
+    /**
+     * Cancels the signed-in user's waiting change of address, and does
+     * nothing when none waits. Its code no longer confirms anything. A
+     * new change asked for within `auth.verification.resendAfter` of
+     * the cancelled one's code is still answered `too-soon`.
+     *
+     * A guest is answered with a `401`. While signed in as another
+     * user it throws `ImpersonationActiveException`.
+     */
+    public async cancelEmailChange(): Promise<void>
+    {
+        await this.services.transactionGate.requireOutsideTransaction("context.auth.cancelEmailChange()");
+
+        const userId = this.sessionUserIdOrFail();
+
+        this.refuseWhileImpersonating();
+
+        await this.services.emailAddressChange.cancel(userId);
+    }
+
+    /**
      * Signs the user out: the session's values are removed now, and its
      * row is deleted as the response is sent. `context.user` is `null`
      * for the rest of the request. Called while signed in as another
@@ -617,7 +834,21 @@ export class RequestAuth
         };
     }
 
-    /** What is never done while signed in as another user: signing in as anyone, and changing a password. */
+    /** The id of the session's own user. A guest is answered with a `401`. */
+    private sessionUserIdOrFail(): SessionUserId
+    {
+        if (this.sessionUser === null)
+        {
+            throw new UnauthorisedException();
+        }
+
+        return this.sessionUser.id;
+    }
+
+    /**
+     * What is never done while signed in as another user: signing in as
+     * anyone, and changing a password or an email address.
+     */
     private refuseWhileImpersonating(): void
     {
         if (this.impersonation !== null)

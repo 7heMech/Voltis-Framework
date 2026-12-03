@@ -26,11 +26,16 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import type { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { EmailChangeReason } from "@voltis/modules/Auth/Enums/EmailChangeReason";
+import { EmailChangedEvent } from "@voltis/modules/Auth/Events/EmailChangedEvent";
+import type { EmailAddressChange } from "@voltis/modules/Auth/Internal/EmailAddressChange";
+import type { ChangeEmailOptions } from "@voltis/modules/Auth/Types/ChangeEmailOptions";
 
 /**
  * The user store, behind the `Auth` facade and the `auth()` helper, and
  * injectable by its type: creating, deleting and finding the users of
- * the table the app named with `configure()`.
+ * the table the app named with `configure()`, and replacing a user's
+ * email address.
  *
  * - **Every user it hands out is a read-only copy** of the app's own
  *   row, without the password hash and the sessions-invalidated stamp.
@@ -61,7 +66,8 @@ export class AuthManager
         private readonly linkStore: AuthLinkStore,
         private readonly codeStore: VerificationCodeStore,
         private readonly tableNames: AuthTableNames,
-        private readonly openStreams: AuthenticatedStreamRegistry
+        private readonly openStreams: AuthenticatedStreamRegistry,
+        private readonly emailAddressChange: EmailAddressChange
     ) {}
 
     /**
@@ -198,6 +204,83 @@ export class AuthManager
         await usersTableWrite.runOnceWriteStands(async () => await this.signOutAndReportDeleted(removedUserId, wasRetired));
 
         return true;
+    }
+
+    /**
+     * Replaces a user's email address at once, with no code and no
+     * check of a password: for the app's own code, such as an admin
+     * page or a command. It answers the user as they now are.
+     *
+     * Its defaults are the safe ones, and each has an option that turns
+     * it off. The new address is unverified, since nobody has proved
+     * they own it, unless `{ emailVerified: true }` is given. The user
+     * is signed out everywhere, unless `{ invalidateSessions: false }`
+     * is given. A notice is sent to the address the account had, when
+     * that address had been verified, unless
+     * `{ notifyPreviousAddress: false }` is given. The user's reset
+     * links, magic links and verification codes are deleted either
+     * way, a change of address they had waiting among them.
+     *
+     * A user who does not exist throws `UserNotFoundError`. The
+     * account's own address throws `EmailUnchangedException`, and an
+     * address another account has throws `EmailTakenException`. It is
+     * refused inside a database transaction.
+     */
+    public async changeEmail(userId: AuthUserId, emailAddress: string, options?: ChangeEmailOptions): Promise<AuthUser>
+    {
+        const call = "Auth.changeEmail()";
+
+        this.configuredAuth.usersTable(call);
+
+        await this.transactionGate.requireOutsideTransaction(call);
+
+        const marksEmailVerified = AuthCallInput.readBooleanOption(call, options, "emailVerified", false);
+        const endsSessions = AuthCallInput.readBooleanOption(call, options, "invalidateSessions", true);
+        const shouldNotifyPreviousAddress = AuthCallInput.readBooleanOption(call, options, "notifyPreviousAddress", true);
+        const newEmailAddress = AuthCallInput.readNewEmailAddress(call, emailAddress);
+
+        if (shouldNotifyPreviousAddress)
+        {
+            await this.emailAddressChange.requireNoticeSendable(call);
+        }
+
+        const { change, user } = await this.emailAddressChange.replace(userId, newEmailAddress, {
+            marksEmailVerified: marksEmailVerified,
+            endsSessions: endsSessions,
+        });
+
+        // An address nobody proved is never sent the notice.
+        const notifiesPreviousAddress = shouldNotifyPreviousAddress && change.previousEmailWasVerified;
+
+        try
+        {
+            await this.sessionRevoker.revokeThenDispatch({
+                userId: change.userId,
+                revocation: endsSessions
+                    ? {
+                        kind: "revoke",
+                        revokeSessions: async () => await this.sessionRevoker.revokeEverySessionOf(change.userId),
+                        failureMessage: "A user's email address was changed, and their sessions could not be revoked. " +
+                            "Each stops working at its next request, when its sessions-invalidated stamp is found not " +
+                            "to be the user's, and an open stream of theirs is ended at the next recheck of open " +
+                            "streams. With auth.streams.recheckInterval set to null there is no recheck, and such a " +
+                            "stream stays open until its client disconnects.",
+                    }
+                    : { kind: "none" },
+                events: [
+                    new EmailChangedEvent(change.userId, change.previousEmail, change.newEmail, EmailChangeReason.Set, notifiesPreviousAddress),
+                ],
+            });
+        }
+        finally
+        {
+            if (notifiesPreviousAddress)
+            {
+                await this.emailAddressChange.sendNoticeOf(change);
+            }
+        }
+
+        return user;
     }
 
     /** The user with this id, or `null` when there is none. A retired user is not found. */
