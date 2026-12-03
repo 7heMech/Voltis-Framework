@@ -1,4 +1,5 @@
 import { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
+import { EmailUnverifiedError } from "./Errors/EmailUnverifiedError";
 import { RedirectedRequestError } from "./Errors/RedirectedRequestError";
 import { RequestFailedError } from "./Errors/RequestFailedError";
 import { UnauthenticatedError } from "./Errors/UnauthenticatedError";
@@ -74,6 +75,11 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  * - A `401`, from every method, runs the `onUnauthenticated` option
  *   and then throws `UnauthenticatedError`, so an application answers a
  *   lost sign-in in one place.
+ * - A `403` whose code is `email_unverified`, from every method, runs
+ *   the `onEmailUnverified` option and then throws
+ *   `EmailUnverifiedError`: the route needs a verified email address
+ *   and the signed-in user's is not, so an application sends them to
+ *   the page where they verify it in one place.
  * - Any other answer outside `2xx` throws `RequestFailedError`, with
  *   the status and the body, from every method.
  *
@@ -113,6 +119,7 @@ export class VoltisClient
     private readonly sendRequest: (address: string, init: RequestInit) => Promise<Response>;
     private readonly page: ClientPage;
     private readonly onUnauthenticated: (() => void | Promise<void>) | null;
+    private readonly onEmailUnverified: (() => void | Promise<void>) | null;
 
     /** The token the latest answer that carried one gave, or `null` while no answer has. */
     private latestCsrfToken: string | null = null;
@@ -120,6 +127,7 @@ export class VoltisClient
     public constructor(options: VoltisClientOptions = {})
     {
         this.onUnauthenticated = options.onUnauthenticated ?? null;
+        this.onEmailUnverified = options.onEmailUnverified ?? null;
 
         // The browser's own `window`, read through the few members the
         // client uses: the framework's type-check has no browser types.
@@ -214,7 +222,8 @@ export class VoltisClient
      * server refused for its CSRF token is sent once more, with the token
      * that refusal carried, and the second answer is the one handed back,
      * whatever it is. A refusal that carried no token is handed back as it
-     * is. A `401` is never handed back: it throws.
+     * is. Two answers are never handed back, and throw: a `401`, and a
+     * `403` that says the signed-in user's email address is not verified.
      */
     private async exchange(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<ClientAnswer>
     {
@@ -239,7 +248,34 @@ export class VoltisClient
             );
         }
 
+        if (VoltisClient.saysEmailIsUnverified(answer))
+        {
+            if (this.onEmailUnverified !== null)
+            {
+                await this.onEmailUnverified();
+            }
+
+            throw new EmailUnverifiedError(
+                `The server answered ${method} ${path} with ${answer.status}: the signed-in user's email address is not verified.`,
+                answer.body.value
+            );
+        }
+
         return answer;
+    }
+
+    /**
+     * Whether `answer` is the server refusing the request because the
+     * signed-in user's email address is not verified: a `403` whose
+     * code is `email_unverified`. A `403` with any other code, or with
+     * a body that is not JSON, is some other refusal.
+     */
+    private static saysEmailIsUnverified(answer: ClientAnswer): boolean
+    {
+        return answer.status === EmailUnverifiedError.STATUS
+            && answer.body.isJson
+            && VoltisClient.isRecord(answer.body.value)
+            && answer.body.value["code"] === EmailUnverifiedError.ANSWER_CODE;
     }
 
     /**

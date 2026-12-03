@@ -60,6 +60,29 @@ describe("the voltis() plugin through a real Vite", () =>
             expect(failure).toContain(`"${ENTRY}" imports ${JSON.stringify(importedPath)}, ${description}.`);
         }, 30_000);
 
+        // An alias reaches the check as the full path Vite turned it into,
+        // which the message names from the application's root.
+        slowTest.each([
+            ["a relative path", "../../config/auth", "../../config/auth", "config/auth.ts", "the app's configuration file \"config/auth.ts\""],
+            ["the plugin's own alias, into a module's configuration", "@modules/Calendar/config/calendar", "modules/Calendar/config/calendar", "modules/Calendar/config/calendar.ts", "a module's configuration file \"modules/Calendar/config/calendar.ts\""],
+            ["a query that would bring the file's text in", "../../.env?raw", "../../.env?raw", ".env", "the app's environment file \".env\", which holds its secrets"],
+        ])("a build whose entry reaches a file only the server reads through %s fails, naming the file, though the file imports nothing", async (_label, importedPath, importedName, serverOnlyFile, description) =>
+        {
+            // The file imports nothing from the framework, so only where the
+            // import lands can refuse it.
+            const project = ScratchViteProject.create({
+                files: {
+                    [ENTRY]: `import * as imported from ${JSON.stringify(importedPath)};\nconsole.log(imported);\n`,
+                    [serverOnlyFile]: "export const settings = { secret: 'not for the browser' };\n",
+                },
+                entries: [ENTRY],
+            });
+            const outcome = await project.build();
+
+            expect(outcome.outcome).toBe("failed");
+            expect(outcome.outcome === "failed" ? outcome.error.message : "").toContain(`"${ENTRY}" imports ${JSON.stringify(importedName)}, ${description}.`);
+        }, 30_000);
+
         slowTest("a server file the browser's code imports is checked too, with its own message", async () =>
         {
             const project = ScratchViteProject.create({

@@ -1,11 +1,17 @@
 import { Duration } from 'voltis/datetime';
 import type { AuthConfigShape } from 'voltis/auth';
+import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
 
 export const authConfig: AuthConfigShape = {
     /**
      * The addresses of this app's own auth pages. The framework sends a
      * browser to one of them, or puts one in an email it sends. Each is a
      * path inside the app, such as '/sign-in', never a full URL.
+     *
+     * Each is read from usersPages, the file the server's page routes and
+     * the Vue router read too, so a page's address is written once. That
+     * file holds plain values and imports nothing, which is what lets the
+     * browser's code import it: this file is never imported by the browser.
      *
      * They are used only for a request that asks for a page. A script that
      * asks for JSON is never redirected: it gets a 401 or a 403.
@@ -15,14 +21,14 @@ export const authConfig: AuthConfigShape = {
          * The sign-in page. A visitor who is not signed in, and opens a
          * page that needs a signed-in user, is sent here.
          */
-        signIn: '/sign-in',
+        signIn: usersPages.signIn,
 
         /**
          * Where a signed-in user is sent when they open a page that is
          * only for visitors who are not signed in, such as the sign-in or
          * sign-up page.
          */
-        home: '/',
+        home: usersPages.home,
 
         /**
          * The page that asks a user to verify their email address, where
@@ -30,18 +36,23 @@ export const authConfig: AuthConfigShape = {
          * verified is sent here when they open a page that needs a
          * verified address.
          */
-        verifyEmail: '/verify-email',
+        verifyEmail: usersPages.verifyEmail,
 
         // The page the link in a password reset email opens.
-        resetPassword: '/reset-password',
+        resetPassword: usersPages.resetPassword,
 
         /**
          * The page the link in a first-password email opens, for an
          * account that was made for someone with no password.
          */
-        setPassword: '/set-password',
+        setPassword: usersPages.setPassword,
 
-        // The page the link in a magic sign-in email opens.
+        /**
+         * The page the link in a magic sign-in email opens. The starter
+         * kit has no such page, and sends no magic link until a module
+         * names a mail class for one in Auth.configure(), so this address
+         * is written here until the app adds the page to usersPages.
+         */
         magicLink: '/sign-in/link',
     },
 

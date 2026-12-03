@@ -1,6 +1,7 @@
 import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
 import { ChangeEmailRequest } from '@modules/Users/Interface/Requests/ChangeEmailRequest';
 import { ConfirmEmailChangeRequest } from '@modules/Users/Interface/Requests/ConfirmEmailChangeRequest';
+import type { EmailChangeOutcomeJson } from '@modules/Users/Interface/Resources/EmailChangeOutcomeJson';
 import { PendingEmailChangeResource } from '@modules/Users/Interface/Resources/PendingEmailChangeResource';
 import { UserResource } from '@modules/Users/Interface/Resources/UserResource';
 
@@ -37,7 +38,9 @@ export class EmailChangeControllerDefinition extends Controller
         const input = await context.request.validate(ChangeEmailRequest);
         const requested = await context.auth.requestEmailChange({ email: input.email, currentPassword: input.currentPassword });
 
-        return context.response.json({ outcome: requested.outcome });
+        const answer: EmailChangeOutcomeJson = { outcome: requested.outcome };
+
+        return context.response.json(answer);
     }
 
     /**
@@ -80,7 +83,9 @@ export class EmailChangeControllerDefinition extends Controller
     {
         const resent = await context.auth.resendEmailChangeCode();
 
-        return context.response.json({ outcome: resent.outcome });
+        const answer: EmailChangeOutcomeJson = { outcome: resent.outcome };
+
+        return context.response.json(answer);
     }
 
     /** The "I am not changing it any more" button posts here. */

@@ -1,4 +1,6 @@
 import { RequestValidation, v } from 'voltis/validation';
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { VerifyEmailInput } from '@modules/Users/Interface/Requests/VerifyEmailInput';
 
 /**
  * What the page a user types their verification code into sends. The
@@ -14,3 +16,7 @@ export class VerifyEmailRequest extends RequestValidation
         });
     }
 }
+
+// VerifyEmailInput, the type a page's form is written against, is checked here
+// against the schema above: this line fails to compile when the two drift apart.
+export type VerifyEmailInputMatchesRequest = InputMatchesRequest<VerifyEmailInput, VerifyEmailRequest>;

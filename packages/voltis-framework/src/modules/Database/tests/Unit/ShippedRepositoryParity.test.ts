@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
  * may differ, since the example-app keeps its demos there:
  * `SharedModule.ts`, `Interface/Middleware/*`, the Vue application's
  * shell with its controller and routes, and the front end's entry,
- * client, router and page route type under `resources/`.
+ * client, router, page route type and record of who is signed in under
+ * `resources/`.
  *
  * The repository bases matter most: every concrete repository extends
  * one of them, never the framework directly, so a silent fork between
@@ -67,6 +68,7 @@ const SHARED_WIRING_PATHS = [
     "Interface/Views/AppShellView.ts",
     "SharedModule.ts",
     "resources/PageRoute.ts",
+    "resources/auth.ts",
     "resources/client.ts",
     "resources/main.ts",
     "resources/router.ts",

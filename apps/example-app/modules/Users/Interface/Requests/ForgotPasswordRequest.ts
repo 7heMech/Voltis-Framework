@@ -1,4 +1,6 @@
 import { RequestValidation, v } from 'voltis/validation';
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { ForgotPasswordInput } from '@modules/Users/Interface/Requests/ForgotPasswordInput';
 
 /**
  * What the "forgot my password" form sends: an address. Only its shape
@@ -14,3 +16,7 @@ export class ForgotPasswordRequest extends RequestValidation
         });
     }
 }
+
+// ForgotPasswordInput, the type a page's form is written against, is checked here
+// against the schema above: this line fails to compile when the two drift apart.
+export type ForgotPasswordInputMatchesRequest = InputMatchesRequest<ForgotPasswordInput, ForgotPasswordRequest>;

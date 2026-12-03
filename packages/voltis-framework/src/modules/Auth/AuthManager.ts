@@ -5,6 +5,7 @@ import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
 import { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
 import { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
 import type { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
+import type { AuthInstallationInspector } from "@voltis/modules/Auth/Install/AuthInstallationInspector";
 import type { AuthTableInstaller } from "@voltis/modules/Auth/Install/AuthTableInstaller";
 import { AuthCallInput } from "@voltis/modules/Auth/Internal/AuthCallInput";
 import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
@@ -16,6 +17,7 @@ import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
 import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import type { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
 import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
+import type { AuthInstallationStatus } from "@voltis/modules/Auth/Types/AuthInstallationStatus";
 import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
@@ -34,8 +36,9 @@ import type { ChangeEmailOptions } from "@voltis/modules/Auth/Types/ChangeEmailO
 /**
  * The user store, behind the `Auth` facade and the `auth()` helper, and
  * injectable by its type: creating, deleting and finding the users of
- * the table the app named with `configure()`, and replacing a user's
- * email address.
+ * the table the app named with `configure()`, replacing a user's email
+ * address, and saying whether everything signing in needs is
+ * installed.
  *
  * - **Every user it hands out is a read-only copy** of the app's own
  *   row, without the password hash and the sessions-invalidated stamp.
@@ -50,8 +53,8 @@ import type { ChangeEmailOptions } from "@voltis/modules/Auth/Types/ChangeEmailO
  * - **Nothing here holds a user.** It is one object for the process,
  *   and keeps the app's declaration and nothing about any request.
  *
- * Every method but `configure()` throws `AuthNotConfiguredError` in an
- * app that never called it.
+ * Every method but `configure()` and `installationStatus()` throws
+ * `AuthNotConfiguredError` in an app that never called `configure()`.
  */
 export class AuthManager
 {
@@ -67,7 +70,8 @@ export class AuthManager
         private readonly codeStore: VerificationCodeStore,
         private readonly tableNames: AuthTableNames,
         private readonly openStreams: AuthenticatedStreamRegistry,
-        private readonly emailAddressChange: EmailAddressChange
+        private readonly emailAddressChange: EmailAddressChange,
+        private readonly installationInspector: AuthInstallationInspector
     ) {}
 
     /**
@@ -331,6 +335,32 @@ export class AuthManager
         const storedRow = await usersTable.findByEmail(normalisedAddress);
 
         return storedRow === null ? null : UserSnapshot.of(storedRow);
+    }
+
+    /**
+     * Whether everything signing in needs is in place: a database, the
+     * session table, the users table with every column its declaration
+     * has, the three tables of links and codes, and a default mail
+     * sender when the app sends auth emails. It answers
+     * `{ installed: true }`, or `{ installed: false, missing }`, where
+     * each entry of `missing` names one thing, says so in a sentence,
+     * and gives the console command that puts it right when there is
+     * one.
+     *
+     * It is for a page that shows an app's developer what is left to
+     * set up, and it never throws for a database that is missing or
+     * cannot be reached: each is an entry. Its sentences name tables
+     * and columns, so a page shows them outside production only. A yes
+     * is remembered until the app restarts, and a no is read again at
+     * each call.
+     *
+     * It stands in for migrations, which the framework does not have
+     * yet: with them, whether an app is installed becomes whether its
+     * migrations have run.
+     */
+    public async installationStatus(): Promise<AuthInstallationStatus>
+    {
+        return await this.installationInspector.inspect();
     }
 
     /**

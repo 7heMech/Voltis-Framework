@@ -1,4 +1,5 @@
 import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
+import { AuthTableInspector } from "@voltis/modules/Auth/Install/AuthTableInspector";
 import { AuthTableInstaller } from "@voltis/modules/Auth/Install/AuthTableInstaller";
 import type { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
 import { MissingAuthTable } from "@voltis/modules/Auth/Internal/MissingAuthTable";
@@ -83,6 +84,15 @@ export class UsersTable
     public async tableInstaller(tableNames: AuthTableNames): Promise<AuthTableInstaller>
     {
         return new AuthTableInstaller(await this.database.connectionNamed(await this.connectionName()), this.definition, tableNames);
+    }
+
+    /**
+     * What reads whether the table, and the three tables of links and
+     * codes, are in the database, for `Auth.installationStatus()`.
+     */
+    public async tableInspector(tableNames: AuthTableNames): Promise<AuthTableInspector>
+    {
+        return new AuthTableInspector(await this.database.connectionNamed(await this.connectionName()), this.definition, tableNames);
     }
 
     /** The name of the connection the table is on. */

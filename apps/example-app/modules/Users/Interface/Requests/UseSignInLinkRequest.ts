@@ -1,4 +1,6 @@
 import { RequestValidation, v } from 'voltis/validation';
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { UseSignInLinkInput } from '@modules/Users/Interface/Requests/UseSignInLinkInput';
 
 /**
  * What the page a magic sign-in link opens sends when its button is
@@ -14,3 +16,7 @@ export class UseSignInLinkRequest extends RequestValidation
         });
     }
 }
+
+// UseSignInLinkInput, the type a page's form is written against, is checked here
+// against the schema above: this line fails to compile when the two drift apart.
+export type UseSignInLinkInputMatchesRequest = InputMatchesRequest<UseSignInLinkInput, UseSignInLinkRequest>;

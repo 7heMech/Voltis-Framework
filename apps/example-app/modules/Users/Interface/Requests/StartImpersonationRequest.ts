@@ -1,4 +1,6 @@
 import { RequestValidation, v } from 'voltis/validation';
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { StartImpersonationInput } from '@modules/Users/Interface/Requests/StartImpersonationInput';
 
 /**
  * What an admin page sends to sign its admin in as another user: who,
@@ -15,3 +17,7 @@ export class StartImpersonationRequest extends RequestValidation
         });
     }
 }
+
+// StartImpersonationInput, the type a page's form is written against, is checked here
+// against the schema above: this line fails to compile when the two drift apart.
+export type StartImpersonationInputMatchesRequest = InputMatchesRequest<StartImpersonationInput, StartImpersonationRequest>;

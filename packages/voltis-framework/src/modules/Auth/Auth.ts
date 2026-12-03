@@ -1,6 +1,7 @@
 import type { AuthManager } from "@voltis/modules/Auth/AuthManager";
 import { getGlobalAuthManager, setGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
 import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
+import type { AuthInstallationStatus } from "@voltis/modules/Auth/Types/AuthInstallationStatus";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
 import type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
@@ -86,6 +87,20 @@ export abstract class Auth
     public static async findUserByEmail(emailAddress: string): Promise<AuthUser | null>
     {
         return await getGlobalAuthManager().findUserByEmail(emailAddress);
+    }
+
+    /**
+     * Whether everything signing in needs is installed: the database,
+     * the session table, the users table and its columns, the tables
+     * of links and codes, and a mail sender. It answers
+     * `{ installed: true }`, or `{ installed: false, missing }`, each
+     * entry naming one thing that is missing with the command that
+     * puts it right. A database that cannot be reached is an entry,
+     * never a thrown error.
+     */
+    public static async installationStatus(): Promise<AuthInstallationStatus>
+    {
+        return await getGlobalAuthManager().installationStatus();
     }
 
     /**

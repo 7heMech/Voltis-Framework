@@ -337,7 +337,7 @@ export class EmailAddressChange
 
         return {
             email: waitingChange.emailAddress,
-            codeSentAt: waitingChange.codeAskedForAt,
+            codeAskedForAt: waitingChange.codeAskedForAt,
             codeState: waitingChange.codeState,
             codeExpiresAt: waitingChange.codeExpiresAt,
             expiresAt: waitingChange.codeAskedForAt.plus(Duration.ofMilliseconds(this.settings.emailChangePendingExpiryMs)),

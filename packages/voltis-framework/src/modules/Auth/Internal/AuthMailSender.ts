@@ -88,14 +88,13 @@ type SecretIssue =
  *   less than its `resendAfter` setting ago, or for a change of
  *   address that no longer waits for a code.
  * - **A send that fails leaves nothing that can be used, and is thrown
- *   as `AuthMailNotSentError`.** A link or a verification code is
- *   deleted first, so it does not count towards the wait before the
- *   person can ask again. A change of address is kept with its code
- *   removed and the failure recorded, so a page can say its code could
- *   not be sent, and it does not count towards that wait either. The
- *   error holds what the mailer threw as its cause. An error of the
- *   Auth module's own, such as a missing framework module, is thrown as
- *   it is.
+ *   as `AuthMailNotSentError`.** A link is deleted first. A code's row
+ *   is kept with its code removed and the failure recorded, so a page
+ *   can say the code could not be sent: a verification code's, and a
+ *   change of address's, which stays waiting. Neither counts towards
+ *   the wait before the person can ask again. The error holds what
+ *   the mailer threw as its cause. An error of the Auth module's own,
+ *   such as a missing framework module, is thrown as it is.
  * - **No log record and no error of its own holds the token, the code
  *   or the link.**
  */
@@ -359,10 +358,9 @@ export class AuthMailSender
     /**
      * Takes back what was made for an email that could not be sent, so
      * that nothing unsent can be used or counts towards the wait before
-     * the person can ask again. A link or a verification code is
-     * deleted. A change of address keeps its row, with the code removed
-     * and the time of the failure, so that a page can say its code
-     * could not be sent.
+     * the person can ask again. A link is deleted. A code keeps its
+     * row, with the code removed and the time of the failure, so that a
+     * page can say the code could not be sent.
      *
      * A failure here is logged and not thrown: the send's own failure
      * is what the caller is told.
@@ -375,13 +373,9 @@ export class AuthMailSender
             {
                 await this.linkStore.deleteById(secret.linkKind, secret.linkId);
             }
-            else if (secret.mailKind === AuthMailKind.EmailChangeCode)
-            {
-                await this.codeStore.recordFailedSendOf(secret.codeId);
-            }
             else
             {
-                await this.codeStore.deleteById(secret.codeId);
+                await this.codeStore.recordFailedSendOf(secret.codeId);
             }
         }
         catch (withdrawalFailure)
@@ -389,8 +383,8 @@ export class AuthMailSender
             log().channel("Auth").error(
                 "An auth email could not be sent, and the link or code made for it could not be taken back either. It " +
                 "was never sent to anyone, so nobody can use it. Until the resendAfter setting for that kind of email has " +
-                "passed, the user's next request for one sends nothing, and a change of address it was for reads as " +
-                "waiting for a code that never arrives.",
+                "passed, the user's next request for one sends nothing, and a code it was for reads as usable, though " +
+                "its email never arrives.",
                 {
                     userId: userId,
                     error: ThrownValueDescriber.messageOf(withdrawalFailure),

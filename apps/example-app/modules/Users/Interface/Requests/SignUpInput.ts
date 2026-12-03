@@ -10,6 +10,10 @@
 export type SignUpInput = {
     readonly email: string;
     readonly password: string;
+
+    /** The password typed a second time. The server checks that the two match. */
+    readonly passwordConfirmation: string;
+
     readonly firstName: string;
     readonly lastName: string;
 };

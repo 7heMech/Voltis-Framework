@@ -1,4 +1,6 @@
 import { RequestValidation, v } from 'voltis/validation';
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { ChangeEmailInput } from '@modules/Users/Interface/Requests/ChangeEmailInput';
 
 /**
  * What the "change my email address" form sends: the new address and
@@ -16,3 +18,7 @@ export class ChangeEmailRequest extends RequestValidation
         });
     }
 }
+
+// ChangeEmailInput, the type a page's form is written against, is checked here
+// against the schema above: this line fails to compile when the two drift apart.
+export type ChangeEmailInputMatchesRequest = InputMatchesRequest<ChangeEmailInput, ChangeEmailRequest>;

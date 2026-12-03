@@ -8,11 +8,13 @@
  * - `AlreadyVerified`: the user's address is verified, and nothing was
  *   sent.
  * - `SendFailed`: the email was sent inside the call, and the mailer
- *   could not send it. The report's `error` says why. No code was kept,
- *   so the user can ask again at once, and the failure has been
- *   logged. An app whose auth mail a queue worker sends never gets
- *   this answer: the call answers `Requested` once the email is
- *   queued.
+ *   could not send it. The report's `error` says why. The code's row is
+ *   kept with no code, which `EmailVerification.codeStatus()` reads as
+ *   `send-failed`, and it holds back no next code, so the user can ask
+ *   again at once. The failure has been logged. An app whose auth mail
+ *   a queue worker sends never gets this answer: the call answers
+ *   `Requested` once the email is queued, and a send the worker could
+ *   not make shows in `codeStatus()` alone.
  */
 export const VerificationSendOutcome = {
     Requested: "requested",

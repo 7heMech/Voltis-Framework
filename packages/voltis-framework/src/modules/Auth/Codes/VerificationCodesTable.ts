@@ -33,7 +33,8 @@ export class VerificationCodesTable
             email: citext().nullable(),
 
             // The code's hash, or none: a change of address is written
-            // before its code is made, and a cancelled change keeps none.
+            // before its code is made, and neither a cancelled change
+            // nor a row whose email could not be sent keeps one.
             codeHash: text("code_hash").nullable(),
             failedAttempts: integer("failed_attempts").default(0),
 
@@ -41,9 +42,9 @@ export class VerificationCodesTable
             // code.
             expiresAt: timestamptz(3, "expires_at").nullable(),
 
-            // When the email that carries a change of address's code
-            // could not be sent, or none. Such a change is kept, with no
-            // code, so that a page can say what happened.
+            // When the email that carries the code could not be sent, or
+            // none. Such a row is kept, with no code, so that a page can
+            // say what happened.
             sendFailedAt: timestamptz(3, "send_failed_at").nullable(),
 
             // When the row was written, which for a change of address is

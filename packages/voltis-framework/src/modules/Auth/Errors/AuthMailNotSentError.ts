@@ -8,9 +8,9 @@ import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownVa
  * refused the mail, or the app's mail class could not be built or
  * rendered. What was made for the email is taken back before this is
  * thrown, so it does not count towards the wait before the person can
- * ask again: a link or a verification code is deleted, and
- * a change of address is kept with no code, read as `send-failed`, so
- * that a page can say its code could not be sent.
+ * ask again: a link is deleted, and a verification code or a change of
+ * address is kept with no code, read as `send-failed`, so that a page
+ * can say the code could not be sent.
  *
  * Where it is thrown depends on what sends the email:
  *
@@ -54,10 +54,13 @@ export class AuthMailNotSentError extends AuthError
             case AuthMailKind.EmailChangeCode:
                 return "so the change of email address it was for is kept as one whose code could not be sent, which the " +
                     "user's account page can show, and the user can have the code sent again at once";
+            case AuthMailKind.EmailVerification:
+                return "so the verification code it was for is kept as one that could not be sent, which the app's " +
+                    "verify page can show, and the user can have a code sent again at once";
             case AuthMailKind.EmailChangeNotice:
                 return "so the address the account had before was not told of the change, which stands all the same";
             default:
-                return "so the link or code made for it was deleted";
+                return "so the link made for it was deleted";
         }
     }
 }

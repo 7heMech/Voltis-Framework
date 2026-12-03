@@ -1,18 +1,21 @@
 import type { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
 import { getGlobalEmailVerifier, setGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { VerificationCodeStatus } from "@voltis/modules/Auth/Types/VerificationCodeStatus";
 import type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
 
 /**
- * Static facade for email verification: mailing a user their code, and
- * marking their address verified when they type it in.
+ * Static facade for email verification: mailing a user their code,
+ * saying how that code stands, and marking their address verified
+ * when they type it in.
  *
  *   ```ts
  *   await EmailVerification.send(context.auth.userOrFail());
+ *   const codeStatus = await EmailVerification.codeStatus(context.auth.userOrFail());
  *   await EmailVerification.verify(context.auth.userOrFail(), input.code);
  *   ```
  *
- * Both take the signed-in user, so an address is verified only from
+ * Each takes the signed-in user, so an address is verified only from
  * the account's own session. Each call delegates to the bound
  * `EmailVerifier`, which code with a constructor can also inject by its
  * type: the facade and the injected object are the same instance.
@@ -30,6 +33,18 @@ export abstract class EmailVerification
     public static async send(user: AuthUser): Promise<VerificationSendReport>
     {
         return await getGlobalEmailVerifier().send(user);
+    }
+
+    /**
+     * How the user's verification code stands, for the page where it
+     * is typed in: its `codeState` (`usable`, `no-longer-usable` or
+     * `send-failed`), when its email was sent and when it stops
+     * working. `null` when no code was asked for, the address is
+     * verified, or a queue worker has not made the code yet.
+     */
+    public static async codeStatus(user: AuthUser): Promise<VerificationCodeStatus | null>
+    {
+        return await getGlobalEmailVerifier().codeStatus(user);
     }
 
     /**

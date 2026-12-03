@@ -31,5 +31,6 @@ export { ClientError } from "./Errors/ClientError";
 export { ValidationFailedError } from "./Errors/ValidationFailedError";
 export { RequestFailedError } from "./Errors/RequestFailedError";
 export { UnauthenticatedError } from "./Errors/UnauthenticatedError";
+export { EmailUnverifiedError } from "./Errors/EmailUnverifiedError";
 export { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
 export { RedirectedRequestError } from "./Errors/RedirectedRequestError";

@@ -5,11 +5,12 @@ import { softDeletes, table, text, timestamps } from 'voltis/database';
  * The app's users table. The framework reads and writes a user through
  * it: UsersModule names it with Auth.configure().
  *
- * `bun voltis auth:install-tables` creates the table in the database
- * with the framework's columns, the two timestamps and deleted_at. A
- * column of your own, such as the two names here, you add to the
- * database yourself, and the command names each one the table still
- * lacks.
+ * `bun voltis users:install`, this module's own command, creates the
+ * table in the database. It runs the framework's
+ * `auth:install-tables`, which creates the table with the
+ * framework's columns, the two timestamps and deleted_at, and then
+ * adds the columns of your own that are declared here. A column you
+ * add later goes into that command too: see InstallUsersCommand.ts.
  */
 export const users = table('users', {
     /**

@@ -39,10 +39,11 @@ export class AuthTokenPruner
             return {
                 outcome: "pruned",
                 deletedLinkCount: await this.linkStore.deleteExpired(),
-                deletedCodeCount: await this.codeStore.deleteExpired(
-                    this.settings.emailChangePendingExpiryMs,
-                    this.settings.verificationResendAfterMs
-                ),
+                deletedCodeCount: await this.codeStore.deleteExpired({
+                    verificationCodeExpiryMs: this.settings.verificationCodeExpiryMs,
+                    pendingExpiryMs: this.settings.emailChangePendingExpiryMs,
+                    resendAfterMs: this.settings.verificationResendAfterMs,
+                }),
             };
         }
         catch (pruneFailure)

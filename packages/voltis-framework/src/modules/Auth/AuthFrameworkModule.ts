@@ -9,6 +9,7 @@ import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigIn
 import { AuthConfigMissingError } from "@voltis/modules/Auth/Errors/AuthConfigMissingError";
 import { PruneAuthTokensJob } from "@voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
 import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
+import { AuthInstallationInspector } from "@voltis/modules/Auth/Install/AuthInstallationInspector";
 import { AuthConfigValidator } from "@voltis/modules/Auth/Internal/AuthConfigValidator";
 import { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
 import { AuthLinkAddress } from "@voltis/modules/Auth/Internal/AuthLinkAddress";
@@ -198,7 +199,14 @@ export class AuthFrameworkModule extends FrameworkModule
             codeStore,
             settings.tableNames,
             openStreams,
-            emailAddressChange
+            emailAddressChange,
+            new AuthInstallationInspector(
+                configuredAuth,
+                container,
+                settings.tableNames,
+                areSessionsEnabled,
+                AuthFrameworkModule.hasDefaultMailSender()
+            )
         );
         const passwordManager = new PasswordManager(
             configuredAuth,

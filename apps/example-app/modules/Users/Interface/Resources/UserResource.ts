@@ -19,6 +19,7 @@ export class UserResource extends Resource<AuthUser>
             firstName: user.firstName,
             lastName: user.lastName,
             isEmailVerified: user.emailVerifiedAt !== null,
+            isAdmin: user.isAdmin,
         };
     }
 }

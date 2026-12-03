@@ -143,8 +143,8 @@ export class AuthMailOutbox
             }
 
             log().channel("Auth").error(
-                "An auth email could not be sent from inside the call that asked for it. A link or a verification code " +
-                "made for it was deleted, and a change of email address it carried the code for is kept as one whose code " +
+                "An auth email could not be sent from inside the call that asked for it. A link made for it was deleted. " +
+                "A verification code, or a change of email address it carried the code for, is kept as one whose code " +
                 "could not be sent. Either way the person can ask for another email at once. The call did not fail: it answered " +
                 "'send-failed', with this error, where it answers what it did, and as it does for every address where " +
                 "it must not say whether an address has an account.",

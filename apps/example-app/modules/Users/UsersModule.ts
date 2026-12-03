@@ -24,10 +24,11 @@ import { registerUsersRoutes } from '@modules/Users/Interface/Routes/users.route
  * the web group's middleware loads the signed-in user of each request,
  * and Auth creates, deletes and finds users through that table.
  *
- * The routes need a database with auth's tables and the session table
- * installed: `bun voltis auth:install-tables`, then the columns of
- * the app's own that the command lists, and
- * `bun voltis session:install-table`.
+ * Its pages open with no database, and show what is left to set up.
+ * Signing in needs the session table and the users tables:
+ * `bun voltis session:install-table`, then `bun voltis users:install`,
+ * the module's own command, which creates auth's tables and adds this
+ * app's own columns of the users table.
  */
 export class UsersModule extends Module
 {

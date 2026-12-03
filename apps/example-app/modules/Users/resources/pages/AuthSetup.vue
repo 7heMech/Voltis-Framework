@@ -1,0 +1,72 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { auth } from '@shared/resources/auth';
+import { client } from '@shared/resources/client';
+
+// What a page that uses sign-in shows until sign-in is set up: each thing
+// that is missing, with the command that puts it right. App.vue shows it in
+// the page's place.
+//
+// TODO: link to the set-up guide once the documentation site exists.
+
+const isChecking = ref(false);
+
+/** Asks the server again, after a command has been run. */
+async function checkAgain(): Promise<void>
+{
+    isChecking.value = true;
+
+    await auth.reload(client);
+
+    isChecking.value = false;
+}
+</script>
+
+<template>
+    <main class="page">
+        <h1>Sign-in is not set up yet</h1>
+
+        <template v-if="auth.setupSteps.length > 0">
+            <p class="muted">
+                This page needs a database with a few tables in it. Here is what is left to do, in order.
+                Run each command in the application's folder.
+            </p>
+
+            <ol class="setup-steps">
+                <li v-for="step in auth.setupSteps" :key="step.summary">
+                    <p>{{ step.summary }}</p>
+                    <p v-if="step.command"><code>{{ step.command }}</code></p>
+                </li>
+            </ol>
+        </template>
+
+        <p v-else class="muted">
+            Signing in is not available at the moment.
+        </p>
+
+        <button class="button" type="button" :disabled="isChecking" @click="checkAgain">
+            Check again
+        </button>
+    </main>
+</template>
+
+<style scoped>
+.setup-steps {
+    padding-left: 1.25rem;
+}
+
+.setup-steps li + li {
+    margin-top: 1rem;
+}
+
+.setup-steps p {
+    margin: 0.25rem 0 0;
+}
+
+code {
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.375rem;
+    font-size: 0.875em;
+    background: #EDE9FE;
+}
+</style>

@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 
 import { ClientError } from "@voltis/modules/Client/Errors/ClientError";
+import { EmailUnverifiedException } from "@voltis/modules/Auth/Exceptions/EmailUnverifiedException";
 import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOriginRequestError";
+import { EmailUnverifiedError } from "@voltis/modules/Client/Errors/EmailUnverifiedError";
 import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
 import { UnauthenticatedError } from "@voltis/modules/Client/Errors/UnauthenticatedError";
@@ -19,6 +21,7 @@ const CAUSE = new Error("the cause");
 
 const CATALOGUE: readonly (readonly [string, ClientError, string])[] = [
     ["CrossOriginRequestError", new CrossOriginRequestError({ cause: CAUSE }), "client-cross-origin-request"],
+    ["EmailUnverifiedError", new EmailUnverifiedError("The server answered GET / with 403: the signed-in user's email address is not verified.", null, { cause: CAUSE }), "client-email-unverified"],
     ["RedirectedRequestError", new RedirectedRequestError("POST", "/action/events", { cause: CAUSE }), "client-request-redirected"],
     ["RequestFailedError", new RequestFailedError("The server answered GET / with 500.", 500, null, { cause: CAUSE }), "client-request-failed"],
     ["UnauthenticatedError", new UnauthenticatedError("The server answered GET / with 401: nobody is signed in.", null, { cause: CAUSE }), "client-unauthenticated"],
@@ -51,6 +54,21 @@ describe("the client's errors", () =>
 
         expect(error).toBeInstanceOf(RequestFailedError);
         expect([error.status, error.body]).toEqual([401, { code: "unauthorised" }]);
+    });
+
+    test("EmailUnverifiedError is a RequestFailedError with the 403 and the answer's body, and the answer it stands for is the one the server's middleware gives", () =>
+    {
+        const error = new EmailUnverifiedError("The server answered GET /data/billing with 403.", { code: "email_unverified" });
+        const serverRefusal = new EmailUnverifiedException();
+
+        expect(error).toBeInstanceOf(RequestFailedError);
+        expect([error.status, error.body]).toEqual([403, { code: "email_unverified" }]);
+
+        // The client cannot import the server's exception, so it holds
+        // the status and the code as its own copies. A copy that drifted
+        // would leave every such refusal a plain failed request.
+        expect<number>(EmailUnverifiedError.STATUS).toBe(serverRefusal.statusCode);
+        expect(EmailUnverifiedError.ANSWER_CODE).toBe(serverRefusal.code);
     });
 
     test("ClientError keeps its own name as its displayName", () =>

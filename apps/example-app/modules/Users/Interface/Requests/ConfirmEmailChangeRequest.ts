@@ -1,4 +1,6 @@
 import { RequestValidation, v } from 'voltis/validation';
+import type { InputMatchesRequest } from 'voltis/validation';
+import type { ConfirmEmailChangeInput } from '@modules/Users/Interface/Requests/ConfirmEmailChangeInput';
 
 /**
  * What the page a user types the code for their new address into
@@ -15,3 +17,7 @@ export class ConfirmEmailChangeRequest extends RequestValidation
         });
     }
 }
+
+// ConfirmEmailChangeInput, the type a page's form is written against, is checked here
+// against the schema above: this line fails to compile when the two drift apart.
+export type ConfirmEmailChangeInputMatchesRequest = InputMatchesRequest<ConfirmEmailChangeInput, ConfirmEmailChangeRequest>;

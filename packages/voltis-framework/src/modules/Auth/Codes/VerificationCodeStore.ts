@@ -2,6 +2,7 @@ import { VerificationCodeFormat } from "@voltis/modules/Auth/Codes/VerificationC
 import { VerificationCodesTable } from "@voltis/modules/Auth/Codes/VerificationCodesTable";
 import type { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
 import { PendingEmailChangeCodeState } from "@voltis/modules/Auth/Enums/PendingEmailChangeCodeState";
+import { VerificationCodeState } from "@voltis/modules/Auth/Enums/VerificationCodeState";
 import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import { MissingAuthTable } from "@voltis/modules/Auth/Internal/MissingAuthTable";
@@ -14,6 +15,7 @@ import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
 import type { NewAddressCodeCheckOutcome } from "@voltis/modules/Auth/Types/NewAddressCodeCheckOutcome";
 import type { NewVerificationCode } from "@voltis/modules/Auth/Types/NewVerificationCode";
 import type { PendingAddressChangeSaveOutcome } from "@voltis/modules/Auth/Types/PendingAddressChangeSaveOutcome";
+import type { VerificationCodeStatus } from "@voltis/modules/Auth/Types/VerificationCodeStatus";
 import type { WaitingAddressChange } from "@voltis/modules/Auth/Types/WaitingAddressChange";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { now } from "@voltis/modules/Database/Query/Helpers/now";
@@ -23,6 +25,18 @@ import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { HashManager } from "@voltis/modules/Hashing/HashManager";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+
+/** The ages past which the prune deletes a row, each a setting of the app's. */
+type VerificationCodePruneAges = {
+    /** How long a verification code works: `auth.verification.codeExpiry`. */
+    readonly verificationCodeExpiryMs: number;
+
+    /** How long a change of address waits to be confirmed: `auth.emailChange.pendingExpiry`. */
+    readonly pendingExpiryMs: number;
+
+    /** The wait before a user is sent another code: `auth.verification.resendAfter`. */
+    readonly resendAfterMs: number;
+};
 
 /**
  * The one class that reads and writes the table of email verification
@@ -55,10 +69,11 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   code for a waiting change is a new row for the same address, in
  *   place of the old one, so a row's creation time is always when its
  *   code was asked for.
- * - **A change whose email could not be sent is kept, with no code and
- *   the time the send failed,** so that a page can say what happened.
- *   It does not count towards the wait for the next code, since nothing
- *   was mailed.
+ * - **A row whose email could not be sent is kept, with no code and
+ *   the time the send failed,** so that a page can say what happened:
+ *   a change of address, and a code for the account's own address
+ *   alike. It does not count towards the wait for the next code,
+ *   since nothing was mailed, and the next code takes its place.
  * - **A cancelled change keeps its row, with no address and no code,**
  *   so nothing can be confirmed with it, but it still counts towards
  *   the wait for the next code. Cancelling a change and asking for
@@ -230,6 +245,52 @@ export class VerificationCodeStore
     }
 
     /**
+     * How the user's newest code for the address their account has
+     * stands, or `null` when they have none: no code was made for
+     * that address, or its row has been pruned. A row whose email
+     * could not be sent holds no code, and is read as `send-failed`.
+     */
+    public async findVerificationCodeFor(
+        userId: SessionUserId,
+        emailAddress: string,
+        maxAttempts: number
+    ): Promise<VerificationCodeStatus | null>
+    {
+        const codes = this.codes;
+        const connection = await this.writeConnection();
+
+        const newestRow = await MissingAuthTable.naming(codes.$definition.name, async () => await connection.from(codes)
+            .select(
+                codes.createdAt,
+                codes.expiresAt,
+                codes.sendFailedAt,
+                sql<boolean>`${codes.expiresAt} is not null and ${codes.expiresAt} > now() and ${codes.failedAttempts} < ${maxAttempts}`.as("isCodeUsable")
+            )
+            .where(codes.userId.eq(UserIdReferenceColumn.cellOf(userId)))
+            .where(codes.purpose.eq(VerificationCodePurpose.VerifyCurrentAddress))
+            .where(codes.email.eq(emailAddress))
+            .orderBy(codes.createdAt.desc())
+            .limit(1)
+            .first());
+
+        if (newestRow === null)
+        {
+            return null;
+        }
+
+        if (newestRow.sendFailedAt !== null)
+        {
+            return { codeState: VerificationCodeState.SendFailed, codeIssuedAt: newestRow.createdAt, codeExpiresAt: null };
+        }
+
+        return {
+            codeState: newestRow.isCodeUsable ? VerificationCodeState.Usable : VerificationCodeState.NoLongerUsable,
+            codeIssuedAt: newestRow.createdAt,
+            codeExpiresAt: newestRow.expiresAt,
+        };
+    }
+
+    /**
      * Saves the change of address a locked user asked for, waiting for
      * its code: a row that holds the new address and no code yet. It
      * takes the place of a change that was waiting and of the row a
@@ -368,11 +429,11 @@ export class VerificationCodeStore
     }
 
     /**
-     * Records that the email carrying a waiting change's code could not
-     * be sent: the change is kept, with no code and the time of the
-     * failure, so that a page can say so and the person can have the
-     * code sent again. Such a row does not count towards the wait for
-     * the next code.
+     * Records that the email carrying a code could not be sent: the
+     * code's row is kept, with no code and the time of the failure, so
+     * that a page can say so and the person can have a code sent again.
+     * A waiting change of address stays waiting. Such a row does not
+     * count towards the wait for the next code.
      */
     public async recordFailedSendOf(codeId: string): Promise<void>
     {
@@ -381,7 +442,6 @@ export class VerificationCodeStore
         await (await this.writeConnection()).update(codes)
             .set({ codeHash: null, expiresAt: null, sendFailedAt: now() })
             .where(codes.id.eq(codeId))
-            .where(codes.purpose.eq(VerificationCodePurpose.ProveNewAddress))
             .execute();
     }
 
@@ -497,12 +557,17 @@ export class VerificationCodeStore
 
     /**
      * Deletes every row that nothing reads any longer, and answers how
-     * many it deleted: a code for an account's own address once it has
-     * expired, a change of address once it has waited
-     * `pendingExpiryMs`, and the row a cancelled change left once
-     * `resendAfterMs` has passed since its code was asked for.
+     * many it deleted:
+     *
+     * - a code for an account's own address once it has expired;
+     * - the row of such a code whose email could not be sent, which
+     *   has no expiry, once `verificationCodeExpiryMs` has passed since
+     *   the send was tried;
+     * - a change of address once it has waited `pendingExpiryMs`;
+     * - the row a cancelled change left once `resendAfterMs` has passed
+     *   since its code was asked for.
      */
-    public async deleteExpired(pendingExpiryMs: number, resendAfterMs: number): Promise<number>
+    public async deleteExpired(ages: VerificationCodePruneAges): Promise<number>
     {
         const codes = this.codes;
         const connection = await this.writeConnection();
@@ -514,17 +579,23 @@ export class VerificationCodeStore
                 .where(codes.expiresAt.lte(now()))
                 .execute();
 
+            const unsentCodeCount = await connection.delete(codes)
+                .where(codes.purpose.eq(VerificationCodePurpose.VerifyCurrentAddress))
+                .where(codes.sendFailedAt.isNotNull())
+                .where(codes.createdAt.lte(now().minus(Duration.ofMilliseconds(ages.verificationCodeExpiryMs))))
+                .execute();
+
             const expiredAddressChangeCount = await connection.delete(codes)
                 .where(codes.purpose.eq(VerificationCodePurpose.ProveNewAddress))
-                .where(codes.createdAt.lte(now().minus(Duration.ofMilliseconds(pendingExpiryMs))))
+                .where(codes.createdAt.lte(now().minus(Duration.ofMilliseconds(ages.pendingExpiryMs))))
                 .execute();
 
             const cancelledAddressChangeCount = await connection.delete(codes)
                 .where(codes.purpose.eq(VerificationCodePurpose.CancelledAddressChange))
-                .where(codes.createdAt.lte(now().minus(Duration.ofMilliseconds(resendAfterMs))))
+                .where(codes.createdAt.lte(now().minus(Duration.ofMilliseconds(ages.resendAfterMs))))
                 .execute();
 
-            return expiredCodeCount + expiredAddressChangeCount + cancelledAddressChangeCount;
+            return expiredCodeCount + unsentCodeCount + expiredAddressChangeCount + cancelledAddressChangeCount;
         });
     }
 

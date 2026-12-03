@@ -9,4 +9,7 @@ export type UserJson = {
     readonly firstName: string;
     readonly lastName: string;
     readonly isEmailVerified: boolean;
+
+    /** Whether the user is one of the app's admins, so a page can show them the admin's links. */
+    readonly isAdmin: boolean;
 };

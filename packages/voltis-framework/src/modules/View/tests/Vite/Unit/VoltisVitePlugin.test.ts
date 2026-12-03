@@ -186,11 +186,49 @@ async function writeMarkerUntilWatched(markerPath: string, scripted: ScriptedVit
     scripted.infoLines.length = 0;
 }
 
-function resolveIdHandlerOf(plugin: Plugin): (this: unknown, importedPath: string, importerFile: string | undefined) => null
+/** The resolution the plugin's import check hands back: what the rest of Vite's resolving found, or nothing. */
+type ResolvedImport = { readonly id: string } | null;
+
+type ResolveIdHandler = (
+    this: unknown,
+    importedPath: string,
+    importerFile: string | undefined,
+    resolveOptions: Readonly<Record<string, unknown>>
+) => Promise<ResolvedImport>;
+
+function resolveIdHandlerOf(plugin: Plugin): ResolveIdHandler
 {
-    const resolveId = plugin.resolveId as { readonly order: string; readonly handler: (this: unknown, importedPath: string, importerFile: string | undefined) => null };
+    const resolveId = plugin.resolveId as { readonly order: string; readonly handler: ResolveIdHandler };
 
     return resolveId.handler;
+}
+
+/** A call of `this.resolve()` the plugin made: what it asked for, and with which options. */
+type RecordedResolveCall = {
+    readonly importedPath: string;
+    readonly importerFile: string | undefined;
+    readonly resolveOptions: Readonly<Record<string, unknown>>;
+};
+
+/**
+ * The `this` Vite gives the plugin's `resolveId` hook: the environment's
+ * consumer and root, and a `resolve()` that stands in for the rest of
+ * Vite's resolving by answering `resolvedFile`, recording each call.
+ */
+function resolveContextFor(consumer: string, resolvedFile: string | null): { readonly context: unknown; readonly calls: RecordedResolveCall[] }
+{
+    const calls: RecordedResolveCall[] = [];
+    const context = {
+        environment: { config: { consumer: consumer, root: "/app" } },
+        resolve: async function (importedPath: string, importerFile: string | undefined, resolveOptions: Readonly<Record<string, unknown>>): Promise<ResolvedImport>
+        {
+            calls.push({ importedPath: importedPath, importerFile: importerFile, resolveOptions: resolveOptions });
+
+            return resolvedFile === null ? null : { id: resolvedFile };
+        },
+    };
+
+    return { context: context, calls: calls };
 }
 
 describe("the development server's address", () =>
@@ -338,16 +376,57 @@ describe("what the plugin sets", () =>
         expect(voltis({ entries: ENTRIES }).name).toBe("voltis");
     });
 
-    test("its import check is ordered ahead of Vite's own resolving, and refuses server code in the browser's code only", () =>
+    describe("its import check", () =>
     {
-        const plugin = voltis({ entries: ENTRIES });
-        const handler = resolveIdHandlerOf(plugin);
-        const forConsumer = (consumer: string): unknown => ({ environment: { config: { consumer: consumer, root: "/app" } } });
+        const BROWSER_FILE = "/app/shared/resources/main.ts";
 
-        expect((plugin.resolveId as { readonly order: string }).order).toBe("pre");
-        expect(() => handler.call(forConsumer("client"), "node:fs", "/app/shared/resources/main.ts")).toThrow(ServerImportInBrowserCodeError);
-        expect(handler.call(forConsumer("server"), "node:fs", "/app/shared/resources/main.ts")).toBeNull();
-        expect(handler.call(forConsumer("client"), "vue", "/app/shared/resources/main.ts")).toBeNull();
+        test("is ordered ahead of Vite's own resolving", () =>
+        {
+            expect((voltis({ entries: ENTRIES }).resolveId as { readonly order: string }).order).toBe("pre");
+        });
+
+        test("refuses server code as it is written, before anything is resolved", async () =>
+        {
+            const { context, calls } = resolveContextFor("client", "/app/node_modules/some-package/index.js");
+
+            await expect(resolveIdHandlerOf(voltis({ entries: ENTRIES })).call(context, "node:fs", BROWSER_FILE, {})).rejects.toThrow(ServerImportInBrowserCodeError);
+            expect(calls).toEqual([]);
+        });
+
+        test("refuses an import that reaches a file only the server reads, however it was written", async () =>
+        {
+            const { context } = resolveContextFor("client", "/app/config/auth.ts");
+
+            await expect(resolveIdHandlerOf(voltis({ entries: ENTRIES })).call(context, "../../config/auth", BROWSER_FILE, {})).rejects.toThrow(
+                "\"shared/resources/main.ts\" imports \"../../config/auth\", the app's configuration file \"config/auth.ts\"."
+            );
+        });
+
+        test("hands back the resolution the rest of Vite's resolving found, which it asked for without itself and with Vite's own options", async () =>
+        {
+            const { context, calls } = resolveContextFor("client", "/app/node_modules/vue/index.js");
+
+            const resolution = await resolveIdHandlerOf(voltis({ entries: ENTRIES })).call(context, "vue", BROWSER_FILE, { isEntry: false });
+
+            expect(resolution).toEqual({ id: "/app/node_modules/vue/index.js" });
+            expect(calls).toEqual([{ importedPath: "vue", importerFile: BROWSER_FILE, resolveOptions: { isEntry: false, skipSelf: true } }]);
+        });
+
+        test("hands back nothing when nothing resolves, so Vite reports the import it could not find", async () =>
+        {
+            const { context } = resolveContextFor("client", null);
+
+            expect(await resolveIdHandlerOf(voltis({ entries: ENTRIES })).call(context, "./Missing.vue", BROWSER_FILE, {})).toBeNull();
+        });
+
+        test("leaves the server's own imports alone: it neither checks nor resolves them", async () =>
+        {
+            const { context, calls } = resolveContextFor("server", "/app/config/auth.ts");
+
+            expect(await resolveIdHandlerOf(voltis({ entries: ENTRIES })).call(context, "node:fs", BROWSER_FILE, {})).toBeNull();
+            expect(await resolveIdHandlerOf(voltis({ entries: ENTRIES })).call(context, "../../config/auth", BROWSER_FILE, {})).toBeNull();
+            expect(calls).toEqual([]);
+        });
     });
 });
 

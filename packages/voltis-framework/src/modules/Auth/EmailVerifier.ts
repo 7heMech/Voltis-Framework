@@ -13,6 +13,7 @@ import type { AuthMailOutbox } from "@voltis/modules/Auth/Internal/AuthMailOutbo
 import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { VerificationCodeStatus } from "@voltis/modules/Auth/Types/VerificationCodeStatus";
 import type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
 import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
@@ -27,7 +28,8 @@ type VerificationAttempt =
 /**
  * Email verification, behind the `EmailVerification` facade and the
  * `emailVerification()` helper, and injectable by its type: it mails a
- * user a code, and marks their address verified when they type it in.
+ * user a code, says how that code stands, and marks their address
+ * verified when they type it in.
  *
  * - **A code is typed in by the signed-in user of the account it was
  *   sent for.** The app's controller passes `context.auth.userOrFail()`,
@@ -67,7 +69,8 @@ export class EmailVerifier
      * `auth.verification.resendAfter` ago, `already-verified`, or
      * `send-failed` when the email was sent inside this call and the
      * mailer could not send it, with the `error` that says why. Nothing
-     * is sent for the last three.
+     * is sent for the last three. A send a queue worker could not make
+     * is answered `requested` here, and shows in `codeStatus()`.
      *
      * A failed send is answered and not thrown because the caller's own
      * work has been done by then: a sign-up that has made its user
@@ -125,6 +128,48 @@ export class EmailVerifier
             default:
                 return { outcome: VerificationSendOutcome.Requested };
         }
+    }
+
+    /**
+     * How the user's verification code stands, for the page where the
+     * code is typed in: `usable`, `no-longer-usable` once it has
+     * expired or had its last wrong try, or `send-failed` when its
+     * email could not be sent, by the call that asked for it or by a
+     * queue worker. With it come the time the code's email was sent or
+     * tried, and the time the code stops working.
+     *
+     * It answers `null` when there is nothing to show: no code was
+     * asked for, the address is already verified, or a queue worker
+     * has not made the code yet, since a code is made by whatever
+     * sends its email.
+     *
+     * It only reads, so it can be called inside a database
+     * transaction. A user who no longer exists throws
+     * `UserNotFoundError`.
+     */
+    public async codeStatus(user: AuthUser): Promise<VerificationCodeStatus | null>
+    {
+        const usersTable = this.configuredAuth.usersTable("EmailVerification.codeStatus()");
+        const userId: unknown = AuthCallInput.ownValueOf(user, "id");
+        const storedRow = usersTable.isReadableId(userId) ? await usersTable.findById(userId) : null;
+
+        if (storedRow === null)
+        {
+            throw new UserNotFoundError(await usersTable.findByIdStatementText());
+        }
+
+        if (storedRow["emailVerifiedAt"] !== null)
+        {
+            return null;
+        }
+
+        // The address the row holds now: a code mailed to an address
+        // the account no longer has is not this address's code.
+        return await this.codeStore.findVerificationCodeFor(
+            storedRow["id"] as SessionUserId,
+            storedRow["email"] as string,
+            this.settings.verificationMaxAttempts
+        );
     }
 
     /**

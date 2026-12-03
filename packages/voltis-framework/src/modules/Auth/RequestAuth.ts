@@ -39,6 +39,7 @@ import type { RequestEmailChangeInput } from "@voltis/modules/Auth/Types/Request
 import type { SessionStanding } from "@voltis/modules/Auth/Types/SessionStanding";
 import type { SignInCredentials } from "@voltis/modules/Auth/Types/SignInCredentials";
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { Context } from "@voltis/modules/Http/Context";
 import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
 import type { RequestLogUserIds } from "@voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
@@ -169,6 +170,18 @@ export class RequestAuth
     public get impersonator(): AuthUser | null
     {
         return this.impersonation === null || this.sessionUser === null ? null : this.sessionUser.user;
+    }
+
+    /**
+     * When being signed in as another user ends by itself, at the time
+     * limit it was started with, or `null` when nobody is signed in as
+     * another user. A page that counts down to it is sent the time
+     * left, worked out on the server, never this time itself: a
+     * browser's own clock may be wrong.
+     */
+    public get impersonationEndsAt(): Instant | null
+    {
+        return this.impersonation === null ? null : this.impersonation.details.endsAt;
     }
 
     /**
