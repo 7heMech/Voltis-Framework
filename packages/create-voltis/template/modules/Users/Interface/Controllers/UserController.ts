@@ -23,7 +23,7 @@ export class UserControllerDefinition extends Controller
      * a table's or a column's name is nothing a visitor should be told.
      *
      * TODO (before launch): once sign-in is set up, delete the set-up
-     * guide, this action with it. AuthSetup.vue, in
+     * guide, this action with it. AuthSetupGuide.vue, in
      * modules/Users/resources/pages/, lists every piece.
      */
     public async setup(context: Context): Promise<HttpResponse>

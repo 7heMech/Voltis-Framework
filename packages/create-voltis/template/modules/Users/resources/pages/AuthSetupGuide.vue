@@ -12,12 +12,12 @@ import { client } from '@shared/resources/client';
  * is registered outside production only, so none of it reaches a visitor.
  *
  * TODO (before launch): once sign-in is set up, delete the guide. It is
- * this file; AuthSetup and showsSetupSteps in shared/resources/App.vue,
- * with the line that shows the guide; the setup state, setupSteps and
- * needsSetup in shared/resources/auth.ts, with the places that read them,
- * and the import.meta.env.DEV branch of its reload(); and, in this
- * module's Interface/, the /data/users/setup route, UserController.setup,
- * AuthSetupResource and AuthSetupJson.
+ * this file; AuthSetupGuide and showsSetupSteps in
+ * shared/resources/App.vue, with the line that shows the guide; the setup
+ * state, setupSteps and needsSetup in shared/resources/auth.ts, with the
+ * places that read them, and the import.meta.env.DEV branch of its
+ * reload(); and, in this module's Interface/, the /data/users/setup
+ * route, UserController.setup, AuthSetupResource and AuthSetupJson.
  *
  * TODO: link to the set-up guide once the documentation site exists.
  */

@@ -11,12 +11,12 @@ const route = useRoute();
 /**
  * The set-up guide, which lists what is left to do before sign-in works,
  * is for the developer. A production build has Vite write
- * import.meta.env.DEV as false, so AuthSetup is null and the import below
- * is dropped as code that can never run: AuthSetup.vue is left out of the
- * built files, and none of it reaches a visitor's browser.
+ * import.meta.env.DEV as false, so AuthSetupGuide is null and the import
+ * below is dropped as code that can never run: AuthSetupGuide.vue is left
+ * out of the built files, and none of it reaches a visitor's browser.
  */
-const AuthSetup = import.meta.env.DEV
-    ? defineAsyncComponent(() => import('@modules/Users/resources/pages/AuthSetup.vue'))
+const AuthSetupGuide = import.meta.env.DEV
+    ? defineAsyncComponent(() => import('@modules/Users/resources/pages/AuthSetupGuide.vue'))
     : null;
 
 /**
@@ -25,8 +25,8 @@ const AuthSetup = import.meta.env.DEV
  * `requiresAuth` or `requiresVerifiedEmail`. Such a page cannot work until
  * the server has said who is signed in, so until then something else is
  * shown in its place: PageUnavailable when the server could not say, and,
- * in a development build, AuthSetup when sign-in is not set up yet. Every
- * other page opens as it is.
+ * in a development build, AuthSetupGuide when sign-in is not set up yet.
+ * Every other page opens as it is.
  */
 const pageNeedsToKnowWhoIsSignedIn = computed(() =>
 {
@@ -40,7 +40,7 @@ const showsLoadFailure = computed(() =>
 
 const showsSetupSteps = computed(() =>
 {
-    return AuthSetup !== null && pageNeedsToKnowWhoIsSignedIn.value && auth.needsSetup;
+    return AuthSetupGuide !== null && pageNeedsToKnowWhoIsSignedIn.value && auth.needsSetup;
 });
 
 /**
@@ -63,6 +63,6 @@ const showsUnverifiedEmailBanner = computed(() =>
     </p>
 
     <PageUnavailable v-if="showsLoadFailure" />
-    <component :is="AuthSetup" v-else-if="showsSetupSteps" />
+    <component :is="AuthSetupGuide" v-else-if="showsSetupSteps" />
     <RouterView v-else />
 </template>

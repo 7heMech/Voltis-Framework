@@ -54,7 +54,7 @@ function registerDataRoutes(router: Router): void
     // so it is not registered in production.
     //
     // TODO (before launch): once sign-in is set up, delete the set-up
-    // guide, this route with it. AuthSetup.vue, in
+    // guide, this route with it. AuthSetupGuide.vue, in
     // modules/Users/resources/pages/, lists every piece.
     if (config.getOrFail<string>('app.environment') !== ApplicationEnvironment.PRODUCTION)
     {

@@ -109,7 +109,8 @@ class CurrentUserStore
             // TODO (before launch): once sign-in is set up, delete the
             // set-up guide: in this file, this branch, the setup state,
             // setupSteps, needsSetup and the places that read them.
-            // AuthSetup.vue, in modules/Users/resources/pages/, lists every piece.
+            // AuthSetupGuide.vue, in modules/Users/resources/pages/,
+            // lists every piece.
             if (import.meta.env.DEV)
             {
                 let setup: AuthSetupJson | null = null;

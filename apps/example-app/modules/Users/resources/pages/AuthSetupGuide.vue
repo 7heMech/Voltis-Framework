@@ -11,9 +11,9 @@ import { client } from '@shared/resources/client';
  * right. Only a development build holds this file, and the route it reads
  * is registered outside production only, so none of it reaches a visitor.
  *
- * An app that does not want the guide deletes it. It is
- * this file; AuthSetup and showsSetupSteps in shared/resources/App.vue,
- * with the line that shows the guide; the setup state, setupSteps and
+ * An app that does not want the guide deletes it. It is this file;
+ * AuthSetupGuide and showsSetupSteps in shared/resources/App.vue, with
+ * the line that shows the guide; the setup state, setupSteps and
  * needsSetup in shared/resources/auth.ts, with the places that read them,
  * and the import.meta.env.DEV branch of its reload(); and, in this
  * module's Interface/, the /data/users/setup route, UserController.setup,
