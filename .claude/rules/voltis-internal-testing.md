@@ -258,6 +258,32 @@ A test that proves nothing keeps an object — a request's instances, a tracked 
 - Avoid large, catch-all test files
 - Keep tests grouped logically by feature or component
 
+### A header for the reviewer
+
+Every test file, and every piece of test infrastructure, opens with a short comment written for the person reviewing it. Reading it, a reviewer knows what the file is for and can check the file's structure without first reading its cases or its code to work that out.
+
+The header is an addition. Every other comment a test file or a helper carries stays as it is: a method's or a helper function's docblock, the docblock of a class a test file declares for its cases (a stub, or an event or a job of its own), a case's own comments, a regression note, an example of the route a case drives, and a comment explaining an assertion.
+
+- **What it covers:** a test file of any tier (unit, integration, live, feature), and test infrastructure: a shared helper in `Testing/Internal/`, a feature tier class in `tests/Feature/Support/`, and a fixture's own classes, such as a probe module's routes or listeners. It is not for framework or application code, whose docblocks follow the comment rules in the coding style.
+- **Where it goes:** in a test file, after the imports and above the file's helpers and cases; in test infrastructure, as the class's docblock, in place of one written otherwise.
+- **What it says, in this order:** what the file is for, why it is needed, and what it tests or is responsible for. It names the behaviour or the job in a few sentences, and leaves the detail to the cases and the code: it is not a list of every case.
+- **How it is written:** a `/** … */` block, brief, in plain, direct English a reader takes in on one pass. It describes the file as it stands and stays durable, so it names no plan, checkpoint, review or conversation.
+
+```ts
+import { describe, expect, test } from "bun:test";
+// …the file's other imports
+
+/**
+ * The link store's single use, against the statements it sends. A link
+ * that worked twice would let a reset or a sign-in be replayed, so this
+ * file pins that `use()` deletes the link in the statement that finds
+ * it, and that the statement names the link's hash, its expiry, its
+ * user and its address.
+ */
+```
+
+A file that already has a header is updated when what it covers changes. A header that no longer matches the file misleads a reviewer more than no header does.
+
 ## Test execution (scripts)
 
 Use simple package scripts for running tests.

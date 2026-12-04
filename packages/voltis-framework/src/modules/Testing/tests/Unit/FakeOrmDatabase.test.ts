@@ -8,9 +8,17 @@ import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServe
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { db } from "@voltis/modules/Database/Helpers/db";
+import { now } from "@voltis/modules/Database/Query/Helpers/now";
+import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
+import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Duration } from "@voltis/modules/DateTime/Duration";
+import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -33,6 +41,7 @@ const orders = table("orders", { id: idPrimaryKey(), reference: text() });
 const tags = table("tags", { id: uuid().primaryKey(), label: text() });
 const labelled = table("labelled", { id: idPrimaryKey(), labels: text().array() });
 const notes = table("notes", { id: idPrimaryKey(), body: text().encrypted() });
+const expiring = table("expiring", { id: idPrimaryKey(), token: text(), expiresAt: timestamptz(3) });
 
 const boundDatabases: FakeOrmDatabase[] = [];
 
@@ -137,6 +146,44 @@ describe("FakeOrmDatabase", () => {
         // nothing, so a suite pins ordering by the statement text.
         expect(byList.map((row) => row.id)).toEqual([1, 2]);
         expect(unconditioned).toHaveLength(2);
+    });
+
+    test("an INSERT value written now() + an interval is held and returned as the clock's time plus that interval", async () => {
+        const insertedAt = Instant.fromIso("2026-11-16T12:00:00.000Z");
+        const database = bindDatabase();
+
+        Clock.bind(new FrozenClock(insertedAt));
+
+        try
+        {
+            const returned = await db().insert(expiring)
+                .values({ token: "t-1", expiresAt: now().plus(Duration.ofHours(1)) })
+                .returning(expiring.id, expiring.expiresAt)
+                .firstOrFail();
+
+            expect(returned.expiresAt).toEqual(insertedAt.plus(Duration.ofHours(1)));
+            expect(database.insertedRowsSoFar()[0]?.cells.get("expires_at")).toEqual(insertedAt.plus(Duration.ofHours(1)));
+        }
+        finally
+        {
+            resetBoundClock();
+        }
+    });
+
+    test("a column projected with is null or is not null answers that test of its cell, under its alias", async () => {
+        bindDatabase().hold("labelled", [{ id: 1, labels: null }]);
+
+        const [projected] = await db().from(orders)
+            .select(orders.id, sql<boolean>`${orders.reference} is not null`.as("hasReference"), sql<boolean>`${orders.reference} is null`.as("lacksReference"))
+            .where(orders.id.eq(1))
+            .get();
+        const [unlabelled] = await db().from(labelled)
+            .select(sql<boolean>`${labelled.labels} is not null`.as("hasLabels"))
+            .where(labelled.id.eq(1))
+            .get();
+
+        expect(projected).toEqual({ id: 1, hasReference: true, lacksReference: false });
+        expect(unlabelled).toEqual({ hasLabels: false });
     });
 
     test("an array held with explicit bounds is found by the server's text for it alone, as Postgres compares the bounds too", async () => {

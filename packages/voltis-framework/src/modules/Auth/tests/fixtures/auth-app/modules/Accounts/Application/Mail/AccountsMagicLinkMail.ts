@@ -1,0 +1,27 @@
+import { MagicLinkMail } from "@voltis/modules/Auth/Mail/MagicLinkMail";
+import { text } from "@voltis/modules/Mail/Helpers/text";
+
+/**
+ * The fixture app's own mail class for this auth email. Its text body
+ * holds each value the framework handed it on a line of its own, so
+ * `AuthMailReading` reads the link, the code or the address back out of
+ * the mail that was sent.
+ */
+export class AccountsMagicLinkMail extends MagicLinkMail
+{
+    public static override readonly displayName: string = "AccountsMagicLinkMail";
+
+    public override subject(): string
+    {
+        return "Your sign-in link";
+    }
+
+    public override text(): string
+    {
+        return text`
+            KIND:magic-link
+            LINK:${ this.props.signInUrl }
+            EXPIRES-AT-MS:${ this.props.expiresAt.toEpochMilliseconds() }
+        `;
+    }
+}

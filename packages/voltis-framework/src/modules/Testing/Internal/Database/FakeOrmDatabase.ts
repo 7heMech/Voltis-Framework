@@ -1,5 +1,7 @@
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Duration } from "@voltis/modules/DateTime/Duration";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -120,10 +122,15 @@ type ScriptedReshape = {
     readonly reshape: (answer: FakeOrmAnswer) => FakeOrmAnswer;
 };
 
-/** One `"table"."column" as "alias"` entry of a projection or a RETURNING list. */
+/**
+ * One entry of a projection or a RETURNING list: a column read as it is
+ * held (`"table"."column" as "alias"`), or whether it is null
+ * (`"table"."column" is null as "alias"`, or `is not null`).
+ */
 type ProjectedColumn = {
     readonly column: string;
     readonly alias: string;
+    readonly reading: "value" | "is-null" | "is-not-null";
 };
 
 /**
@@ -137,7 +144,9 @@ type ProjectedColumn = {
  *   (`= any($n)`), or — a keyset walk's next page — one bound value it
  *   must exceed (`> $n`), or every row the table holds when it has none,
  *   in the order they were held, up to its `limit`, under the aliases
- *   the statement projects. It evaluates nothing else — further
+ *   the statement projects, a column projected with `is null` or
+ *   `is not null` answering that test of its cell. It evaluates nothing
+ *   else — further
  *   conditions, the soft-delete filter, ordering — so a suite holds its
  *   rows in key order, pins the rest by the statement text, and leaves
  *   to the live tier what Postgres makes of them.
@@ -148,8 +157,10 @@ type ProjectedColumn = {
  *   answers whether its select finds a row, the same way.
  * - An INSERT … RETURNING gives each row the `id` it sent, or else the
  *   next number of the fake's one key sequence, holds the row so a
- *   later select finds it, and returns it the same way; a returned
- *   column the INSERT neither sent nor generated is `null`. With an
+ *   later select finds it, and returns it the same way; a value
+ *   written `now() + $n::interval`, as an expiry is, is the clock's time
+ *   plus that interval, and a returned column the INSERT neither sent
+ *   nor generated is `null`. With an
  *   `on conflict ("…") do …` clause, a row whose conflict columns hold
  *   what a held row's do is not inserted: `do nothing` returns nothing
  *   for it, and `do update` the held row as it was.
@@ -564,9 +575,9 @@ export class FakeOrmDatabase
             // A `default` in a row sends nothing for its column.
             const cells = new Map(sentColumns.flatMap((column, offset): [string, DatabaseValue][] =>
             {
-                const placeholderNumber = /^\$(\d+)$/.exec(rowPlaceholders[offset] ?? "")?.[1];
+                const sentValue = FakeOrmDatabase.sentValueOf(rowPlaceholders[offset] ?? "", statement);
 
-                return placeholderNumber === undefined ? [] : [[column, statement.parameters[Number(placeholderNumber) - 1] as DatabaseValue]];
+                return sentValue === undefined ? [] : [[column, sentValue]];
             }));
             const conflictingRow = conflictColumns.length === 0
                 ? undefined
@@ -600,14 +611,85 @@ export class FakeOrmDatabase
     }
 
     /**
-     * The placeholders of each row an INSERT's `values` clause lists, in
-     * order: `$n`, or `default` for a column the row leaves out.
+     * The value one entry of an INSERT's row sends: the bound value of a
+     * `$n`, the clock's time plus the bound interval of a
+     * `now() + $n::interval` (as an expiry is written, the clock standing
+     * in for the database's), or nothing for a `default` or any other
+     * expression, which the fake does not evaluate.
+     */
+    private static sentValueOf(entry: string, statement: CompiledStatement): DatabaseValue | undefined
+    {
+        const placeholderNumber = /^\$(\d+)$/.exec(entry)?.[1];
+
+        if (placeholderNumber !== undefined)
+        {
+            return statement.parameters[Number(placeholderNumber) - 1] as DatabaseValue;
+        }
+
+        const intervalPlaceholderNumber = /^now\(\) \+ \$(\d+)::interval$/.exec(entry)?.[1];
+
+        if (intervalPlaceholderNumber !== undefined)
+        {
+            return Clock.now().plus(Duration.parse(String(statement.parameters[Number(intervalPlaceholderNumber) - 1])));
+        }
+
+        return undefined;
+    }
+
+    /**
+     * The entries of each row an INSERT's `values` clause lists, in
+     * order: `$n`, `default` for a column the row leaves out, or an
+     * expression, whose own brackets do not end its row.
      */
     private static valuesTuplesOf(statementText: string): readonly (readonly string[])[]
     {
         const valuesClause = statementText.split(" values ")[1]?.split(/ on conflict | returning /)[0] ?? "";
+        const tuples: string[][] = [];
+        let depth = 0;
+        let entries: string[] = [];
+        let entry = "";
 
-        return [...valuesClause.matchAll(/\(([^)]*)\)/g)].map((tuple) => (tuple[1] ?? "").split(", "));
+        for (const character of valuesClause)
+        {
+            if (character === "(")
+            {
+                depth += 1;
+
+                if (depth === 1)
+                {
+                    entries = [];
+                    entry = "";
+
+                    continue;
+                }
+            }
+            else if (character === ")")
+            {
+                depth -= 1;
+
+                if (depth === 0)
+                {
+                    entries.push(entry.trim());
+                    tuples.push(entries);
+
+                    continue;
+                }
+            }
+            else if (character === "," && depth === 1)
+            {
+                entries.push(entry.trim());
+                entry = "";
+
+                continue;
+            }
+
+            if (depth >= 1)
+            {
+                entry += character;
+            }
+        }
+
+        return tuples;
     }
 
     private static answerSelect(tableName: string, tableRows: readonly DatabaseRow[], statement: CompiledStatement): FakeOrmAnswer
@@ -678,14 +760,31 @@ export class FakeOrmDatabase
 
     private static projectedColumns(projectionText: string): readonly ProjectedColumn[]
     {
-        return [...projectionText.matchAll(/"[^"]+"\."([^"]+)" as "([^"]+)"/g)].map((match) => ({
+        return [...projectionText.matchAll(/"[^"]+"\."([^"]+)"( is not null| is null)? as "([^"]+)"/g)].map((match) => ({
             column: match[1] ?? "",
-            alias: match[2] ?? "",
+            alias: match[3] ?? "",
+            reading: match[2] === " is not null" ? "is-not-null" : match[2] === " is null" ? "is-null" : "value",
         }));
     }
 
     private static project(row: DatabaseRow, projectedColumns: readonly ProjectedColumn[]): DatabaseRow
     {
-        return Object.fromEntries(projectedColumns.map(({ column, alias }) => [alias, row[column] ?? null]));
+        return Object.fromEntries(projectedColumns.map((projectedColumn) => [projectedColumn.alias, FakeOrmDatabase.read(row, projectedColumn)]));
+    }
+
+    /** What one projected entry reads from `row`: the cell, or whether the cell is null. */
+    private static read(row: DatabaseRow, projectedColumn: ProjectedColumn): DatabaseValue
+    {
+        const cell = row[projectedColumn.column] ?? null;
+
+        switch (projectedColumn.reading)
+        {
+            case "is-null":
+                return cell === null;
+            case "is-not-null":
+                return cell !== null;
+            case "value":
+                return cell;
+        }
     }
 }

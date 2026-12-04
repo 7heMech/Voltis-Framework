@@ -6,6 +6,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import type { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
@@ -56,6 +57,26 @@ export type SessionKernelHarnessOptions = SessionTestWiringOptions & {
 
     /** What the application's referrer policy lets `context.redirect.back()` learn of the page a request came from. */
     readonly referringPagePolicy?: ReferringPagePolicy;
+
+    /**
+     * The container the kernel resolves middleware and controllers from,
+     * for a suite whose modules registered their services on it. The
+     * harness registers its URL generator there too, as the Http module
+     * does, since another module may resolve it. A fresh container when
+     * omitted.
+     */
+    readonly container?: ServiceContainer;
+
+    /**
+     * A session wiring already built, for a suite whose modules were given
+     * its services before the harness was made. Its options then come from
+     * the wiring, so a case gives none of the wiring's own beside it. A
+     * wiring of the harness's own when omitted.
+     */
+    readonly wiring?: SessionTestWiring;
+
+    /** The auth binding every request's context is given, as the server gives it. None when omitted. */
+    readonly authBinding?: RequestAuthBinding;
 };
 
 /** What a case may say about one request it sends. */
@@ -110,7 +131,7 @@ export class SessionKernelHarness
 
     public readonly router: Router = new Router();
 
-    public readonly container: ServiceContainer = createTestServiceContainer();
+    public readonly container: ServiceContainer;
 
     public readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry = new MiddlewareGlobalRegistry();
 
@@ -122,7 +143,8 @@ export class SessionKernelHarness
 
     private constructor(private readonly options: SessionKernelHarnessOptions)
     {
-        this.wiring = SessionTestWiring.create(options);
+        this.wiring = options.wiring ?? SessionTestWiring.create(options);
+        this.container = options.container ?? createTestServiceContainer();
         this.corsRequestProcessor = options.cors === undefined ? null : new CorsRequestProcessor();
 
         if (this.corsRequestProcessor !== null && options.cors !== undefined)
@@ -131,20 +153,20 @@ export class SessionKernelHarness
             this.middlewareGlobalRegistry.registerBeforeMiddleware(new CorsMiddleware(this.corsRequestProcessor));
         }
 
-        this.container.registerFrameworkSingleton(
-            SessionMiddleware as unknown as ServiceConstructor<SessionMiddleware>,
-            new SessionMiddleware(this.wiring.lifecycle),
-            "SessionMiddleware"
-        );
-        this.container.registerFrameworkSingleton(
-            SessionLockMiddleware as unknown as ServiceConstructor<SessionLockMiddleware>,
-            new SessionLockMiddleware(this.wiring.lifecycle),
-            "SessionLockMiddleware"
-        );
+        this.registerSessionMiddleware();
+        this.registerUrlGenerator();
     }
 
     public static create(options: SessionKernelHarnessOptions = {}): SessionKernelHarness
     {
+        if (options.wiring !== undefined && SessionKernelHarness.namesWiringOptions(options))
+        {
+            throw new Error(
+                "SessionKernelHarness was given a session wiring and options of the wiring's own beside it: the wiring " +
+                "already holds its options, so give one or the other."
+            );
+        }
+
         return new SessionKernelHarness(options);
     }
 
@@ -239,6 +261,7 @@ export class SessionKernelHarness
         const context = this.wiring.context(bunRequest, {
             abortBroker: options.abortBroker ?? RequestAbortBroker.standalone(),
             urlGenerator: this.urlGenerator(),
+            ...(this.options.authBinding === undefined ? {} : { authBinding: this.options.authBinding }),
             ...(this.options.viewRenderer === undefined ? {} : { viewRenderer: this.options.viewRenderer }),
             ...(this.options.contentSecurityPolicyUsesNonce === undefined
                 ? {}
@@ -256,6 +279,54 @@ export class SessionKernelHarness
             setCookies: setCookies,
             sessionSetCookie: setCookies.find((setCookie) => setCookie.startsWith(cookiePrefix)) ?? null,
         };
+    }
+
+    /**
+     * Whether `options` names any of the session wiring's own options,
+     * which a harness given a wiring takes from that wiring instead.
+     */
+    private static namesWiringOptions(options: SessionKernelHarnessOptions): boolean
+    {
+        const wiringOptionNames = ["session", "isProduction", "cookieDefaults", "frameworkEvents", "databaseManager", "pruneChunkSize", "applicationUrl"];
+
+        return wiringOptionNames.some((optionName) => Object.hasOwn(options, optionName));
+    }
+
+    /**
+     * Puts the session middleware on the container, unless a suite's
+     * modules already registered it there over the same wiring.
+     */
+    private registerSessionMiddleware(): void
+    {
+        const sessionMiddlewareToken = SessionMiddleware as unknown as ServiceConstructor<SessionMiddleware>;
+        const sessionLockMiddlewareToken = SessionLockMiddleware as unknown as ServiceConstructor<SessionLockMiddleware>;
+
+        if (this.container.has(sessionMiddlewareToken) === false)
+        {
+            this.container.registerFrameworkSingleton(sessionMiddlewareToken, new SessionMiddleware(this.wiring.lifecycle), "SessionMiddleware");
+        }
+
+        if (this.container.has(sessionLockMiddlewareToken) === false)
+        {
+            this.container.registerFrameworkSingleton(sessionLockMiddlewareToken, new SessionLockMiddleware(this.wiring.lifecycle), "SessionLockMiddleware");
+        }
+    }
+
+    /**
+     * Registers the URL generator on the container under the type name
+     * the Http module registers it under, built when it is first
+     * resolved, so the routes a case registers before then are in it.
+     */
+    private registerUrlGenerator(): void
+    {
+        const urlGeneratorToken = UrlGenerator as unknown as ServiceConstructor<UrlGenerator>;
+
+        if (this.container.has(urlGeneratorToken))
+        {
+            return;
+        }
+
+        this.container.registerFrameworkSingletonFactory(urlGeneratorToken, () => this.urlGenerator(), "UrlGenerator");
     }
 
     /** A client that keeps the session cookie a response sets, and sends it with each later request. */

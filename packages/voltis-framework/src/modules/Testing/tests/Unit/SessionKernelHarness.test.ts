@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
 import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
@@ -197,5 +203,72 @@ describe("SessionKernelHarness", () =>
             expect(sent.response.status).toBe(303);
             expect(sent.response.headers.get("Location")).toBe(`${SessionKernelHarness.APPLICATION_URL}/subscribe`);
         });
+    });
+});
+
+describe("SessionKernelHarness — over a suite's own container, wiring and auth binding", () =>
+{
+    SessionTestWiring.installIsolation();
+
+    test("given a container, it resolves routes' middleware from it and registers its URL generator there, as the Http module does", async () =>
+    {
+        const container = createTestServiceContainer();
+        const harness = SessionKernelHarness.create({ container: container });
+
+        harness.route("GET", "/ping", (context) => context.response.json({ ok: true }));
+
+        expect(harness.container).toBe(container);
+        expect((await harness.send("/ping")).response.status).toBe(200);
+        expect(container.has(UrlGenerator as unknown as ServiceConstructor<UrlGenerator>)).toBe(true);
+        expect((await container.resolve(UrlGenerator as unknown as ServiceConstructor<UrlGenerator>)).to("/account", {}, { absolute: true }))
+            .toBe(`${SessionKernelHarness.APPLICATION_URL}/account`);
+    });
+
+    test("given a wiring, it runs its requests through that wiring's sessions, and refuses the wiring's own options beside it", async () =>
+    {
+        const wiring = SessionTestWiring.create();
+        const harness = SessionKernelHarness.create({ wiring: wiring });
+
+        harness.route("POST", "/count", (context) =>
+        {
+            context.session.put(VisitSession.count, 1);
+
+            return context.response.noContent();
+        });
+        await harness.send("/count", { method: "POST" });
+
+        expect(harness.wiring).toBe(wiring);
+        expect(wiring.driver.storedRecords()).toHaveLength(1);
+        expect(() => SessionKernelHarness.create({ wiring: wiring, isProduction: true }))
+            .toThrow("SessionKernelHarness was given a session wiring and options of the wiring's own beside it");
+    });
+
+    test("given an auth binding, every request's context reads its user through it, and without one a context has none", async () =>
+    {
+        const askedFor: string[] = [];
+        const authBinding: RequestAuthBinding = {
+            authFor: () =>
+            {
+                throw new Error("not read in this case");
+            },
+            userFor: (context) =>
+            {
+                askedFor.push(context.request.path);
+
+                return null;
+            },
+            hasAuth: () => true,
+            checkBeforeServing: () => undefined,
+        };
+        const bound = SessionKernelHarness.create({ authBinding: authBinding });
+        const unbound = SessionKernelHarness.create();
+        const readUser = (context: RouteContext): HttpResponse => context.response.json({ user: context.user });
+
+        bound.route("GET", "/who", readUser);
+        unbound.route("GET", "/who", readUser);
+
+        expect((await bound.send("/who")).response.status).toBe(200);
+        expect(askedFor).toEqual(["/who"]);
+        expect((await unbound.send("/who")).response.status).toBe(500);
     });
 });

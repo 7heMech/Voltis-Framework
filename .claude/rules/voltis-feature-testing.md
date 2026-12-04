@@ -40,6 +40,10 @@ packages/voltis-framework/
 
 The `Http/` suite drives request → response through the booted server; it starts with the serve round-trip smoke above and grows as more of the HTTP surface is covered.
 
+## A header for the reviewer
+
+Every feature test file and every class in `tests/Feature/Support/` opens with the short reviewer's header the internal testing rules describe (*A header for the reviewer*): what the file is for, why it is needed, and what it tests or is responsible for, in a brief `/** … */` block of plain English.
+
 ## Entry-point discipline
 
 Drive the framework the way a consumer does — `Application.boot()`, real requests — **not** by constructing internal classes. Reaching into internals turns a feature test back into an integration test; public-surface entry is what makes it a feature test.

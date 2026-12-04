@@ -241,6 +241,7 @@ describe("the live tiers' file tags", () => {
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Queue", "tests", "Live"))).length).toBeGreaterThan(0);
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Session", "tests", "Live"))).length).toBeGreaterThan(0);
         expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Mail", "tests", "Live"))).length).toBeGreaterThan(0);
+        expect(liveFiles.filter((filePath) => filePath.startsWith(joinPath("Auth", "tests", "Live"))).length).toBeGreaterThan(0);
         expect(tagsByFile.filter((file) => file.tags.length === 0 && file.reachesTheDatabase).map((file) => file.filePath)).toEqual([]);
         // A file that builds a harness reaches the database by definition,
         // so the import pattern must see it: if it did not, the line above

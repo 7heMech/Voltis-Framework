@@ -118,4 +118,19 @@ describe("SessionLiveBrowser", () =>
 
         expect(browser.followRedirect(await browser.visit("/"))).rejects.toThrow("which is not a redirect");
     });
+
+    test("given a server's address and its cookie's name, it talks to that server and keeps that cookie, as for a built app run as a process", async () =>
+    {
+        const { application, seen } = serveStub(() => new Response("ok", {
+            headers: [["Set-Cookie", "user_session=ignored; Path=/"], ["Set-Cookie", "kit_session=xyz; Path=/; HttpOnly"]],
+        }));
+        const browser = new SessionLiveBrowser({ baseUrl: application.serverUrl, cookieName: "kit_session" });
+
+        await browser.visit("/one");
+        await browser.visit("/two");
+
+        expect(browser.baseUrl).toBe(application.serverUrl);
+        expect(browser.cookie).toBe("kit_session=xyz");
+        expect(seen.map((request) => request.cookie)).toEqual([null, "kit_session=xyz"]);
+    });
 });
