@@ -4,12 +4,20 @@ import { auth } from '@shared/resources/auth';
 import { client } from '@shared/resources/client';
 
 /**
- * Shown by App.vue in place of a page whose route needs to know who is
- * signed in, one whose meta has `usesAuth`, `requiresAuth` or
- * `requiresVerifiedEmail`, until sign-in is set up: each thing that is
- * missing, with the command that puts it right. In production the server
- * says only whether sign-in is set up, so the page then says that signing
- * in is not available.
+ * The set-up guide, for the developer: shown by App.vue in place of a page
+ * whose route needs to know who is signed in, one whose meta has
+ * `usesAuth`, `requiresAuth` or `requiresVerifiedEmail`, until sign-in is
+ * set up, with each thing that is missing and the command that puts it
+ * right. Only a development build holds this file, and the route it reads
+ * is registered outside production only, so none of it reaches a visitor.
+ *
+ * An app that does not want the guide deletes it. It is
+ * this file; AuthSetup and showsSetupSteps in shared/resources/App.vue,
+ * with the line that shows the guide; the setup state, setupSteps and
+ * needsSetup in shared/resources/auth.ts, with the places that read them,
+ * and the import.meta.env.DEV branch of its reload(); and, in this
+ * module's Interface/, the /data/users/setup route, UserController.setup,
+ * AuthSetupResource and AuthSetupJson.
  *
  * TODO: link to the set-up guide once the documentation site exists.
  */
@@ -29,28 +37,19 @@ async function checkAgain(): Promise<void>
 
 <template>
     <main class="page">
-        <template v-if="auth.setupSteps.length > 0">
-            <h1>Sign-in is not set up yet</h1>
+        <h1>Sign-in is not set up yet</h1>
 
-            <p class="muted">
-                This page needs a database with a few tables in it. Here is what is left to do, in order.
-                Run each command in the application's folder.
-            </p>
+        <p class="muted">
+            This page needs a database with a few tables in it. Here is what is left to do, in order.
+            Run each command in the application's folder.
+        </p>
 
-            <ol class="setup-steps">
-                <li v-for="step in auth.setupSteps" :key="step.summary">
-                    <p>{{ step.summary }}</p>
-                    <p v-if="step.command"><code>{{ step.command }}</code></p>
-                </li>
-            </ol>
-        </template>
-
-        <!-- In production the server says only that sign-in is not ready, which may also be the database being down. -->
-        <template v-else>
-            <h1>Signing in isn't available right now</h1>
-
-            <p class="muted">Try again in a moment.</p>
-        </template>
+        <ol class="setup-steps">
+            <li v-for="step in auth.setupSteps" :key="step.summary">
+                <p>{{ step.summary }}</p>
+                <p v-if="step.command"><code>{{ step.command }}</code></p>
+            </li>
+        </ol>
 
         <button class="button" type="button" :disabled="isChecking" @click="checkAgain">
             Check again

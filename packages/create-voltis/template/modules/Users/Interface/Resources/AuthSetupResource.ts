@@ -13,6 +13,10 @@ import type { AuthSetupJson, AuthSetupStepJson } from '@modules/Users/Interface/
  * columns of its own, so it has a command of its own, `users:install`,
  * which runs the framework's and then adds them. That is the command
  * the page shows for anything about those tables.
+ *
+ * TODO (before launch): once sign-in is set up, delete this file with
+ * the set-up guide. AuthSetup.vue, in modules/Users/resources/pages/,
+ * lists every piece.
  */
 export class AuthSetupResource extends Resource<AuthInstallationStatus>
 {

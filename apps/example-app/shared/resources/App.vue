@@ -1,21 +1,31 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import { useRoute } from 'vue-router';
 import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
 import ImpersonationBanner from '@modules/Users/resources/components/ImpersonationBanner.vue';
-import AuthSetup from '@modules/Users/resources/pages/AuthSetup.vue';
 import { auth } from '@shared/resources/auth';
 import PageUnavailable from '@shared/resources/components/PageUnavailable.vue';
 
 const route = useRoute();
 
 /**
+ * The set-up guide, which lists what is left to do before sign-in works,
+ * is for the developer. A production build has Vite write
+ * import.meta.env.DEV as false, so AuthSetup is null and the import below
+ * is dropped as code that can never run: AuthSetup.vue is left out of the
+ * built files, and none of it reaches a visitor's browser.
+ */
+const AuthSetup = import.meta.env.DEV
+    ? defineAsyncComponent(() => import('@modules/Users/resources/pages/AuthSetup.vue'))
+    : null;
+
+/**
  * Whether the page's route needs to know who is signed in: its meta has
  * `usesAuth` (a page of signing in itself, such as the sign-in page),
  * `requiresAuth` or `requiresVerifiedEmail`. Such a page cannot work until
- * sign-in is set up and the server has said who is signed in, so until
- * then something else is shown in its place: PageUnavailable when the
- * server could not say, and AuthSetup when sign-in is not set up. Every
+ * the server has said who is signed in, so until then something else is
+ * shown in its place: PageUnavailable when the server could not say, and,
+ * in a development build, AuthSetup when sign-in is not set up yet. Every
  * other page opens as it is.
  */
 const pageNeedsToKnowWhoIsSignedIn = computed(() =>
@@ -30,7 +40,7 @@ const showsLoadFailure = computed(() =>
 
 const showsSetupSteps = computed(() =>
 {
-    return pageNeedsToKnowWhoIsSignedIn.value && auth.needsSetup;
+    return AuthSetup !== null && pageNeedsToKnowWhoIsSignedIn.value && auth.needsSetup;
 });
 
 /**
@@ -53,6 +63,6 @@ const showsUnverifiedEmailBanner = computed(() =>
     </p>
 
     <PageUnavailable v-if="showsLoadFailure" />
-    <AuthSetup v-else-if="showsSetupSteps" />
+    <component :is="AuthSetup" v-else-if="showsSetupSteps" />
     <RouterView v-else />
 </template>

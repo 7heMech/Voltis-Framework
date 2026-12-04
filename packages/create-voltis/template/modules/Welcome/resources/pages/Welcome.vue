@@ -6,6 +6,11 @@ import logoUrl from '@modules/Welcome/resources/assets/voltis-logo.png';
 import { auth } from '@shared/resources/auth';
 import { client } from '@shared/resources/client';
 
+/**
+ * TODO (before launch): this is the starter's front page. Replace it with
+ * your app's own home page.
+ */
+
 // What the server says about the application, read once the page is shown.
 const welcome = ref<WelcomeJson | null>(null);
 const couldNotLoad = ref(false);

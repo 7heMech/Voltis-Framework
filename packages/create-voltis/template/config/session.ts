@@ -54,6 +54,8 @@ export const sessionConfig: SessionConfigShape = {
          * '__Host-' cookie only from this exact host, so no other subdomain
          * can plant one. That name needs `secure: true`, the path '/' and
          * no domain.
+         *
+         * TODO (before launch): in production, name it '__Host-user_session'.
          */
         name: 'user_session',
 

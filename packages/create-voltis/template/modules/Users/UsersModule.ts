@@ -27,6 +27,10 @@ import { registerUsersRoutes } from '@modules/Users/Interface/Routes/users.route
  * `bun voltis session:install-table`, then `bun voltis users:install`,
  * the module's own command, which creates auth's tables and adds this
  * app's own columns of the users table.
+ *
+ * TODO (before launch): the pages (resources/pages/) and the emails
+ * (Application/Mail/Views/) are written in the kit's own words. Reword
+ * them in your app's, and give the emails your app's look.
  */
 export class UsersModule extends Module
 {

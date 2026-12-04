@@ -44,6 +44,9 @@ class CurrentUserStore
         user: null,
     });
 
+    /** The status a server answers when it has no route at an address. */
+    private static readonly NOT_FOUND_STATUS = 404;
+
     /** The first read of the server, which every page's opening waits for, or null before any page has opened. */
     private firstLoad: Promise<void> | null = null;
 
@@ -71,7 +74,7 @@ class CurrentUserStore
         return this.state.loadFailure;
     }
 
-    /** Whether the server has said that sign-in is not set up yet. */
+    /** Whether the server has said that sign-in is not set up yet. Only a development build asks. */
     public get needsSetup(): boolean
     {
         return this.state.setup !== null && this.state.setup.installed === false;
@@ -89,28 +92,61 @@ class CurrentUserStore
     }
 
     /**
-     * Asks the server again. The set-up route is asked first, since it
-     * answers with no database. The current user's route needs one, so
-     * it is asked only once sign-in is set up.
+     * Asks the server again. A development build asks the set-up route
+     * first, since it answers with no database, and asks who is signed in
+     * only once sign-in is set up. A production build holds no set-up
+     * guide, so it asks who is signed in straight away.
      */
     public async reload(client: VoltisClient): Promise<void>
     {
         try
         {
-            const { data: setup } = await client.get<AuthSetupJson>('/data/users/setup');
-
-            this.state.setup = setup;
-            this.state.loadFailure = null;
-
-            if (setup.installed === false)
+            // A production build has Vite write import.meta.env.DEV as
+            // false, and drops this branch as code that can never run, so
+            // the built files hold none of it, the set-up route's address
+            // included.
+            //
+            // TODO (before launch): once sign-in is set up, delete the
+            // set-up guide: in this file, this branch, the setup state,
+            // setupSteps, needsSetup and the places that read them.
+            // AuthSetup.vue, in modules/Users/resources/pages/, lists every piece.
+            if (import.meta.env.DEV)
             {
-                this.setCurrentUser({ user: null });
+                let setup: AuthSetupJson | null = null;
 
-                return;
+                try
+                {
+                    setup = (await client.get<AuthSetupJson>('/data/users/setup')).data;
+                }
+                catch (setupError)
+                {
+                    // The route is registered outside production only, so a
+                    // development build talking to a server in production
+                    // finds none, and asks who is signed in as a production
+                    // build does. Any other failure is the read's own.
+                    const isRouteMissing = setupError instanceof RequestFailedError
+                        && setupError.status === CurrentUserStore.NOT_FOUND_STATUS;
+
+                    if (isRouteMissing === false)
+                    {
+                        throw setupError;
+                    }
+                }
+
+                this.state.setup = setup;
+
+                if (setup !== null && setup.installed === false)
+                {
+                    this.state.loadFailure = null;
+                    this.setCurrentUser({ user: null });
+
+                    return;
+                }
             }
 
             const { data: currentUser } = await client.get<CurrentUserJson>('/data/users/me');
 
+            this.state.loadFailure = null;
             this.setCurrentUser(currentUser);
         }
         catch (loadError)

@@ -9,8 +9,7 @@ export type AuthSetupJson = {
 
     /**
      * What is left to set up, in the order to do it. It is empty once
-     * the app is installed, and always empty in production, where a
-     * visitor is told only yes or no.
+     * the app is installed.
      */
     readonly steps: readonly AuthSetupStepJson[];
 };

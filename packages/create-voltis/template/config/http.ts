@@ -28,6 +28,7 @@ export const httpConfig: HttpConfigShape = {
     // 'example.com,*.example.com') validates every request's effective Host
     // (direct or via X-Forwarded-Host) and rejects a non-matching host with
     // 400. '*.example.com' matches any subdomain, but not the apex.
+    // TODO (before launch): set TRUSTED_HOSTS to the hosts your app answers on.
     trustedHosts: env<string>('TRUSTED_HOSTS', ''),
 
     // true => honour the RFC 7239 `Forwarded` header instead of the legacy

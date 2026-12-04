@@ -1,4 +1,5 @@
 import { AllowWritesWhileImpersonatingMiddleware, RequireGuestMiddleware, RequireVerifiedEmailMiddleware } from 'voltis/auth';
+import { ApplicationEnvironment, config } from 'voltis/config';
 import type { Router } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
 import { AdminUsersController } from '@modules/Users/Interface/Controllers/AdminUsersController';
@@ -54,9 +55,15 @@ function registerPageRoutes(router: Router): void
 /** What a page reads. Each answers JSON. */
 function registerDataRoutes(router: Router): void
 {
-    // Whether sign-in is set up. It is outside every group, so it
-    // answers before the app has a database or a session table.
-    router.get('/data/users/setup', UserController.setup).name('users.setup');
+    // Whether sign-in is set up, and what is left to do, for the set-up
+    // guide a development build shows. It is outside every group, so it
+    // answers before the app has a database or a session table. It names
+    // tables, columns and commands, which are the developer's business,
+    // so it is not registered in production.
+    if (config.getOrFail<string>('app.environment') !== ApplicationEnvironment.PRODUCTION)
+    {
+        router.get('/data/users/setup', UserController.setup).name('users.setup');
+    }
 
     // The web group: a session, the CSRF check, and the signed-in user
     // loaded. A visitor who is not signed in reaches this, and is

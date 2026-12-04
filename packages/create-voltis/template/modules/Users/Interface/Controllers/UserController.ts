@@ -1,5 +1,4 @@
 import { Auth } from 'voltis/auth';
-import { ApplicationEnvironment, config } from 'voltis/config';
 import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
 import { ChangePasswordRequest } from '@modules/Users/Interface/Requests/ChangePasswordRequest';
 import type { AuthSetupJson } from '@modules/Users/Interface/Resources/AuthSetupJson';
@@ -16,23 +15,20 @@ export class UserControllerDefinition extends Controller
     public static readonly displayName: string = 'UserController';
 
     /**
-     * Whether the app's sign-in is set up, which a page asks before it
-     * asks anything else. Its route is outside the web group, so it
-     * answers while the app has no database and no session table.
+     * Whether the app's sign-in is set up, and what is left to do: each
+     * thing that is missing, with the command that puts it right, for the
+     * set-up guide a development build shows. Its route is outside the
+     * web group, so it answers while the app has no database and no
+     * session table, and it is registered outside production only, since
+     * a table's or a column's name is nothing a visitor should be told.
      *
-     * Outside production it names each thing that is missing, with the
-     * command that puts it right, for the set-up page. In production it
-     * says only yes or no: a table's or a column's name is nothing a
-     * visitor should be told.
+     * TODO (before launch): once sign-in is set up, delete the set-up
+     * guide, this action with it. AuthSetup.vue, in
+     * modules/Users/resources/pages/, lists every piece.
      */
     public async setup(context: Context): Promise<HttpResponse>
     {
-        const status = await Auth.installationStatus();
-        const isProduction = config.getOrFail<string>('app.environment') === ApplicationEnvironment.PRODUCTION;
-
-        const setup: AuthSetupJson = isProduction
-            ? { installed: status.installed, steps: [] }
-            : AuthSetupResource.make(status);
+        const setup: AuthSetupJson = AuthSetupResource.make(await Auth.installationStatus());
 
         return context.response.json(setup);
     }
