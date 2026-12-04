@@ -240,7 +240,7 @@ export class VoltisClient
         options: ClientRequestOptions
     ): Promise<ClientResponse<DataType>>
     {
-        const answer = await this.exchange(method, path, undefined, options);
+        const answer = await this.sendAndReadAnswer(method, path, undefined, options);
 
         if (answer.ok === false)
         {
@@ -257,7 +257,7 @@ export class VoltisClient
         options: ClientRequestOptions
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
-        const answer = await this.exchange(method, path, input, options);
+        const answer = await this.sendAndReadAnswer(method, path, input, options);
 
         if (answer.ok)
         {
@@ -288,7 +288,7 @@ export class VoltisClient
      * the answer has been read: the application's `onUnauthenticated` and
      * `onEmailUnverified` run outside it.
      */
-    private async exchange(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<ClientAnswer>
+    private async sendAndReadAnswer(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<ClientAnswer>
     {
         // Resolved before anything is sent, so the token only ever goes to
         // the page's own origin.
@@ -317,9 +317,9 @@ export class VoltisClient
                 ? await this.sendOnce(method, path, address, input, callSignal.signal)
                 : firstAnswer;
         }
-        catch (exchangeError)
+        catch (sendError)
         {
-            throw callSignal.timeoutError ?? exchangeError;
+            throw callSignal.timeoutError ?? sendError;
         }
         finally
         {
