@@ -165,7 +165,7 @@ Ordinary `pipeThrough(...)` transforms (decompression, framing, the [text decode
 
 ## Idle timeouts
 
-Bun closes connections idle for 10 seconds, and — unlike [streamed responses](./streaming.md#idle-timeouts), where the framework disables it — the timeout stays **on** for requests consuming a streamed body. That is deliberate: the timer resets on every byte received, so a slow-but-live upload is safe, while a sender that goes completely silent mid-body is closed rather than holding the connection open indefinitely. The kill surfaces to your handler as an ordinary [disconnect](#client-disconnects). See [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture (proxy read timeouts add their own, stricter bounds).
+The server closes a connection that has carried no data for about 35 seconds, and — unlike [streamed responses](./streaming.md#idle-timeouts), where the framework disables it — the timeout stays **on** for requests consuming a streamed body. That is deliberate: the timer resets on every byte received, so a slow-but-live upload is safe, while a sender that goes completely silent mid-body is closed rather than holding the connection open indefinitely. The kill surfaces to your handler as an ordinary [disconnect](#client-disconnects). See [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture (proxy read timeouts add their own, stricter bounds).
 
 ## Errors
 

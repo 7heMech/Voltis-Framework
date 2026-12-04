@@ -34,6 +34,12 @@ function clientWith(scripted: ScriptedFetch, csrfToken: string | null = TOKEN): 
     return new VoltisClient({ fetch: scripted.fetch, page: new FakeClientPage({ origin: ORIGIN, csrfToken: csrfToken }) });
 }
 
+/** A client whose calls wait with no time limit, so a call's request carries only the signal its caller gave. */
+function clientWithNoTimeLimit(scripted: ScriptedFetch): VoltisClient
+{
+    return new VoltisClient({ fetch: scripted.fetch, page: new FakeClientPage({ origin: ORIGIN, csrfToken: TOKEN }), timeoutMs: null });
+}
+
 /** Calls `method` on `client` with `input`, as a page's script does. */
 async function callWithInput(client: VoltisClient, method: InputMethod, path: string, input?: object): Promise<ClientResponse<unknown> | ClientValidationFailure>
 {
@@ -399,21 +405,21 @@ describe("VoltisClient", () =>
     {
         const EVERY_METHOD: Array<"get" | "delete" | InputMethod> = ["get", "delete", "post", "put", "patch"];
 
-        test.each(EVERY_METHOD)("given to %s() is the one its request is sent with", async (method) =>
+        test.each(EVERY_METHOD)("given to %s() on a client with no time limit is the one its request is sent with", async (method) =>
         {
             const scripted = new ScriptedFetch().answerEmpty(204);
             const signal = new AbortController().signal;
 
-            await callWithSignal(clientWith(scripted), method, signal);
+            await callWithSignal(clientWithNoTimeLimit(scripted), method, signal);
 
             expect(scripted.latest.signal).toBe(signal);
         });
 
-        test.each(EVERY_METHOD)("%s() given none sends its request with none", async (method) =>
+        test.each(EVERY_METHOD)("%s() given none, on a client with no time limit, sends its request with none", async (method) =>
         {
             const scripted = new ScriptedFetch().answerEmpty(204);
 
-            await callWithSignal(clientWith(scripted), method, null);
+            await callWithSignal(clientWithNoTimeLimit(scripted), method, null);
 
             expect(scripted.latest.signal).toBeNull();
         });

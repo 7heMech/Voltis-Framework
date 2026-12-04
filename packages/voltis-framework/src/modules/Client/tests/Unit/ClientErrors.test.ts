@@ -8,6 +8,7 @@ import { CsrfTokenUnavailableError } from "@voltis/modules/Client/Errors/CsrfTok
 import { EmailUnverifiedError } from "@voltis/modules/Client/Errors/EmailUnverifiedError";
 import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
+import { RequestTimedOutError } from "@voltis/modules/Client/Errors/RequestTimedOutError";
 import { UnauthenticatedError } from "@voltis/modules/Client/Errors/UnauthenticatedError";
 import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
 
@@ -26,6 +27,7 @@ const CATALOGUE: readonly (readonly [string, ClientError, string])[] = [
     ["EmailUnverifiedError", new EmailUnverifiedError("The server answered GET / with 403: the signed-in user's email address is not verified.", null, { cause: CAUSE }), "client-email-unverified"],
     ["RedirectedRequestError", new RedirectedRequestError("POST", "/action/events", { cause: CAUSE }), "client-request-redirected"],
     ["RequestFailedError", new RequestFailedError("The server answered GET / with 500.", 500, null, { cause: CAUSE }), "client-request-failed"],
+    ["RequestTimedOutError", new RequestTimedOutError("POST", "/action/events", 30_000, { cause: CAUSE }), "client-request-timed-out"],
     ["UnauthenticatedError", new UnauthenticatedError("The server answered GET / with 401: nobody is signed in.", null, { cause: CAUSE }), "client-unauthenticated"],
     ["ValidationFailedError", new ValidationFailedError("Invalid.", {}, { cause: CAUSE }), "client-validation-failed"],
 ];

@@ -871,7 +871,7 @@ describe("HttpServer shutdown drain", () => {
     describe("a connection that holds no request", () => {
         // Bun's graceful stop closes an idle keep-alive connection that has
         // served a request, but goes on waiting for a connection that holds
-        // no request until Bun's own idle timeout closes it, ten seconds
+        // no request until the idle limit closes it, about 35 seconds
         // after the connection last carried anything. A browser keeps such a
         // connection open as a spare. Left to Bun, stopping a server a
         // browser had visited took seconds with no request in flight, so the
@@ -898,8 +898,8 @@ describe("HttpServer shutdown drain", () => {
 
                 const elapsedMs = performance.now() - startedAt;
 
-                // Far inside both the 5-second budget and Bun's ten-second
-                // idle timeout: the drain ended because nothing was in flight.
+                // Far inside both the 5-second budget and the idle limit of
+                // about 35 seconds: the drain ended because nothing was in flight.
                 expect(elapsedMs).toBeLessThan(1_500);
 
                 // Not at once either. The interval between the two polls is

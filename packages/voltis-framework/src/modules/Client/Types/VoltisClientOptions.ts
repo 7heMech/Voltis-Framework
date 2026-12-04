@@ -44,6 +44,19 @@ export type VoltisClientOptions = {
     readonly csrfTokenPath?: string;
 
     /**
+     * How long a call waits for the server, in milliseconds, before it
+     * rejects with `RequestTimedOutError`: from the call until its answer
+     * has been read, the request for a CSRF token and a second send after
+     * a refusal for the token included. `null` waits with no limit. Thirty
+     * seconds when left out. A call's own `timeoutMs` takes its place.
+     *
+     * A whole number of milliseconds, at most the longest wait a
+     * browser's timer can hold, a little under 25 days. Any other value
+     * throws a `RangeError` when the client is made.
+     */
+    readonly timeoutMs?: number | null;
+
+    /**
      * What requests are sent with. The browser's `fetch` when left out.
      * For code that runs the client where there is no browser, such as a
      * test.

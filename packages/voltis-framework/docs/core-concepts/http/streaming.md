@@ -175,7 +175,7 @@ A streamed response that read the session is still marked private as it is final
 
 ## Idle timeouts
 
-Bun closes idle connections after 10 seconds by default. The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
+The server closes a connection that has carried no data for about 35 seconds (the runtime counts in four-second steps, so between 33 and 36). The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout, so a handler that takes longer than that to start its answer has its connection closed with no answer. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
 
 ## What happens on server shutdown
 

@@ -48,6 +48,7 @@ describe("voltis/client export surface", () =>
             "EmailUnverifiedError",
             "RedirectedRequestError",
             "RequestFailedError",
+            "RequestTimedOutError",
             "UnauthenticatedError",
             "ValidationFailedError",
             "VoltisClient",

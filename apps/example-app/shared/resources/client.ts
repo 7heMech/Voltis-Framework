@@ -35,6 +35,10 @@ async function moveKeepingNext(pagePath: string): Promise<void>
  * The call that was refused still throws once the page has moved, so the
  * code that made it stops there.
  *
+ * A call waits thirty seconds for the server (timeoutMs), then fails with
+ * RequestTimedOutError, which each page catches as it catches any other
+ * failure. A call that is meant to take longer passes its own timeoutMs.
+ *
  * The pages open with no CSRF token, so before the first request that
  * needs one, the client asks /data/csrf-token for it
  * (shared/Interface/Routes/csrf.routes.ts). After the person signs out,
@@ -43,6 +47,7 @@ async function moveKeepingNext(pagePath: string): Promise<void>
  */
 export const client = new VoltisClient({
     csrfTokenPath: '/data/csrf-token',
+    timeoutMs: 30_000,
 
     onUnauthenticated: async function (): Promise<void>
     {

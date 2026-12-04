@@ -103,8 +103,10 @@ describe("the client module's boundary", () =>
             "Client/Errors/EmailUnverifiedError.ts",
             "Client/Errors/RedirectedRequestError.ts",
             "Client/Errors/RequestFailedError.ts",
+            "Client/Errors/RequestTimedOutError.ts",
             "Client/Errors/UnauthenticatedError.ts",
             "Client/Errors/ValidationFailedError.ts",
+            "Client/Internal/CallAbortSignal.ts",
             "Client/VoltisClient.ts",
             "Client/main.ts",
         ]);

@@ -89,15 +89,4 @@ async function stop(): Promise<void>
     margin-left: 0.5rem;
     font-weight: 600;
 }
-
-.banner-button {
-    margin-left: 0.5rem;
-    padding: 0.125rem 0.625rem;
-    border: 1px solid currentColor;
-    border-radius: 0.375rem;
-    font: inherit;
-    font-weight: 600;
-    background: transparent;
-    cursor: pointer;
-}
 </style>

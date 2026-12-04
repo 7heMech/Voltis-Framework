@@ -137,3 +137,20 @@ a {
 .banner-strong button {
     color: inherit;
 }
+
+.banner-error {
+    border-bottom-color: #FECACA;
+    background: #FEF2F2;
+}
+
+.banner-button {
+    margin-left: 0.5rem;
+    padding: 0.125rem 0.625rem;
+    border: 1px solid currentColor;
+    border-radius: 0.375rem;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+}

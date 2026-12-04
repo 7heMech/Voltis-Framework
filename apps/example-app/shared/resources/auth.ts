@@ -1,6 +1,6 @@
 import { reactive } from 'vue';
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
-import { RequestFailedError } from 'voltis/client';
+import { RequestFailedError, RequestTimedOutError } from 'voltis/client';
 import type { VoltisClient } from 'voltis/client';
 import type { AuthSetupJson } from '@modules/Users/Interface/Resources/AuthSetupJson';
 import type { CurrentUserJson } from '@modules/Users/Interface/Resources/CurrentUserJson';
@@ -10,10 +10,11 @@ import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
 
 /**
  * Why the page could not learn who is signed in: the server could not be
- * reached at all, or it answered with an error of its own, as it does
- * while it cannot reach its database.
+ * reached at all, it did not answer within the client's time limit, or it
+ * answered with an error of its own, as it does while it cannot reach its
+ * database.
  */
-export type CurrentUserLoadFailure = 'server-unreachable' | 'server-error';
+export type CurrentUserLoadFailure = 'server-unreachable' | 'server-timed-out' | 'server-error';
 
 type CurrentUserState = {
     /** Why the last read of the server failed, or null when it answered. */
@@ -161,9 +162,25 @@ class CurrentUserStore
             // being signed in: App.vue shows PageUnavailable in place of a
             // page whose route needs to know, and the next page asks again.
             this.firstLoad = null;
-            this.state.loadFailure = loadError instanceof RequestFailedError ? 'server-error' : 'server-unreachable';
+            this.state.loadFailure = CurrentUserStore.loadFailureOf(loadError);
             console.error('The page could not ask the server who is signed in.', loadError);
         }
+    }
+
+    /** Why a read of the server failed, by the error it threw. */
+    private static loadFailureOf(loadError: unknown): CurrentUserLoadFailure
+    {
+        if (loadError instanceof RequestTimedOutError)
+        {
+            return 'server-timed-out';
+        }
+
+        if (loadError instanceof RequestFailedError)
+        {
+            return 'server-error';
+        }
+
+        return 'server-unreachable';
     }
 
     /** Takes the server's answer to "who is signed in?". */

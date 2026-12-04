@@ -3,8 +3,10 @@ import { CsrfTokenUnavailableError } from "./Errors/CsrfTokenUnavailableError";
 import { EmailUnverifiedError } from "./Errors/EmailUnverifiedError";
 import { RedirectedRequestError } from "./Errors/RedirectedRequestError";
 import { RequestFailedError } from "./Errors/RequestFailedError";
+import { RequestTimedOutError } from "./Errors/RequestTimedOutError";
 import { UnauthenticatedError } from "./Errors/UnauthenticatedError";
 import { ValidationFailedError } from "./Errors/ValidationFailedError";
+import { CallAbortSignal } from "./Internal/CallAbortSignal";
 import type { AnswerBody } from "./Types/AnswerBody";
 import type { ClientAnswer } from "./Types/ClientAnswer";
 import type { ClientPage } from "./Types/ClientPage";
@@ -92,10 +94,16 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  * - Any other answer outside `2xx` throws `RequestFailedError`, with
  *   the status and the body, from every method.
  *
- * A call can be given a `signal` as its last argument, to cancel it or
- * to give it a time limit (`AbortSignal.timeout(5000)`). An aborted
- * call rejects with the signal's reason, which is `fetch()`'s own
- * error, as a request the browser could not send does.
+ * A call waits for the server for thirty seconds, or for as long as
+ * the client's `timeoutMs` option says, and then rejects with
+ * `RequestTimedOutError`. The wait runs from the call until its answer
+ * has been read, the request for a token and a second send after a
+ * refusal for the token included. A call's own `timeoutMs` takes the
+ * client's place, and `null` waits with no limit.
+ *
+ * A call can be given a `signal` as its last argument, to cancel it. An
+ * aborted call rejects with the signal's reason, which is `fetch()`'s
+ * own error, as a request the browser could not send does.
  *
  * It calls its own origin only. An address on another origin throws
  * `CrossOriginRequestError` before anything is sent, and a redirect is
@@ -125,6 +133,15 @@ export class VoltisClient
 
     private static readonly UNPROCESSABLE_ENTITY_STATUS: 422 = 422;
 
+    /** How long a call waits for the server when the client is given no `timeoutMs`: thirty seconds. */
+    private static readonly DEFAULT_TIMEOUT_MS: number = 30_000;
+
+    /**
+     * The longest wait a browser's timer can hold, 2^31 - 1 milliseconds,
+     * a little under 25 days. A browser runs a timer given more at once.
+     */
+    private static readonly LONGEST_TIMEOUT_MS: number = 2_147_483_647;
+
     private readonly sendRequest: (address: string, init: RequestInit) => Promise<Response>;
     private readonly page: ClientPage;
     private readonly onUnauthenticated: (() => void | Promise<void>) | null;
@@ -132,6 +149,9 @@ export class VoltisClient
 
     /** The route asked for the session's CSRF token before a request that needs one, or `null` when none was named. */
     private readonly csrfTokenPath: string | null;
+
+    /** How long a call waits for the server, in milliseconds, unless the call says otherwise, or `null` for no limit. */
+    private readonly timeoutMs: number | null;
 
     /** The token the latest answer that carried one gave, or `null` while the client holds none. */
     private latestCsrfToken: string | null = null;
@@ -149,6 +169,7 @@ export class VoltisClient
         this.onUnauthenticated = options.onUnauthenticated ?? null;
         this.onEmailUnverified = options.onEmailUnverified ?? null;
         this.csrfTokenPath = options.csrfTokenPath ?? null;
+        this.timeoutMs = VoltisClient.readTimeoutMs(options.timeoutMs, VoltisClient.DEFAULT_TIMEOUT_MS);
 
         // The browser's own `window`, read through the few members the
         // client uses: the framework's type-check has no browser types.
@@ -262,22 +283,48 @@ export class VoltisClient
      * that carried no token is handed back as it is. Two answers are
      * never handed back, and throw: a `401`, and a `403` that says the
      * signed-in user's email address is not verified.
+     *
+     * The call's time limit covers every request it sends, and ends once
+     * the answer has been read: the application's `onUnauthenticated` and
+     * `onEmailUnverified` run outside it.
      */
     private async exchange(method: string, path: string, input: object | undefined, options: ClientRequestOptions): Promise<ClientAnswer>
     {
         // Resolved before anything is sent, so the token only ever goes to
         // the page's own origin.
         const address = this.resolveOwnOriginAddress(path);
+        const timeoutMs = VoltisClient.readTimeoutMs(options.timeoutMs, this.timeoutMs);
 
-        if (method !== "GET")
+        const makeTimeoutError = (passedTimeoutMs: number): Error =>
         {
-            await this.askForCsrfTokenWhenNoneIsHeld(method, path, options);
-        }
+            return new RequestTimedOutError(method, path, passedTimeoutMs);
+        };
 
-        const firstAnswer = await this.sendOnce(method, path, address, input, options);
-        const answer = VoltisClient.canBeSentAgainWithNewToken(method, firstAnswer)
-            ? await this.sendOnce(method, path, address, input, options)
-            : firstAnswer;
+        const callSignal = CallAbortSignal.start(options.signal, timeoutMs, makeTimeoutError);
+
+        let answer: ClientAnswer;
+
+        try
+        {
+            if (method !== "GET")
+            {
+                await this.askForCsrfTokenWhenNoneIsHeld(method, path, callSignal.signal);
+            }
+
+            const firstAnswer = await this.sendOnce(method, path, address, input, callSignal.signal);
+
+            answer = VoltisClient.canBeSentAgainWithNewToken(method, firstAnswer)
+                ? await this.sendOnce(method, path, address, input, callSignal.signal)
+                : firstAnswer;
+        }
+        catch (exchangeError)
+        {
+            throw callSignal.timeoutError ?? exchangeError;
+        }
+        finally
+        {
+            callSignal.release();
+        }
 
         if (answer.status === UnauthenticatedError.STATUS)
         {
@@ -318,10 +365,13 @@ export class VoltisClient
      * gives, leaves the request to be sent without one, for the server
      * to judge.
      *
-     * A caller's `signal` ends its own wait, and leaves the request for
-     * the token to the callers still waiting for it.
+     * A call's signal, aborted by its caller or by its time limit, ends
+     * that call's own wait, and leaves the request for the token to the
+     * calls still waiting for it. That request has a time limit of its
+     * own, the client's `timeoutMs`, so one the server never answers ends,
+     * and the next call that needs a token asks again.
      */
-    private async askForCsrfTokenWhenNoneIsHeld(method: string, path: string, options: ClientRequestOptions): Promise<void>
+    private async askForCsrfTokenWhenNoneIsHeld(method: string, path: string, callSignal: AbortSignal | undefined): Promise<void>
     {
         const csrfTokenPath = this.csrfTokenPath;
 
@@ -330,9 +380,9 @@ export class VoltisClient
             return;
         }
 
-        options.signal?.throwIfAborted();
+        callSignal?.throwIfAborted();
 
-        const tokenAnswer = await VoltisClient.waitUnlessAborted(this.csrfTokenAnswerFrom(csrfTokenPath), options.signal);
+        const tokenAnswer = await VoltisClient.waitUnlessAborted(this.csrfTokenAnswerFrom(csrfTokenPath), callSignal);
 
         if (tokenAnswer.ok === false)
         {
@@ -374,10 +424,33 @@ export class VoltisClient
         return tokenAnswer;
     }
 
-    /** Sends the `GET` for a token. A path that leaves the page's origin rejects, as any request's does. */
+    /**
+     * Sends the `GET` for a token, with the client's own time limit. A
+     * path that leaves the page's origin rejects, as any request's does.
+     */
     private async sendCsrfTokenRequest(csrfTokenPath: string): Promise<ClientAnswer>
     {
-        return await this.sendOnce("GET", csrfTokenPath, this.resolveOwnOriginAddress(csrfTokenPath), undefined, {});
+        const address = this.resolveOwnOriginAddress(csrfTokenPath);
+
+        const makeTimeoutError = (passedTimeoutMs: number): Error =>
+        {
+            return new RequestTimedOutError("GET", csrfTokenPath, passedTimeoutMs);
+        };
+
+        const requestSignal = CallAbortSignal.start(undefined, this.timeoutMs, makeTimeoutError);
+
+        try
+        {
+            return await this.sendOnce("GET", csrfTokenPath, address, undefined, requestSignal.signal);
+        }
+        catch (requestError)
+        {
+            throw requestSignal.timeoutError ?? requestError;
+        }
+        finally
+        {
+            requestSignal.release();
+        }
     }
 
     /**
@@ -417,6 +490,36 @@ export class VoltisClient
     }
 
     /**
+     * A time limit as it was given: `whenLeftOut` when it was left out,
+     * `null` for no limit, or a whole number of milliseconds from 1 to the
+     * longest wait a browser's timer can hold. Any other value throws a
+     * `RangeError`, since a browser runs a timer given more at once, and a
+     * limit of no time, or of part of a millisecond, is a mistake.
+     */
+    private static readTimeoutMs(timeoutMs: number | null | undefined, whenLeftOut: number | null): number | null
+    {
+        if (timeoutMs === undefined)
+        {
+            return whenLeftOut;
+        }
+
+        if (timeoutMs === null)
+        {
+            return null;
+        }
+
+        if (Number.isSafeInteger(timeoutMs) === false || timeoutMs < 1 || timeoutMs > VoltisClient.LONGEST_TIMEOUT_MS)
+        {
+            throw new RangeError(
+                `A VoltisClient timeoutMs must be a whole number of milliseconds from 1 to ${VoltisClient.LONGEST_TIMEOUT_MS}, `
+                + `or null to wait with no limit, and was given ${String(timeoutMs)}.`
+            );
+        }
+
+        return timeoutMs;
+    }
+
+    /**
      * Whether `answer` is the server refusing the request because the
      * signed-in user's email address is not verified: a `403` whose
      * code is `email_unverified`. A `403` with any other code, or with
@@ -451,7 +554,7 @@ export class VoltisClient
         path: string,
         address: string,
         input: object | undefined,
-        options: ClientRequestOptions
+        signal: AbortSignal | undefined
     ): Promise<ClientAnswer>
     {
         const headers: Record<string, string> = { "Accept": VoltisClient.JSON_MEDIA_TYPE };
@@ -476,9 +579,9 @@ export class VoltisClient
             init.body = JSON.stringify(input);
         }
 
-        if (options.signal !== undefined)
+        if (signal !== undefined)
         {
-            init.signal = options.signal;
+            init.signal = signal;
         }
 
         const response = await this.sendRequest(address, init);

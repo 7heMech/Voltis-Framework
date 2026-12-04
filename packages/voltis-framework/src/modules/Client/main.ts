@@ -35,3 +35,4 @@ export { EmailUnverifiedError } from "./Errors/EmailUnverifiedError";
 export { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
 export { CsrfTokenUnavailableError } from "./Errors/CsrfTokenUnavailableError";
 export { RedirectedRequestError } from "./Errors/RedirectedRequestError";
+export { RequestTimedOutError } from "./Errors/RequestTimedOutError";

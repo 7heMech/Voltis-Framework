@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
 import { auth } from '@shared/resources/auth';
 import PageUnavailable from '@shared/resources/components/PageUnavailable.vue';
+import { uncaughtErrors } from '@shared/resources/UncaughtErrors';
 
 const route = useRoute();
 
@@ -56,9 +57,23 @@ const showsUnverifiedEmailBanner = computed(() =>
 {
     return auth.user !== null && auth.user.isEmailVerified === false && route.path !== usersPages.verifyEmail;
 });
+
+/**
+ * Starts the page again from the server, which the banner for an error no
+ * code caught offers (shared/resources/UncaughtErrors.ts).
+ */
+function reloadPage(): void
+{
+    window.location.reload();
+}
 </script>
 
 <template>
+    <p v-if="uncaughtErrors.hasOccurred" class="banner banner-error" role="alert">
+        Something went wrong on this page.
+        <button class="banner-button" type="button" @click="reloadPage">Reload the page</button>
+    </p>
+
     <p v-if="showsUnverifiedEmailBanner" class="banner">
         Your email address isn't verified.
         <RouterLink :to="usersPages.verifyEmail">Verify it</RouterLink>

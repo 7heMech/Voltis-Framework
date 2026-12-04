@@ -139,6 +139,26 @@ export class HttpServer
     // resolveBunBodySizeCeiling for how the value was chosen.
     private static readonly TRANSPORT_CEILING_MARGIN_BYTES: number = ByteSize.mebibytes(4);
 
+    /**
+     * How long a connection may carry no data before the runtime closes
+     * it, in seconds: between two requests, while a request is still
+     * arriving, and while a handler is working and has not started its
+     * answer. A request that takes longer than this to start its answer
+     * is closed with no answer, and its signal aborts, as it does when a
+     * client disconnects: a handler that does not watch the signal runs
+     * on.
+     *
+     * The runtime counts in steps of four seconds, so it closes a quiet
+     * connection after 33 to 36 seconds. That is always after the thirty
+     * seconds a page's `VoltisClient` waits by default, so a call from a
+     * page ends with the client's own error first, and a request answered
+     * within those thirty seconds is never closed. A streamed response
+     * has no such limit: the fetch handler turns it off for that request.
+     *
+     * TODO(VOLT-385): read this from a `server.*` setting.
+     */
+    private static readonly IDLE_TIMEOUT_SECONDS: number = 35;
+
     private readonly httpKernel: HttpKernel;
     private readonly router: Router;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -258,6 +278,7 @@ export class HttpServer
         return Bun.serve({
             hostname: hostname,
             port: port,
+            idleTimeout: HttpServer.IDLE_TIMEOUT_SECONDS,
             ...(maxRequestBodySize !== null ? { maxRequestBodySize: maxRequestBodySize } : {}),
             fetch: async (request, server) => {
                 // Once draining, refuse before any framework work. Necessary,
@@ -339,8 +360,8 @@ export class HttpServer
                     if (context.response.hasStreamingBody)
                     {
                         // A streamed response (SSE, exports) outlives dispatch —
-                        // Bun's 10-second idle default would kill a quiet stream,
-                        // so it is disabled for this request only. Heartbeats
+                        // the idle limit (IDLE_TIMEOUT_SECONDS) would end a quiet
+                        // stream, so it is turned off for this request only. Heartbeats
                         // (SSE) and stream teardown provide liveness instead;
                         // the stream engine releases the broker at its terminal
                         // state.

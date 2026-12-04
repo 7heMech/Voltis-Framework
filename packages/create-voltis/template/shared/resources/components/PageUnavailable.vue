@@ -9,8 +9,8 @@ import { client } from '@shared/resources/client';
  * signed in, one whose meta has `usesAuth`, `requiresAuth` or
  * `requiresVerifiedEmail`, when the page could not find out: its request
  * to the server for the signed-in user failed, because the server could
- * not be reached, or because it answered with an error, as it does while
- * its database is down.
+ * not be reached, did not answer in time, or answered with an error, as
+ * it does while its database is down.
  *
  * Without it, such a page would take the person for signed out, and send
  * someone who is signed in to the sign-in page. The message is chosen
@@ -45,6 +45,9 @@ async function tryAgain(): Promise<void>
 
         <p v-if="auth.loadFailure === 'server-unreachable'" class="muted">
             We couldn't reach the server. Check your connection, then try again.
+        </p>
+        <p v-else-if="auth.loadFailure === 'server-timed-out'" class="muted">
+            The server is taking too long to answer. Try again in a moment.
         </p>
         <p v-else class="muted">
             Something went wrong on our side. Try again in a moment.

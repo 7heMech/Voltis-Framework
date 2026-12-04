@@ -68,7 +68,7 @@ shared/
     Routes/             ← routes no one module owns (optional), such as the fallback route and the route the browser's client asks for a CSRF token (csrf.routes.ts)
     Exceptions/         ← global userland exception handlers (optional)
       <Name>ExceptionHandler.ts
-  resources/          ← browser code the modules share (optional): the entry (main.ts), App.vue, the Vue router, the client, who is signed in (auth.ts), a not-found page, components several modules' pages use (components/)
+  resources/          ← browser code the modules share (optional): the entry (main.ts), App.vue, the Vue router, the client, who is signed in (auth.ts), what happens to an error no code caught (UncaughtErrors.ts: a banner, and a page whose code a new deploy removed loaded afresh), a not-found page, components several modules' pages use (components/)
   SharedModule.ts     ← entry point for the shared module (auto-discovered alongside feature modules); its register() binds the app-wide contracts, and its schedule() declares the scheduled jobs no one module owns
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
