@@ -1,5 +1,6 @@
 import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 import { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassError";
+import { AuthCallInput } from "@voltis/modules/Auth/Internal/AuthCallInput";
 import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
 import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
 
@@ -48,7 +49,10 @@ export class AuthMailClassReader
         for (const mailKind of AuthMailProtocol.KINDS)
         {
             const declarationKey = AuthMailProtocol.declarationKeyOf(mailKind);
-            const givenClass: unknown = Reflect.get(declaredMail, declarationKey);
+            // Read as an own property, as the check of names above reads
+            // the keys, so a class on the object's prototype is never
+            // taken for one the app named.
+            const givenClass: unknown = AuthCallInput.ownValueOf(declaredMail, declarationKey);
 
             if (givenClass === undefined)
             {

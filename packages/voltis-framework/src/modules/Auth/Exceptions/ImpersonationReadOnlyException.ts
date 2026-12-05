@@ -5,9 +5,8 @@ import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
  * Thrown for a request that would change something, made while signed
  * in as another user in read-only mode: any request whose method is
  * not `GET`, `HEAD` or `OPTIONS`, on a route that does not carry
- * `AllowWritesWhileImpersonatingMiddleware`. Answered with a `403`
- * whose code is `impersonation_read_only`, before the route's handler
- * runs.
+ * `AllowWhileImpersonatingMiddleware`. Answered with a `403` whose
+ * code is `impersonation_read_only`, before the route's handler runs.
  */
 export class ImpersonationReadOnlyException extends HttpException
 {

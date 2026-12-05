@@ -12,7 +12,7 @@ import { ImpersonationStartedEvent } from "@voltis/modules/Auth/Events/Impersona
 import { UserSignedOutEvent } from "@voltis/modules/Auth/Events/UserSignedOutEvent";
 import { ImpersonationActiveException } from "@voltis/modules/Auth/Exceptions/ImpersonationActiveException";
 import { ImpersonationRefusedException } from "@voltis/modules/Auth/Exceptions/ImpersonationRefusedException";
-import { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
+import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { ImpersonateOptions } from "@voltis/modules/Auth/Types/ImpersonateOptions";
 import type { ImpersonationRule } from "@voltis/modules/Auth/Types/ImpersonationRule";
@@ -128,9 +128,9 @@ class ChangeableImpersonationRule
 /**
  * The Auth module with three users and a sign-in route, and the routes
  * these cases send requests to: one that runs a case's work inside the
- * request, with and without the mark that allows writes while signed in
- * as another user, one that answers who the request is, two writes and
- * one that stores a value of the app's own in the session.
+ * request, with and without the mark that lets a route run while
+ * signed in as another user, one that answers who the request is, two
+ * writes and one that stores a value of the app's own in the session.
  */
 class ImpersonationScenario
 {
@@ -183,7 +183,7 @@ class ImpersonationScenario
     /**
      * Runs `work` inside one request of `client`'s session, a `POST` on a
      * route in the web group, and answers what the kernel answered and
-     * what the work did. The route carries the mark that allows writes
+     * what the work did. The route carries the mark that lets a route run
      * while signed in as another user, unless `marked` is false.
      */
     public async run(client: SignedInClient, work: RequestWork, options: { readonly marked?: boolean } = {}): Promise<RanRequest>
@@ -247,13 +247,13 @@ class ImpersonationScenario
         this.wiring.signInRoute();
         this.wiring.webRoute("GET", "/whoami", (context) => context.response.json(ImpersonationScenario.identityOf(context)));
         this.wiring.webRoute("POST", "/run", async (context) => await this.runPendingWork(context))
-            .middleware(AllowWritesWhileImpersonatingMiddleware);
+            .middleware(AllowWhileImpersonatingMiddleware);
         this.wiring.webRoute("POST", "/run-unmarked", async (context) => await this.runPendingWork(context));
         this.wiring.webRoute("POST", "/write", (context) => context.response.json(ImpersonationScenario.identityOf(context)));
         this.wiring.webRoute("POST", "/write-allowed", (context) => context.response.json(ImpersonationScenario.identityOf(context)))
-            .middleware(AllowWritesWhileImpersonatingMiddleware);
+            .middleware(AllowWhileImpersonatingMiddleware);
         this.wiring.webRoute("POST", "/cart/coupon", ImpersonationScenario.rememberCoupon)
-            .middleware(AllowWritesWhileImpersonatingMiddleware);
+            .middleware(AllowWhileImpersonatingMiddleware);
     }
 
     private async runPendingWork(context: RouteContext): Promise<HttpResponse>
@@ -1199,7 +1199,7 @@ describe("it ends by itself at its time limit", () =>
         expect(await scenario.whoIs(admin)).toMatchObject({ userId: String(ADMIN.id), impersonatorId: null, isImpersonating: false });
     });
 
-    test("the request that finds it passed and would change something is refused with impersonation_ended, even on a route that allows writes, and its handler never runs", async () =>
+    test("the request that finds it passed and would change something is refused with impersonation_ended, even on a route marked to run while signed in as another user", async () =>
     {
         const scenario = await scenarioWithUsers();
         const admin = await scenario.signedIn(ADMIN.email);

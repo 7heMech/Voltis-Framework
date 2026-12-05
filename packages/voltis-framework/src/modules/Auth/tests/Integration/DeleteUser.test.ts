@@ -8,6 +8,7 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
 import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
@@ -41,21 +42,6 @@ const LINK_AND_CODE_DELETES: readonly string[] = [
 
 AuthTestWiring.installIsolation();
 
-/**
- * Makes the next statement that starts with `statementStart` hand back
- * `storedId` as the row it removed, as Postgres's `RETURNING` does with
- * the key as the table stores it. The statement returns the key under
- * the alias `c0`.
- */
-function answerRemovalWithStoredId(wiring: AuthTestWiring, statementStart: string, storedId: number | string): void
-{
-    wiring.database.reshapeAnswerToNextStatementContaining(statementStart, () => ({
-        rows: [{ c0: storedId }],
-        affectedCount: 1,
-        columnNames: ["c0"],
-    }));
-}
-
 /** A wiring whose fake holds Ada (id 1) and one live session of hers. */
 async function wiringWithSignedInAda(options: AuthTestWiringOptions = {}): Promise<AuthTestWiring>
 {
@@ -78,7 +64,7 @@ describe("Auth.deleteUser() — a user deleted with no transaction around the ca
     {
         const wiring = await wiringWithSignedInAda();
 
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         const wasDeleted = await wiring.auth.deleteUser("1" as AuthUserId);
 
@@ -99,7 +85,7 @@ describe("Auth.deleteUser() — a user deleted with no transaction around the ca
         });
 
         await wiring.sessionWiring.withSession({ userId: ADA_UUID });
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", ADA_UUID);
+        AuthStatementAnswers.userDeleted(wiring.database, ADA_UUID);
 
         expect(await wiring.auth.deleteUser(ADA_UUID.toUpperCase() as AuthUserId)).toBe(true);
         expect(wiring.storedSessionCountOf(ADA_UUID)).toBe(0);
@@ -111,7 +97,7 @@ describe("Auth.deleteUser() — a user deleted with no transaction around the ca
     {
         const wiring = await wiringWithSignedInAda();
 
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
         await wiring.auth.deleteUser("1" as AuthUserId);
 
         expect(wiring.database.statementTexts()).toEqual([
@@ -193,7 +179,7 @@ describe("Auth.deleteUser() — inside a caller's transaction", () =>
     {
         const wiring = await wiringWithSignedInAda();
 
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         await FailureCapture.rejection(async () => await wiring.database.manager.connection().transaction(async () =>
         {
@@ -217,7 +203,7 @@ describe("Auth.deleteUser() — a users table with soft deletes", () =>
     {
         const wiring = await wiringWithSignedInAda({ usersTable: TestUsersTable.withSoftDeletes });
 
-        answerRemovalWithStoredId(wiring, "update \"users\" set", 1);
+        AuthStatementAnswers.userRetired(wiring.database, 1);
 
         expect(await wiring.auth.deleteUser(1 as AuthUserId)).toBe(true);
 
@@ -237,7 +223,7 @@ describe("Auth.deleteUser() — a users table with soft deletes", () =>
     {
         const wiring = await wiringWithSignedInAda({ usersTable: TestUsersTable.withSoftDeletes });
 
-        answerRemovalWithStoredId(wiring, "update \"users\" set", 1);
+        AuthStatementAnswers.userRetired(wiring.database, 1);
         await wiring.auth.deleteUser(1 as AuthUserId);
 
         expect(wiring.database.statementTexts().slice(2)).toEqual([...LINK_AND_CODE_DELETES, "commit"]);
@@ -264,7 +250,7 @@ describe("Auth.deleteUser() — a users table with soft deletes", () =>
             heldUsers: [TestUsersTable.heldRow({ deletedAt: TestUsersTable.STORED_AT })],
         });
 
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         expect(await wiring.auth.deleteUser(1 as AuthUserId, { hardDelete: true })).toBe(true);
         expect(wiring.database.statementTexts()[1]).toBe("delete from \"users\" where \"users\".\"id\" = $1 returning \"users\".\"id\" as \"c0\"");
@@ -275,7 +261,7 @@ describe("Auth.deleteUser() — a users table with soft deletes", () =>
     {
         const wiring = await wiringWithSignedInAda({ usersTable: TestUsersTable.withSoftDeletes });
 
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         expect(await wiring.auth.deleteUser(1 as AuthUserId, { hardDelete: true })).toBe(true);
         expect(wiring.database.statementTexts()).toEqual([
@@ -297,7 +283,7 @@ describe("Auth.deleteUser() — when something fails", () =>
         const storeFailure = new Error("the session store could not be reached");
 
         wiring.sessionWiring.driver.failNext("deleteForUser", storeFailure);
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         const thrown = await FailureCapture.rejection(async () => await wiring.auth.deleteUser(1 as AuthUserId));
 

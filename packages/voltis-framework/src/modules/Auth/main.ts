@@ -35,7 +35,7 @@ export { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middlew
 export { RequireGuestMiddleware } from "@voltis/modules/Auth/Middleware/RequireGuestMiddleware";
 export { RequireVerifiedEmailMiddleware } from "@voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
 export { RefuseWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/RefuseWhileImpersonatingMiddleware";
-export { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
+export { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
 
 // Events — framework events an app listens to
 export { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";

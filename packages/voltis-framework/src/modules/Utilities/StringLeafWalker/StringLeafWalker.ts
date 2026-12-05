@@ -10,7 +10,10 @@ import type { StringLeafTransform } from "@voltis/modules/Utilities/StringLeafWa
  * The leaf function is also given the leaf's key: the name of the object property the
  * string is the value of. A string inside an array has the key of the property that holds
  * the array, so every element of `tags: ["a", "b"]` has the key `tags`. A string that is
- * the root value, or that sits in an array no property holds, has the key `null`.
+ * the root value, or that sits in an array no property holds, has the key `null`. And it
+ * is given the leaf's path: the names of the properties from the root down to the string,
+ * the last of which is its key. An array's positions are not names, so the string in
+ * `{ user: { roles: ["admin"] } }` has the path `["user", "roles"]`.
  *
  * The HTTP input transforms are the canonical example consumer — `TrimStrings`
  * (`leaf.trim()`) and `ConvertEmptyStringsToNull` (`leaf === "" ? null : leaf`) are each a
@@ -41,46 +44,46 @@ export class StringLeafWalker
 
     public static walk(value: unknown, transformLeaf: StringLeafTransform): unknown
     {
-        return StringLeafWalker.walkUnderKey(value, null, transformLeaf);
+        return StringLeafWalker.walkUnderPath(value, [], transformLeaf);
     }
 
-    /** Walks `value`, which sits under the property `key`, or under none when `key` is `null`. */
-    private static walkUnderKey(value: unknown, key: string | null, transformLeaf: StringLeafTransform): unknown
+    /** Walks `value`, which sits under the properties `path` names, from the root down: none for the root itself. */
+    private static walkUnderPath(value: unknown, path: readonly string[], transformLeaf: StringLeafTransform): unknown
     {
         if (typeof value === "string")
         {
-            return transformLeaf(value, key);
+            return transformLeaf(value, path.at(-1) ?? null, path);
         }
 
         if (Array.isArray(value))
         {
-            StringLeafWalker.walkArray(value, key, transformLeaf);
+            StringLeafWalker.walkArray(value, path, transformLeaf);
             return value;
         }
 
         if (StringLeafWalker.isPlainObject(value))
         {
-            StringLeafWalker.walkObject(value, transformLeaf);
+            StringLeafWalker.walkObject(value, path, transformLeaf);
             return value;
         }
 
         return value;
     }
 
-    /** Every element keeps `key`, the key of the property that holds the array. */
-    private static walkArray(items: unknown[], key: string | null, transformLeaf: StringLeafTransform): void
+    /** Every element keeps `path`, which ends with the key of the property that holds the array: a position is not a name. */
+    private static walkArray(items: unknown[], path: readonly string[], transformLeaf: StringLeafTransform): void
     {
         for (let index = 0; index < items.length; index++)
         {
-            items[index] = StringLeafWalker.walkUnderKey(items[index], key, transformLeaf);
+            items[index] = StringLeafWalker.walkUnderPath(items[index], path, transformLeaf);
         }
     }
 
-    private static walkObject(record: Record<string, unknown>, transformLeaf: StringLeafTransform): void
+    private static walkObject(record: Record<string, unknown>, path: readonly string[], transformLeaf: StringLeafTransform): void
     {
         for (const key of Object.keys(record))
         {
-            const transformed = StringLeafWalker.walkUnderKey(record[key], key, transformLeaf);
+            const transformed = StringLeafWalker.walkUnderPath(record[key], [...path, key], transformLeaf);
 
             if (StringLeafWalker.forbiddenKeys.has(key))
             {

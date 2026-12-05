@@ -10,7 +10,7 @@ import { EstablishedSessionStamp } from "@voltis/modules/Auth/Internal/Establish
 import { ImpersonationState } from "@voltis/modules/Auth/Internal/ImpersonationState";
 import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
 import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
+import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
 import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
 import { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
 import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
@@ -63,7 +63,7 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   never leaves a request acting as the other user.
  * - **While signed in as another user in read-only mode, a request
  *   that would change something is refused** before its handler runs,
- *   unless its route carries `AllowWritesWhileImpersonatingMiddleware`.
+ *   unless its route carries `AllowWhileImpersonatingMiddleware`.
  *   It is judged by the method the request is handled as. A request
  *   that would change something is refused too when it finds the
  *   impersonation has just ended by itself, since the page that sent
@@ -378,7 +378,7 @@ export class AuthLifecycle implements RequestAuthBinding
     /**
      * Refuses a request that would change something when impersonation
      * forbids it: one made while signed in as another user in read-only
-     * mode, on a route that does not allow writes, and one that found
+     * mode, on a route not marked to run in that mode, and one that found
      * the impersonation had just ended by itself.
      */
     private refuseWhatImpersonationForbids(context: Context, loadedSignIn: LoadedSignIn): void
@@ -400,9 +400,9 @@ export class AuthLifecycle implements RequestAuthBinding
 
         // The container only uses this class as a lookup token; the cast
         // bridges the strict variance on the constructor signature.
-        const writesAllowedMark = AllowWritesWhileImpersonatingMiddleware as unknown as MiddlewareIdentity;
+        const runsWhileReadOnlyMark = AllowWhileImpersonatingMiddleware as unknown as MiddlewareIdentity;
 
-        if (context.matchedRouteMiddleware().includes(writesAllowedMark) === false)
+        if (context.matchedRouteMiddleware().includes(runsWhileReadOnlyMark) === false)
         {
             throw new ImpersonationReadOnlyException();
         }

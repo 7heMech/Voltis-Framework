@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Auth } from "@voltis/modules/Auth/Auth";
-import { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
+import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
 import { RefuseWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/RefuseWhileImpersonatingMiddleware";
 import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import type { Context } from "@voltis/modules/Http/Context";
@@ -18,7 +18,7 @@ import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Loggi
 /**
  * Read-only mode while signed in as another user, and the two route
  * middleware that change it, through the real kernel and the loader:
- * `AllowWritesWhileImpersonatingMiddleware`, a mark the loader looks
+ * `AllowWhileImpersonatingMiddleware`, a mark the loader looks
  * for in the matched route's built middleware, and
  * `RefuseWhileImpersonatingMiddleware`, which keeps a route out of
  * reach while it lasts.
@@ -46,7 +46,7 @@ const METHODS_THAT_MAY_CHANGE_SOMETHING: readonly string[] = ["POST", "PUT", "PA
 /** A middleware that is not the mark, though it does what the mark does and goes by the mark's name. */
 class LookalikeWritesMarkMiddleware extends Middleware
 {
-    public static readonly displayName: string = "AllowWritesWhileImpersonatingMiddleware";
+    public static readonly displayName: string = "AllowWhileImpersonatingMiddleware";
 
     public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
@@ -55,7 +55,7 @@ class LookalikeWritesMarkMiddleware extends Middleware
 }
 
 /** A subclass of the mark, which is not the mark itself. */
-class SubclassOfWritesMarkMiddleware extends AllowWritesWhileImpersonatingMiddleware
+class SubclassOfWritesMarkMiddleware extends AllowWhileImpersonatingMiddleware
 {
     public static override readonly displayName: string = "SubclassOfWritesMarkMiddleware";
 }
@@ -121,18 +121,18 @@ class ReadOnlyScenario
     private registerRoutes(): void
     {
         this.wiring.signInRoute();
-        this.wiring.webRoute("POST", "/impersonate", ReadOnlyScenario.impersonateAda).middleware(AllowWritesWhileImpersonatingMiddleware);
+        this.wiring.webRoute("POST", "/impersonate", ReadOnlyScenario.impersonateAda).middleware(AllowWhileImpersonatingMiddleware);
 
         for (const method of ["GET", ...METHODS_THAT_MAY_CHANGE_SOMETHING])
         {
             this.wiring.webRoute(method, "/unmarked", this.countingHandler(method, "/unmarked"));
-            this.wiring.webRoute(method, "/marked", this.countingHandler(method, "/marked")).middleware(AllowWritesWhileImpersonatingMiddleware);
+            this.wiring.webRoute(method, "/marked", this.countingHandler(method, "/marked")).middleware(AllowWhileImpersonatingMiddleware);
             this.wiring.webRoute(method, "/kept-out", this.countingHandler(method, "/kept-out")).middleware(RefuseWhileImpersonatingMiddleware);
         }
 
         this.wiring.webRoute("POST", "/mark-removed", this.countingHandler("POST", "/mark-removed"))
-            .middleware(AllowWritesWhileImpersonatingMiddleware)
-            .withoutMiddleware(AllowWritesWhileImpersonatingMiddleware);
+            .middleware(AllowWhileImpersonatingMiddleware)
+            .withoutMiddleware(AllowWhileImpersonatingMiddleware);
         this.wiring.webRoute("POST", "/lookalike-mark", this.countingHandler("POST", "/lookalike-mark"))
             .middleware(LookalikeWritesMarkMiddleware);
         this.wiring.webRoute("POST", "/subclass-mark", this.countingHandler("POST", "/subclass-mark"))
@@ -141,7 +141,7 @@ class ReadOnlyScenario
         // One path whose POST carries the mark and whose DELETE does not,
         // so which of its routes judged a request shows in the answer.
         this.wiring.webRoute("POST", "/marked-for-post-only", this.countingHandler("POST", "/marked-for-post-only"))
-            .middleware(AllowWritesWhileImpersonatingMiddleware);
+            .middleware(AllowWhileImpersonatingMiddleware);
         this.wiring.webRoute("DELETE", "/marked-for-post-only", this.countingHandler("DELETE", "/marked-for-post-only"));
 
         // A route the loader does not run on: the session, and nothing of
@@ -191,7 +191,7 @@ describe("read-only mode — a request that would change something", () =>
         expect(scenario.handlerRunsOf(method, "/unmarked")).toBe(0);
     });
 
-    test.each([...METHODS_THAT_MAY_CHANGE_SOMETHING])("a %s on a route that carries AllowWritesWhileImpersonatingMiddleware runs, as the other user", async (method) =>
+    test.each([...METHODS_THAT_MAY_CHANGE_SOMETHING])("a %s on a route that carries AllowWhileImpersonatingMiddleware runs, as the other user", async (method) =>
     {
         const scenario = await ReadOnlyScenario.create();
         const admin = await scenario.adminSignedInAsAda();

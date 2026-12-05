@@ -5,6 +5,7 @@ import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransacti
 import { AuthInTransactionError } from "@voltis/modules/Auth/Errors/AuthInTransactionError";
 import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
 import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
+import { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
 import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
 import { Passwords } from "@voltis/modules/Auth/Passwords";
 import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
@@ -14,6 +15,7 @@ import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandl
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { LeftRunningWork } from "@voltis/modules/Testing/Internal/Async/LeftRunningWork";
 import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
 import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
@@ -32,7 +34,9 @@ import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modu
  *
  * Each call from a live scope creates a user: the one call that writes
  * and dispatches an event, so both what it did and what it reported can
- * be read. From work that outlived its request, every call that writes
+ * be read. A job's attempt also deletes users, as a job that removes
+ * unused accounts does, since the refusal of work that outlived its
+ * request must never reach a job's own awaited work. From work that outlived its request, every call that writes
  * or emails is refused before it reads anything, since nothing awaits
  * that work and its event would reach no listener, while a read still
  * answers.
@@ -163,6 +167,28 @@ describe("Auth.createUser() from each place an application runs code", () =>
         JobKernelHarness.requireOutcome(attempt, "finished");
         expect(insertedUserCount(wiring)).toBe(1);
         expect(wiring.events.namesHeard()).toEqual(["UserCreatedEvent"]);
+    });
+
+    test("in a job's attempt that deletes several users, as a job removing unused accounts does, each is deleted, signed out everywhere and reported", async () =>
+    {
+        const wiring = await AuthTestWiring.create({
+            heldUsers: [TestUsersTable.heldRow({ id: 1 }), TestUsersTable.heldRow({ id: 2, email: "grace@example.test" })],
+        });
+        const kernel = JobKernelHarness.kernelOver(wiring.container);
+
+        await wiring.sessionWiring.withSession({ userId: 1 });
+        await wiring.sessionWiring.withSession({ userId: 2 });
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 2);
+
+        const attempt = await kernel.runAttempt(JobKernelHarness.attemptAt(
+            authAppTree.classKeyOf("UsersCasesDeleteUsersJob"),
+            { payload: { userIds: [1, 2] } }
+        ));
+
+        JobKernelHarness.requireOutcome(attempt, "finished");
+        expect(wiring.events.eventsOf(UserDeletedEvent).map((event) => event.userId)).toEqual([1, 2]);
+        expect([wiring.storedSessionCountOf(1), wiring.storedSessionCountOf(2)]).toEqual([0, 0]);
     });
 
     test("in out-of-band work run through container.runInScope(), the user is created and the event dispatched", async () =>

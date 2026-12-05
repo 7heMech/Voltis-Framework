@@ -35,7 +35,7 @@ import { StoredPasswordCheck } from "@voltis/modules/Auth/Internal/StoredPasswor
 import { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
 import { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
 import { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
-import { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
+import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
 import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
 import { RefuseWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/RefuseWhileImpersonatingMiddleware";
 import { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
@@ -341,9 +341,9 @@ export class AuthFrameworkModule extends FrameworkModule
         );
 
         container.registerFrameworkSingleton(
-            AllowWritesWhileImpersonatingMiddleware as unknown as ServiceConstructor<AllowWritesWhileImpersonatingMiddleware>,
-            new AllowWritesWhileImpersonatingMiddleware(),
-            "AllowWritesWhileImpersonatingMiddleware"
+            AllowWhileImpersonatingMiddleware as unknown as ServiceConstructor<AllowWhileImpersonatingMiddleware>,
+            new AllowWhileImpersonatingMiddleware(),
+            "AllowWhileImpersonatingMiddleware"
         );
     }
 

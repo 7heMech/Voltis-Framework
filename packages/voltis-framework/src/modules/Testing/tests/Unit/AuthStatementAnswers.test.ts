@@ -5,12 +5,12 @@ import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersT
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
- * The scripted answers the password, link and change-of-address suites
- * give the fake database for the Auth module's own statements. A case
- * built on one trusts it to answer only the statement it names, once,
- * with the shape Postgres gives, so these cases send each statement as
- * text and pin what comes back, and what the next matching statement
- * answers after it.
+ * The scripted answers the password, link, change-of-address and delete
+ * suites give the fake database for the Auth module's own statements. A
+ * case built on one trusts it to answer only the statement it names,
+ * once, with the shape Postgres gives, so these cases send each
+ * statement as text and pin what comes back, and what the next matching
+ * statement answers after it.
  */
 
 const NEW_STAMP = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -65,6 +65,20 @@ describe("AuthStatementAnswers", () =>
 
         expect(await db().select(read, [1])).toEqual([{ c0: NEW_STAMP }]);
         expect(await db().select(read, [1])).toEqual([{ c0: TestUsersTable.STORED_STAMP }]);
+    });
+
+    test.each([
+        ["userDeleted()", AuthStatementAnswers.USER_DELETE, AuthStatementAnswers.userDeleted],
+        ["userRetired()", AuthStatementAnswers.USER_RETIREMENT, AuthStatementAnswers.userRetired],
+    ])("%s answers the next removal of a user with the key given, once, as the row that was there", async (_method, fragment, scriptAnswer) =>
+    {
+        const database = databaseWithAda();
+        const removal = `${fragment} where "users"."id" = $1 returning "users"."id" as "c0"`;
+
+        scriptAnswer(database, 7);
+
+        expect(await db().select(removal, [7])).toEqual([{ c0: 7 }]);
+        expect(await db().select(removal, [7])).not.toEqual([{ c0: 7 }]);
     });
 
     test.each([

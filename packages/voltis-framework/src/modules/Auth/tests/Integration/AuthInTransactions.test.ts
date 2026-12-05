@@ -248,20 +248,6 @@ function authTableStatementCount(wiring: AuthTestWiring): number
     ).length;
 }
 
-/**
- * Makes the next statement that starts with `statementStart` hand back
- * `storedId` as the row it removed, as Postgres's `RETURNING` does. The
- * statement returns the key under the alias `c0`.
- */
-function answerRemovalWithStoredId(wiring: AuthTestWiring, statementStart: string, storedId: number): void
-{
-    wiring.database.reshapeAnswerToNextStatementContaining(statementStart, () => ({
-        rows: [{ c0: storedId }],
-        affectedCount: 1,
-        columnNames: ["c0"],
-    }));
-}
-
 /** How far a reset link asked for has got, read from the fake database, the mail driver and the events heard. */
 function resetLinkProgressOf(wiring: AuthTestWiring): ResetLinkProgress
 {
@@ -670,7 +656,7 @@ describe("Auth.deleteUser() and the transactions around it", () =>
         const heardWhenCommitWasSent: (readonly string[])[] = [];
 
         await wiring.sessionWiring.withSession({ userId: 1 });
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
         wiring.database.whileAnsweringNextStatementContaining("commit", () =>
         {
             heardWhenCommitWasSent.push([...wiring.events.namesHeard()]);
@@ -689,7 +675,7 @@ describe("Auth.deleteUser() and the transactions around it", () =>
         const insideTheTransaction: { readonly sessions: number; readonly heard: readonly string[] }[] = [];
 
         await wiring.sessionWiring.withSession({ userId: 1 });
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         await wiring.database.manager.connection().transaction(async () =>
         {
@@ -708,7 +694,7 @@ describe("Auth.deleteUser() and the transactions around it", () =>
         const wiring = await wiringWithAccounts();
 
         await wiring.sessionWiring.withSession({ userId: 1 });
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         await FailureCapture.rejection(async () => await wiring.database.manager.connection().transaction(async () =>
         {
@@ -728,7 +714,7 @@ describe("Auth.deleteUser() and the transactions around it", () =>
         const client = wiring.client();
 
         await client.signIn(AuthTestWiring.SIGN_IN_PATH, "ada@example.test", PASSWORD);
-        answerRemovalWithStoredId(wiring, "update \"users\" set \"deleted_at\"", 1);
+        AuthStatementAnswers.userRetired(wiring.database, 1);
 
         await FailureCapture.rejection(async () => await wiring.database.manager.connection().transaction(async () =>
         {
@@ -766,7 +752,7 @@ describe("Auth.deleteUser() and the transactions around it", () =>
 
         await wiring.sessionWiring.withSession({ userId: 1 });
         wiring.sessionStore.failNext("deleteForUser", new Error("the session store could not be reached"));
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         const committed = await wiring.database.manager.connection().transaction(async () =>
         {
@@ -790,7 +776,7 @@ describe("Auth.deleteUser() and the transactions around it", () =>
 
         await wiring.sessionWiring.withSession({ userId: 1 });
         wiring.sessionStore.failNext("deleteForUser", revocationFailure);
-        answerRemovalWithStoredId(wiring, "delete from \"users\"", 1);
+        AuthStatementAnswers.userDeleted(wiring.database, 1);
 
         const thrown = await FailureCapture.rejection(async () => await wiring.database.manager.connection().transaction(async () =>
         {

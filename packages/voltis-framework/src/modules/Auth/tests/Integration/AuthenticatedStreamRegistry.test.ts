@@ -4,7 +4,7 @@ import { Auth } from "@voltis/modules/Auth/Auth";
 import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
 import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
 import { AuthenticatedStreamRegistry } from "@voltis/modules/Auth/Internal/AuthenticatedStreamRegistry";
-import { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
+import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
@@ -246,9 +246,9 @@ class StreamScenario
     private registerRoutes(): void
     {
         this.wiring.signInRoute();
-        this.wiring.webRoute("POST", "/sign-out", StreamScenario.signOut).middleware(AllowWritesWhileImpersonatingMiddleware);
-        this.wiring.webRoute("POST", "/impersonate", StreamScenario.impersonateTarget).middleware(AllowWritesWhileImpersonatingMiddleware);
-        this.wiring.webRoute("POST", "/stop", StreamScenario.stopImpersonating).middleware(AllowWritesWhileImpersonatingMiddleware);
+        this.wiring.webRoute("POST", "/sign-out", StreamScenario.signOut).middleware(AllowWhileImpersonatingMiddleware);
+        this.wiring.webRoute("POST", "/impersonate", StreamScenario.impersonateTarget).middleware(AllowWhileImpersonatingMiddleware);
+        this.wiring.webRoute("POST", "/stop", StreamScenario.stopImpersonating).middleware(AllowWhileImpersonatingMiddleware);
         this.wiring.webRoute("POST", "/change-password", StreamScenario.changePassword);
         this.wiring.webRoute("POST", "/confirm-email-change", StreamScenario.confirmEmailChange);
         this.wiring.webRoute("GET", "/who", (context) => context.response.json({ isImpersonating: context.auth.isImpersonating }));

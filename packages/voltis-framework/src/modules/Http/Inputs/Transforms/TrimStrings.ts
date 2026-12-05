@@ -9,8 +9,12 @@ import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/Str
  * converted to `null`.
  *
  * A field whose name contains `password`, whatever its case, is left as
- * it was typed: a password is hashed exactly as the visitor entered it,
- * and trimming it here would change it on the web and nowhere else. To
+ * it was typed, with everything nested under it: a password is hashed
+ * exactly as the visitor entered it, and trimming it here would change
+ * it on the web and nowhere else. A name is judged at every depth, as
+ * the session judges what it never flashes, so `password`,
+ * `user[password]` and both fields of `password[current]` and
+ * `password[new]` are left alone. To
  * leave other fields alone, extend the class, override
  * `neverTrimmedNames()`, and list the subclass in the HTTP kernel's
  * `inputTransforms` in place of this one:
@@ -34,31 +38,29 @@ export class TrimStrings implements InputTransform
     {
         const neverTrimmedNameParts = this.neverTrimmedNames().map((namePart) => namePart.toLowerCase());
 
-        return StringLeafWalker.walk(input, (leaf, key) =>
+        return StringLeafWalker.walk(input, (leaf, _key, path) =>
         {
-            return TrimStrings.isNeverTrimmed(key, neverTrimmedNameParts) ? leaf : leaf.trim();
+            return TrimStrings.isNeverTrimmed(path, neverTrimmedNameParts) ? leaf : leaf.trim();
         });
     }
 
     /**
-     * A string is left untrimmed when its field's name contains one of
-     * these, whatever its case. A name is the field's own, so both
-     * `password` and `user[password]` are matched by `password`.
+     * A string is left untrimmed when the name of its field, or of any
+     * field it is nested under, contains one of these, whatever its case.
      */
     protected neverTrimmedNames(): readonly string[]
     {
         return TrimStrings.DEFAULT_NEVER_TRIMMED_NAMES;
     }
 
-    private static isNeverTrimmed(fieldName: string | null, neverTrimmedNameParts: readonly string[]): boolean
+    /** Whether any name on `path`, from the root down to the string, contains one of `neverTrimmedNameParts`. */
+    private static isNeverTrimmed(path: readonly string[], neverTrimmedNameParts: readonly string[]): boolean
     {
-        if (fieldName === null)
+        return path.some((fieldName) =>
         {
-            return false;
-        }
+            const lowerCaseName = fieldName.toLowerCase();
 
-        const lowerCaseName = fieldName.toLowerCase();
-
-        return neverTrimmedNameParts.some((namePart) => lowerCaseName.includes(namePart));
+            return neverTrimmedNameParts.some((namePart) => lowerCaseName.includes(namePart));
+        });
     }
 }

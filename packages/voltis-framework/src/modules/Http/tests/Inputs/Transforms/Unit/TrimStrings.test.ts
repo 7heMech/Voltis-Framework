@@ -12,8 +12,8 @@ import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings"
  * (which `ConvertEmptyStringsToNull` later turns into `null`), that the structure is
  * returned for chaining, and the fields it leaves as they were typed: a password is
  * hashed exactly as the visitor entered it, so a field whose name contains `password`,
- * at any depth and in any case, is never trimmed, and an application changes that list
- * through a subclass.
+ * at any depth and in any case, is never trimmed, nor is anything nested under one, and
+ * an application changes that list through a subclass.
  */
 
 function applyTrim(input: unknown): unknown
@@ -200,6 +200,21 @@ describe("TrimStrings.apply — the fields left as they were typed", () => {
 
     test("a string in a list held by a password field has that field's name, so every element is left untrimmed", () => {
         expect(applyTrim({ passwords: ["  first  ", ["  nested  "]] })).toEqual({ passwords: ["  first  ", ["  nested  "]] });
+    });
+
+    test("every field nested under a password field is left as typed, however deep, as in password[current] and password[new]", () => {
+        expect(applyTrim({
+            password: { current: " old one ", new: " new one ", confirmation: { again: " new one " } },
+            name: "  Ada  ",
+        })).toEqual({
+            password: { current: " old one ", new: " new one ", confirmation: { again: " new one " } },
+            name: "Ada",
+        });
+    });
+
+    test("a field is left as typed when any field it sits under names a password, while a sibling of that field is trimmed", () => {
+        expect(applyTrim({ settings: { passwordPolicy: { note: " kept " }, theme: " dark " } }))
+            .toEqual({ settings: { passwordPolicy: { note: " kept " }, theme: "dark" } });
     });
 
     test("a password field inside an object inside a list is left untrimmed, by its own name", () => {

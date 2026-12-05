@@ -90,7 +90,7 @@ describe("voltis/auth export surface", () =>
     test("the runtime surface is exactly the deliberate public API: additions and leaks both fail here", () =>
     {
         expect(Object.keys(authBarrel).sort()).toEqual([
-            "AllowWritesWhileImpersonatingMiddleware",
+            "AllowWhileImpersonatingMiddleware",
             "AlreadyAuthenticatedException",
             "Auth",
             "AuthAlreadyConfiguredError",

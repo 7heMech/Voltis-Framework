@@ -10,7 +10,7 @@ import { StartImpersonationRequest } from '@modules/Users/Interface/Requests/Sta
  *
  * While it lasts, `context.user` is the other user on every route, and
  * the framework refuses any request that would change something,
- * unless its route allows writes. It ends by itself after the time
+ * unless its route carries AllowWhileImpersonatingMiddleware. It ends by itself after the time
  * `auth.impersonation.maxDuration` sets.
  */
 export class ImpersonationControllerDefinition extends Controller
@@ -34,7 +34,7 @@ export class ImpersonationControllerDefinition extends Controller
 
     /**
      * Stops it, and the admin is back in their own account. Its route
-     * carries AllowWritesWhileImpersonatingMiddleware, since this POST
+     * carries AllowWhileImpersonatingMiddleware, since this POST
      * must run in read-only mode. A request from a user who is not
      * signed in as another user has nothing to stop, and is answered
      * the same.

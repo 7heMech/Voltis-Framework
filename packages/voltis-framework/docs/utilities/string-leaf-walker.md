@@ -18,11 +18,11 @@ It exists because walking a parsed body to normalise its strings is fiddly to ge
 A single static method:
 
 ```typescript
-StringLeafWalker.walk(value: unknown, transformLeaf: (leaf: string, key: string | null) => unknown): unknown
+StringLeafWalker.walk(value: unknown, transformLeaf: (leaf: string, key: string | null, path: readonly string[]) => unknown): unknown
 ```
 
 - **`value`** — any parsed value: an object, an array, a scalar, or `null`. Nested objects and arrays are recursed into to any depth.
-- **`transformLeaf`** — called once for every string leaf reached, with the string and its key. Its return value replaces that leaf. It may return a non-string (`ConvertEmptyStringsToNull` returns `null` for `""`), so the leaf type can change. The key is the name of the object property the string is the value of. A string inside an array has the key of the property that holds the array, so every element of `tags: ["a", "b"]` has the key `tags`. A string that is the root value, or that sits in an array no property holds, has the key `null`. `TrimStrings` reads the key to leave password fields untrimmed. The function's type is exported as `StringLeafTransform`.
+- **`transformLeaf`** — called once for every string leaf reached, with the string and its key. Its return value replaces that leaf. It may return a non-string (`ConvertEmptyStringsToNull` returns `null` for `""`), so the leaf type can change. The key is the name of the object property the string is the value of. A string inside an array has the key of the property that holds the array, so every element of `tags: ["a", "b"]` has the key `tags`. A string that is the root value, or that sits in an array no property holds, has the key `null`. The third argument is the string's path: the names of the properties from the root down to it, the last of which is its key. An array's positions are not names, so the string in `{ user: { roles: ["admin"] } }` has the path `["user", "roles"]`, and a root string has an empty path. `TrimStrings` reads the path to leave a password field, and everything nested under one, untrimmed. The function's type is exported as `StringLeafTransform`.
 - **Returns** the root, transformed. For a container (object / array) that is the **same reference** you passed in, now mutated; for a bare string root it is the new value (strings are immutable, so there is nothing to mutate in place).
 
 ```typescript

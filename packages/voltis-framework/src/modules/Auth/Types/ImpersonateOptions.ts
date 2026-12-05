@@ -4,7 +4,8 @@ import type { Duration } from "@voltis/modules/DateTime/Duration";
 export type ImpersonateOptions = {
     /**
      * `true` refuses every request that would change something while
-     * it lasts, unless its route allows writes. Defaults to
+     * it lasts, unless its route carries
+     * `AllowWhileImpersonatingMiddleware`. Defaults to
      * `auth.impersonation.readOnly`.
      */
     readonly readOnly?: boolean;

@@ -16,7 +16,8 @@ import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/Str
  * null-prototype records — never a File/Date/class instance), the in-place mutation
  * contract (same reference for containers, new value for primitive roots), the security
  * contract (no pollution, while the dangerous keys' own VALUES are still transformed), and
- * the key each leaf is handed, which is how `TrimStrings` leaves a password field as typed.
+ * the key and the path each leaf is handed, which is how `TrimStrings` leaves a password
+ * field, and everything nested under one, as typed.
  */
 
 // A leaf marker that makes "was this string visited?" observable in assertions. Any
@@ -429,5 +430,54 @@ describe("StringLeafWalker.walk — the key each leaf is handed", () => {
         expect(keysHandedOver(parsed)).toEqual([["secret", "password"], ["c", "constructor"], ["p", "prototype"]]);
         expect(keysHandedOver(stringUnderProto)).toEqual([["direct", "__proto__"]]);
         expect(({} as Record<string, unknown>)["password"]).toBeUndefined();
+    });
+});
+
+describe("StringLeafWalker.walk — the path each leaf is handed", () => {
+    /** Walks `value`, recording each leaf with the path it was handed, and leaves every leaf as it was. */
+    function pathsHandedOver(value: unknown): readonly (readonly [string, readonly string[]])[]
+    {
+        const handedOver: (readonly [string, readonly string[]])[] = [];
+
+        StringLeafWalker.walk(value, (leaf, _key, path) => {
+            handedOver.push([leaf, [...path]]);
+
+            return leaf;
+        });
+
+        return handedOver;
+    }
+
+    test("a string is handed the names of the properties from the root down to it, the last of which is its key", () => {
+        expect(pathsHandedOver({ password: { current: "a", new: "b" }, name: "c" })).toEqual([
+            ["a", ["password", "current"]],
+            ["b", ["password", "new"]],
+            ["c", ["name"]],
+        ]);
+    });
+
+    test("a list's positions are not names: an element is handed the path of the property that holds the list", () => {
+        expect(pathsHandedOver({ user: { roles: ["admin", ["nested"]], tags: [{ label: "x" }] } })).toEqual([
+            ["admin", ["user", "roles"]],
+            ["nested", ["user", "roles"]],
+            ["x", ["user", "tags", "label"]],
+        ]);
+    });
+
+    test("a string that is the root, or sits in a list no property holds, is handed an empty path", () => {
+        expect(pathsHandedOver("root")).toEqual([["root", []]]);
+        expect(pathsHandedOver(["bare", [{ deep: "d" }]])).toEqual([["bare", []], ["d", ["deep"]]]);
+    });
+
+    test("each leaf is handed a path of its own: a sibling's walk never adds to it", () => {
+        const handedPaths: (readonly string[])[] = [];
+
+        StringLeafWalker.walk({ a: { b: "1" }, c: "2" }, (leaf, _key, path) => {
+            handedPaths.push(path);
+
+            return leaf;
+        });
+
+        expect(handedPaths).toEqual([["a", "b"], ["c"]]);
     });
 });

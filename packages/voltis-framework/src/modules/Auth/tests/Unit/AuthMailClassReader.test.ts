@@ -94,6 +94,15 @@ describe("AuthMailClassReader — what it takes", () =>
         expect([...AuthMailClassReader.read({ passwordReset: undefined, magicLink: AccountsMagicLinkMail }).keys()]).toEqual([AuthMailKind.MagicLink]);
     });
 
+    test("only the object's own keys are read: a class on its prototype is no class the app named, so it is left out", () =>
+    {
+        const inheritedOnly = Object.create({ passwordReset: AccountsPasswordResetMail }) as object;
+        const ownBesideInherited = Object.assign(Object.create({ passwordReset: AccountsPasswordResetMail }) as object, { magicLink: AccountsMagicLinkMail });
+
+        expect(AuthMailClassReader.read(inheritedOnly).size).toBe(0);
+        expect([...AuthMailClassReader.read(ownBesideInherited).keys()]).toEqual([AuthMailKind.MagicLink]);
+    });
+
     test("a class is told by its base's brand, which every subclass inherits, so a class two levels down is taken", () =>
     {
         class BrandedResetMail extends AccountsPasswordResetMail {}

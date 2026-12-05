@@ -62,6 +62,12 @@ export type HeldUserRowValues = {
  * The users tables the Auth module's tests configure it with, and the one
  * place a test reaches the module's user types through.
  *
+ * Each form is a declaration only, made with `table()`, and holds no
+ * rows. Where the rows live is the database a suite binds: the fake
+ * database, in memory, for the unit and integration suites, which hold
+ * rows built by `heldRow()`, and Postgres for the live tier, whose app
+ * installs the `withSoftDeletes` form as its real users table.
+ *
  * No test declares a users table to `AuthTypes`: the framework's source
  * and tests are type-checked as one program, so a declaration in a test
  * would change the types every source file is checked under, and two

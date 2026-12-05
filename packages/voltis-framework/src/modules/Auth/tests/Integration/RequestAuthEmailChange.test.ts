@@ -10,7 +10,7 @@ import { EmailUnchangedException } from "@voltis/modules/Auth/Exceptions/EmailUn
 import { IncorrectPasswordException } from "@voltis/modules/Auth/Exceptions/IncorrectPasswordException";
 import { InvalidVerificationCodeException } from "@voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
 import { AuthLinkTokenFormat } from "@voltis/modules/Auth/Links/AuthLinkTokenFormat";
-import { AllowWritesWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWritesWhileImpersonatingMiddleware";
+import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
 import { Passwords } from "@voltis/modules/Auth/Passwords";
 import type { AuthMailClasses } from "@voltis/modules/Auth/Types/AuthMailClasses";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
@@ -375,11 +375,11 @@ function registerEmailChangeRoutes(wiring: AuthTestWiring): void
 {
     wiring.webRoute("POST", "/establish", establishSession);
     wiring.webRoute("GET", "/whoami", whoAmI);
-    wiring.webRoute("POST", "/email-change", askForChange).middleware(AllowWritesWhileImpersonatingMiddleware);
-    wiring.webRoute("POST", "/email-change/confirm", confirmChange).middleware(AllowWritesWhileImpersonatingMiddleware);
+    wiring.webRoute("POST", "/email-change", askForChange).middleware(AllowWhileImpersonatingMiddleware);
+    wiring.webRoute("POST", "/email-change/confirm", confirmChange).middleware(AllowWhileImpersonatingMiddleware);
     wiring.webRoute("GET", "/email-change", readPendingChange);
-    wiring.webRoute("POST", "/email-change/resend", resendCode).middleware(AllowWritesWhileImpersonatingMiddleware);
-    wiring.webRoute("POST", "/email-change/cancel", cancelChange).middleware(AllowWritesWhileImpersonatingMiddleware);
+    wiring.webRoute("POST", "/email-change/resend", resendCode).middleware(AllowWhileImpersonatingMiddleware);
+    wiring.webRoute("POST", "/email-change/cancel", cancelChange).middleware(AllowWhileImpersonatingMiddleware);
     wiring.webRoute("POST", "/email-change/outcome-only", askForChangeAnsweringTheOutcomeAlone);
     wiring.webRoute("POST", "/email-change/throwing", askForChangeThrowingAFailedSend);
     wiring.webRoute("POST", "/calls", runCallReportingWhatItThrew);
@@ -965,7 +965,7 @@ describe("The calls while signed in as another user", () =>
         ["confirming with the right code", "/email-change/confirm", { code: BOB_CODE }],
         ["sending a new code", "/email-change/resend", {}],
         ["cancelling", "/email-change/cancel", {}],
-    ])("%s throws ImpersonationActiveException, a 403 of its own, on a route that allows writes", async (_label, path, json) =>
+    ])("%s throws ImpersonationActiveException, a 403 of its own, on a route marked to run while signed in as another user", async (_label, path, json) =>
     {
         const { client } = await adaSignedInAsBob();
 

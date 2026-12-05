@@ -1,4 +1,4 @@
-import { AllowWritesWhileImpersonatingMiddleware, RequireGuestMiddleware, RequireVerifiedEmailMiddleware } from 'voltis/auth';
+import { AllowWhileImpersonatingMiddleware, RequireGuestMiddleware, RequireVerifiedEmailMiddleware } from 'voltis/auth';
 import { ApplicationEnvironment, config } from 'voltis/config';
 import type { Router } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
@@ -123,7 +123,7 @@ function registerActionRoutes(router: Router): void
         // as another user in read-only mode, where signing out and
         // stopping are the two changes that are still allowed.
         group.post('/action/users/sign-out', SignInController.signOut)
-            .middleware(AllowWritesWhileImpersonatingMiddleware)
+            .middleware(AllowWhileImpersonatingMiddleware)
             .name('users.sign-out');
 
         // A forgotten password: asking for the link, and using it. Each
@@ -173,7 +173,7 @@ function registerActionRoutes(router: Router): void
         // route: while it lasts the request acts as the other user, who
         // is no admin. The mark lets this POST through read-only mode.
         group.post('/action/admin/impersonation/stop', ImpersonationController.stop)
-            .middleware(AllowWritesWhileImpersonatingMiddleware)
+            .middleware(AllowWhileImpersonatingMiddleware)
             .name('admin.impersonation.stop');
     });
 
