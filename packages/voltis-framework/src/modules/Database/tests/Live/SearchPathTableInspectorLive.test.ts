@@ -30,7 +30,7 @@ const TABLE_NAME: string = "voltis_live_mail_history";
 
 const REQUIRED_COLUMNS: readonly string[] = ["id", "status"];
 
-/** A schema the file creates, which the search path reaches after the file's own. */
+/** A schema the test file creates, which the search path reaches after the test file's own. */
 const LATER_SCHEMA: string = harness.extraSchemaName("later");
 
 /** A schema the search path names first, which no case creates. */
@@ -39,7 +39,7 @@ const MISSING_SCHEMA: string = harness.extraSchemaName("missing");
 /** A schema whose name Postgres writes in quotes on a search path, holding capitals, a quote and a comma. */
 const QUOTED_SCHEMA: string = harness.extraSchemaName("My \"App\", x");
 
-/** Runs `work` over a live connection whose search path is `searchPath`, the file's own by default. */
+/** Runs `work` over a live connection whose search path is `searchPath`, the test file's own by default. */
 async function withConnection<ReturnType>(
     applicationName: string,
     work: (connection: DatabaseConnection) => Promise<ReturnType>,
@@ -80,7 +80,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
     await harness.adminExecuteRaw(`create schema "${LATER_SCHEMA}"`);
 });
 
@@ -91,7 +91,7 @@ afterAll(async () =>
 
 describe("SearchPathTableInspector against Postgres — what a name reaches", () =>
 {
-    liveTest("a name that reaches nothing is absent, with the file's schema, the first on the path, as the creation schema", async () =>
+    liveTest("a name that reaches nothing is absent, with the test file's schema, the first on the path, as the creation schema", async () =>
     {
         const inspection = await withConnection("voltis-live-spti-absent", inspect);
 

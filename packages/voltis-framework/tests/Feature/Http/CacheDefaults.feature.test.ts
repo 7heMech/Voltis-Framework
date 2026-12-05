@@ -19,7 +19,7 @@ async function serveCachingApp(): Promise<FeatureApp>
 
     return FeatureApp.serve(await FeatureFixtureComposer.compose(
         "minimal-app",
-        Object.fromEntries(routeFiles.map((relativePath) => [relativePath, { copyFrom: FeatureFixtureComposer.overridePath("cache-defaults", relativePath) }]))
+        FeatureFixtureComposer.overridesAtTheirPaths("cache-defaults", routeFiles)
     ));
 }
 

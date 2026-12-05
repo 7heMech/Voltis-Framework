@@ -78,7 +78,7 @@ const CLOCK_READING_TOLERANCE_MS: number = 25;
 /** The worker id the lost-lease case hands a job to, as another worker would reserve it. */
 const OTHER_WORKER_ID: string = "another-host:4242:000000000000";
 
-/** The queue's four tables in the file's schema, emptied before every case. */
+/** The queue's four tables in the test file's schema, emptied before every case. */
 const QUEUE_TABLE_NAMES: readonly string[] = ["jobs", "failed_jobs", "finished_jobs", "job_schedules"];
 
 /** Phrases only one log line of the worker writes, each pinning the path that wrote it. */
@@ -106,8 +106,8 @@ let noteFileCount: number = 0;
  * Composes the queue's live fixture with `queueConfigFile` as its
  * `config/queue.ts` and one database connection on the harness's
  * coordinates, boots it in this process, installs the queue's tables in the
- * file's schema and empties them, so every case starts from no jobs and no
- * records.
+ * test file's schema and empties them, so every case starts from no jobs
+ * and no records.
  */
 async function bootApp(
     queueConfigFile: string,

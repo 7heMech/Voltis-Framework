@@ -48,10 +48,7 @@ export class UnitOfWorkAppFixture
     public static overrides(): FixtureOverrides
     {
         return {
-            ...Object.fromEntries(UnitOfWorkAppFixture.MODULE_FILES.map((relativePath) => [
-                relativePath,
-                { copyFrom: FeatureFixtureComposer.overridePath("unit-of-work", relativePath) },
-            ])),
+            ...FeatureFixtureComposer.overridesAtTheirPaths("unit-of-work", UnitOfWorkAppFixture.MODULE_FILES),
             "config/logging.ts": {
                 copyFrom: FeatureFixtureComposer.overridePath("http-lifecycle", "logging-file-json.ts"),
             },

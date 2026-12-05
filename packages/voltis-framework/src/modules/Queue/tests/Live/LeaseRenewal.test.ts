@@ -680,7 +680,7 @@ describe("DatabaseLeaseRenewer: one renewal at a time, over a connection of its 
 
 describe("StandaloneConnection: one connection outside the pools, never reconnected", () =>
 {
-    /** A standalone connection to the file's schema, under an application name of the case's own. */
+    /** A standalone connection to the test file's schema, under an application name of the case's own. */
     async function openStandalone(applicationName: string): Promise<StandaloneConnection>
     {
         return await StandaloneConnection.open({

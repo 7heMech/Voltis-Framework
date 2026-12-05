@@ -8,16 +8,19 @@ import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Datab
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { LiveSessionStore } from "@voltis/modules/Testing/Internal/Session/LiveSessionStore";
 
-// Rows edited by hand, or written by other code, read through the
-// database driver: every field is checked to its domain, and a row that
-// fails reads as unreadable, naming the field, or is left out of a list.
-// It is never an error, since an error on load would sign the visitor out
-// and could not be told from a store that is down, and never a session,
-// since a field outside its domain cannot be trusted to mean what the
-// session would take it to.
-//
-// Runs only under the open gate (`bun run test:session:live`); under
-// `test:all` every case skips and the hooks return before any socket.
+/**
+ * Rows edited by hand, or written by other code, read through the
+ * database driver: every field is checked to its domain, and a row that
+ * fails reads as unreadable, naming the field, or is left out of a list,
+ * by the reads a request makes and by the two reads another module makes
+ * of a set of sessions. It is never an error, since an error on load
+ * would sign the visitor out and could not be told from a store that is
+ * down, and never a session, since a field outside its domain cannot be
+ * trusted to mean what the session would take it to.
+ *
+ * Runs only under the open gate (`bun run test:session:live`); under
+ * `test:all` every case skips and the hooks return before any socket.
+ */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "session_rows_untrusted" });
@@ -110,6 +113,18 @@ describe("rows edited by hand", () =>
             expect((await openStore().driver.listForUser(42, NOW, NOW.minus({ days: 7 }))).map((record) => record.id)).toEqual([untouched.id]);
         });
     }
+
+    liveTest("a user id edited past 2^53 leaves the row out of findLiveOwnersByIds() and findLiveByIds(), so neither read answers that session as live", async () =>
+    {
+        const edited = await createdSession();
+        const untouched = await createdSession();
+        const askedFor = [edited.id, untouched.id];
+
+        await editByHand(edited, "user_id = 9007199254740993");
+
+        expect((await openStore().driver.findLiveOwnersByIds(askedFor, NOW, NOW.minus({ days: 7 }))).map((owner) => owner.id)).toEqual([untouched.id]);
+        expect((await openStore().driver.findLiveByIds(askedFor, NOW, NOW.minus({ days: 7 }))).map((record) => record.id)).toEqual([untouched.id]);
+    });
 
     liveTest("a token hash edited to another length, which the lookup is by, finds no session at all", async () =>
     {

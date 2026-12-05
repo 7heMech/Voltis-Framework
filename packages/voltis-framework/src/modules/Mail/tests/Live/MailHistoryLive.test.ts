@@ -91,7 +91,7 @@ const IN_PROCESS_CASE_TIMEOUT_MS: number = 30_000;
  * Boots the mail live app in this process with two mailers, `local` on
  * `server` (the default) and `closed` on a port nothing listens on, and
  * the history as `history` says, on by default, with the queue's tables
- * and the history's installed in the file's schema, which each case
+ * and the history's installed in the test file's schema, which each case
  * starts from empty.
  */
 async function bootWithHistory(
@@ -144,7 +144,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>

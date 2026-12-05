@@ -275,16 +275,20 @@ describe("context.user and context.auth for a signed-in user", () =>
         expect(await answered.response.json()).toEqual({ email: "ada@example.test" });
     });
 
-    test("the answer of a route that read a signed-in user is private to caches", async () =>
+    test("the answer of a route that read a signed-in user is private to caches, though the route declared it shareable", async () =>
     {
         const wiring = await wiringWithAda();
         const client = wiring.client();
 
+        wiring.webRoute("GET", "/shareable-whoami", (context) => context.response
+            .setHeader("Cache-Control", "public, max-age=60")
+            .json({ email: TestUsersTable.rowOf(context.user).email }));
         await client.signIn("/sign-in", "ada@example.test", PASSWORD);
 
-        const answered = await client.send("GET", "/whoami");
+        const answered = await client.send("GET", "/shareable-whoami");
 
-        expect(answered.response.headers.get("Cache-Control")).toContain("private");
+        expect(await answered.response.json()).toEqual({ email: "ada@example.test" });
+        expect(answered.response.headers.get("Cache-Control")).toBe("private, max-age=60");
     });
 });
 

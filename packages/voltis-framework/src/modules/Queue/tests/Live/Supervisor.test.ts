@@ -474,7 +474,7 @@ describe("the queue supervisor as a process", () =>
             return;
         }
 
-        await harness.resetFileSchemas();
+        await harness.resetOwnSchemas();
     });
 
     describe("starting", () =>

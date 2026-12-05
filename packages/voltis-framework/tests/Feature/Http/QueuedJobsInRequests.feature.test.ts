@@ -48,10 +48,7 @@ const ERRAND_FILES: readonly string[] = [
 /** `minimal-app` with the `Errands` module and the shared bases it extends. */
 function composeErrandsApp(): Promise<string>
 {
-    return FeatureFixtureComposer.compose("minimal-app", Object.fromEntries(ERRAND_FILES.map((relativePath) => [
-        relativePath,
-        { copyFrom: FeatureFixtureComposer.overridePath("queued-jobs", relativePath) },
-    ])));
+    return FeatureFixtureComposer.compose("minimal-app", FeatureFixtureComposer.overridesAtTheirPaths("queued-jobs", ERRAND_FILES));
 }
 
 /** Posts an errand's key to `path`, answered as its status and body. */

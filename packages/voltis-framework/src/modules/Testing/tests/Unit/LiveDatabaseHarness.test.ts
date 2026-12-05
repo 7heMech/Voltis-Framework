@@ -9,7 +9,7 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
  * refusal (which must fire BEFORE any socket opens — the guard is what
  * makes the harness safe to point at shared infrastructure), the
  * file tag and the names derived from it, a table's name qualified by
- * the file's schema, the refusal of a name Postgres would truncate, the
+ * the test file's schema, the refusal of a name Postgres would truncate, the
  * search path every connection carries,
  * the inert-when-never-started `stop()` contract that live files lean
  * on from `afterAll`, and the fail-loud admin surface. Everything that
@@ -49,10 +49,10 @@ function captureFailure(work: () => unknown): Error
 }
 
 /**
- * Every module's live files, by their path from the modules directory: the
- * Database module's and the Queue module's tiers share `voltis_test`, and a
- * file's schema is named by its tag alone, so a tag must be unique across
- * every tier, not only within one.
+ * Every module's live test files, by their path from the modules directory:
+ * every module's live tier shares `voltis_test`, and a test file's schema is
+ * named by its tag alone, so a tag must be unique across every tier, not
+ * only within one.
  */
 function liveTestFiles(): readonly string[]
 {
@@ -85,7 +85,7 @@ describe("LiveDatabaseHarness — the wrong-database guard", () => {
 });
 
 describe("LiveDatabaseHarness — the file tag and the names it gives", () => {
-    test("the file's schema, its extra schemas and its fallback application name all come from the tag", () => {
+    test("the test file's schema, its extra schemas and its fallback application name all come from the tag", () => {
         const harness = new LiveDatabaseHarness({ fileTag: "pool_reaper" });
 
         expect(harness.schemaName).toBe("voltis_live_pool_reaper");
@@ -128,11 +128,11 @@ describe("LiveDatabaseHarness — the file tag and the names it gives", () => {
 describe("LiveDatabaseHarness — a table named for a hand-written statement", () => {
     const harness = new LiveDatabaseHarness({ fileTag: "unit" });
 
-    test("a table is named in the file's own schema when no schema is given, each name in double quotes", () => {
+    test("a table is named in the test file's own schema when no schema is given, each name in double quotes", () => {
         expect(harness.qualifiedName("failed_jobs")).toBe('"voltis_live_unit"."failed_jobs"');
     });
 
-    test("a table in one of the file's extra schemas is named in that schema", () => {
+    test("a table in one of the test file's extra schemas is named in that schema", () => {
         expect(harness.qualifiedName("jobs", harness.extraSchemaName("app"))).toBe('"voltis_live_unit__app"."jobs"');
     });
 
@@ -187,7 +187,7 @@ describe("LiveDatabaseHarness — names Postgres would truncate", () => {
 describe("LiveDatabaseHarness — the search path its connections carry", () => {
     const harness = new LiveDatabaseHarness({ fileTag: "unit" });
 
-    test("a target and a config entry put the file's schema first, then public", () => {
+    test("a target and a config entry put the test file's schema first, then public", () => {
         expect(harness.connectionTarget().searchPath).toEqual(["voltis_live_unit", "public"]);
         expect(harness.connectionConfigEntry().searchPath).toEqual(["voltis_live_unit", "public"]);
     });
@@ -198,7 +198,7 @@ describe("LiveDatabaseHarness — the search path its connections carry", () => 
         expect(harness.connectionConfigEntry({ searchPath: null }).searchPath).toBeNull();
     });
 
-    test("a connection that names no application takes the file's fallback name", () => {
+    test("a connection that names no application takes the test file's fallback name", () => {
         expect(harness.connectionTarget().applicationName).toBe("voltis-live-unit");
     });
 });
@@ -217,7 +217,7 @@ describe("LiveDatabaseHarness — lifecycle without a start", () => {
 
         await expect(harness.adminExecute("select 1")).rejects.toThrow("call start() before using the harness");
         await expect(harness.adminExecuteRaw("select 1")).rejects.toThrow("call start() before using the harness");
-        await expect(harness.resetFileSchemas()).rejects.toThrow("call start() before using the harness");
+        await expect(harness.resetOwnSchemas()).rejects.toThrow("call start() before using the harness");
     });
 });
 

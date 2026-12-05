@@ -33,7 +33,7 @@ export type LiveQueueStoreOptions = {
 };
 
 /**
- * The queue's tables in one live file's schema, with the pieces the queue
+ * The queue's tables in one live test file's schema, with the pieces the queue
  * builds over them, so a live queue suite states its scenario rather than
  * its wiring: the database driver, the job history and the table
  * installer, each built as `QueueManager` builds them, over a database
@@ -124,7 +124,7 @@ export class LiveQueueStore
         return LiveQueueStore.driverOver(this.manager, this.connection, this.queueConnectionName, this.names, options.keepsFinishedJobs);
     }
 
-    /** The table's name qualified by the file's schema, quoted, for a hand-written statement. */
+    /** The table's name qualified by the test file's schema, quoted, for a hand-written statement. */
     public qualifiedName(table: LiveQueueTable): string
     {
         return `"${this.harness.schemaName}"."${this.names[table]}"`;

@@ -11,6 +11,7 @@ import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMid
 import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
 import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { impersonationRule } from "./Application/ImpersonationRule";
 import { AuthEventRecorder } from "./Application/Listeners/AuthEventRecorder";
 import { ProbeEmailChangeCodeMail } from "./Application/Mail/ProbeEmailChangeCodeMail";
 import { ProbeEmailChangeNoticeMail } from "./Application/Mail/ProbeEmailChangeNoticeMail";
@@ -27,7 +28,8 @@ import { registerAuthProbeRoutes } from "./Interface/Routes/auth-probe.routes";
  * the session, the CSRF check and the loader in the web group and the
  * sign-in check in the auth group, listens to every auth event through
  * `AuthEventRecorder`, configures auth with the users table, a mail class
- * for each auth email and a rule that lets anyone sign in as anyone, and
+ * for each auth email and the rule in `Application/ImpersonationRule.ts`,
+ * which lets anyone sign in as anyone unless a case composes another, and
  * registers the routes cases drive the app through.
  */
 export class AuthProbeModule extends Module
@@ -61,7 +63,7 @@ export class AuthProbeModule extends Module
                 emailChangeCode: ProbeEmailChangeCodeMail,
                 emailChangeNotice: ProbeEmailChangeNoticeMail,
             },
-            allowImpersonationWhen: () => true,
+            allowImpersonationWhen: impersonationRule,
         });
 
         registerAuthProbeRoutes(await container.resolve(Router));

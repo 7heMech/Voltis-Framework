@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
 import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
 import { PruneAuthTokensJob } from "@voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
 import { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
@@ -181,14 +182,14 @@ describe("AuthTokenPruner.prune() — what it reports", () =>
         wiring.database.reshapeAnswerToNextStatementContaining(`delete from "${CODES_TABLE}" where "${CODES_TABLE}"."purpose" = $1 and "${CODES_TABLE}"."created_at"`, (answer) => ({ ...answer, affectedCount: 5 }));
         wiring.database.reshapeAnswerToNextStatementContaining(`delete from "${CODES_TABLE}" where "${CODES_TABLE}"."purpose" = $1 and "${CODES_TABLE}"."created_at"`, (answer) => ({ ...answer, affectedCount: 6 }));
 
-        expect(await (await prunerOf(wiring)).prune()).toEqual({ outcome: "pruned", deletedLinkCount: 5, deletedCodeCount: 16 });
+        expect(await (await prunerOf(wiring)).prune()).toEqual({ outcome: AuthPruneOutcome.Pruned, deletedLinkCount: 5, deletedCodeCount: 16 });
     });
 
     test("in an app that never called Auth.configure(), it reads nothing and answers not-configured, so the hourly job never fails there", async () =>
     {
         const wiring = await AuthTestWiring.create({ configuresAuth: false });
 
-        expect(await (await prunerOf(wiring)).prune()).toEqual({ outcome: "not-configured" });
+        expect(await (await prunerOf(wiring)).prune()).toEqual({ outcome: AuthPruneOutcome.NotConfigured });
         expect(wiring.database.statements()).toEqual([]);
     });
 
@@ -202,7 +203,7 @@ describe("AuthTokenPruner.prune() — what it reports", () =>
 
         wiring.database.failNextStatementContaining(`"${tableName}"`, undefinedTableFailure(tableName));
 
-        expect(await (await prunerOf(wiring)).prune()).toEqual({ outcome: "tables-missing", missingTableName: tableName });
+        expect(await (await prunerOf(wiring)).prune()).toEqual({ outcome: AuthPruneOutcome.TablesMissing, missingTableName: tableName });
         expect(wiring.database.statements()).toHaveLength(statementsBeforeIt + 1);
     });
 

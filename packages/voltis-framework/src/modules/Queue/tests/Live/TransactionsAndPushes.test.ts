@@ -52,7 +52,7 @@ import { RecordShipmentJob } from "../fixtures/placement-app/modules/Shipping/Ap
  *
  * The queue's database connection `database` writes through the database
  * connection `primary`, and `archived` through `archive`. Both database
- * connections reach the same database, under the file's schema, so one
+ * connections reach the same database, under the test file's schema, so one
  * set of queue tables serves them.
  *
  * Runs only under the open gate (`bun run test:queue:live`).

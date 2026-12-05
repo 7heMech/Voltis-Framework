@@ -291,21 +291,24 @@ describe("a route the loader did not run on", () =>
     });
 });
 
-describe("a route in the web group, for a guest", () =>
-{
-    test("its answer is private to caches, since what a web route answers can depend on who asked", async () =>
-    {
-        const runs: string[] = [];
-        const wiring = await wiringWithGuardedRoutes(runs);
-
-        const answered = await wiring.client().send("GET", "/whoami");
-
-        expect(answered.response.headers.get("Cache-Control")).toContain("private");
-    });
-});
-
 describe("with sessions turned off", () =>
 {
+    test("a web route's answer is still kept from shared caches, by the loader alone, since what it answers can depend on who asked: a route that declares itself shareable is made private", async () =>
+    {
+        const runs: string[] = [];
+        const wiring = await wiringWithGuardedRoutes(runs, { sessions: null });
+        const answerShareably = (context: RouteContext): HttpResponse => context.response.setHeader("Cache-Control", "public, max-age=60").json({ catalogue: [] });
+
+        wiring.webRoute("GET", "/catalogue", answerShareably);
+        wiring.harness.plainRoute("GET", "/catalogue-outside-web-group", answerShareably);
+
+        const inTheWebGroup = await wiring.client().send("GET", "/catalogue");
+        const outsideTheWebGroup = await wiring.client().send("GET", "/catalogue-outside-web-group");
+
+        expect(inTheWebGroup.response.headers.get("Cache-Control")).toBe("private, max-age=60");
+        expect(outsideTheWebGroup.response.headers.get("Cache-Control")).toBe("public, max-age=60");
+    });
+
     test("every request is a guest's: a route in the web group reads no user, sets no cookie, and a protected route answers 401", async () =>
     {
         const runs: string[] = [];

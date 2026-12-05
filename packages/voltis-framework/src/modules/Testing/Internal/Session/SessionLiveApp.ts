@@ -14,6 +14,16 @@ export type SessionLiveAnswer = {
     readonly body: string;
 };
 
+/**
+ * An answer as two answers to two requests are compared whole: its
+ * status, and its JSON body without the request's id, which differs for
+ * every request, or `null` for an answer with no body.
+ */
+export type AnswerWithoutRequestId = {
+    readonly status: number;
+    readonly body: unknown;
+};
+
 /** What a request to the session live app carries beyond its method and path. */
 export type SessionLiveRequest = {
     /** The `Cookie` header, or none. */
@@ -124,5 +134,41 @@ export class SessionLiveApp
         const sessionSetCookie = answer.setCookies.find((setCookie) => setCookie.startsWith("user_session="));
 
         return sessionSetCookie === undefined ? null : sessionSetCookie.split(";")[0] as string;
+    }
+
+    /** The `code` a JSON error answer carries, or `null` for a body that names none. */
+    public static errorCodeOf(answer: SessionLiveAnswer): unknown
+    {
+        const body: unknown = JSON.parse(answer.body);
+
+        if (typeof body !== "object" || body === null)
+        {
+            return null;
+        }
+
+        return Reflect.get(body, "code") ?? null;
+    }
+
+    /**
+     * `answer` as its status and its JSON body without the request's id
+     * the error handler adds to it, so two answers to two requests can be
+     * compared whole: a refusal that differed in anything but its id
+     * would tell a visitor which of two cases it met.
+     */
+    public static withoutRequestId(answer: SessionLiveAnswer): AnswerWithoutRequestId
+    {
+        if (answer.body === "")
+        {
+            return { status: answer.status, body: null };
+        }
+
+        const body: unknown = JSON.parse(answer.body);
+
+        if (typeof body !== "object" || body === null || Array.isArray(body))
+        {
+            return { status: answer.status, body: body };
+        }
+
+        return { status: answer.status, body: Object.fromEntries(Object.entries(body).filter(([fieldName]) => fieldName !== "requestId")) };
     }
 }

@@ -120,7 +120,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>

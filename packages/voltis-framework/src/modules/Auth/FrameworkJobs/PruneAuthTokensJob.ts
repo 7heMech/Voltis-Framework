@@ -1,4 +1,5 @@
 import { Job } from "@voltis/modules/Application/Job";
+import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
 import type { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -35,7 +36,7 @@ export class PruneAuthTokensJob extends Job
     {
         const pruneReport = await this.pruner.prune();
 
-        if (pruneReport.outcome === "tables-missing")
+        if (pruneReport.outcome === AuthPruneOutcome.TablesMissing)
         {
             log().channel("Auth").warn(
                 "The hourly prune of expired auth links and codes deleted nothing, because a table it reads does not " +

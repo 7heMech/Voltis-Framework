@@ -19,7 +19,7 @@ import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveAp
  * Postgres, with the transactions around the call deciding its fate. The
  * queue's database connection `database` writes through the database
  * connection `primary`, so a transaction on `primary` is joined, and one
- * on `archive`, which reaches the same database under the file's schema,
+ * on `archive`, which reaches the same database under the test file's schema,
  * is waited for. A mail exists only if every transaction around the call
  * stands. What is stored is the mail class and its props, never the email
  * they make.

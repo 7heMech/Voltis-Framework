@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
@@ -53,7 +54,9 @@ export type ApplicationRowsQuery = {
  * A case composes a root, boots it in-process through `LiveApp.boot()` to
  * queue jobs, spawns workers from the same root, from its source or from
  * the bundle `LiveApp.buildMinified()` builds there, and reads back the rows of
- * the jobs it queued with `applicationRowsOf()`. Job classes are
+ * the jobs it queued with `applicationRowsOf()`. A case about a transaction
+ * the queue cannot join gives the app a second database connection with
+ * `databaseConfigOverride()`. Job classes are
  * imported from the composed root (`jobClass()`), never from the committed
  * tree: the in-process boot scans the composed copy, and a class imported
  * from another path would be a different class to it.
@@ -66,6 +69,12 @@ export class QueueLiveApp
         fixturesRootPath: fileURLToPath(new URL("../../../Queue/tests/fixtures", import.meta.url)),
         fixtureName: "queue-live-app",
     };
+
+    /** The database connection `compose()` makes the default, which the fixture's `database` queue connection writes through. */
+    public static readonly QUEUE_DATABASE_CONNECTION: string = "primary";
+
+    /** The arguments of a worker that takes one job and exits, for `startWorker()` and `runWorkerUntilItExits()`. */
+    public static readonly ONE_JOB_THEN_EXIT: readonly string[] = ["--max-jobs=1"];
 
     /** The line a worker logs once it is taking jobs, which `startWorker()` waits for. */
     public static readonly WORKER_READY_LINE: string = "The queue worker is taking jobs.";
@@ -86,7 +95,7 @@ export class QueueLiveApp
 
     /**
      * Composes the fixture with one database connection, `primary`, on the
-     * harness's coordinates (its file's schema first on the search path),
+     * harness's coordinates (its test file's schema first on the search path),
      * named `applicationName` in `pg_stat_activity`, then the case's own
      * overrides.
      */
@@ -96,11 +105,69 @@ export class QueueLiveApp
         overrides: FixtureOverrides = {}
     ): Promise<string>
     {
-        return LiveApp.composeFrom(QueueLiveApp.BASE, {
-            default: "primary",
-            bootCheck: "off",
-            connections: { primary: harness.connectionConfigEntry({ applicationName: applicationName }) },
-        }, overrides);
+        return LiveApp.composeFrom(QueueLiveApp.BASE, QueueLiveApp.databaseConfigFor(harness, applicationName), overrides);
+    }
+
+    /**
+     * The database config `compose()` gives an app: `primary`, the
+     * default, which the `database` queue connection writes through, on
+     * the harness's coordinates and named `applicationName` in
+     * `pg_stat_activity`, and beside it a connection for each name in
+     * `otherConnectionNames`, to the same database under the same
+     * schema, named `<applicationName>-<connection name>`. A name
+     * repeated, or `primary` among them, is refused, since its entry
+     * would replace another one without a word.
+     */
+    public static databaseConfigFor(
+        harness: LiveDatabaseHarness,
+        applicationName: string,
+        otherConnectionNames: readonly string[] = []
+    ): DatabaseConfigShape
+    {
+        const connections: Record<string, DatabaseConnectionConfig> = {
+            [QueueLiveApp.QUEUE_DATABASE_CONNECTION]: harness.connectionConfigEntry({ applicationName: applicationName }),
+        };
+
+        for (const connectionName of otherConnectionNames)
+        {
+            if (Object.hasOwn(connections, connectionName))
+            {
+                throw new Error(
+                    `QueueLiveApp was asked for the database connection '${connectionName}' twice, or under the name of ` +
+                    `the one the queue writes through, '${QueueLiveApp.QUEUE_DATABASE_CONNECTION}'.`
+                );
+            }
+
+            connections[connectionName] = harness.connectionConfigEntry({ applicationName: `${applicationName}-${connectionName}` });
+        }
+
+        return { default: QueueLiveApp.QUEUE_DATABASE_CONNECTION, bootCheck: "off", connections: connections };
+    }
+
+    /**
+     * An override of the composed app's `config/database.ts` holding
+     * `databaseConfigFor()` with `otherConnectionNames`, for a case about
+     * a transaction on a connection the queue cannot join. It is for an
+     * app composed through a helper that takes a case's own overrides
+     * after its own, such as `AuthLiveApp`, so the case names the same
+     * `applicationName` it gave that helper.
+     */
+    public static databaseConfigOverride(
+        harness: LiveDatabaseHarness,
+        applicationName: string,
+        otherConnectionNames: readonly string[]
+    ): FixtureOverrides
+    {
+        const databaseConfig = QueueLiveApp.databaseConfigFor(harness, applicationName, otherConnectionNames);
+
+        return {
+            "config/database.ts": {
+                // Generated from the harness's coordinates, which no committed file can hold.
+                inlineSource: `// Composed over \`${QueueLiveApp.BASE.fixtureName}\` as \`config/database.ts\` (generated from the live harness coordinates).\n`
+                    + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
+                    + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`,
+            },
+        };
     }
 
     /** The probe job class `jobName`, as the app composed at `composedRoot` loads it. */
@@ -138,6 +205,29 @@ export class QueueLiveApp
             env: QueueLiveApp.CONSOLE_LOGGING,
             readiness: { kind: "output", fragment: QueueLiveApp.WORKER_READY_LINE },
         });
+    }
+
+    /**
+     * Starts a worker as `startWorker()` does, with arguments that make it
+     * stop by itself, such as `--max-jobs=1`, and waits for it to exit.
+     * Fails, showing what it wrote to its standard error, when it exits
+     * any other way than with code 0. Hands the exited worker back, whose
+     * pid and output a case reads.
+     */
+    public static async runWorkerUntilItExits(composedRoot: string, workerArguments: readonly string[]): Promise<SubprocessApp>
+    {
+        const worker = await QueueLiveApp.startWorker(composedRoot, workerArguments);
+        const exit = await worker.waitForExit();
+
+        if (exit.exitCode !== 0)
+        {
+            throw new Error(
+                `The worker (pid ${worker.pid}) started with ${JSON.stringify(workerArguments)} exited with code ` +
+                `${String(exit.exitCode)} and signal ${String(exit.signalCode)}.\n--- stderr ---\n${worker.standardError}`
+            );
+        }
+
+        return worker;
     }
 
     /**

@@ -28,7 +28,7 @@ import type { JobRowTable } from "@voltis/modules/Testing/Internal/Queue/QueueLi
  *
  * Every mail is queued from the app booted in this process, and every
  * mail event is read from the outcomes file, which names the process that
- * dispatched it. Each case starts from an empty schema of the file's own.
+ * dispatched it. Each case starts from an empty schema of the test file's own.
  *
  * Runs only under the open gate (`bun run test:mail:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -58,7 +58,7 @@ const ATTACHMENT_BYTES: Uint8Array = new Uint8Array([
 
 /**
  * The mail live app with one mailer, `local`, booted in this process with
- * the queue's tables installed in the file's schema, which each case
+ * the queue's tables installed in the test file's schema, which each case
  * starts from empty. With `keepsHistory`, the mail history is on and its
  * table is installed too.
  */
@@ -140,7 +140,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>

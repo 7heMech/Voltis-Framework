@@ -8,7 +8,7 @@ import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJob
 
 /**
  * The shared live queue store every driver-level live queue suite builds
- * on: the queue's tables installed in the file's own schema, the database
+ * on: the queue's tables installed in the test file's own schema, the database
  * driver over them, and reads that see what is stored. If a link fails
  * here, those suites would test the wrong tables, or none.
  *
@@ -18,7 +18,7 @@ import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJob
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "queue_live_store" });
 
-/** Whether a table of `tableName` exists in the file's schema. */
+/** Whether a table of `tableName` exists in the test file's schema. */
 async function tableExistsInFileSchema(tableName: string): Promise<boolean>
 {
     const result = await harness.adminExecute("select to_regclass($1)::text as found", [`"${harness.schemaName}"."${tableName}"`]);
@@ -43,7 +43,7 @@ afterAll(async () =>
 
 describe("LiveQueueStore", () =>
 {
-    liveTest("open() installs the four tables in the file's schema, under their default names", async () =>
+    liveTest("open() installs the four tables in the test file's schema, under their default names", async () =>
     {
         const store = await LiveQueueStore.open(harness, { applicationName: "voltis-live-queue-store-defaults" });
 
@@ -62,7 +62,7 @@ describe("LiveQueueStore", () =>
         }
     });
 
-    liveTest("a job its driver pushes is read back from the file's own jobs table, and empty() clears it", async () =>
+    liveTest("a job its driver pushes is read back from the test file's own jobs table, and empty() clears it", async () =>
     {
         const store = await LiveQueueStore.open(harness, { applicationName: "voltis-live-queue-store-push" });
 

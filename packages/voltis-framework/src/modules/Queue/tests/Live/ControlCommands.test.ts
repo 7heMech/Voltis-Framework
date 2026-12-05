@@ -394,7 +394,7 @@ function noteFileFor(caseName: string): string
     return joinPath(noteDirectory, `${caseName}.jsonl`);
 }
 
-/** How many rows of the file's schema's `tableName` there are, read on the harness's own connection. */
+/** How many rows of the test file's schema's `tableName` there are, read on the harness's own connection. */
 async function rowCountOf(tableName: string): Promise<number>
 {
     const result = await harness.adminExecute(`select count(*)::int as row_count from ${harness.schemaName}.${tableName}`);
@@ -489,7 +489,7 @@ describe("ControlCommands", () =>
             return;
         }
 
-        await harness.resetFileSchemas();
+        await harness.resetOwnSchemas();
     });
 
     describe("queue:start refusing before it spawns anything", () =>

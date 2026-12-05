@@ -66,6 +66,16 @@ export class CsrfTokenCarrier<AnswerType>
         this.heldCsrfToken = null;
     }
 
+    /**
+     * Holds `csrfToken` as the token to send from here on, as a page
+     * that read it from a response does: for a second client that starts
+     * from the token another client holds.
+     */
+    public holdCsrfToken(csrfToken: string): void
+    {
+        this.heldCsrfToken = csrfToken;
+    }
+
     /** Asks the token route for a token and keeps it. */
     public async fetchCsrfToken(): Promise<AnswerType>
     {

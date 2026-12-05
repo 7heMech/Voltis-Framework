@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { Auth } from "@voltis/modules/Auth/Auth";
 import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
+import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
 import { AuthAlreadyConfiguredError } from "@voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
 import { AuthConfiguredTooLateError } from "@voltis/modules/Auth/Errors/AuthConfiguredTooLateError";
 import { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassError";
@@ -278,7 +279,7 @@ describe("an app that never called Auth.configure()", () =>
         const wiring = await unconfiguredWiring();
         const pruner = await wiring.container.resolve(AuthTokenPruner as unknown as ServiceConstructor<AuthTokenPruner>);
 
-        expect(await pruner.prune()).toEqual({ outcome: "not-configured" });
+        expect(await pruner.prune()).toEqual({ outcome: AuthPruneOutcome.NotConfigured });
         expect(wiring.database.statements()).toEqual([]);
     });
 });

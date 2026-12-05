@@ -104,7 +104,7 @@ async function tableExists(tableName: string): Promise<boolean>
     return result.rows[0]?.["present"] === true;
 }
 
-/** The columns of `tableName` in the file's schema, in their order, as the server reports them. */
+/** The columns of `tableName` in the test file's schema, in their order, as the server reports them. */
 async function columnsOf(tableName: string): Promise<readonly ColumnDescription[]>
 {
     const result = await harness.adminExecute(
@@ -129,7 +129,7 @@ async function primaryKeyOf(tableName: string): Promise<readonly string[]>
     return result.rows.map((row) => String(row["name"]));
 }
 
-/** Every index on `tableName` in the file's schema, its primary key's included, by name. */
+/** Every index on `tableName` in the test file's schema, its primary key's included, by name. */
 async function indexesOf(tableName: string): Promise<readonly IndexDescription[]>
 {
     const result = await harness.adminExecute(
@@ -198,7 +198,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>

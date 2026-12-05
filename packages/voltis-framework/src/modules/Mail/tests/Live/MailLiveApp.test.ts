@@ -67,7 +67,7 @@ function historyRowWith(messageId: string): Readonly<Record<string, unknown>>
     };
 }
 
-/** The tables the file's schema holds, by name. */
+/** The tables the test file's schema holds, by name. */
 async function tablesInTheFileSchema(): Promise<readonly string[]>
 {
     const result = await harness.adminExecute(
@@ -95,7 +95,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>
@@ -154,7 +154,7 @@ describe("MailLiveApp", () =>
     liveTest.each([
         ["off", { enabled: false }, ["failed_jobs", "finished_jobs", "job_schedules", "jobs"]],
         ["on", { enabled: true }, ["failed_jobs", "finished_jobs", "job_schedules", "jobs", "mail_history"]],
-    ] as const)("boot() installs the database queue connection's tables in the file's schema, and the mail history's table only when the history is %s", async (label, history, expectedTables) =>
+    ] as const)("boot() installs the database queue connection's tables in the test file's schema, and the mail history's table only when the history is %s", async (label, history, expectedTables) =>
     {
         expect(await tablesInTheFileSchema()).toEqual([]);
 
@@ -230,7 +230,7 @@ describe("MailLiveApp", () =>
         );
     });
 
-    liveTest("historyRowsOf() reads every row of the mail history's table in the file's schema, oldest first, with every column but the row's id and its time, from the default table or from the table named", async () =>
+    liveTest("historyRowsOf() reads every row of the mail history's table in the test file's schema, oldest first, with every column but the row's id and its time, from the default table or from the table named", async () =>
     {
         const archiveTable = "mail_history_archive";
 

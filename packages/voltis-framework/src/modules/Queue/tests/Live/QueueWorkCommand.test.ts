@@ -187,7 +187,7 @@ function escapeForPattern(text: string): string
     return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
-/** How many rows of the file's schema's `tableName` meet `condition`, read on the harness's own connection. */
+/** How many rows of the test file's schema's `tableName` meet `condition`, read on the harness's own connection. */
 async function rowCountOf(tableName: string, condition: string = "true"): Promise<number>
 {
     const result = await harness.adminExecute(
@@ -274,7 +274,7 @@ describe("QueueWorkCommand", () =>
             return;
         }
 
-        await harness.resetFileSchemas();
+        await harness.resetOwnSchemas();
     });
 
     describe("refusing to start", () =>

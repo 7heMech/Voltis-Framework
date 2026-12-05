@@ -89,7 +89,7 @@ describe("QueueLiveApp", () =>
 
     liveTest("applicationRowsOf() reads the jobs on the application's queues, the default one and a named one, with the columns and in the order asked for, and leaves out a job on the framework's own queue", async () =>
     {
-        await harness.resetFileSchemas();
+        await harness.resetOwnSchemas();
 
         const composedRoot = await QueueLiveApp.compose(harness, "voltis-live-queue-live-app-rows");
         const application = await LiveApp.boot(composedRoot);
@@ -120,6 +120,43 @@ describe("QueueLiveApp", () =>
         ]);
         expect(await QueueLiveApp.applicationRowsOf(harness, "failed_jobs", { columns: ["id"], orderBy: "id" })).toEqual([]);
     }, 30_000);
+
+    liveTest("runWorkerUntilItExits() hands back the worker once it has taken the jobs it was told to take and exited with code 0", async () =>
+    {
+        await harness.resetOwnSchemas();
+
+        const composedRoot = await QueueLiveApp.compose(harness, "voltis-live-queue-live-app-run");
+        const application = await LiveApp.boot(composedRoot);
+        const queues = await application.container.resolve(QueueManager);
+        const NoteJob = await QueueLiveApp.jobClass(composedRoot, "NoteJob");
+        const noteFile = joinPath(noteDirectory, "run-until-exit.jsonl");
+
+        await (await queues.tableInstallerFor("database")).install();
+        await queues.push(NoteJob, { noteFile: noteFile, label: "run until exit" }, { connection: "database" });
+
+        const worker = await QueueLiveApp.runWorkerUntilItExits(composedRoot, ["--max-jobs=1"]);
+
+        expect(QueueLiveApp.notesIn(noteFile).map((note) => [note.label, note.pid])).toEqual([["run until exit", worker.pid]]);
+        expect(await worker.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
+    }, 60_000);
+
+    liveTest("runWorkerUntilItExits() fails, naming how the worker ended, when it exits any other way than with code 0", async () =>
+    {
+        await harness.resetOwnSchemas();
+
+        const composedRoot = await QueueLiveApp.compose(harness, "voltis-live-queue-live-app-crash");
+        const application = await LiveApp.boot(composedRoot);
+        const queues = await application.container.resolve(QueueManager);
+        const ProcCrashingFailedHookJob = await QueueLiveApp.jobClass(composedRoot, "ProcCrashingFailedHookJob");
+        const noteFile = joinPath(noteDirectory, "run-until-crash.jsonl");
+
+        await (await queues.tableInstallerFor("database")).install();
+        // Its failed() hook kills the worker that runs it.
+        await queues.push(ProcCrashingFailedHookJob, { noteFile: noteFile }, { connection: "database" });
+
+        await expect(QueueLiveApp.runWorkerUntilItExits(composedRoot, ["--max-jobs=1"]))
+            .rejects.toThrow("exited with code null and signal SIGKILL");
+    }, 60_000);
 
     liveTest("a job class the test asks for that the fixture lacks is refused, naming it", async () =>
     {

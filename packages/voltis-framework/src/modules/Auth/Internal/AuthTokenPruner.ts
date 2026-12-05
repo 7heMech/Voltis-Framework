@@ -1,5 +1,6 @@
 import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
 import type { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
+import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
 import { AuthTableMissingError } from "@voltis/modules/Auth/Errors/AuthTableMissingError";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import type { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
@@ -31,13 +32,13 @@ export class AuthTokenPruner
     {
         if (this.configuredAuth.isConfigured === false)
         {
-            return { outcome: "not-configured" };
+            return { outcome: AuthPruneOutcome.NotConfigured };
         }
 
         try
         {
             return {
-                outcome: "pruned",
+                outcome: AuthPruneOutcome.Pruned,
                 deletedLinkCount: await this.linkStore.deleteExpired(),
                 deletedCodeCount: await this.codeStore.deleteExpired({
                     verificationCodeExpiryMs: this.settings.verificationCodeExpiryMs,
@@ -50,7 +51,7 @@ export class AuthTokenPruner
         {
             if (pruneFailure instanceof AuthTableMissingError)
             {
-                return { outcome: "tables-missing", missingTableName: pruneFailure.tableName };
+                return { outcome: AuthPruneOutcome.TablesMissing, missingTableName: pruneFailure.tableName };
             }
 
             throw pruneFailure;

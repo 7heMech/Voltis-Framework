@@ -140,7 +140,7 @@ function workerOverrides(): FixtureOverrides
 
 /**
  * Composes and boots the app in this process, installs both database
- * queue connections' tables in the file's schema, and empties them, so
+ * queue connections' tables in the test file's schema, and empties them, so
  * every case starts from no jobs and no records.
  */
 async function bootApp(overrides: FixtureOverrides): Promise<BootedApp>

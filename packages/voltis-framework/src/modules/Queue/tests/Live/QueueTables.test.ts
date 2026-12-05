@@ -89,7 +89,7 @@ function namesWithPrefix(prefix: string): ResolvedQueueTableNames
     };
 }
 
-/** `tableNames`, each named with the file's schema, as an install report names a table. */
+/** `tableNames`, each named with the test file's schema, as an install report names a table. */
 function inFileSchema(tableNames: readonly string[]): readonly string[]
 {
     return tableNames.map((tableName) => `${harness.schemaName}.${tableName}`);
@@ -101,7 +101,7 @@ function installerOver(names: ResolvedQueueTableNames, queueConnectionName: stri
     return new QueueTableInstaller(queueConnectionName, openStore().connection, names);
 }
 
-/** Whether a relation of `tableName` exists in the file's own schema. */
+/** Whether a relation of `tableName` exists in the test file's own schema. */
 async function existsInFileSchema(tableName: string): Promise<boolean>
 {
     const result = await harness.adminExecute("select to_regclass($1)::text as found", [harness.qualifiedName(tableName)]);

@@ -8,7 +8,8 @@ import type { CarriedRequest } from "@voltis/modules/Testing/Internal/Auth/CsrfT
  * does, so this file pins its mechanics against a scripted transport
  * that records each request and answers with the headers a case sets:
  * when it asks the token route, which requests carry the token, which
- * answer's token it keeps, and how a case's own headers and body go out.
+ * answer's token it keeps or which token it is handed, and how a case's
+ * own headers and body go out.
  * `SignedInClient.test.ts` shows the CSRF check accepting what it sends.
  */
 
@@ -102,6 +103,17 @@ describe("CsrfTokenCarrier", () =>
         await carrier.send("POST", "/sign-out");
 
         expect(requests.map((request) => request.path)).toEqual([CsrfTokenCarrier.CSRF_TOKEN_PATH, CsrfTokenCarrier.CSRF_TOKEN_PATH, "/sign-out"]);
+    });
+
+    test("holdCsrfToken() holds a token read elsewhere, which the next write sends without asking the token route", async () =>
+    {
+        const { carrier, requests } = scriptedCarrier();
+
+        carrier.holdCsrfToken("token-from-another-client");
+        await carrier.send("POST", "/sign-out");
+
+        expect(carrier.csrfToken).toBe("token-from-another-client");
+        expect(requests.map(sentLine)).toEqual([["POST", "/sign-out", "token-from-another-client"]]);
     });
 
     test("every request comes from the app's own page and asks for JSON, a JSON body is sent with its type, and a case's headers go over them", async () =>

@@ -1,3 +1,4 @@
+import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
 import { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
 import { Command } from "@voltis/modules/Console/Command";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
@@ -37,16 +38,16 @@ export class AuthPruneCommand extends Command
 
         switch (pruneReport.outcome)
         {
-            case "not-configured":
+            case AuthPruneOutcome.NotConfigured:
                 this.io.comment("This app has not called Auth.configure(), so it keeps no auth links or codes to delete.");
 
                 return ExitCode.Success;
-            case "tables-missing":
+            case AuthPruneOutcome.TablesMissing:
                 this.fail(
                     `The table '${this.io.sanitise(pruneReport.missingTableName)}' does not exist. ` +
                     "Create auth's tables with 'bun voltis auth:install-tables'."
                 );
-            case "pruned":
+            case AuthPruneOutcome.Pruned:
             {
                 const deletedCount = pruneReport.deletedLinkCount + pruneReport.deletedCodeCount;
 

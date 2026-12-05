@@ -62,10 +62,7 @@ const MESSAGE_ID_ON_CONFIGURED_SENDER_DOMAIN: RegExp = /^<[0-9a-f]{8}-[0-9a-f]{4
 function composeReceiptsApp(): Promise<string>
 {
     const overrides: FixtureOverrides = {
-        ...Object.fromEntries(MODULE_FILES.map((relativePath) => [
-            relativePath,
-            { copyFrom: FeatureFixtureComposer.overridePath("mail-sending", relativePath) },
-        ])),
+        ...FeatureFixtureComposer.overridesAtTheirPaths("mail-sending", MODULE_FILES),
         "config/mail.ts": {
             copyFrom: FeatureFixtureComposer.overridePath("mail-sending", "mail-log-with-shop-sender.ts"),
         },

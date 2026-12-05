@@ -46,7 +46,7 @@ import { NotifyCourier } from "../fixtures/pushes-history-app/modules/Warehouse/
  * queue connection, which writes through the database connection
  * `archive`, so one dispatch places one delivery on each database
  * connection. Both database connections reach the same database, under
- * the file's schema, so one set of queue tables holds both rows.
+ * the test file's schema, so one set of queue tables holds both rows.
  *
  * Runs only under the open gate (`bun run test:queue:live`).
  */

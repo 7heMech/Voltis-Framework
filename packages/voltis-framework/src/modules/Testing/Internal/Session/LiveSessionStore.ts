@@ -21,7 +21,7 @@ export type LiveSessionStoreOptions = {
 };
 
 /**
- * A session table on real Postgres, installed in the live file's own
+ * A session table on real Postgres, installed in the live test file's own
  * schema by the module's own installer, with the database driver over
  * it: what the session's live suites run against. Its rows are read and
  * edited through the harness's admin connection, as an operator or
@@ -87,7 +87,7 @@ export class LiveSessionStore
         return new DatabaseSessionDriver(this.connection, this.tableName, this.userIdType);
     }
 
-    /** The table's name qualified by the file's schema, for the admin connection's SQL. */
+    /** The table's name qualified by the test file's schema, for the admin connection's SQL. */
     public qualifiedTable(): string
     {
         return `"${this.harness.schemaName}"."${this.tableName}"`;

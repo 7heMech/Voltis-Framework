@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Auth } from "@voltis/modules/Auth/Auth";
 import { AuthManager } from "@voltis/modules/Auth/AuthManager";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import type { Application } from "@voltis/modules/System/Application";
+import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -55,6 +59,20 @@ export type RecordedAuthEvent = {
     readonly fields: Readonly<Record<string, unknown>>;
 };
 
+/** A user a case makes in the app booted in its own process, as a seeder or an admin page makes one. */
+export type AuthLiveUser = {
+    readonly email: string;
+
+    /** The user's password, or `null` for an account made with none. */
+    readonly password: string | null;
+
+    /** Whether the user's address is verified; it is not when left out. */
+    readonly emailVerified?: boolean;
+
+    /** The user's first name; {@link AuthLiveApp.DEFAULT_FIRST_NAME} when left out. */
+    readonly firstName?: string;
+};
+
 /** A composed auth live app booted in this process, with its tables installed. */
 export type BootedAuthLiveApp = {
     readonly app: ComposedAuthLiveApp;
@@ -75,7 +93,9 @@ export type BootedAuthLiveApp = {
  * `boot()` composes the app, boots it in this process and installs the
  * session's, the queue's and auth's tables in the harness's schema;
  * `serve()` does the same and binds the server, for a case that drives
- * the app over a socket. `LiveApp.installTeardown()` shuts every app
+ * the app over a socket. `createUser()` and `userWithAddress()` make and
+ * find a user through the `Auth` facade of the app booted in this
+ * process, as a seeder or an admin page does. `LiveApp.installTeardown()` shuts every app
  * down after its case. Workers are started with
  * `QueueLiveApp.startWorker()`, and a minified bundle is built with
  * `LiveApp.buildMinified()`.
@@ -86,6 +106,9 @@ export type BootedAuthLiveApp = {
 export class AuthLiveApp
 {
     public static readonly displayName: string = "AuthLiveApp";
+
+    /** The first name `createUser()` gives a user when a case names none. */
+    public static readonly DEFAULT_FIRST_NAME: string = "Ada";
 
     /** How long `waitForEvents()` waits for auth events when a case names no limit. */
     public static readonly EVENT_WAIT_MS: number = 15_000;
@@ -99,6 +122,7 @@ export class AuthLiveApp
     private static readonly OVERRIDE_PATHS: readonly string[] = [
         "config/session.ts",
         "modules/AuthProbe/AuthProbeModule.ts",
+        "modules/AuthProbe/Application/ImpersonationRule.ts",
         "modules/AuthProbe/Infrastructure/Persistence/Schema/UsersTable.ts",
         "modules/AuthProbe/Interface/Routes/auth-probe.routes.ts",
         "modules/AuthProbe/Application/Listeners/AuthEventRecorder.ts",
@@ -178,9 +202,60 @@ export class AuthLiveApp
         await (await sessions.tableInstaller()).install();
         await (await queues.tableInstallerFor("database")).install();
         await (await auth.tableInstaller()).install();
+        await AuthLiveApp.addAppOwnUsersColumns(harness);
+    }
+
+    /**
+     * Adds the two columns of the fixture's own that its users table
+     * declares, `first_name` and `last_name`, to the users table in the
+     * harness's schema, as an app adds its own columns once
+     * `auth:install-tables` has created the framework's. A column that
+     * is already there is left as it is, so it can run again.
+     */
+    public static async addAppOwnUsersColumns(harness: LiveDatabaseHarness): Promise<void>
+    {
         await harness.adminExecuteRaw(
             `alter table ${harness.qualifiedName("users")} add column if not exists first_name text not null, add column if not exists last_name text`
         );
+    }
+
+    /**
+     * Makes `user` with the `Auth` facade, in the app booted in this
+     * process, and answers their id as the app hands it back: a number
+     * for the fixture's `bigint` key, as a queued auth email's job
+     * carries it. It is for a case that needs a user no request of its
+     * made, such as one with no password or with a verified address.
+     */
+    public static async createUser(user: AuthLiveUser): Promise<AuthUserId>
+    {
+        const created = await Auth.createUser(
+            TestUsersTable.newUser({
+                email: user.email,
+                firstName: user.firstName ?? AuthLiveApp.DEFAULT_FIRST_NAME,
+                ...(user.password === null ? {} : { password: user.password }),
+            }),
+            { emailVerified: user.emailVerified ?? false }
+        );
+
+        return TestUsersTable.rowOf(created).id;
+    }
+
+    /**
+     * The user whose address is `emailAddress`, as the app booted in this
+     * process finds them with the `Auth` facade, for a call that takes a
+     * user, such as `EmailVerification.send()`. Fails loud when no user
+     * has the address.
+     */
+    public static async userWithAddress(emailAddress: string): Promise<AuthUser>
+    {
+        const user = await Auth.findUserByEmail(emailAddress);
+
+        if (user === null)
+        {
+            throw new Error(`AuthLiveApp: no user has the address ${emailAddress}.`);
+        }
+
+        return user;
     }
 
     /** Every auth event written to `eventsFile` so far, in order. A line still being written is left for a later read. */

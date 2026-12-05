@@ -634,7 +634,6 @@ export class SubprocessApp
         throw new Error(this.describeStartFailure(`never wrote ${JSON.stringify(fragment)}`, readyTimeoutMs));
     }
 
-    /** Whether the server's ready line has been read, recording the address it names when it has. */
     /** The address the server's "HTTP server started on" line names, or `null` before that line has ended. */
     private addressInServerLine(): string | null
     {
