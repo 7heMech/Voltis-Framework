@@ -32,8 +32,9 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
  * sending through a `CookieKeepingFetch`, which keeps the session's
  * cookie as a browser would and records every request it sends. The
  * app is the auth live fixture with the `ImpersonationProbe` module
- * (`ImpersonationProbeApp`), for its route that needs a verified
- * address.
+ * (`ImpersonationProbeApp`), for its note route, a write that answers
+ * who it ran as, and its operator's route that revokes a user's
+ * sessions from outside the web group.
  *
  * Runs only under the open gate (`bun run test:auth:live`); under
  * `test:all` every case skips and the hooks return before any socket.

@@ -67,17 +67,6 @@ function historyRowWith(messageId: string): Readonly<Record<string, unknown>>
     };
 }
 
-/** The tables the test file's schema holds, by name. */
-async function tablesInTheFileSchema(): Promise<readonly string[]>
-{
-    const result = await harness.adminExecute(
-        "select table_name from information_schema.tables where table_schema = $1 order by table_name",
-        [harness.schemaName]
-    );
-
-    return result.rows.map((row) => String(row["table_name"]));
-}
-
 beforeAll(async () =>
 {
     if (liveDatabaseTestsEnabled() === false)
@@ -156,11 +145,11 @@ describe("MailLiveApp", () =>
         ["on", { enabled: true }, ["failed_jobs", "finished_jobs", "job_schedules", "jobs", "mail_history"]],
     ] as const)("boot() installs the database queue connection's tables in the test file's schema, and the mail history's table only when the history is %s", async (label, history, expectedTables) =>
     {
-        expect(await tablesInTheFileSchema()).toEqual([]);
+        expect(await harness.tablesInOwnSchema()).toEqual([]);
 
         const booted = await MailLiveApp.boot(harness, { applicationName: `voltis-live-mail-app-boot-${label}`, mailers: { local: UNUSED_MAILER }, history: history });
 
-        expect(await tablesInTheFileSchema()).toEqual(expectedTables);
+        expect(await harness.tablesInOwnSchema()).toEqual(expectedTables);
         // What boot() hands back is the booted app's own, as its container resolves it.
         expect(await booted.application.container.resolve(MailManager)).toBe(booted.mail);
         expect(await booted.application.container.resolve(QueueManager)).toBe(booted.queues);

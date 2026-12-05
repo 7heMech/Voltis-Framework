@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { relative as relativePath } from "node:path";
 
 import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
 import { SignInProbeApp } from "@voltis/modules/Testing/Internal/Auth/SignInProbeApp";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 
 /**
- * What the sign-in live suites read of the app `SignInProbeApp` serves,
- * checked here with no server: serving it is exercised by those suites. A module
- * file left out of the files it composes in would leave a route missing
- * from every live app, and a refused `/whoami` read as an answer would
- * let a case that expects a guest pass on a request that never reached
- * the route.
+ * The options the sign-in live suites compose their app with, checked
+ * here with no app served: serving it is exercised by those suites. A
+ * module file left out of the files it composes in would leave a route
+ * missing from every live app, a file composed somewhere other than the
+ * path its header names would compose an app without the module, and a
+ * mailer dropped would send a case's mail nowhere it could read it.
  */
 
 /** Every file under the `SignInProbe` module's committed directory, as a path from the fixture's `overrides/`. */
@@ -28,33 +28,37 @@ function committedModuleFiles(): string[]
         .toSorted();
 }
 
-/** An answer of `status` with `body`. */
-function answer(status: number, body: string): SessionLiveAnswer
-{
-    return { status: status, headers: new Headers(), setCookies: [], body: body };
-}
-
 describe("SignInProbeApp", () =>
 {
-    test("it composes in every file of the SignInProbe module the auth live fixture commits, and no other", () =>
+    test("options() name the app, and leave the mailer to the log when no mailer is given", () =>
     {
-        expect([...SignInProbeApp.OVERRIDE_PATHS].toSorted()).toEqual(committedModuleFiles());
-        expect(Object.keys(SignInProbeApp.OVERRIDES).toSorted()).toEqual(committedModuleFiles());
+        const options = SignInProbeApp.options("voltis-live-example");
+
+        expect([options.applicationName, options.mailer]).toEqual(["voltis-live-example", null]);
     });
 
-    test("whoAmIOf() reads who a /whoami answer says the request acted as, a guest included", () =>
+    test("options() hand on the mailer a case gives", async () =>
     {
-        const guest = { userId: null, email: null, isAuthenticated: false, isImpersonating: false, impersonatorEmail: null };
+        const mailer = await LocalSmtpServer.closedPortMailerConfig();
 
-        expect(SignInProbeApp.whoAmIOf(answer(200, JSON.stringify(guest)))).toEqual(guest);
+        expect(SignInProbeApp.options("voltis-live-example", { mailer: mailer }).mailer).toBe(mailer);
     });
 
-    test.each([
-        { label: "a refusal", status: 401, body: JSON.stringify({ code: "unauthorised" }) },
-        { label: "another route's answer", status: 200, body: JSON.stringify({ user: null }) },
-        { label: "an answer with no body", status: 200, body: "null" },
-    ])("whoAmIOf() fails loud for $label, naming its status and body, so a request that never reached /whoami is never read as a guest", ({ status, body }) =>
+    test("options() compose in every file of the SignInProbe module the auth live fixture commits, each at the path it is committed at, and no other", () =>
     {
-        expect(() => SignInProbeApp.whoAmIOf(answer(status, body))).toThrow(`a /whoami answer was expected, and this one is ${status}: ${body}`);
+        const overrides = SignInProbeApp.options("voltis-live-example").extraOverrides ?? {};
+
+        expect(Object.keys(overrides).toSorted()).toEqual(committedModuleFiles());
+        expect(overrides).toEqual(LiveApp.overridesAtTheirPaths(committedModuleFiles(), AuthLiveApp.OVERRIDES_BASE));
+    });
+
+    test("every file composed opens with the composed-over header naming the path it is composed at", () =>
+    {
+        for (const composedAt of committedModuleFiles())
+        {
+            const [headerLine] = readFileSync(LiveApp.overridePath(composedAt, AuthLiveApp.OVERRIDES_BASE), "utf-8").split("\n");
+
+            expect(headerLine).toBe(`// Composed over \`queue-live-app\` as \`${composedAt}\`.`);
+        }
     });
 });

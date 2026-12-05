@@ -52,12 +52,6 @@ const harness = new LiveDatabaseHarness({ fileTag: "auth_mail_workers" });
 /** The password every user these cases sign up with is given. */
 const PASSWORD: string = "correct horse battery";
 
-/** The files of the `MailProbe` module, which adds the routes for a magic link, a verification code and a change of address. */
-const MAIL_PROBE_PATHS: readonly string[] = [
-    "modules/MailProbe/MailProbeModule.ts",
-    "modules/MailProbe/Interface/Routes/mail-probe.routes.ts",
-];
-
 /** What the local mail server says when it refuses a message, which a worker's error carries as the reason. */
 const LOCAL_SERVER_REFUSAL: string = "The message was refused by the local test server";
 
@@ -122,8 +116,8 @@ type JobTablesSnapshot = {
 
 /**
  * The auth live app served in this process, with every auth email
- * queued on the database connection, the `MailProbe` routes, and a
- * local mail server as its mailer. A case's workers may run across the
+ * queued on the database connection and a local mail server as its
+ * mailer. A case's workers may run across the
  * turn of the hour, where the framework's hourly prune is queued, so it
  * starts clear of that turn.
  */
@@ -136,7 +130,6 @@ async function servedWithQueuedMail(caseName: string): Promise<QueuedMailApp>
         applicationName: `voltis-live-auth-mail-${caseName}`,
         mailer: server.mailerConfig(),
         queuesMail: true,
-        extraOverrides: LiveApp.overridesAtTheirPaths(MAIL_PROBE_PATHS, AuthLiveApp.OVERRIDES_BASE),
     });
 
     return { app: app, application: application, server: server, store: new AuthLiveStore(harness) };
@@ -192,7 +185,7 @@ const askForMagicLink: EmailAsker = async function(fixture)
 {
     const userId = await AuthLiveApp.createUser({ email: "ada@example.test", password: PASSWORD, emailVerified: true });
     const guest = new SignedInLiveClient(fixture.application);
-    const asked = await guest.send("POST", "/mail-probe/magic-link", { json: { email: "ada@example.test" } });
+    const asked = await guest.send("POST", "/magic-link/send", { json: { email: "ada@example.test" } });
 
     return {
         userId: userId,
@@ -208,7 +201,7 @@ const askForVerificationCode: EmailAsker = async function(fixture)
 {
     const { client } = await SignedInLiveClient.signedUp(fixture.application, "ada@example.test", PASSWORD);
     const userId = await appUserIdOf("ada@example.test");
-    const asked = await client.send("POST", "/mail-probe/verification");
+    const asked = await client.send("POST", "/email/verification-code");
 
     return { userId: userId, accountAddress: "ada@example.test", recipient: "ada@example.test", answer: answerOf(asked), client: client };
 };
@@ -218,7 +211,7 @@ const askForEmailChangeCode: EmailAsker = async function(fixture)
 {
     const { client } = await SignedInLiveClient.signedUp(fixture.application, "ada@example.test", PASSWORD);
     const userId = await appUserIdOf("ada@example.test");
-    const asked = await client.send("POST", "/mail-probe/email-change", { json: { email: "ada.new@example.test", currentPassword: PASSWORD } });
+    const asked = await client.send("POST", "/email/change", { json: { email: "ada.new@example.test", currentPassword: PASSWORD } });
 
     return { userId: userId, accountAddress: "ada@example.test", recipient: "ada.new@example.test", answer: answerOf(asked), client: client };
 };
@@ -342,13 +335,13 @@ function signedInClientOf(asked: AskedForEmail): SignedInLiveClient
 /** What the verification page reads of the signed-in user's code. */
 async function verificationCodeStatusOf(client: SignedInLiveClient): Promise<unknown>
 {
-    return answerOf(await client.send("GET", "/mail-probe/verification")).body;
+    return answerOf(await client.send("GET", "/email/verification-code")).body;
 }
 
 /** What the account page reads of the signed-in user's waiting change of address. */
 async function pendingEmailChangeOf(client: SignedInLiveClient): Promise<unknown>
 {
-    return answerOf(await client.send("GET", "/mail-probe/email-change")).body;
+    return answerOf(await client.send("GET", "/email/change")).body;
 }
 
 /** What a reset link the mail server refused left: how many links and codes the user holds. */
@@ -447,17 +440,17 @@ describe("Auth email queued on the database connection, as real workers send it"
             const fixture = await servedWithQueuedMail("notice");
             const { client, userId } = await verifiedUserSignedIn(fixture, "ada@example.test");
 
-            await client.send("POST", "/mail-probe/email-change", { json: { email: "ada.new@example.test", currentPassword: PASSWORD } });
+            await client.send("POST", "/email/change", { json: { email: "ada.new@example.test", currentPassword: PASSWORD } });
             await QueueLiveApp.runWorkerUntilItExits(fixture.app.composedRoot, QueueLiveApp.ONE_JOB_THEN_EXIT);
 
             const [codeMail] = authMailsReceivedBy(fixture.server);
             const confirmedFromMs = Date.now();
-            const confirmed = await client.send("POST", "/mail-probe/email-change/confirm", { json: { code: codeMail?.code } });
+            const confirmed = await client.send("POST", "/email/change/confirm", { json: { code: codeMail?.code } });
             const confirmedByMs = Date.now();
             const waitingNotices = (await jobTables()).waiting;
             const changedAtMs = Number((waitingNotices[0]?.["payload"] as Readonly<Record<string, unknown>> | undefined)?.["changedAtMs"]);
 
-            expect(answerOf(confirmed)).toEqual({ status: 200, body: { user: { id: String(userId), email: "ada.new@example.test" } } });
+            expect(answerOf(confirmed)).toEqual({ status: 200, body: { id: String(userId), email: "ada.new@example.test" } });
             expect(waitingNotices).toEqual([
                 QueuedAuthMailJobs.waitingRowOf({
                     kind: AuthMailKind.EmailChangeNotice,
@@ -509,13 +502,13 @@ describe("Auth email queued on the database connection, as real workers send it"
             const client = signedInClientOf(asked);
 
             expect(await pendingEmailChangeOf(client)).toEqual({
-                pending: { email: "ada.new@example.test", codeState: "being-sent", codeExpiresAtMs: null },
+                pending: { email: "ada.new@example.test", codeState: "being-sent", codeExpiresAtMs: null, expiresAtMs: expect.any(Number) },
             });
 
             await QueueLiveApp.runWorkerUntilItExits(fixture.app.composedRoot, QueueLiveApp.ONE_JOB_THEN_EXIT);
 
             expect(await pendingEmailChangeOf(client)).toEqual({
-                pending: { email: "ada.new@example.test", codeState: "usable", codeExpiresAtMs: expect.any(Number) },
+                pending: { email: "ada.new@example.test", codeState: "usable", codeExpiresAtMs: expect.any(Number), expiresAtMs: expect.any(Number) },
             });
         }, WORKER_CASE_TIMEOUT_MS);
     });
@@ -571,7 +564,7 @@ describe("Auth email queued on the database connection, as real workers send it"
                 askForEmailChangeCode,
                 whatARefusedEmailChangeLeft,
                 {
-                    page: { pending: { email: "ada.new@example.test", codeState: "send-failed", codeExpiresAtMs: null } },
+                    page: { pending: { email: "ada.new@example.test", codeState: "send-failed", codeExpiresAtMs: null, expiresAtMs: expect.any(Number) } },
                     rows: [{ purpose: "prove-new-address", email: "ada.new@example.test", holds_a_code: false, has_an_expiry: false, records_a_failed_send: true }],
                 },
             ],
@@ -589,16 +582,16 @@ describe("Auth email queued on the database connection, as real workers send it"
             const { fixture, asked } = await refusedInAWorker("refused-then-resent", askForEmailChangeCode);
             const client = signedInClientOf(asked);
 
-            const resent = await client.send("POST", "/mail-probe/email-change/resend");
+            const resent = await client.send("POST", "/email/change/resend");
 
             await QueueLiveApp.runWorkerUntilItExits(fixture.app.composedRoot, QueueLiveApp.ONE_JOB_THEN_EXIT);
 
             const [resentMail] = authMailsReceivedBy(fixture.server);
-            const confirmed = await client.send("POST", "/mail-probe/email-change/confirm", { json: { code: resentMail?.code } });
+            const confirmed = await client.send("POST", "/email/change/confirm", { json: { code: resentMail?.code } });
 
             expect(answerOf(resent)).toEqual(ANSWERED_REQUESTED);
             expect(resentMail === undefined ? null : [resentMail.to, resentMail.kind]).toEqual(["ada.new@example.test", AuthMailKind.EmailChangeCode]);
-            expect(answerOf(confirmed)).toEqual({ status: 200, body: { user: { id: String(asked.userId), email: "ada.new@example.test" } } });
+            expect(answerOf(confirmed)).toEqual({ status: 200, body: { id: String(asked.userId), email: "ada.new@example.test" } });
         }, WORKER_CASE_TIMEOUT_MS);
     });
 
@@ -610,7 +603,7 @@ describe("Auth email queued on the database connection, as real workers send it"
             const asked = await askForEmailChangeCode(fixture);
             const client = signedInClientOf(asked);
 
-            const cancelled = await client.send("POST", "/mail-probe/email-change/cancel");
+            const cancelled = await client.send("POST", "/email/change/cancel");
             const worker = await QueueLiveApp.runWorkerUntilItExits(fixture.app.composedRoot, QueueLiveApp.ONE_JOB_THEN_EXIT);
             const notSentRecords = workerRecordsOf(worker, "Auth", "debug");
 
@@ -635,15 +628,20 @@ describe("Auth email queued on the database connection, as real workers send it"
             await QueueLiveApp.runWorkerUntilItExits(fixture.app.composedRoot, QueueLiveApp.ONE_JOB_THEN_EXIT);
 
             const [mailedCode] = authMailsReceivedBy(fixture.server);
-            const cancelled = await client.send("POST", "/mail-probe/email-change/cancel");
-            const confirmed = await client.send("POST", "/mail-probe/email-change/confirm", { json: { code: mailedCode?.code } });
+            const cancelled = await client.send("POST", "/email/change/cancel");
+            const confirmed = await client.send("POST", "/email/change/confirm", { json: { code: mailedCode?.code } });
 
             expect(mailedCode?.kind).toBe(AuthMailKind.EmailChangeCode);
             expect(answerOf(cancelled)).toEqual(ANSWERED_WITH_NO_CONTENT);
             expect(confirmed.status).toBe(422);
             expect((JSON.parse(confirmed.body) as { readonly errors: unknown }).errors)
                 .toEqual({ code: [InvalidVerificationCodeException.NEW_CODE_NEEDED_MESSAGE] });
-            expect(answerOf(await client.send("GET", "/me")).body).toEqual({ user: { id: String(asked.userId), email: "ada@example.test" } });
+            expect(await client.whoAmI()).toEqual({
+                user: { id: String(asked.userId), email: "ada@example.test" },
+                impersonator: null,
+                isAuthenticated: true,
+                isImpersonating: false,
+            });
             expect(await pendingEmailChangeOf(client)).toEqual({ pending: null });
             expect(await codeRowsOf(asked.userId)).toEqual([
                 { purpose: "cancelled-address-change", email: null, holds_a_code: false, has_an_expiry: false, records_a_failed_send: false },

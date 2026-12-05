@@ -13,7 +13,6 @@ import { AuthLiveStore, AuthLiveTable } from "@voltis/modules/Testing/Internal/A
 import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
 import { SignInProbeApp } from "@voltis/modules/Testing/Internal/Auth/SignInProbeApp";
-import type { SignInProbeWhoAmI } from "@voltis/modules/Testing/Internal/Auth/SignInProbeApp";
 import { SignInProbeGates } from "@voltis/modules/Testing/Internal/Auth/SignInProbeGates";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
@@ -58,13 +57,7 @@ const TIMING_CASE_TIMEOUT_MS = 30_000;
 /** The auth live app with the sign-in probe's routes, served on a socket, with its tables installed. */
 async function servedApp(applicationName: string, mailer: SmtpMailerConfig | null = null): Promise<BootedAuthLiveApp>
 {
-    return await SignInProbeApp.serve(harness, applicationName, mailer);
-}
-
-/** Who the app takes `client`'s session to be. */
-async function whoAmI(client: SignedInLiveClient): Promise<SignInProbeWhoAmI>
-{
-    return await SignInProbeApp.whoAmI(client);
+    return await AuthLiveApp.serve(harness, SignInProbeApp.options(applicationName, { mailer: mailer }));
 }
 
 /**
@@ -207,7 +200,7 @@ const CHANGES_OF_USER: readonly SessionChange[] = [
     {
         label: "starting to act as another user",
         applicationName: "voltis-live-sign-in-new-id-impersonation",
-        status: 204,
+        status: 200,
         prepare: async (application) =>
         {
             await createdUser("admin@example.test");
@@ -252,13 +245,13 @@ const CHANGES_OF_SIGNED_IN_SESSION: readonly SessionChange[] = [
         {
             const { client } = await SignedInLiveClient.signedUp(application, "ada@example.test", PASSWORD);
 
-            await client.send("POST", "/email-change/request", { json: { email: NEW_ADDRESS, currentPassword: PASSWORD } });
+            await client.send("POST", "/email/change", { json: { email: NEW_ADDRESS, currentPassword: PASSWORD } });
 
             const codeMail = await ReceivedAuthMails.waitForNextSentTo(mailServer, NEW_ADDRESS);
 
             return {
                 client: client,
-                change: async () => await client.send("POST", "/email-change/confirm", { json: { code: ReceivedAuthMails.codeOf(codeMail) } }),
+                change: async () => await client.send("POST", "/email/change/confirm", { json: { code: ReceivedAuthMails.codeOf(codeMail) } }),
             };
         },
     },
@@ -304,7 +297,7 @@ describe("signing up over a socket", () =>
         const [storedUser] = await store.rowsOfUser(AuthLiveTable.Users, userId);
         const sessionRow = await onlySessionRowOf(userId);
 
-        expect((await whoAmI(client)).email).toBe("ada@example.test");
+        expect((await client.whoAmI()).user?.email).toBe("ada@example.test");
         expect(storedUser?.["password_hash"]).toEqual(expect.stringMatching(/^\$argon2id\$/u));
         expect(storedUser?.["sessions_invalidated_stamp"]).toEqual(expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u));
         expect(sessionRow.heldStamp).toBe(String(storedUser?.["sessions_invalidated_stamp"]));
@@ -349,20 +342,15 @@ describe("every change of the session's user gives it a new session ID and a new
         const cookieBefore = client.cookie;
         const csrfTokenBefore = client.csrfToken;
         const changed = await change();
-        const refusedWrite = await client.send("POST", "/accepts-writes", { headers: { [CsrfTokenNames.HEADER_NAME]: String(csrfTokenBefore) } });
-        const acceptedWrite = await client.send("POST", "/accepts-writes");
+        const refusedWrite = await client.send("POST", "/writes/marked", { headers: { [CsrfTokenNames.HEADER_NAME]: String(csrfTokenBefore) } });
+        const acceptedWrite = await client.send("POST", "/writes/marked");
 
         expect([cookieBefore === null, csrfTokenBefore === null]).toEqual([false, false]);
         expect(changed.status).toBe(status);
         expect(client.cookie).not.toBe(cookieBefore);
-        expect(await SignInProbeApp.whoCarries(application, cookieBefore)).toMatchObject({
-            userId: null,
-            isAuthenticated: false,
-            isImpersonating: false,
-            impersonatorEmail: null,
-        });
+        expect(await SignedInLiveClient.whoCarries(application, cookieBefore)).toEqual(SignedInLiveClient.GUEST);
         expect([refusedWrite.status, SessionLiveApp.errorCodeOf(refusedWrite)]).toEqual([403, "csrf_token_mismatch"]);
-        expect(acceptedWrite.status).toBe(204);
+        expect(acceptedWrite.status).toBe(200);
     });
 
     liveTest.each([...CHANGES_OF_SIGNED_IN_SESSION])("$label: the cookie from before signs nobody in afterwards, and the browser that made it stays signed in under its new cookie", async ({ applicationName, status, prepare }) =>
@@ -376,8 +364,8 @@ describe("every change of the session's user gives it a new session ID and a new
         expect(cookieBefore).not.toBeNull();
         expect(changed.status).toBe(status);
         expect(client.cookie).not.toBe(cookieBefore);
-        expect(await SignInProbeApp.whoCarries(application, cookieBefore)).toMatchObject({ userId: null, isAuthenticated: false });
-        expect((await whoAmI(client)).isAuthenticated).toBe(true);
+        expect(await SignedInLiveClient.whoCarries(application, cookieBefore)).toMatchObject({ user: null, isAuthenticated: false });
+        expect((await client.whoAmI()).isAuthenticated).toBe(true);
     });
 });
 
@@ -471,7 +459,7 @@ describe("a sign-in that fails", () =>
         const refused = SessionLiveApp.withoutRequestId(await client.send("POST", "/sign-in", { json: credentials }));
 
         expect(refused).toEqual(await wrongPasswordAnswer(application));
-        expect((await whoAmI(client)).userId).toBeNull();
+        expect((await client.whoAmI()).user).toBeNull();
     });
 });
 
@@ -487,7 +475,7 @@ describe("signing out over a socket", () =>
         expect(signedOut.status).toBe(204);
         expect(signedOut.setCookies).toEqual([expect.stringMatching(/^user_session=;.*Max-Age=0/iu)]);
         expect(await store.sessionCountOf(userId)).toBe(0);
-        expect(await SignInProbeApp.whoCarries(application, signedInCookie)).toMatchObject({ userId: null, isAuthenticated: false });
+        expect(await SignedInLiveClient.whoCarries(application, signedInCookie)).toMatchObject({ user: null, isAuthenticated: false });
     });
 });
 
@@ -503,8 +491,8 @@ describe("a change of password over a socket", () =>
 
         expect([rowsBefore, changed.status]).toEqual([2, 204]);
         expect(await store.sessionCountOf(userId)).toBe(1);
-        expect((await whoAmI(otherBrowser)).userId).toBeNull();
-        expect((await whoAmI(client)).userId).toBe(userId);
+        expect((await otherBrowser.whoAmI()).user).toBeNull();
+        expect((await client.whoAmI()).user?.id).toBe(userId);
     });
 
     liveTest("writes a new sessions-invalidated stamp into the user's row, which only the session that made the change holds, so a session left behind no longer matches it", async () =>
@@ -530,8 +518,11 @@ describe("a change of password over a socket", () =>
 
         await client.send("POST", "/password/change", { json: { currentPassword: PASSWORD, password: NEW_PASSWORD } });
 
-        expect((await SignedInLiveClient.attemptSignIn(application, { email: "ada@example.test", password: PASSWORD })).status).toBe(422);
-        expect((await whoAmI(await SignedInLiveClient.signedIn(application, "ada@example.test", NEW_PASSWORD))).email).toBe("ada@example.test");
+        const withOldPassword = await SignedInLiveClient.attemptSignIn(application, { email: "ada@example.test", password: PASSWORD });
+        const signedInWithNewPassword = await SignedInLiveClient.signedIn(application, "ada@example.test", NEW_PASSWORD);
+
+        expect(withOldPassword.status).toBe(422);
+        expect((await signedInWithNewPassword.whoAmI()).user?.email).toBe("ada@example.test");
     });
 
     liveTest("with a current password that is not the user's, it is answered 422 on currentPassword and changes nothing: the stored hash and stamp stay and the other browser stays signed in", async () =>
@@ -547,7 +538,7 @@ describe("a change of password over a socket", () =>
         expect(Object.keys((JSON.parse(refused.body) as { errors: Record<string, unknown> }).errors)).toEqual(["currentPassword"]);
         expect([storedAfter?.["password_hash"], storedAfter?.["sessions_invalidated_stamp"]])
             .toEqual([storedBefore?.["password_hash"], storedBefore?.["sessions_invalidated_stamp"]]);
-        expect((await whoAmI(otherBrowser)).userId).toBe(userId);
+        expect((await otherBrowser.whoAmI()).user?.id).toBe(userId);
     });
 });
 
@@ -562,8 +553,8 @@ describe("routes that need a signed-in user or a verified address", () =>
             ["GET", "/verified-only"],
             ["POST", "/sign-out"],
             ["POST", "/password/change"],
-            ["POST", "/email-change/request"],
-            ["POST", "/email-change/confirm"],
+            ["POST", "/email/change"],
+            ["POST", "/email/change/confirm"],
             ["POST", "/impersonation/start"],
         ] as const;
         const answerByRoute: Record<string, readonly unknown[]> = {};
@@ -591,7 +582,7 @@ describe("routes that need a signed-in user or a verified address", () =>
         const verifiedAnswer = await (await SignedInLiveClient.signedIn(application, "grace@example.test", PASSWORD)).send("GET", "/verified-only");
 
         expect([refused.status, SessionLiveApp.errorCodeOf(refused)]).toEqual([403, "email_unverified"]);
-        expect([verifiedAnswer.status, SignInProbeApp.whoAmIOf(verifiedAnswer).email]).toEqual([200, "grace@example.test"]);
+        expect([verifiedAnswer.status, SignedInLiveClient.whoAmIOf(verifiedAnswer).user?.email]).toEqual([200, "grace@example.test"]);
     });
 });
 
@@ -604,7 +595,7 @@ describe("deleted and retired users", () =>
 
         expect(await Auth.deleteUser(userId)).toBe(true);
         expect(await store.sessionCountOf(userId)).toBe(0);
-        expect((await whoAmI(client)).userId).toBeNull();
+        expect((await client.whoAmI()).user).toBeNull();
     });
 
     liveTest("a user retired by a statement of the app's own, with their session's row left behind, is a guest at that session's next request, which deletes the row", async () =>
@@ -615,7 +606,7 @@ describe("deleted and retired users", () =>
         await store.retireUser(userId);
 
         expect(await store.sessionCountOf(userId)).toBe(1);
-        expect((await whoAmI(client)).userId).toBeNull();
+        expect((await client.whoAmI()).user).toBeNull();
         expect(await store.sessionCountOf(userId)).toBe(0);
     });
 
@@ -630,7 +621,7 @@ describe("deleted and retired users", () =>
         const refused = SessionLiveApp.withoutRequestId(await client.send("POST", "/sign-in", { json: { email: "retired@example.test", password: PASSWORD } }));
 
         expect(refused).toEqual(await wrongPasswordAnswer(application));
-        expect((await whoAmI(client)).userId).toBeNull();
+        expect((await client.whoAmI()).user).toBeNull();
     });
 
     liveTest("a retired user is sent neither a reset link nor a magic link, and no link is made for them", async () =>
@@ -667,7 +658,7 @@ describe("deleted and retired users", () =>
 
         expect(await Auth.deleteUser(userId, { hardDelete: true })).toBe(true);
         expect([await store.rowsOfUser(AuthLiveTable.Users, userId), await store.sessionCountOf(userId)]).toEqual([[], 0]);
-        expect((await whoAmI(client)).userId).toBeNull();
+        expect((await client.whoAmI()).user).toBeNull();
     });
 
     liveTest("a user whose row a statement of the app's own deleted is a guest at their session's next request, which deletes the session's row", async () =>
@@ -678,7 +669,7 @@ describe("deleted and retired users", () =>
         await store.deleteUserRow(userId);
 
         expect(await store.sessionCountOf(userId)).toBe(1);
-        expect((await whoAmI(client)).userId).toBeNull();
+        expect((await client.whoAmI()).user).toBeNull();
         expect(await store.sessionCountOf(userId)).toBe(0);
     });
 
@@ -706,7 +697,7 @@ describe("the reason a sign-out is reported with, over a socket", () =>
         const eventsBefore = AuthLiveApp.eventsIn(app.eventsFile).length;
 
         await client.send("POST", "/sign-out");
-        await whoAmI(client);
+        await client.whoAmI();
 
         expect(eventsNamed(app.eventsFile, "UserSignedOutEvent", eventsBefore).map((event) => event.fields)).toEqual([
             expect.objectContaining({ userId: Number(userId), sessionId: sessionRow.id, reason: SignOutReason.SignedOut }),
@@ -721,7 +712,7 @@ describe("the reason a sign-out is reported with, over a socket", () =>
         const eventsBefore = AuthLiveApp.eventsIn(app.eventsFile).length;
 
         await client.send("POST", "/sign-in", { json: { email: "grace@example.test", password: PASSWORD } });
-        await whoAmI(client);
+        await client.whoAmI();
 
         expect(AuthLiveApp.eventsIn(app.eventsFile).slice(eventsBefore).map((event) => [event.name, String(event.fields["userId"])])).toEqual([
             ["UserSignedOutEvent", adaId],
@@ -746,12 +737,12 @@ describe("the reason a sign-out is reported with, over a socket", () =>
 
         const signedInAnswer = await signingIn;
         const eventsBefore = AuthLiveApp.eventsIn(app.eventsFile).length;
-        const nextRequest = await whoAmI(signingInBrowser);
+        const nextRequest = await signingInBrowser.whoAmI();
 
-        await whoAmI(signingInBrowser);
+        await signingInBrowser.whoAmI();
 
         expect(signedInAnswer.status).toBe(200);
-        expect(nextRequest.userId).toBeNull();
+        expect(nextRequest.user).toBeNull();
         expect(signOutsSince(app.eventsFile, eventsBefore)).toEqual([[userId, SignOutReason.UserGone]]);
     });
 
@@ -781,7 +772,7 @@ describe("the reason a sign-out is reported with, over a socket", () =>
 
         await endSessions(changingBrowser, userId);
 
-        expect((await whoAmI(otherBrowser)).userId).toBeNull();
+        expect((await otherBrowser.whoAmI()).user).toBeNull();
         expect(signOutsSince(app.eventsFile, eventsBefore)).toEqual([]);
     });
 });

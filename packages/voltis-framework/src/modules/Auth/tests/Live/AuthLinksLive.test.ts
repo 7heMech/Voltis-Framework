@@ -11,9 +11,8 @@ import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import type { Application } from "@voltis/modules/System/Application";
 import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { AuthLiveAppWithMailServer } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
 import { AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { LinksProbeApp } from "@voltis/modules/Testing/Internal/Auth/LinksProbeApp";
-import type { ServedLinksProbeApp } from "@voltis/modules/Testing/Internal/Auth/LinksProbeApp";
 import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
@@ -86,7 +85,7 @@ async function madeUser(
     options: { readonly hasPassword: boolean; readonly emailVerified: boolean }
 ): Promise<string>
 {
-    const created = await postAsGuest(application, "/links/users", {
+    const created = await postAsGuest(application, "/users", {
         email: emailAddress,
         firstName: "Probe",
         emailVerified: options.emailVerified,
@@ -102,7 +101,7 @@ async function madeUser(
 }
 
 /** Asks for a reset link for `emailAddress` as a guest, and answers the token its mail carried. */
-async function resetTokenFor(linksCase: ServedLinksProbeApp, emailAddress: string): Promise<string>
+async function resetTokenFor(linksCase: AuthLiveAppWithMailServer, emailAddress: string): Promise<string>
 {
     const { mail } = await ReceivedAuthMails.oneSentDuring(linksCase.mailServer, emailAddress, async () =>
         await postAsGuest(linksCase.application, "/password/forgot", { email: emailAddress })
@@ -112,10 +111,10 @@ async function resetTokenFor(linksCase: ServedLinksProbeApp, emailAddress: strin
 }
 
 /** Asks for a magic link for `emailAddress` as a guest, and answers the token its mail carried. */
-async function magicTokenFor(linksCase: ServedLinksProbeApp, emailAddress: string): Promise<string>
+async function magicTokenFor(linksCase: AuthLiveAppWithMailServer, emailAddress: string): Promise<string>
 {
     const { mail } = await ReceivedAuthMails.oneSentDuring(linksCase.mailServer, emailAddress, async () =>
-        await postAsGuest(linksCase.application, "/links/magic-link", { email: emailAddress })
+        await postAsGuest(linksCase.application, "/magic-link/send", { email: emailAddress })
     );
 
     return ReceivedAuthMails.tokenOf(mail);
@@ -124,9 +123,7 @@ async function magicTokenFor(linksCase: ServedLinksProbeApp, emailAddress: strin
 /** The id of the user `client`'s session is signed in as, or `null` for a guest. */
 async function signedInIdOf(client: SignedInLiveClient): Promise<string | null>
 {
-    const me = JSON.parse((await client.send("GET", "/me")).body) as { readonly user: { readonly id: string } | null };
-
-    return me.user === null ? null : me.user.id;
+    return (await client.whoAmI()).user?.id ?? null;
 }
 
 beforeAll(async () =>
@@ -166,7 +163,7 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("a reset link's table holds only the SHA-512 of its 43-character token, never the token itself", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-made");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-made");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const { mail: resetMail } = await ReceivedAuthMails.oneSentDuring(linksCase.mailServer, "ada@example.test", async () =>
                 await postAsGuest(linksCase.application, "/password/forgot", { email: "ada@example.test" })
@@ -182,18 +179,18 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("a token with one character changed sets no password, and the link it was copied from still works", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-tampered");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-tampered");
 
             await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
 
             const token = await resetTokenFor(linksCase, "ada@example.test");
             const tamperedToken = `${token.startsWith("A") ? "B" : "A"}${token.slice(1)}`;
-            const tampered = await postAsGuest(linksCase.application, "/links/password/reset", { token: tamperedToken, password: NEW_PASSWORD });
+            const tampered = await postAsGuest(linksCase.application, "/password/reset", { token: tamperedToken, password: NEW_PASSWORD });
 
             expect(tampered.status).toBe(422);
             expect(JSON.parse(tampered.body).errors).toEqual({ token: [InvalidResetLinkException.MESSAGE] });
             expect(await SignedInLiveClient.signsIn(linksCase.application, "ada@example.test", PASSWORD)).toBe(true);
-            expect((await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD })).status).toBe(204);
+            expect((await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD })).status).toBe(204);
         });
     });
 
@@ -201,7 +198,7 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("six requests that post one reset link's token at once, all past its lookup and waiting on the user's row, set one password: the DELETE … RETURNING of one of them alone finds the link", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-six-resets");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-six-resets");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await resetTokenFor(linksCase, "ada@example.test");
             const passwords = [1, 2, 3, 4, 5, 6].map((number) => `${NEW_PASSWORD} ${number}`);
@@ -210,7 +207,7 @@ describe("auth's mailed links, against Postgres", () =>
             try
             {
                 const answers = await held.releaseWhenAllWait(linksCase.applicationName, passwords.map(async (password) =>
-                    await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: password })
+                    await postAsGuest(linksCase.application, "/password/reset", { token: token, password: password })
                 ));
                 const refusals = answers.filter((answer) => answer.status === 422);
                 const passwordsThatSignIn: string[] = [];
@@ -237,14 +234,14 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("a reset link that was used is refused at its lookup, since the statement that used it deleted its row, and the password it set stands", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-used");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-used");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await resetTokenFor(linksCase, "ada@example.test");
-            const used = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+            const used = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
 
             expect(await linksCase.store.rowsOfUser(AuthLiveTable.ResetTokens, adaId)).toEqual([]);
 
-            const usedAgain = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: `${NEW_PASSWORD} again` });
+            const usedAgain = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: `${NEW_PASSWORD} again` });
 
             expect([used.status, usedAgain.status]).toEqual([204, 422]);
             expect(JSON.parse(usedAgain.body).errors).toEqual({ token: [InvalidResetLinkException.MESSAGE] });
@@ -253,7 +250,7 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("a reset through its link revokes the session the user had open, deleting its row before that session makes another request, and replaces the stamp it was made under", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-signs-out");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-signs-out");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const adaOnLaptop = new SignedInLiveClient(linksCase.application);
 
@@ -262,7 +259,7 @@ describe("auth's mailed links, against Postgres", () =>
             const [userRowBefore] = await linksCase.store.rowsOfUser(AuthLiveTable.Users, adaId);
             const sessionCountBefore = await linksCase.store.sessionCountOf(adaId);
             const token = await resetTokenFor(linksCase, "ada@example.test");
-            const reset = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+            const reset = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
             const [userRowAfter] = await linksCase.store.rowsOfUser(AuthLiveTable.Users, adaId);
 
             expect([sessionCountBefore, reset.status]).toEqual([1, 204]);
@@ -282,7 +279,7 @@ describe("auth's mailed links, against Postgres", () =>
             ["a minute past its expiry, is refused at its lookup", Duration.ofMilliseconds(AuthSettings.DEFAULT_RESET_LINK_EXPIRY_MS + ONE_MINUTE_MS), 422],
         ] as const)("a reset link whose row is aged to %s", async (_label, age, expectedStatus) =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, `voltis-live-auth-links-aged-${expectedStatus}`);
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, `voltis-live-auth-links-aged-${expectedStatus}`);
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await resetTokenFor(linksCase, "ada@example.test");
 
@@ -290,7 +287,7 @@ describe("auth's mailed links, against Postgres", () =>
             // was made, so moving it back by `age` is that much time passing.
             await linksCase.store.ageRowsOf(AuthLiveTable.ResetTokens, adaId, ["created_at", "expires_at"], age);
 
-            const reset = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+            const reset = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
 
             expect(reset.status).toBe(expectedStatus);
             expect(await SignedInLiveClient.signsIn(linksCase.application, "ada@example.test", expectedStatus === 204 ? NEW_PASSWORD : PASSWORD)).toBe(true);
@@ -298,14 +295,14 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("a link that expires while its request waits for the user's row is refused by the DELETE that would use it, which judges the expiry again", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-expires-waiting");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-expires-waiting");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await resetTokenFor(linksCase, "ada@example.test");
             const held = await linksCase.store.holdRowsOf(AuthLiveTable.Users, adaId);
 
             try
             {
-                const reset = postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+                const reset = postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
 
                 // The request found the link usable at its lookup, and now
                 // waits for the user's row; the link expires meanwhile.
@@ -331,7 +328,7 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("a link mailed to an address the account has since moved away from is refused, its row kept, and works again once the address is back in any letter case", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-address");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-address");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await resetTokenFor(linksCase, "ada@example.test");
 
@@ -339,7 +336,7 @@ describe("auth's mailed links, against Postgres", () =>
             // what refuses it is the address the DELETE compares.
             await linksCase.store.moveUserAddress(adaId, "ada-moved@example.test");
 
-            const whileMoved = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+            const whileMoved = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
 
             expect(whileMoved.status).toBe(422);
             expect(JSON.parse(whileMoved.body).errors).toEqual({ token: [InvalidResetLinkException.MESSAGE] });
@@ -348,7 +345,7 @@ describe("auth's mailed links, against Postgres", () =>
             // The address columns compare without regard to letter case.
             await linksCase.store.moveUserAddress(adaId, "ADA@EXAMPLE.TEST");
 
-            const onceBack = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+            const onceBack = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
 
             expect(onceBack.status).toBe(204);
             expect(await SignedInLiveClient.signsIn(linksCase.application, "ada@example.test", NEW_PASSWORD)).toBe(true);
@@ -356,14 +353,14 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("a retired user's reset link is refused, since the lock on the user's row leaves a retired user out, and the link is left unused", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-retired");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-retired");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await resetTokenFor(linksCase, "ada@example.test");
             const hashBefore = (await linksCase.store.userByEmail("ada@example.test"))?.["password_hash"];
 
             await linksCase.store.retireUser(adaId);
 
-            const reset = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+            const reset = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
 
             expect(reset.status).toBe(422);
             expect(JSON.parse(reset.body).errors).toEqual({ token: [InvalidResetLinkException.MESSAGE] });
@@ -376,26 +373,26 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("a reset link's token signs nobody in as a magic link, and still resets the password afterwards", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-reset-as-magic");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-reset-as-magic");
 
             await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
 
             const token = await resetTokenFor(linksCase, "ada@example.test");
             const guest = new SignedInLiveClient(linksCase.application);
-            const asMagicLink = await guest.send("POST", "/links/magic-link/use", { json: { token: token } });
+            const asMagicLink = await guest.send("POST", "/magic-link/use", { json: { token: token } });
 
             expect(asMagicLink.status).toBe(422);
             expect(JSON.parse(asMagicLink.body).errors).toEqual({ token: [InvalidMagicLinkException.MESSAGE] });
             expect(await signedInIdOf(guest)).toBeNull();
-            expect((await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD })).status).toBe(204);
+            expect((await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD })).status).toBe(204);
         });
 
         liveTest("a magic link's token resets no password, and still signs its user in afterwards", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-magic-as-reset");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-magic-as-reset");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await magicTokenFor(linksCase, "ada@example.test");
-            const asResetLink = await postAsGuest(linksCase.application, "/links/password/reset", { token: token, password: NEW_PASSWORD });
+            const asResetLink = await postAsGuest(linksCase.application, "/password/reset", { token: token, password: NEW_PASSWORD });
 
             expect(asResetLink.status).toBe(422);
             expect(JSON.parse(asResetLink.body).errors).toEqual({ token: [InvalidResetLinkException.MESSAGE] });
@@ -403,19 +400,19 @@ describe("auth's mailed links, against Postgres", () =>
 
             const arrivingByLink = new SignedInLiveClient(linksCase.application);
 
-            expect((await arrivingByLink.send("POST", "/links/magic-link/use", { json: { token: token } })).status).toBe(200);
+            expect((await arrivingByLink.send("POST", "/magic-link/use", { json: { token: token } })).status).toBe(200);
             expect(await signedInIdOf(arrivingByLink)).toBe(adaId);
         });
 
         liveTest("an account made with no password is mailed a first-password link on app.url's set-password page, which sets its first password", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-first-password");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-first-password");
             const graceId = await madeUser(linksCase.application, "grace@example.test", { hasPassword: false, emailVerified: true });
             const { result: sent, mail: firstPasswordMail } = await ReceivedAuthMails.oneSentDuring(linksCase.mailServer, "grace@example.test", async () =>
-                await postAsGuest(linksCase.application, "/links/first-password", { userId: graceId })
+                await postAsGuest(linksCase.application, "/password/first-link", { userId: graceId })
             );
             const link = new URL(firstPasswordMail.link ?? "");
-            const set = await postAsGuest(linksCase.application, "/links/password/reset", { token: ReceivedAuthMails.tokenOf(firstPasswordMail), password: NEW_PASSWORD });
+            const set = await postAsGuest(linksCase.application, "/password/reset", { token: ReceivedAuthMails.tokenOf(firstPasswordMail), password: NEW_PASSWORD });
 
             expect(JSON.parse(sent.body).outcome).toBe(FirstPasswordLinkOutcome.Requested);
             expect([firstPasswordMail.kind, link.origin, link.pathname]).toEqual([AuthMailKind.FirstPassword, APP_URL_ORIGIN, "/set-password"]);
@@ -425,13 +422,13 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("a first-password link's token signs nobody in as a magic link, though the account's address is verified", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-first-as-magic");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-first-as-magic");
             const graceId = await madeUser(linksCase.application, "grace@example.test", { hasPassword: false, emailVerified: true });
             const { mail: firstPasswordMail } = await ReceivedAuthMails.oneSentDuring(linksCase.mailServer, "grace@example.test", async () =>
-                await postAsGuest(linksCase.application, "/links/first-password", { userId: graceId })
+                await postAsGuest(linksCase.application, "/password/first-link", { userId: graceId })
             );
             const guest = new SignedInLiveClient(linksCase.application);
-            const asMagicLink = await guest.send("POST", "/links/magic-link/use", { json: { token: ReceivedAuthMails.tokenOf(firstPasswordMail) } });
+            const asMagicLink = await guest.send("POST", "/magic-link/use", { json: { token: ReceivedAuthMails.tokenOf(firstPasswordMail) } });
 
             expect(asMagicLink.status).toBe(422);
             expect(JSON.parse(asMagicLink.body).errors).toEqual({ token: [InvalidMagicLinkException.MESSAGE] });
@@ -444,31 +441,31 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("a reset link stops working once a newer one is mailed, which deletes it, and the newer one works", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-newer");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-newer");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const olderToken = await resetTokenFor(linksCase, "ada@example.test");
 
             await linksCase.store.ageRowsOf(AuthLiveTable.ResetTokens, adaId, ["created_at"], PAST_THE_GAP);
 
             const newerToken = await resetTokenFor(linksCase, "ada@example.test");
-            const withOlder = await postAsGuest(linksCase.application, "/links/password/reset", { token: olderToken, password: NEW_PASSWORD });
+            const withOlder = await postAsGuest(linksCase.application, "/password/reset", { token: olderToken, password: NEW_PASSWORD });
 
             expect(withOlder.status).toBe(422);
             expect(JSON.parse(withOlder.body).errors).toEqual({ token: [InvalidResetLinkException.MESSAGE] });
-            expect((await postAsGuest(linksCase.application, "/links/password/reset", { token: newerToken, password: NEW_PASSWORD })).status).toBe(204);
+            expect((await postAsGuest(linksCase.application, "/password/reset", { token: newerToken, password: NEW_PASSWORD })).status).toBe(204);
         });
 
         liveTest("a password set through a reset link deletes the user's magic link too, which then signs nobody in", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-magic-ended");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-magic-ended");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const magicToken = await magicTokenFor(linksCase, "ada@example.test");
             const resetToken = await resetTokenFor(linksCase, "ada@example.test");
 
-            expect((await postAsGuest(linksCase.application, "/links/password/reset", { token: resetToken, password: NEW_PASSWORD })).status).toBe(204);
+            expect((await postAsGuest(linksCase.application, "/password/reset", { token: resetToken, password: NEW_PASSWORD })).status).toBe(204);
             expect(await linksCase.store.rowsOfUser(AuthLiveTable.MagicLinks, adaId)).toEqual([]);
 
-            const withMagicLink = await postAsGuest(linksCase.application, "/links/magic-link/use", { token: magicToken });
+            const withMagicLink = await postAsGuest(linksCase.application, "/magic-link/use", { token: magicToken });
 
             expect(withMagicLink.status).toBe(422);
             expect(JSON.parse(withMagicLink.body).errors).toEqual({ token: [InvalidMagicLinkException.MESSAGE] });
@@ -479,12 +476,12 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("is mailed only to an account whose address is verified: an account whose address is not is sent no mail, and no link is made for it", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-magic-verified");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-magic-verified");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: false });
             const graceId = await madeUser(linksCase.application, "grace@example.test", { hasPassword: true, emailVerified: true });
 
-            await postAsGuest(linksCase.application, "/links/magic-link", { email: "ada@example.test" });
-            await postAsGuest(linksCase.application, "/links/magic-link", { email: "grace@example.test" });
+            await postAsGuest(linksCase.application, "/magic-link/send", { email: "ada@example.test" });
+            await postAsGuest(linksCase.application, "/magic-link/send", { email: "grace@example.test" });
 
             // Each mail is sent inside its request, so Grace's having
             // arrived shows Ada's request had none sent.
@@ -499,7 +496,7 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("six requests that post one magic link's token at once, all waiting on the user's row, sign one of them in: one sign-in and five failed sign-ins are reported", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-six-magic");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-six-magic");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const token = await magicTokenFor(linksCase, "ada@example.test");
             const guests = [1, 2, 3, 4, 5, 6].map(() => new SignedInLiveClient(linksCase.application));
@@ -516,7 +513,7 @@ describe("auth's mailed links, against Postgres", () =>
             try
             {
                 const answers = await held.releaseWhenAllWait(linksCase.applicationName, guests.map(async (guest) =>
-                    await guest.send("POST", "/links/magic-link/use", { json: { token: token } })
+                    await guest.send("POST", "/magic-link/use", { json: { token: token } })
                 ));
                 const signedInIds: (string | null)[] = [];
 
@@ -545,7 +542,7 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("two reset requests at once, each sending inside its request and both waiting on the user's row, make one link and send one mail: the second finds the first's link under the lock", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-gap-direct");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-gap-direct");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const held = await linksCase.store.holdRowsOf(AuthLiveTable.Users, adaId);
 
@@ -573,7 +570,7 @@ describe("auth's mailed links, against Postgres", () =>
         {
             await QueueLiveApp.waitUntilClearOfTheHourTurn();
 
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-gap-queued", { queuesMail: true });
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-gap-queued", { queuesMail: true });
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const answers = await Promise.all([
                 postAsGuest(linksCase.application, "/password/forgot", { email: "ada@example.test" }),
@@ -605,7 +602,7 @@ describe("auth's mailed links, against Postgres", () =>
     {
         liveTest("a reset link used and a new link asked for at once, round after round, never deadlock: both take the user's row before any link's", async () =>
         {
-            const linksCase = await LinksProbeApp.serve(harness, "voltis-live-auth-links-lock-order");
+            const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-lock-order");
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const rounds: (readonly [boolean, number, number])[] = [];
             let usableToken = await resetTokenFor(linksCase, "ada@example.test");
@@ -621,7 +618,7 @@ describe("auth's mailed links, against Postgres", () =>
                 try
                 {
                     const [use, make] = await held.releaseWhenAllWait(linksCase.applicationName, [
-                        postAsGuest(linksCase.application, "/links/password/reset", { token: usableToken, password: `${NEW_PASSWORD} ${round}` }),
+                        postAsGuest(linksCase.application, "/password/reset", { token: usableToken, password: `${NEW_PASSWORD} ${round}` }),
                         postAsGuest(linksCase.application, "/password/forgot", { email: "ada@example.test" }),
                     ]);
 

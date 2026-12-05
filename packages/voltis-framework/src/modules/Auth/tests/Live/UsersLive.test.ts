@@ -179,7 +179,12 @@ describe("one account for each address, whatever its letter case", () =>
 
         expect(signedIn.status).toBe(200);
         expect(JSON.parse(signedIn.body)).toEqual({ id: ada.userId });
-        expect(JSON.parse(me.body)).toEqual({ user: { id: ada.userId, email: "Ada@example.test" } });
+        expect(SignedInLiveClient.whoAmIOf(me)).toEqual({
+            user: { id: ada.userId, email: "Ada@example.test" },
+            impersonator: null,
+            isAuthenticated: true,
+            isImpersonating: false,
+        });
     });
 
     liveTest("the email column itself refuses a second row for the address in another letter case, so a row the app writes with its own SQL cannot make a second account either", async () =>

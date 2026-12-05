@@ -13,10 +13,8 @@ import { InvalidResetLinkException } from "@voltis/modules/Auth/Exceptions/Inval
 import { InvalidVerificationCodeException } from "@voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { RecordedAuthEvent } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { AuthLiveAppWithMailServer, RecordedAuthEvent } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
 import { AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { LinksProbeApp } from "@voltis/modules/Testing/Internal/Auth/LinksProbeApp";
-import type { ServedLinksProbeApp } from "@voltis/modules/Testing/Internal/Auth/LinksProbeApp";
 import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
@@ -77,10 +75,10 @@ type SignedInUser = {
 };
 
 /** Makes a user whose address is verified, as an admin page would, and signs them in on a client of their own. */
-async function verifiedUserSignedIn(changeCase: ServedLinksProbeApp, emailAddress: string): Promise<SignedInUser>
+async function verifiedUserSignedIn(changeCase: AuthLiveAppWithMailServer, emailAddress: string): Promise<SignedInUser>
 {
     const client = new SignedInLiveClient(changeCase.application);
-    const created = await client.send("POST", "/links/users", {
+    const created = await client.send("POST", "/users", {
         json: { email: emailAddress, password: PASSWORD, firstName: "Probe", emailVerified: true, signIn: true },
     });
 
@@ -93,7 +91,7 @@ async function verifiedUserSignedIn(changeCase: ServedLinksProbeApp, emailAddres
 }
 
 /** Asks for the signed-in user's address to change to `newEmailAddress`, and answers the code mailed there. */
-async function changeCodeFor(changeCase: ServedLinksProbeApp, user: SignedInUser, newEmailAddress: string): Promise<string>
+async function changeCodeFor(changeCase: AuthLiveAppWithMailServer, user: SignedInUser, newEmailAddress: string): Promise<string>
 {
     const { mail } = await ReceivedAuthMails.oneSentDuring(changeCase.mailServer, newEmailAddress, async () =>
         await user.client.send("POST", "/email/change", { json: { email: newEmailAddress, currentPassword: PASSWORD } })
@@ -105,9 +103,7 @@ async function changeCodeFor(changeCase: ServedLinksProbeApp, user: SignedInUser
 /** The address the signed-in user's session reads, or `null` for a guest. */
 async function signedInEmailOf(client: SignedInLiveClient): Promise<string | null>
 {
-    const me = JSON.parse((await client.send("GET", "/me")).body) as { readonly user: { readonly email: string } | null };
-
-    return me.user === null ? null : me.user.email;
+    return (await client.whoAmI()).user?.email ?? null;
 }
 
 /** The change of address that waits for the signed-in user, as the account page reads it, or `null`. */
@@ -117,7 +113,7 @@ async function pendingChangeOf(client: SignedInLiveClient): Promise<{ readonly e
 }
 
 /** The `EmailChangedEvent`s the app has dispatched so far. */
-function emailChangedEventsOf(changeCase: ServedLinksProbeApp): readonly RecordedAuthEvent[]
+function emailChangedEventsOf(changeCase: AuthLiveAppWithMailServer): readonly RecordedAuthEvent[]
 {
     return AuthLiveApp.eventsIn(changeCase.app.eventsFile).filter((event) => event.name === "EmailChangedEvent");
 }
@@ -156,7 +152,7 @@ describe("changing an email address, against Postgres", () =>
     {
         liveTest("needs the current password: a wrong one is refused on its field, and no change waits and no code is mailed", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-password");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-password");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const refused = await ada.client.send("POST", "/email/change", { json: { email: "ada.new@example.test", currentPassword: `${PASSWORD} wrong` } });
 
@@ -169,7 +165,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("changes nothing about the account until the new address is proven: no row holds it, and the old address signs in and the new one does not", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-waits");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-waits");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
 
             await changeCodeFor(changeCase, ada, "ada.new@example.test");
@@ -185,7 +181,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("to an address another account holds in other letter case is refused as taken, by the citext comparison, before any change waits", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-taken-case");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-taken-case");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
 
             await verifiedUserSignedIn(changeCase, "grace@example.test");
@@ -203,7 +199,7 @@ describe("changing an email address, against Postgres", () =>
     {
         liveTest("its code moves the account to the new address in its one row, verified and with a new sessions-invalidated stamp, and no row holds the old address", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-confirmed");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-confirmed");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const [rowBefore] = await changeCase.store.rowsOfUser(AuthLiveTable.Users, ada.id);
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
@@ -220,7 +216,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("once it stands, the account signs in with the new address in any letter case, and not with the old one", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-signs-in");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-signs-in");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
 
@@ -235,7 +231,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("a reset link mailed to the old address before the change no longer works after it, since the change deleted the user's links", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-old-links");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-old-links");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const { mail: resetMail } = await ReceivedAuthMails.oneSentDuring(changeCase.mailServer, "ada@example.test", async () =>
                 await new SignedInLiveClient(changeCase.application).send("POST", "/password/forgot", { json: { email: "ada@example.test" } })
@@ -246,7 +242,7 @@ describe("changing an email address, against Postgres", () =>
 
             expect(await changeCase.store.rowsOfUser(AuthLiveTable.ResetTokens, ada.id)).toEqual([]);
 
-            const withOldLink = await new SignedInLiveClient(changeCase.application).send("POST", "/links/password/reset", {
+            const withOldLink = await new SignedInLiveClient(changeCase.application).send("POST", "/password/reset", {
                 json: { token: ReceivedAuthMails.tokenOf(resetMail), password: `${PASSWORD} new` },
             });
 
@@ -256,7 +252,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("it revokes the user's other sessions, deleting their rows before they make another request, and the session that confirmed goes on at the new address", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-sessions");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-sessions");
             const adaOnLaptop = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const adaOnPhone = await SignedInLiveClient.signedIn(changeCase.application, "ada@example.test", PASSWORD);
             const code = await changeCodeFor(changeCase, adaOnLaptop, "ada.new@example.test");
@@ -273,7 +269,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("the old address, which had been verified, is sent one notice naming the new address, and the event says so", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-notice");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-notice");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
             const { mail: notice } = await ReceivedAuthMails.oneSentDuring(changeCase.mailServer, "ada@example.test", async () =>
@@ -292,7 +288,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("an old address that was never verified is sent no notice, since nobody proved it was theirs", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-no-notice");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-no-notice");
             const { client, userId } = await SignedInLiveClient.signedUp(changeCase.application, "ada@example.test", PASSWORD);
             const ada: SignedInUser = { id: userId, client: client };
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
@@ -305,7 +301,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("the code that confirmed a change confirms nothing when sent again, and no second event or notice follows", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-replayed");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-replayed");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
             const confirmed = await ada.client.send("POST", "/email/change/confirm", { json: { code: code } });
@@ -322,7 +318,7 @@ describe("changing an email address, against Postgres", () =>
     {
         liveTest("wrong codes count their tries, and the right code still confirms while tries are left", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-tries-left");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-tries-left");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
             const wrongCodes = POSSIBLE_CODES.filter((guess) => guess !== code);
@@ -341,7 +337,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("the last wrong try uses the code up: the right code is then refused, and the change still waits, read as no longer usable", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-used-up");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-used-up");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
             const wrongCodes = POSSIBLE_CODES.filter((guess) => guess !== code);
@@ -366,7 +362,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("a change whose code was used up holds back a new code until the gap has passed by its row's times, and the new code then confirms", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-used-up-gap");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-used-up-gap");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
 
@@ -391,7 +387,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("a cancelled change still holds back the code of the next change, to any address, until the gap has passed by its row's times", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-cancelled-gap");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-cancelled-gap");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
 
             await changeCodeFor(changeCase, ada, "ada.typo@example.test");
@@ -414,7 +410,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("a change asked for longer ago than auth.emailChange.pendingExpiry reads as none before any prune has run, and its code, not yet expired, confirms nothing", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-over-age");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-over-age");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "ada.new@example.test");
 
@@ -443,7 +439,7 @@ describe("changing an email address, against Postgres", () =>
     {
         liveTest("an address another account took between the request and the confirmation, in other letter case, is refused at the confirmation, and the change still waits", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-taken-meanwhile");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-taken-meanwhile");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const code = await changeCodeFor(changeCase, ada, "shared@example.test");
 
@@ -460,7 +456,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("two changes to one address confirmed at once, each past the check that no other account holds it, are decided by the unique index: one stands and the other is refused as taken, with nothing changed", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-unique-index");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-unique-index");
             const ada = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const grace = await verifiedUserSignedIn(changeCase, "grace@example.test");
             const adaCode = await changeCodeFor(changeCase, ada, "same@example.test");
@@ -497,7 +493,7 @@ describe("changing an email address, against Postgres", () =>
 
         liveTest("one code typed in by two of the user's sessions at once, both waiting on the user's row, changes the address once: the other is refused, with one event and one notice", async () =>
         {
-            const changeCase = await LinksProbeApp.serve(harness, "voltis-live-auth-change-two-sessions");
+            const changeCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-change-two-sessions");
             const adaOnLaptop = await verifiedUserSignedIn(changeCase, "ada@example.test");
             const adaOnPhone = await SignedInLiveClient.signedIn(changeCase.application, "ada@example.test", PASSWORD);
             const code = await changeCodeFor(changeCase, adaOnLaptop, "ada.new@example.test");

@@ -12,14 +12,12 @@ import { AuthLiveStore, AuthLiveTable } from "@voltis/modules/Testing/Internal/A
 import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
 import { SignInProbeApp } from "@voltis/modules/Testing/Internal/Auth/SignInProbeApp";
-import type { SignInProbeWhoAmI } from "@voltis/modules/Testing/Internal/Auth/SignInProbeApp";
 import { SignInProbeGates } from "@voltis/modules/Testing/Internal/Auth/SignInProbeGates";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * Requests that race each other over one session, or one user, on real
@@ -74,7 +72,7 @@ type SessionChangeRace = {
     readonly sessionRowsWhileHeld: number;
 };
 
-/** A race whose racing requests ran and answered while the change was held: `/whoami`, then a route that needs a signed-in user. */
+/** A race whose racing requests ran and answered while the change was held: `/me`, then a route that needs a signed-in user. */
 type RaceWhileChangeIsHeld = SessionChangeRace & {
     readonly racingOnASignedInRoute: SessionLiveAnswer;
 };
@@ -95,13 +93,7 @@ type HeldSessionChange = {
 /** The auth live app with the sign-in probe's routes, served on a socket, with its tables installed. */
 async function servedApp(applicationName: string, mailer: SmtpMailerConfig | null = null): Promise<BootedAuthLiveApp>
 {
-    return await SignInProbeApp.serve(harness, applicationName, mailer);
-}
-
-/** Who the app takes `client`'s session to be. */
-async function whoAmI(client: SignedInLiveClient): Promise<SignInProbeWhoAmI>
-{
-    return await SignInProbeApp.whoAmI(client);
+    return await AuthLiveApp.serve(harness, SignInProbeApp.options(applicationName, { mailer: mailer }));
 }
 
 /** The field `fieldName` of `answer`'s JSON body. */
@@ -135,10 +127,10 @@ function heldChangeOfPassword(): HeldSessionChange
 /** The confirmation of a new address a case races, held once it has written the user's row, with the code mailed for it. */
 async function heldConfirmationOfNewAddress(client: SignedInLiveClient, mailServer: LocalSmtpServer): Promise<HeldSessionChange>
 {
-    await client.send("POST", "/email-change/request", { json: { email: NEW_ADDRESS, currentPassword: PASSWORD } });
+    await client.send("POST", "/email/change", { json: { email: NEW_ADDRESS, currentPassword: PASSWORD } });
 
     return {
-        path: "/email-change/confirm-then-wait",
+        path: "/email/change/confirm-then-wait",
         json: { code: ReceivedAuthMails.codeOf(await ReceivedAuthMails.waitForNextSentTo(mailServer, NEW_ADDRESS)) },
         gate: SignInProbeGates.AfterEmailChangeConfirmation,
     };
@@ -161,7 +153,7 @@ async function raceWhileChangeIsHeld(
 
     await RequestGates.heldAt(heldChange.gate);
 
-    const racing = await sameBrowser.send("GET", "/whoami");
+    const racing = await sameBrowser.send("GET", SignedInLiveClient.WHO_AM_I_PATH);
     const racingOnASignedInRoute = await sameBrowser.send("GET", "/account");
     const sessionRowsWhileHeld = await store.sessionCountOf(userId);
 
@@ -258,7 +250,7 @@ async function bothFindImpersonationEnded(applicationName: string): Promise<{
     const signedIn = await admin.send("POST", "/sign-in", { json: { email: "admin@example.test", password: PASSWORD } });
     const started = await admin.send("POST", "/impersonation/start", { json: { userId: Number(adaId) } });
 
-    if (signedIn.status !== 200 || started.status !== 204)
+    if (signedIn.status !== 200 || started.status !== 200)
     {
         throw new Error(`The admin could not sign in as Ada: signing in answered ${signedIn.status}, and starting ${started.status}.`);
     }
@@ -298,14 +290,14 @@ async function twoConfirmationsAtOnce(applicationName: string): Promise<{
     const { app, application } = await servedApp(applicationName, mailServer.mailerConfig());
     const { client, userId } = await SignedInLiveClient.signedUp(application, "ada@example.test", PASSWORD);
 
-    await client.send("POST", "/email-change/request", { json: { email: NEW_ADDRESS, currentPassword: PASSWORD } });
+    await client.send("POST", "/email/change", { json: { email: NEW_ADDRESS, currentPassword: PASSWORD } });
 
     const code = ReceivedAuthMails.codeOf(await ReceivedAuthMails.waitForNextSentTo(mailServer, NEW_ADDRESS));
     const firstTab = client.copyWithSameCookieAndToken();
     const secondTab = client.copyWithSameCookieAndToken();
     const bothConfirming = Promise.all([
-        firstTab.send("POST", "/email-change/confirm-after-wait", { json: { code: code } }),
-        secondTab.send("POST", "/email-change/confirm-after-wait", { json: { code: code } }),
+        firstTab.send("POST", "/email/change/confirm-after-wait", { json: { code: code } }),
+        secondTab.send("POST", "/email/change/confirm-after-wait", { json: { code: code } }),
     ]);
 
     await RequestGates.heldAt(SignInProbeGates.BeforeEmailChangeConfirmation, 2);
@@ -373,11 +365,11 @@ describe("a sign-in racing a password reset", () =>
         const signedIn = await signingIn;
         const sessionRowsOnceSaved = await store.sessionCountOf(userId);
         const eventsBefore = AuthLiveApp.eventsIn(app.eventsFile).length;
-        const nextRequest = await whoAmI(signingInBrowser);
+        const nextRequest = await signingInBrowser.whoAmI();
 
         // A second request of the session finds nothing left to end, so
         // the sign-out is reported once.
-        await whoAmI(signingInBrowser);
+        await signingInBrowser.whoAmI();
 
         const signOuts = AuthLiveApp.eventsIn(app.eventsFile)
             .slice(eventsBefore)
@@ -385,7 +377,7 @@ describe("a sign-in racing a password reset", () =>
             .map((event) => [String(event.fields["userId"]), event.fields["reason"]]);
 
         expect([reset.status, signedIn.status, sessionRowsOnceSaved]).toEqual([204, 200, 1]);
-        expect(nextRequest.userId).toBeNull();
+        expect(nextRequest.user).toBeNull();
         expect(await store.sessionCountOf(userId)).toBe(0);
         expect(signOuts).toEqual([[userId, SignOutReason.SessionOutOfDate]]);
     });
@@ -409,7 +401,7 @@ describe("a sign-out racing a request that gives the session a new ID", () =>
         const signedOut = await signOut;
 
         expect([givenNewId.status, otherTab.cookie === signingOut.cookie, signedOut.status]).toEqual([204, false, 204]);
-        expect((await whoAmI(otherTab)).userId).toBeNull();
+        expect((await otherTab.whoAmI()).user).toBeNull();
         expect(await store.sessionCountOf(userId)).toBe(0);
     });
 });
@@ -420,7 +412,7 @@ describe("a change of password racing another request of the same session", () =
     {
         const race = await passwordChangeRace("voltis-live-races-password-guest", raceWhileChangeIsHeld);
 
-        expect(SignInProbeApp.whoAmIOf(race.racing)).toMatchObject({ userId: null, isAuthenticated: false });
+        expect(SignedInLiveClient.whoAmIOf(race.racing)).toMatchObject({ user: null, isAuthenticated: false });
         expect(race.racingOnASignedInRoute.status).toBe(401);
     });
 
@@ -438,7 +430,7 @@ describe("a change of password racing another request of the same session", () =
 
         expect(race.changed.status).toBe(204);
         expect(race.changing.cookie).not.toBe(race.sameBrowser.cookie);
-        expect((await whoAmI(race.changing)).userId).toBe(race.userId);
+        expect((await race.changing.whoAmI()).user?.id).toBe(race.userId);
         expect(await store.sessionCountOf(race.userId)).toBe(1);
     });
 
@@ -447,7 +439,7 @@ describe("a change of password racing another request of the same session", () =
         const race = await passwordChangeRace("voltis-live-races-password-late", raceFinishingAfterTheChange);
 
         expect(race.changed.status).toBe(204);
-        expect([race.racing.status, SignInProbeApp.whoAmIOf(race.racing).isAuthenticated, setsSessionCookie(race.racing)]).toEqual([200, false, false]);
+        expect([race.racing.status, SignedInLiveClient.whoAmIOf(race.racing).isAuthenticated, setsSessionCookie(race.racing)]).toEqual([200, false, false]);
     });
 
     liveTest("in the other order, the session survives under its new cookie", async () =>
@@ -455,7 +447,7 @@ describe("a change of password racing another request of the same session", () =
         const race = await passwordChangeRace("voltis-live-races-password-survives", raceFinishingAfterTheChange);
 
         expect(await store.sessionCountOf(race.userId)).toBe(1);
-        expect((await whoAmI(race.changing)).userId).toBe(race.userId);
+        expect((await race.changing.whoAmI()).user?.id).toBe(race.userId);
     });
 });
 
@@ -465,7 +457,7 @@ describe("a confirmation of a new address racing another request of the same ses
     {
         const race = await confirmationRace("voltis-live-races-confirm-guest", raceWhileChangeIsHeld);
 
-        expect(SignInProbeApp.whoAmIOf(race.racing)).toMatchObject({ userId: null, isAuthenticated: false });
+        expect(SignedInLiveClient.whoAmIOf(race.racing)).toMatchObject({ user: null, isAuthenticated: false });
         expect(race.racingOnASignedInRoute.status).toBe(401);
         expect(race.sessionRowsWhileHeld).toBe(1);
         expect([setsSessionCookie(race.racing), setsSessionCookie(race.racingOnASignedInRoute)]).toEqual([false, false]);
@@ -477,7 +469,7 @@ describe("a confirmation of a new address racing another request of the same ses
 
         expect([race.changed.status, fieldOf(race.changed, "email")]).toEqual([200, NEW_ADDRESS]);
         expect(race.changing.cookie).not.toBe(race.sameBrowser.cookie);
-        expect(await whoAmI(race.changing)).toMatchObject({ userId: race.userId, email: NEW_ADDRESS });
+        expect(await race.changing.whoAmI()).toMatchObject({ user: { id: race.userId, email: NEW_ADDRESS } });
         expect(await store.sessionCountOf(race.userId)).toBe(1);
     });
 
@@ -486,7 +478,7 @@ describe("a confirmation of a new address racing another request of the same ses
         const race = await confirmationRace("voltis-live-races-confirm-late", raceFinishingAfterTheChange);
 
         expect(race.changed.status).toBe(200);
-        expect([race.racing.status, SignInProbeApp.whoAmIOf(race.racing).isAuthenticated, setsSessionCookie(race.racing)]).toEqual([200, false, false]);
+        expect([race.racing.status, SignedInLiveClient.whoAmIOf(race.racing).isAuthenticated, setsSessionCookie(race.racing)]).toEqual([200, false, false]);
     });
 
     liveTest("in the other order, the session survives under its new cookie", async () =>
@@ -494,7 +486,7 @@ describe("a confirmation of a new address racing another request of the same ses
         const race = await confirmationRace("voltis-live-races-confirm-survives", raceFinishingAfterTheChange);
 
         expect(await store.sessionCountOf(race.userId)).toBe(1);
-        expect(await whoAmI(race.changing)).toMatchObject({ userId: race.userId, email: NEW_ADDRESS });
+        expect(await race.changing.whoAmI()).toMatchObject({ user: { id: race.userId, email: NEW_ADDRESS } });
     });
 });
 
@@ -505,12 +497,12 @@ describe("two requests of one session that both find its impersonation ended", (
         const ended = await bothFindImpersonationEnded("voltis-live-races-impersonation-saves");
         const savedTabs = ended.answers.filter(({ answer }) => setsSessionCookie(answer));
 
-        expect(ended.answers.map(({ answer }) => [answer.status, SignInProbeApp.whoAmIOf(answer).email, SignInProbeApp.whoAmIOf(answer).isImpersonating])).toEqual([
+        expect(ended.answers.map(({ answer }) => [answer.status, SignedInLiveClient.whoAmIOf(answer).user?.email, SignedInLiveClient.whoAmIOf(answer).isImpersonating])).toEqual([
             [200, "admin@example.test", false],
             [200, "admin@example.test", false],
         ]);
         expect(savedTabs).toHaveLength(1);
-        expect(await whoAmI((savedTabs[0] as { tab: SignedInLiveClient }).tab)).toMatchObject({ email: "admin@example.test", isImpersonating: false });
+        expect(await (savedTabs[0] as { tab: SignedInLiveClient }).tab.whoAmI()).toMatchObject({ user: { email: "admin@example.test" }, isImpersonating: false });
         expect(await store.sessionCountOf(ended.adminId)).toBe(1);
     });
 
@@ -525,9 +517,7 @@ describe("two requests of one session that both find its impersonation ended", (
     liveTest("a request that arrives with the ID the session held before the impersonation ended is a guest's, and never the other user's", async () =>
     {
         const ended = await bothFindImpersonationEnded("voltis-live-races-impersonation-old-id");
-        const answer = await SessionLiveApp.send(ended.application, "GET", "/whoami", { cookie: ended.cookieBeforeEnding });
-
-        expect(SignInProbeApp.whoAmIOf(answer)).toMatchObject({ userId: null, isAuthenticated: false, isImpersonating: false });
+        expect(await SignedInLiveClient.whoCarries(ended.application, ended.cookieBeforeEnding)).toMatchObject({ user: null, isAuthenticated: false, isImpersonating: false });
     });
 });
 

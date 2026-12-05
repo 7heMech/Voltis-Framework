@@ -5,6 +5,25 @@ import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session
 import { SessionLiveBrowser } from "@voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
 import type { LiveServerAddress } from "@voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
 
+/** A user as the auth live app's routes answer one: their id as text and their address. */
+export type LiveAnsweredUser = {
+    readonly id: string;
+    readonly email: string;
+};
+
+/**
+ * Who a request acted as, as the auth live app's `/me` answers it, and
+ * every other page of the app that says who it ran as: the user the
+ * request acts as, the user signed in behind them while their session
+ * acts as another user, and what the request's `context.auth` reported.
+ */
+export type LiveWhoAmI = {
+    readonly user: LiveAnsweredUser | null;
+    readonly impersonator: LiveAnsweredUser | null;
+    readonly isAuthenticated: boolean;
+    readonly isImpersonating: boolean;
+};
+
 /** A user signed up through the auth live app's `/sign-up` route: the client signed in as them, and their id as text. */
 export type SignedUpLiveUser = {
     readonly client: SignedInLiveClient;
@@ -30,6 +49,9 @@ export type LiveSignUpForm = {
  * Its statics sign a user up or in on a new client through the auth live
  * app's `/sign-up` and `/sign-in` routes, the routes of the shipped
  * kit's shape every auth live app has, so the suites do it in one way.
+ * `whoAmI()`, `whoAmIOf()` and `whoCarries()` read who a request acted
+ * as from the app's `/me`, or from any page of the app that answers as
+ * `/me` does, failing loud for any other answer.
  */
 export class SignedInLiveClient
 {
@@ -47,6 +69,12 @@ export class SignedInLiveClient
 
     /** The auth live app's route that signs a user in with an address and a password, answering `200` with their id. */
     public static readonly SIGN_IN_PATH: string = "/sign-in";
+
+    /** The auth live app's route that answers who the request acts as, open to a guest too. */
+    public static readonly WHO_AM_I_PATH: string = "/me";
+
+    /** What `/me` answers for a request no user is signed in on. */
+    public static readonly GUEST: LiveWhoAmI = { user: null, impersonator: null, isAuthenticated: false, isImpersonating: false };
 
     /** The first name a sign-up sends when a case names none. */
     public static readonly DEFAULT_FIRST_NAME: string = "Ada";
@@ -134,6 +162,37 @@ export class SignedInLiveClient
         return await new SignedInLiveClient(server).send("POST", SignedInLiveClient.SIGN_IN_PATH, { json: credentials });
     }
 
+    /**
+     * Who `answer`, an answer of `/me` or of a page that answers as it
+     * does, says the request acted as. Fails loud, naming the status and
+     * the body, for any other answer, so a request that never reached
+     * such a page is never read as a guest.
+     */
+    public static whoAmIOf(answer: SessionLiveAnswer): LiveWhoAmI
+    {
+        const body: unknown = answer.status === 200 ? JSON.parse(answer.body) : null;
+
+        if (typeof body !== "object" || body === null || "isAuthenticated" in body === false || "user" in body === false)
+        {
+            throw new Error(`SignedInLiveClient: an answer saying who the request acted as was expected, and this one is ${answer.status}: ${answer.body}`);
+        }
+
+        return body as LiveWhoAmI;
+    }
+
+    /**
+     * Who the app at `server` takes a request carrying `cookie` to be, as
+     * when someone replays a cookie they copied, read from `/me`.
+     */
+    public static async whoCarries(server: Application | LiveServerAddress, cookie: string | null): Promise<LiveWhoAmI>
+    {
+        const browser = new SessionLiveBrowser(server);
+
+        browser.cookie = cookie;
+
+        return SignedInLiveClient.whoAmIOf(await browser.send("GET", SignedInLiveClient.WHO_AM_I_PATH));
+    }
+
     /** The id a sign-up answered with, as text. Fails loud for an answer that names none. */
     private static idAnsweredBy(answer: SessionLiveAnswer): string
     {
@@ -193,6 +252,12 @@ export class SignedInLiveClient
     public async fetchCsrfToken(): Promise<SessionLiveAnswer>
     {
         return await this.tokenCarrier.fetchCsrfToken();
+    }
+
+    /** Who the app takes this client's session to be, read from `/me`. */
+    public async whoAmI(): Promise<LiveWhoAmI>
+    {
+        return SignedInLiveClient.whoAmIOf(await this.send("GET", SignedInLiveClient.WHO_AM_I_PATH));
     }
 
     /** Sends one request, asking the token route first when it sends the token and the client holds none. */

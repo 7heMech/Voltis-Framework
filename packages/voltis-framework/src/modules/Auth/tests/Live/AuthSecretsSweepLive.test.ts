@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { MailManager } from "@voltis/modules/Mail/MailManager";
 import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { HostileProbeApp } from "@voltis/modules/Testing/Internal/Auth/HostileProbeApp";
 import type { ReadAuthMail } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
 import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
@@ -48,12 +49,6 @@ const SWEEP_TIMEOUT_MS: number = 120_000;
 
 /** How long a mail queued by the run may take to reach the mail server, through the worker. */
 const MAIL_WAIT_MS: number = 20_000;
-
-/** The module that gives the run a route for each auth call the shared fixture module has none for. */
-const HOSTILE_PROBE_FILES: readonly string[] = [
-    "modules/HostileProbe/HostileProbeModule.ts",
-    "modules/HostileProbe/Interface/Routes/hostile-probe.routes.ts",
-];
 
 /** The tables the run leaves in the test file's schema, each searched by a case of its own. */
 const SCHEMA_TABLES: readonly string[] = [
@@ -468,12 +463,11 @@ async function runEveryFlowOnce(): Promise<SweepEvidence>
 {
     const mailServer = await LocalSmtpServer.start();
     const applicationName = "voltis-live-auth-secrets-sweep";
+    const hostileProbeOptions = HostileProbeApp.options(applicationName, { mailer: mailServer.mailerConfig(), queuesMail: true });
     const { app, application } = await AuthLiveApp.boot(harness, {
-        applicationName: applicationName,
-        mailer: mailServer.mailerConfig(),
-        queuesMail: true,
+        ...hostileProbeOptions,
         extraOverrides: {
-            ...LiveApp.overridesAtTheirPaths(HOSTILE_PROBE_FILES, AuthLiveApp.OVERRIDES_BASE),
+            ...hostileProbeOptions.extraOverrides,
             "config/mail.ts": {
                 inlineSource: MailLiveApp.mailConfigSource(LocalSmtpServer.MAILER_NAME, {
                     applicationName: applicationName,
@@ -508,7 +502,7 @@ async function runEveryFlowOnce(): Promise<SweepEvidence>
 
     const verificationMail = await run.nextMail("email-verification", adaAddress);
 
-    await run.send(ada, "verification code typed in", "POST", "/hostile/email/verify", 204, { json: { code: verificationMail.code } });
+    await run.send(ada, "verification code typed in", "POST", "/email/verify", 204, { json: { code: verificationMail.code } });
     await run.send(ada, "the signed-in user read whole", "GET", "/hostile/me", 200);
 
     // Sign-out, a write refused for the token of the session it ended, two failed sign-ins and a sign-in.
@@ -536,7 +530,7 @@ async function runEveryFlowOnce(): Promise<SweepEvidence>
     }
 
     await run.send(run.newClient(), "reset link opened on a page that fails", "GET", pathOf(resetMail.link), 500);
-    await run.send(run.newClient(), "reset link used", "POST", "/hostile/password/reset", 204, {
+    await run.send(run.newClient(), "reset link used", "POST", "/password/reset", 204, {
         json: { token: resetMail.token, password: adaResetPassword },
     });
 
@@ -544,11 +538,11 @@ async function runEveryFlowOnce(): Promise<SweepEvidence>
     const adaAgain = run.newClient();
 
     await run.send(adaAgain, "sign-in after the reset", "POST", "/sign-in", 200, { json: { email: adaAddress, password: adaResetPassword } });
-    await run.send(run.newClient(), "magic link asked for", "POST", "/hostile/sign-in/link", 204, { json: { email: adaAddress } });
+    await run.send(run.newClient(), "magic link asked for", "POST", "/magic-link/send", 204, { json: { email: adaAddress } });
 
     const magicLinkMail = await run.nextMail("magic-link", adaAddress);
 
-    await run.send(run.newClient(), "magic link used", "POST", "/hostile/sign-in/link/use", 200, { json: { token: magicLinkMail.token } });
+    await run.send(run.newClient(), "magic link used", "POST", "/magic-link/use", 200, { json: { token: magicLinkMail.token } });
     await run.send(adaAgain, "change of address asked for", "POST", "/hostile/email/change", 200, {
         json: { email: adaNewAddress, currentPassword: adaResetPassword },
     });
@@ -558,7 +552,7 @@ async function runEveryFlowOnce(): Promise<SweepEvidence>
     // The mail server refuses the old address, so the notice of the change
     // fails in the worker, and what the worker logs about it is searched too.
     mailServer.refuseRecipient(adaAddress);
-    await run.send(adaAgain, "change of address confirmed", "POST", "/hostile/email/change/confirm", 200, { json: { code: changeCodeMail.code } });
+    await run.send(adaAgain, "change of address confirmed", "POST", "/email/change/confirm", 200, { json: { code: changeCodeMail.code } });
     await waitForFailedJobs(1);
 
     // An account made with no password, set through its first-password link.
@@ -567,14 +561,14 @@ async function runEveryFlowOnce(): Promise<SweepEvidence>
     }));
     const firstPasswordMail = await run.nextMail("first-password", graceAddress);
 
-    await run.send(run.newClient(), "first password set", "POST", "/hostile/password/reset", 204, {
+    await run.send(run.newClient(), "first password set", "POST", "/password/reset", 204, {
         json: { token: firstPasswordMail.token, password: graceFirstPassword },
     });
 
     // Signing in as another user, and stopping.
-    await run.send(adaAgain, "impersonation started", "POST", "/hostile/impersonation", 200, { json: { userId: graceId } });
+    await run.send(adaAgain, "impersonation started", "POST", "/impersonation/start", 200, { json: { userId: graceId, reason: "support request" } });
     await run.send(adaAgain, "the impersonated user read whole", "GET", "/hostile/me", 200);
-    await run.send(adaAgain, "impersonation stopped", "POST", "/hostile/impersonation/stop", 204);
+    await run.send(adaAgain, "impersonation stopped", "POST", "/impersonation/stop", 204);
 
     // Two requests that fail on the server: one while signed in, carrying
     // a password, and one on a route the loader never ran on.
@@ -585,11 +579,11 @@ async function runEveryFlowOnce(): Promise<SweepEvidence>
 
     // A link the worker could not send: the mail server refuses its recipient.
     mailServer.refuseRecipient(graceAddress);
-    await run.send(run.newClient(), "magic link the mail server refuses", "POST", "/hostile/sign-in/link", 204, { json: { email: graceAddress } });
+    await run.send(run.newClient(), "magic link the mail server refuses", "POST", "/magic-link/send", 204, { json: { email: graceAddress } });
     await waitForFailedJobs(2);
 
     // A delete, once every mail the run asked for has been handled.
-    await run.send(adaAgain, "user deleted", "POST", "/hostile/users/delete", 200, { json: { userId: graceId } });
+    await run.send(adaAgain, "user deleted", "POST", "/users/delete", 200, { json: { userId: graceId } });
 
     await stopGracefully(server);
     await stopGracefully(worker);

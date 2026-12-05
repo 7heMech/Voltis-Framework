@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import type { LiveWhoAmI } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 import type { LiveServerAddress } from "@voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
 
 /**
@@ -13,7 +15,11 @@ import type { LiveServerAddress } from "@voltis/modules/Testing/Internal/Session
  * without racing anything. Its statics sign users up and in for every
  * auth live suite, so one that sent the wrong form, read a refusal as a
  * sign-in, or handed back a client that holds no session would let a
- * case pass on a user it never made or signed in.
+ * case pass on a user it never made or signed in. Its reads of who a
+ * request acted as decide every case that expects a guest, so one that
+ * sent another session's cookie, or read a refusal or another route's
+ * answer as a guest, would let such a case pass on a request that never
+ * reached the page.
  */
 
 /** One request the stub server saw: its method, its path, and the session cookie and the CSRF token it carried. */
@@ -119,6 +125,48 @@ function serveSignInStub(): { readonly address: LiveServerAddress; readonly seen
     });
 
     return { address: { baseUrl: `http://127.0.0.1:${stubServer.port}` }, seenForms: seenForms };
+}
+
+/** Ada, as the who-am-I stub answers the session whose cookie is `user_session=ada`. */
+const ADA_WHO_AM_I: LiveWhoAmI = {
+    user: { id: "7", email: "ada@example.test" },
+    impersonator: null,
+    isAuthenticated: true,
+    isImpersonating: false,
+};
+
+/**
+ * A server answering the auth live app's `/me` the way the app does:
+ * as Ada for a request carrying the cookie `user_session=ada`, and as a
+ * guest for any other, recording the cookie each request carried. Each
+ * answer sets the cookie `user_session=ada`, as a sign-in's would.
+ */
+function serveWhoAmIStub(): { readonly address: LiveServerAddress; readonly seenCookies: (string | null)[] }
+{
+    const seenCookies: (string | null)[] = [];
+
+    stubServer = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: function (request: Request): Response
+        {
+            const cookie = request.headers.get("Cookie");
+
+            seenCookies.push(cookie);
+
+            return Response.json(cookie === "user_session=ada" ? ADA_WHO_AM_I : SignedInLiveClient.GUEST, {
+                headers: { "Set-Cookie": "user_session=ada; Path=/" },
+            });
+        },
+    });
+
+    return { address: { baseUrl: `http://127.0.0.1:${stubServer.port}` }, seenCookies: seenCookies };
+}
+
+/** An answer of `status` with `body`. */
+function answer(status: number, body: string): SessionLiveAnswer
+{
+    return { status: status, headers: new Headers(), setCookies: [], body: body };
 }
 
 describe("SignedInLiveClient", () =>
@@ -233,5 +281,42 @@ describe("SignedInLiveClient", () =>
 
         expect([refused.status, JSON.parse(refused.body)]).toEqual([422, { code: "validation_failed" }]);
         expect(seenForms.at(-1)).toEqual({ path: SignedInLiveClient.SIGN_IN_PATH, body: { email: "ada@example.test" } });
+    });
+
+    test("whoAmI() reads who /me says the client's session is, sending the cookie the client holds at the time", async () =>
+    {
+        const { address, seenCookies } = serveWhoAmIStub();
+        const client = new SignedInLiveClient(address);
+
+        const beforeAnyCookie = await client.whoAmI();
+        const onceTheCookieIsSet = await client.whoAmI();
+
+        expect([beforeAnyCookie, onceTheCookieIsSet]).toEqual([SignedInLiveClient.GUEST, ADA_WHO_AM_I]);
+        expect(seenCookies).toEqual([null, "user_session=ada"]);
+    });
+
+    test("whoCarries() reads who /me says a request carrying the cookie given is, and sends that cookie alone", async () =>
+    {
+        const { address, seenCookies } = serveWhoAmIStub();
+
+        expect(await SignedInLiveClient.whoCarries(address, "user_session=ada")).toEqual(ADA_WHO_AM_I);
+        expect(await SignedInLiveClient.whoCarries(address, null)).toEqual(SignedInLiveClient.GUEST);
+        expect(seenCookies).toEqual(["user_session=ada", null]);
+    });
+
+    test("whoAmIOf() reads who a /me answer says the request acted as, a guest included", () =>
+    {
+        expect(SignedInLiveClient.whoAmIOf(answer(200, JSON.stringify(ADA_WHO_AM_I)))).toEqual(ADA_WHO_AM_I);
+        expect(SignedInLiveClient.whoAmIOf(answer(200, JSON.stringify(SignedInLiveClient.GUEST)))).toEqual(SignedInLiveClient.GUEST);
+    });
+
+    test.each([
+        { label: "a refusal", status: 401, body: JSON.stringify({ code: "unauthorised" }) },
+        { label: "another route's answer", status: 200, body: JSON.stringify({ id: "7" }) },
+        { label: "an answer with no body", status: 200, body: "null" },
+    ])("whoAmIOf() fails loud for $label, naming its status and body, so a request that never reached /me is never read as a guest", ({ status, body }) =>
+    {
+        expect(() => SignedInLiveClient.whoAmIOf(answer(status, body)))
+            .toThrow(`an answer saying who the request acted as was expected, and this one is ${status}: ${body}`);
     });
 });

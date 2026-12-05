@@ -41,16 +41,6 @@ type SignedUpUser = {
     readonly email: string;
 };
 
-/** A user as the fixture's routes answer one. */
-type AnsweredUser = { readonly id: string; readonly email: string };
-
-/** What `/whoami` answers: who the request acts as, and who is behind them. */
-type WhoAmI = {
-    readonly user: AnsweredUser | null;
-    readonly impersonator: AnsweredUser | null;
-    readonly isImpersonating: boolean;
-};
-
 /** An app served for one case, with an admin signed in as another user. */
 type ImpersonationUnderWay = {
     readonly app: ComposedAuthLiveApp;
@@ -127,22 +117,11 @@ async function impersonationUnderWay(applicationName: string): Promise<Impersona
 
     await ImpersonationProbeApp.setAdmin(harness, admin.id, true);
 
-    const started = await admin.client.send("POST", "/impersonate", { json: { userId: target.id } });
+    const started = await admin.client.send("POST", "/impersonation/start", { json: { userId: target.id } });
 
     expect(started.status).toBe(200);
 
     return { app: app, application: application, admin: admin, target: target };
-}
-
-async function whoIs(client: SignedInLiveClient): Promise<WhoAmI>
-{
-    return JSON.parse((await client.send("GET", "/whoami")).body) as WhoAmI;
-}
-
-/** Who a request carrying `cookie` acts as, as a browser that still held that cookie would be told. */
-async function whoIsBehindCookie(application: Application, cookie: string | null): Promise<WhoAmI>
-{
-    return JSON.parse((await SessionLiveApp.sendTo(application.serverUrl, "GET", "/whoami", { cookie: cookie })).body) as WhoAmI;
 }
 
 /** The address the users table holds for the user whose id is `userId`. */
@@ -233,13 +212,13 @@ describe("ImpersonationLive — who may sign in as another user", () =>
         const plain = await signedUp(application, "Pat");
         const target = await signedUp(application, "Tom");
 
-        const refused = await plain.client.send("POST", "/impersonate", { json: { userId: target.id } });
+        const refused = await plain.client.send("POST", "/impersonation/start", { json: { userId: target.id } });
 
         expect([refused.status, SessionLiveApp.errorCodeOf(refused)]).toEqual([403, "impersonation_refused"]);
         // The rule's own wording, which a refusal for naming oneself or for
         // already impersonating does not use.
         expect(JSON.parse(refused.body).message).toContain("not allowed to sign in as this user");
-        expect(await whoIs(plain.client)).toEqual({ user: { id: plain.id, email: plain.email }, impersonator: null, isImpersonating: false });
+        expect(await plain.client.whoAmI()).toEqual({ user: { id: plain.id, email: plain.email }, impersonator: null, isAuthenticated: true, isImpersonating: false });
         expect((await sessionPayloadsOf(plain.id))[0]?.[IMPERSONATION_KEY]).toBeUndefined();
         expect(eventsNamed(app, "ImpersonationStartedEvent")).toEqual([]);
     });
@@ -250,18 +229,19 @@ describe("ImpersonationLive — who may sign in as another user", () =>
         const plain = await signedUp(application, "Pat");
         const target = await signedUp(application, "Tom");
 
-        await plain.client.send("POST", "/impersonate", { json: { userId: target.id } });
+        await plain.client.send("POST", "/impersonation/start", { json: { userId: target.id } });
 
-        expect(await whoIs(target.client)).toEqual({ user: { id: target.id, email: target.email }, impersonator: null, isImpersonating: false });
+        expect(await target.client.whoAmI()).toEqual({ user: { id: target.id, email: target.email }, impersonator: null, isAuthenticated: true, isImpersonating: false });
     });
 
     liveTest("an admin the rule allows acts as the other user from the next request on, with the admin named behind them", async () =>
     {
         const { app, admin, target } = await impersonationUnderWay("voltis-live-auth-imp-started");
 
-        expect(await whoIs(admin.client)).toEqual({
+        expect(await admin.client.whoAmI()).toEqual({
             user: { id: target.id, email: target.email },
             impersonator: { id: admin.id, email: admin.email },
+            isAuthenticated: true,
             isImpersonating: true,
         });
 
@@ -285,8 +265,8 @@ describe("ImpersonationLive — who may sign in as another user", () =>
     {
         const { admin, target } = await impersonationUnderWay("voltis-live-auth-imp-target-session");
 
-        expect((await whoIs(admin.client)).user?.id).toBe(target.id);
-        expect(await whoIs(target.client)).toEqual({ user: { id: target.id, email: target.email }, impersonator: null, isImpersonating: false });
+        expect((await admin.client.whoAmI()).user?.id).toBe(target.id);
+        expect(await target.client.whoAmI()).toEqual({ user: { id: target.id, email: target.email }, impersonator: null, isAuthenticated: true, isImpersonating: false });
     });
 });
 
@@ -325,7 +305,7 @@ describe("ImpersonationLive — read-only while it lasts", () =>
         const spoofed = await admin.client.send("POST", "/notes?_method=DELETE");
 
         expect([spoofed.status, SessionLiveApp.errorCodeOf(spoofed)]).toEqual([403, "impersonation_read_only"]);
-        expect((await whoIs(admin.client)).user?.id).toBe(target.id);
+        expect((await admin.client.whoAmI()).user?.id).toBe(target.id);
     });
 
     liveTest("the app's admin-only route refuses an admin while they act as a user who is not one, since the request acts as that user", async () =>
@@ -338,7 +318,7 @@ describe("ImpersonationLive — read-only while it lasts", () =>
 
         const asThemself = await admin.client.send("GET", "/admin/users");
 
-        await admin.client.send("POST", "/impersonate", { json: { userId: target.id } });
+        await admin.client.send("POST", "/impersonation/start", { json: { userId: target.id } });
 
         const asTheOtherUser = await admin.client.send("GET", "/admin/users");
 
@@ -365,7 +345,7 @@ describe("ImpersonationLive — stopping", () =>
         const [ended] = await eventsAfter(app, writtenBefore);
 
         expect(stopped.status).toBe(204);
-        expect(await whoIs(admin.client)).toEqual({ user: { id: admin.id, email: admin.email }, impersonator: null, isImpersonating: false });
+        expect(await admin.client.whoAmI()).toEqual({ user: { id: admin.id, email: admin.email }, impersonator: null, isAuthenticated: true, isImpersonating: false });
         expect([ended?.name, ended?.fields["reason"], String(ended?.fields["userId"])]).toEqual(["ImpersonationEndedEvent", ImpersonationEndReason.Stopped, target.id]);
     });
 
@@ -379,7 +359,7 @@ describe("ImpersonationLive — stopping", () =>
 
         expect(admin.client.cookie).not.toBe(cookieWhileItLasted);
         expect(admin.client.csrfToken).not.toBe(tokenWhileItLasted);
-        expect(await whoIsBehindCookie(application, cookieWhileItLasted)).toEqual({ user: null, impersonator: null, isImpersonating: false });
+        expect(await SignedInLiveClient.whoCarries(application, cookieWhileItLasted)).toEqual(SignedInLiveClient.GUEST);
     });
 });
 
@@ -397,10 +377,10 @@ describe("ImpersonationLive — it ends by itself, judged as the next request ar
             await ending.bringAbout(underWay);
 
             const writtenBefore = AuthLiveApp.eventsIn(app.eventsFile).length;
-            const afterwards = await whoIs(admin.client);
+            const afterwards = await admin.client.whoAmI();
             const [ended] = await eventsAfter(app, writtenBefore);
 
-            expect(afterwards).toEqual({ user: { id: admin.id, email: admin.email }, impersonator: null, isImpersonating: false });
+            expect(afterwards).toEqual({ user: { id: admin.id, email: admin.email }, impersonator: null, isAuthenticated: true, isImpersonating: false });
             expect([ended?.name, ended?.fields["reason"], String(ended?.fields["userId"])]).toEqual(["ImpersonationEndedEvent", reason, target.id]);
         }
     );
@@ -418,7 +398,7 @@ describe("ImpersonationLive — it ends by itself, judged as the next request ar
 
             expect([refused.status, SessionLiveApp.errorCodeOf(refused)]).toEqual([403, "impersonation_ended"]);
             expect([await storedEmailOf(target.id), await storedEmailOf(admin.id)]).toEqual([target.email, admin.email]);
-            expect((await whoIs(admin.client)).user?.id).toBe(admin.id);
+            expect((await admin.client.whoAmI()).user?.id).toBe(admin.id);
         }
     );
 
@@ -429,7 +409,7 @@ describe("ImpersonationLive — it ends by itself, judged as the next request ar
         const revoked = await SessionLiveApp.sendTo(application.serverUrl, "POST", `/operator/users/${admin.id}/sessions/revoke`);
 
         expect(JSON.parse(revoked.body)).toEqual({ revoked: 1 });
-        expect(await whoIs(admin.client)).toEqual({ user: null, impersonator: null, isImpersonating: false });
+        expect(await admin.client.whoAmI()).toEqual(SignedInLiveClient.GUEST);
     });
 });
 
@@ -449,7 +429,7 @@ describe("ImpersonationLive — a record the session row holds is checked as it 
 
             await editStoredImpersonation(admin.id, fieldName, editedValueOf(underWay));
 
-            expect(await whoIs(admin.client)).toEqual({ user: { id: admin.id, email: admin.email }, impersonator: null, isImpersonating: false });
+            expect(await admin.client.whoAmI()).toEqual({ user: { id: admin.id, email: admin.email }, impersonator: null, isAuthenticated: true, isImpersonating: false });
             expect((await sessionPayloadsOf(admin.id))[0]?.[IMPERSONATION_KEY]).toBeUndefined();
         }
     );

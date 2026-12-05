@@ -7,6 +7,7 @@ import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
 import type { BootedAuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
 import { AuthLiveStore } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
 import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import { HostileProbeApp } from "@voltis/modules/Testing/Internal/Auth/HostileProbeApp";
 import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
@@ -54,12 +55,6 @@ const FORGED_HOST_HEADERS: Readonly<Record<string, string>> = {
     "Forwarded": `host=${FORGED_HOST};proto=https`,
 };
 
-/** The module that gives these cases a route for each auth call the shared fixture module has none for. */
-const HOSTILE_PROBE_FILES: readonly string[] = [
-    "modules/HostileProbe/HostileProbeModule.ts",
-    "modules/HostileProbe/Interface/Routes/hostile-probe.routes.ts",
-];
-
 const PASSWORD: string = "correct horse battery staple";
 
 /** Who asks for a page in a redirect case: a guest, or a user signed in whose address is not verified. */
@@ -86,27 +81,27 @@ const REDIRECT_CASES: readonly RedirectCase[] = [
         label: "a guest asking for a signed-in page, with next naming another site",
         asker: "guest",
         method: "GET",
-        path: "/hostile/account?next=https://evil.example",
+        path: "/account?next=https://evil.example",
         headers: {},
         status: 303,
         leadsTo: "/sign-in",
-        nextAfterSignIn: "/hostile/account?next=https://evil.example",
+        nextAfterSignIn: "/account?next=https://evil.example",
     },
     {
         label: "a guest asking for the verified-only page, with next naming another host",
         asker: "guest",
         method: "GET",
-        path: "/hostile/verified-only?next=//evil.example/x",
+        path: "/verified-only?next=//evil.example/x",
         headers: {},
         status: 303,
         leadsTo: "/sign-in",
-        nextAfterSignIn: "/hostile/verified-only?next=//evil.example/x",
+        nextAfterSignIn: "/verified-only?next=//evil.example/x",
     },
     {
         label: "a signed-in user asking for a guest-only page, with next and redirect naming another site",
         asker: "unverified user",
         method: "GET",
-        path: "/hostile/guest-only?next=https://evil.example&redirect=https://evil.example",
+        path: "/guest-only?next=https://evil.example&redirect=https://evil.example",
         headers: {},
         status: 303,
         leadsTo: "/",
@@ -116,7 +111,7 @@ const REDIRECT_CASES: readonly RedirectCase[] = [
         label: "an unverified user asking for the verified-only page, with next naming another site",
         asker: "unverified user",
         method: "GET",
-        path: "/hostile/verified-only?next=https://evil.example",
+        path: "/verified-only?next=https://evil.example",
         headers: {},
         status: 303,
         leadsTo: "/verify-email",
@@ -172,7 +167,7 @@ const ADDRESSES_WITH_A_SECOND_RECIPIENT: readonly (readonly [string, string])[] 
 /** The two requests for a link a visitor can make for any address, by their route and the kind of mail each sends. */
 const LINK_REQUESTS: readonly (readonly [string, string, string])[] = [
     ["a reset link", "/password/forgot", "password-reset"],
-    ["a magic link", "/hostile/sign-in/link", "magic-link"],
+    ["a magic link", "/magic-link/send", "magic-link"],
 ];
 
 /** How the account a request for a link names stands: its address verified, not verified, or the account retired. */
@@ -233,7 +228,7 @@ const ONE_ANSWER_CASES: readonly OneAnswerCase[] = [
     ]),
     {
         link: "a magic link",
-        path: "/hostile/sign-in/link",
+        path: "/magic-link/send",
         account: "an account whose address is not verified",
         standing: "not verified",
         refusesUsersMail: false,
@@ -245,11 +240,9 @@ const ONE_ANSWER_CASES: readonly OneAnswerCase[] = [
 /** Composes the auth live app with the hostile probe's routes and serves it, its auth mail sent inside each call through `mailServer`, or by the log mailer when there is none. */
 async function serveApp(caseName: string, mailServer: LocalSmtpServer | null): Promise<BootedAuthLiveApp>
 {
-    return await AuthLiveApp.serve(harness, {
-        applicationName: `voltis-live-auth-hostile-${caseName}`,
+    return await AuthLiveApp.serve(harness, HostileProbeApp.options(`voltis-live-auth-hostile-${caseName}`, {
         mailer: mailServer === null ? null : mailServer.mailerConfig(),
-        extraOverrides: LiveApp.overridesAtTheirPaths(HOSTILE_PROBE_FILES, AuthLiveApp.OVERRIDES_BASE),
-    });
+    }));
 }
 
 /** Signs a user up through the route that mails a verification code, types the code in, and answers the client holding their session. */
@@ -260,7 +253,7 @@ async function signUpVerified(booted: BootedAuthLiveApp, mailServer: LocalSmtpSe
 
     requireStatus(signedUp, 201, `the sign-up of ${emailAddress}`);
 
-    const verified = await client.send("POST", "/hostile/email/verify", {
+    const verified = await client.send("POST", "/email/verify", {
         json: { code: ReceivedAuthMails.codeOf(ReceivedAuthMails.lastSentTo(mailServer.mails, emailAddress)) },
     });
 
@@ -387,10 +380,10 @@ describe("hostile requests to the auth live app", () =>
                     ...(visitor.csrfToken !== null ? { "X-CSRF-Token": visitor.csrfToken } : {}),
                 },
             });
-            const visitorAfter = await visitor.send("GET", "/me");
+            const visitorAfter = await visitor.whoAmI();
 
             expect([posted.status, SessionLiveApp.errorCodeOf(posted)]).toEqual([403, "csrf_cross_site_request"]);
-            expect(JSON.parse(visitorAfter.body)).toEqual({ user: null });
+            expect(visitorAfter).toEqual(SignedInLiveClient.GUEST);
             expect(AuthLiveApp.eventsIn(booted.app.eventsFile).filter((event) => event.name === "UserSignedInEvent")).toHaveLength(signedInBefore);
             expect(await store.sessionCountOf(malloryId)).toBe(sessionRowsBefore);
         });
@@ -465,11 +458,11 @@ describe("hostile requests to the auth live app", () =>
             const visitor = new SignedInLiveClient(booted.application);
             const wrongPassword = await visitor.send("POST", "/sign-in", { json: { email: "ada@example.test", password: `${PASSWORD}!` } });
             const hostile = await visitor.send("POST", "/sign-in", { json: hostileBody });
-            const visitorAfter = await visitor.send("GET", "/me");
+            const visitorAfter = await visitor.whoAmI();
 
             expect(wrongPassword.status).toBe(422);
             expect(SessionLiveApp.withoutRequestId(hostile)).toEqual(SessionLiveApp.withoutRequestId(wrongPassword));
-            expect(JSON.parse(visitorAfter.body)).toEqual({ user: null });
+            expect(visitorAfter).toEqual(SignedInLiveClient.GUEST);
             expect(AuthLiveApp.eventsIn(booted.app.eventsFile).map((event) => event.name)).toEqual([
                 "UserCreatedEvent",
                 "UserSignedInEvent",
@@ -558,6 +551,7 @@ describe("hostile requests to the auth live app", () =>
 
             await signUpVerified(booted, mailServer, "bob@example.test");
 
+            const adaId = await storedUserIdOf("ada@example.test");
             const bobId = await storedUserIdOf("bob@example.test");
             const adaBefore = await addressStateOf("ada@example.test");
             const bobBefore = await addressStateOf("bob@example.test");
@@ -580,14 +574,14 @@ describe("hostile requests to the auth live app", () =>
             expect([requested.status, JSON.parse(requested.body)]).toEqual([200, { outcome: "requested" }]);
             expect(await addressStateOf("ada@example.test")).toEqual(adaBefore);
             expect(await addressStateOf("bob@example.test")).toEqual(bobBefore);
-            expect(JSON.parse((await ada.send("GET", "/me")).body).user.email).toBe("ada@example.test");
+            expect((await ada.whoAmI()).user?.email).toBe("ada@example.test");
             expect(mailServer.mails.slice(mailsBefore).map((mail) => mail.envelopeRecipients)).toEqual([["ada.new@example.test"]]);
 
-            const confirmed = await ada.send("POST", "/hostile/email/change/confirm", {
+            const confirmed = await ada.send("POST", "/email/change/confirm", {
                 json: { code: ReceivedAuthMails.codeOf(ReceivedAuthMails.lastSentTo(mailServer.mails, "ada.new@example.test")) },
             });
 
-            expect([confirmed.status, JSON.parse(confirmed.body)]).toEqual([200, { email: "ada.new@example.test" }]);
+            expect([confirmed.status, JSON.parse(confirmed.body)]).toEqual([200, { id: adaId, email: "ada.new@example.test" }]);
         });
     });
 

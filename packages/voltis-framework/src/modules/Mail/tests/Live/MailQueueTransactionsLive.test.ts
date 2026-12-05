@@ -6,10 +6,10 @@ import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/
 import type { MailManager } from "@voltis/modules/Mail/MailManager";
 import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { RolledBackTransaction } from "@voltis/modules/Testing/Internal/Database/RolledBackTransaction";
 import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
 import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
@@ -42,16 +42,6 @@ const DELIVER_ONCE_JOB_KEY: string = "voltis#DeliverQueuedMailOnceJob";
 
 /** The columns a case reads of a mail's row: the note it was queued with, and where and as what it is stored. */
 const STORED_MAIL_COLUMNS: readonly string[] = ["payload #>> '{mail,props,note}' as note", "queue", "kind", "job"];
-
-/** What a case throws from a transaction's callback to roll it back. */
-class RollbackRequested extends Error
-{
-    public constructor()
-    {
-        super("The case asked for a rollback.");
-        this.name = "RollbackRequested";
-    }
-}
 
 /** A booted mail live app with two database connections, and what a case queues and reads through. */
 type BootedMailApp = {
@@ -169,33 +159,6 @@ async function notesSeenBy(transaction: DatabaseTransaction): Promise<readonly s
     return rows.map((row) => String(row["note"]));
 }
 
-/** Runs `work` inside a transaction on `connectionName` that rolls back, and hands back what `work` returned before the rollback. */
-async function inRolledBackTransaction<ResultType>(
-    database: DatabaseManager,
-    connectionName: string,
-    work: (transaction: DatabaseTransaction) => Promise<ResultType>
-): Promise<ResultType>
-{
-    const seen: ResultType[] = [];
-
-    await FailureCapture.rejection(
-        async () => await database.connection(connectionName).transaction(async (transaction) =>
-        {
-            seen.push(await work(transaction));
-
-            throw new RollbackRequested();
-        }),
-        RollbackRequested
-    );
-
-    if (seen.length !== 1)
-    {
-        throw new Error("The rolled-back transaction's work did not run to its end.");
-    }
-
-    return seen[0] as ResultType;
-}
-
 beforeAll(async () =>
 {
     if (liveDatabaseTestsEnabled() === false)
@@ -267,7 +230,7 @@ describe("Mail queued on the database connection — where the transactions arou
     {
         const booted = await bootMailApp("joined-rolled-back");
 
-        const seenInside = await inRolledBackTransaction(booted.database, "primary", async (transaction) =>
+        const seenInside = await RolledBackTransaction.run(booted.database, "primary", async (transaction) =>
         {
             await queueProbeMail(booted, "rolled back");
 
@@ -293,7 +256,7 @@ describe("Mail queued on the database connection — where the transactions arou
 
         const seenInside = commits
             ? await booted.database.connection("archive").transaction(queueInside)
-            : await inRolledBackTransaction(booted.database, "archive", queueInside);
+            : await RolledBackTransaction.run(booted.database, "archive", queueInside);
 
         expect(seenInside).toEqual({ bySession: [], byAnotherConnection: [] });
         expect(await storedNotes()).toEqual(expectedNotes);

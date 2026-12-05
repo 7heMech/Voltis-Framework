@@ -21,9 +21,11 @@ import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveAp
  * signed up, signed out and signed in again through the routes in the
  * shape of the shipped kit's, every auth event written to the events
  * file, a user made and found through the `Auth` facade of the app
- * booted in this process, and an auth email queued in this process and
- * sent by a real `queue:work` process to a local mail server. If a link
- * fails here, no auth live suite can run. The minified build of the
+ * booted in this process, an auth email queued in this process and
+ * sent by a real `queue:work` process to a local mail server, and the
+ * app served with a local mail server of the case's own, which the
+ * live files of links, codes and the change of address start from. If
+ * a link fails here, no auth live suite can run. The minified build of the
  * fixture is built and run by `AuthMinifiedBuildLive.test.ts`, and what
  * a queued auth email's job holds by `AuthMailWorkersLive.test.ts`.
  *
@@ -126,8 +128,13 @@ describe("AuthLiveApp", () =>
         const me = await client.send("GET", "/me");
 
         expect([signedUp.status, signedOut.status, guest.status, signedIn.status]).toEqual([201, 204, 200, 200]);
-        expect(JSON.parse(guest.body)).toEqual({ user: null });
-        expect(JSON.parse(me.body)).toEqual({ user: { id: JSON.parse(signedUp.body).id, email: "ada@example.test" } });
+        expect(SignedInLiveClient.whoAmIOf(guest)).toEqual(SignedInLiveClient.GUEST);
+        expect(SignedInLiveClient.whoAmIOf(me)).toEqual({
+            user: { id: JSON.parse(signedUp.body).id, email: "ada@example.test" },
+            impersonator: null,
+            isAuthenticated: true,
+            isImpersonating: false,
+        });
         expect(AuthLiveApp.eventsIn(app.eventsFile).map((event) => event.name)).toEqual([
             "UserCreatedEvent",
             "UserSignedInEvent",
@@ -159,6 +166,33 @@ describe("AuthLiveApp", () =>
         expect(await worker.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
         expect(server.mails.map((received) => [received.envelopeRecipients, AuthMailReading.ofReceived(received).kind]))
             .toEqual([[["ada@example.test"], "password-reset"]]);
+    });
+
+    liveTest("serveWithLocalMailServer() serves the app with its auth mail sent, inside the request, to a mail server of the case's own, and hands back the app's name and the store over its tables", async () =>
+    {
+        const served = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-app-mail-server");
+        const { userId } = await SignedInLiveClient.signedUp(served.application, "ada@example.test", "correct horse battery");
+
+        const asked = await new SignedInLiveClient(served.application).send("POST", "/password/forgot", { json: { email: "ada@example.test" } });
+
+        expect(asked.status).toBe(204);
+        expect(served.mailServer.mails.map((received) => [received.envelopeRecipients, AuthMailReading.ofReceived(received).kind]))
+            .toEqual([[["ada@example.test"], "password-reset"]]);
+        expect(await served.store.rowsOfUser(AuthLiveTable.ResetTokens, userId)).toHaveLength(1);
+        expect(served.applicationName).toBe("voltis-live-auth-app-mail-server");
+    });
+
+    liveTest("serveWithLocalMailServer() with queuesMail queues the auth mail as a job, and sends the case's mail server nothing until a worker runs it", async () =>
+    {
+        const served = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-app-mail-server-queued", { queuesMail: true });
+
+        await SignedInLiveClient.signedUp(served.application, "ada@example.test", "correct horse battery");
+
+        const asked = await new SignedInLiveClient(served.application).send("POST", "/password/forgot", { json: { email: "ada@example.test" } });
+
+        expect(asked.status).toBe(204);
+        expect(await QueueLiveApp.applicationRowsOf(harness, "jobs", { columns: ["job"], orderBy: "id" })).toHaveLength(1);
+        expect(served.mailServer.mails).toEqual([]);
     });
 
     liveTest("createUser() makes a user through the Auth facade of the app booted in this process, with the password and verified address asked for, and userWithAddress() finds them", async () =>

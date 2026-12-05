@@ -10,12 +10,14 @@ import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import type { Application } from "@voltis/modules/System/Application";
+import { AuthLiveStore } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
 import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
@@ -79,24 +81,50 @@ export type BootedAuthLiveApp = {
     readonly application: Application;
 };
 
+/** What `serveWithLocalMailServer()` may be told beyond the app's name. */
+export type LocalMailServerSettings = {
+    /**
+     * Whether each auth email is queued on the database connection, for
+     * a worker to send. Sent inside the call that asks for it when left
+     * out.
+     */
+    readonly queuesMail?: boolean;
+};
+
+/**
+ * An auth live app `serveWithLocalMailServer()` served, with the local
+ * mail server its auth mail goes to and the store over its tables.
+ */
+export type AuthLiveAppWithMailServer = BootedAuthLiveApp & {
+    /** The app's name in `pg_stat_activity`, which a case waits for its requests at a lock by. */
+    readonly applicationName: string;
+    readonly mailServer: LocalSmtpServer;
+    readonly store: AuthLiveStore;
+};
+
 /**
  * The queue's live fixture with auth added, for the live cases that sign
  * users in on real Postgres, send their mail through a local SMTP server,
  * and run real workers. The overrides in
  * `Auth/tests/fixtures/auth-live-app/overrides/` turn sessions on and add
  * an `AuthProbe` module: the users table, a mail class for each auth
- * email, routes in the shape of the shipped kit's, and a subscriber that
- * writes each auth event to a file. `compose()` writes the app's
- * `config/mail.ts` from the case's mailer and a `config/authprobe.ts`
- * naming that file.
+ * email, a route in the shape of the shipped kit's for each plain call
+ * of auth, and a subscriber that writes each auth event to a file. A
+ * case adds a probe module of its own through `extraOverrides` for any
+ * route that is its own, such as one held at a gate for a race (each
+ * probe module several files use has a helper whose `options()` names
+ * its files). `compose()` writes the app's `config/mail.ts` from the
+ * case's mailer and a `config/authprobe.ts` naming that file.
  *
  * `boot()` composes the app, boots it in this process and installs the
  * session's, the queue's and auth's tables in the harness's schema;
  * `serve()` does the same and binds the server, for a case that drives
- * the app over a socket. `createUser()` and `userWithAddress()` make and
- * find a user through the `Auth` facade of the app booted in this
- * process, as a seeder or an admin page does. `LiveApp.installTeardown()` shuts every app
- * down after its case. Workers are started with
+ * the app over a socket, and `serveWithLocalMailServer()` serves it with
+ * a local mail server of the case's own, for a case that reads the auth
+ * mail it sends. `createUser()` and `userWithAddress()` make and find a
+ * user through the `Auth` facade of the app booted in this process, as
+ * a seeder or an admin page does. `LiveApp.installTeardown()` shuts
+ * every app down after its case. Workers are started with
  * `QueueLiveApp.startWorker()`, and a minified bundle is built with
  * `LiveApp.buildMinified()`.
  *
@@ -181,6 +209,37 @@ export class AuthLiveApp
         booted.application.run();
 
         return booted;
+    }
+
+    /**
+     * Starts a local mail server, and serves the app through `serve()`
+     * with its auth mail sent to that server: inside the call that asks
+     * for it, or queued for a worker with `queuesMail`. Hands back the
+     * store over the app's tables beside it, which is what a case that
+     * reads the mail its requests send starts with.
+     * `LocalSmtpServer.installTeardown()` and `LiveApp.installTeardown()`
+     * stop both after the case.
+     */
+    public static async serveWithLocalMailServer(
+        harness: LiveDatabaseHarness,
+        applicationName: string,
+        settings: LocalMailServerSettings = {}
+    ): Promise<AuthLiveAppWithMailServer>
+    {
+        const mailServer = await LocalSmtpServer.start();
+        const { app, application } = await AuthLiveApp.serve(harness, {
+            applicationName: applicationName,
+            mailer: mailServer.mailerConfig(),
+            queuesMail: settings.queuesMail === true,
+        });
+
+        return {
+            app: app,
+            application: application,
+            applicationName: applicationName,
+            mailServer: mailServer,
+            store: new AuthLiveStore(harness),
+        };
     }
 
     /**

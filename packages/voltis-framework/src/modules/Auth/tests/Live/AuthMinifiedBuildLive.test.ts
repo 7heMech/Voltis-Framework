@@ -10,7 +10,7 @@ import { AuthLiveStore } from "@voltis/modules/Testing/Internal/Auth/AuthLiveSto
 import type { ReadAuthMail } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
 import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
 import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import type { SignedUpLiveUser } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import type { LiveAnsweredUser, SignedUpLiveUser } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -19,12 +19,11 @@ import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtp
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
 import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * The auth system run from a minified build, as a deploy runs it. The
- * auth live app, with the `BundleProbe` module's routes added, is built
+ * auth live app, with the `BundleProbe` module's route added, is built
  * once for the file with `voltis build --minify`, which renames every
  * class, and every case drives that bundle: its server, run as a process
  * of its own, over a real socket, and its commands, each run to its
@@ -73,7 +72,7 @@ const PASSWORD = "correct horse battery";
 
 const NEW_PASSWORD = "a new horse, battery included";
 
-/** The `BundleProbe` module's files, laid over the auth live app's own. */
+/** The `BundleProbe` module's files, laid over the auth live app's own: its write carrying a lookalike of the read-only mark. */
 const BUNDLE_PROBE_FILES: readonly string[] = [
     "modules/BundleProbe/BundleProbeModule.ts",
     "modules/BundleProbe/Interface/Routes/bundle-probe.routes.ts",
@@ -162,9 +161,9 @@ async function signUp(email: string): Promise<SignedUpLiveUser>
 }
 
 /** The user `client`'s session is signed in as, read through `GET /me`, or `null` for a guest. */
-async function signedInUserOf(client: SignedInLiveClient): Promise<unknown>
+async function signedInUserOf(client: SignedInLiveClient): Promise<LiveAnsweredUser | null>
 {
-    return (JSON.parse((await client.send("GET", "/me")).body) as { readonly user: unknown }).user;
+    return (await client.whoAmI()).user;
 }
 
 /** The first auth email the local mail server received for `address`, waiting until one has arrived. */
@@ -208,7 +207,7 @@ async function adminActingAsAnotherUserReadOnly(): Promise<{ readonly admin: Sig
 {
     const target = await signUp("target@example.test");
     const admin = await signUp("admin@example.test");
-    const started = await admin.client.send("POST", "/impersonation/start", { json: { userId: target.userId } });
+    const started = await admin.client.send("POST", "/impersonation/start", { json: { userId: target.userId, readOnly: true } });
 
     if (started.status !== 200)
     {
@@ -335,11 +334,11 @@ describe("signing up, in and out, through the bundle's server", () =>
         const sessionsBeforeSignOut = await store.sessionCountOf(user.userId);
 
         const signedOut = await user.client.send("POST", "/sign-out");
-        const readWithTheOldCookie = await SessionLiveApp.sendTo(server().baseUrl, "GET", "/me", { cookie: cookieBeforeSignOut });
+        const readWithTheOldCookie = await SignedInLiveClient.whoCarries({ baseUrl: server().baseUrl }, cookieBeforeSignOut);
 
         expect(signedOut.status).toBe(204);
         expect([sessionsBeforeSignOut, await store.sessionCountOf(user.userId)]).toEqual([1, 0]);
-        expect(JSON.parse(readWithTheOldCookie.body)).toEqual({ user: null });
+        expect(readWithTheOldCookie).toEqual(SignedInLiveClient.GUEST);
         expect(eventsHeardByTheBundle().at(-1)).toEqual(["UserSignedOutEvent", true]);
     });
 });
@@ -382,7 +381,7 @@ describe("a password reset and a change of address, by the mail the bundle's ser
         const [storedUser] = await rowsOf("users", "email, email_verified_at");
 
         expect([requested.status, codeMail.kind]).toEqual([200, "email-change-code"]);
-        expect([confirmed.status, JSON.parse(confirmed.body)]).toEqual([200, { email: "new-address@example.test" }]);
+        expect([confirmed.status, JSON.parse(confirmed.body)]).toEqual([200, { id: user.userId, email: "new-address@example.test" }]);
         expect(await signedInUserOf(user.client)).toEqual({ id: user.userId, email: "new-address@example.test" });
         expect(storedUser?.["email"]).toBe("new-address@example.test");
         expect(storedUser?.["email_verified_at"]).not.toBeNull();
@@ -405,25 +404,30 @@ describe("read-only mode while signed in as another user, judged by the mark's c
     {
         const { admin } = await adminActingAsAnotherUserReadOnly();
 
-        const write = await admin.client.send("POST", "/impersonation/unmarked");
+        const write = await admin.client.send("POST", "/writes/unmarked");
 
         expect(refusalOf(write)).toEqual({ status: 403, code: "impersonation_read_only", errors: null });
     });
 
     liveTest("a write on a route carrying AllowWhileImpersonatingMiddleware runs, as the other user, with the admin as the impersonator", async () =>
     {
-        const { admin } = await adminActingAsAnotherUserReadOnly();
+        const { admin, target } = await adminActingAsAnotherUserReadOnly();
 
-        const write = await admin.client.send("POST", "/impersonation/marked");
+        const write = await admin.client.send("POST", "/writes/marked");
 
-        expect([write.status, JSON.parse(write.body)]).toEqual([200, { ranAs: "target@example.test", impersonator: "admin@example.test" }]);
+        expect([write.status, JSON.parse(write.body)]).toEqual([200, {
+            user: { id: target.userId, email: "target@example.test" },
+            impersonator: { id: admin.userId, email: "admin@example.test" },
+            isAuthenticated: true,
+            isImpersonating: true,
+        }]);
     });
 
     liveTest("a write on a route carrying a middleware of the app's own whose readable name is the mark's is refused like an unmarked one, so the mark is found by its class and never by a name", async () =>
     {
         const { admin } = await adminActingAsAnotherUserReadOnly();
 
-        const write = await admin.client.send("POST", "/impersonation/lookalike");
+        const write = await admin.client.send("POST", "/writes/lookalike");
 
         expect(refusalOf(write)).toEqual({ status: 403, code: "impersonation_read_only", errors: null });
     });

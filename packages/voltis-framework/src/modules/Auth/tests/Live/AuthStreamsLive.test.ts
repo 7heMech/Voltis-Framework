@@ -388,7 +388,7 @@ describe("AuthStreamsLive — ended at the recheck's next turn, for what another
 
         const { stream: ownStream } = await openedStream(application.serverUrl, admin.browser);
 
-        await tabAt(admin.browser, application.serverUrl).post("/impersonate", { userId: target.id });
+        await tabAt(admin.browser, application.serverUrl).post("/impersonation/start", { userId: target.id });
 
         const { stream: actingStream, openedAs } = await openedStream(application.serverUrl, admin.browser);
         const stopped = await tabAt(admin.browser, otherProcess.baseUrl).post("/impersonation/stop");
@@ -409,7 +409,7 @@ describe("AuthStreamsLive — ended at the recheck's next turn, for what another
         const target = await signedUpIn(application.serverUrl, "Tom");
 
         await ImpersonationProbeApp.setAdmin(harness, admin.id, true);
-        await tabAt(admin.browser, application.serverUrl).post("/impersonate", { userId: target.id });
+        await tabAt(admin.browser, application.serverUrl).post("/impersonation/start", { userId: target.id });
 
         const { stream } = await openedStream(application.serverUrl, admin.browser);
 
@@ -429,7 +429,7 @@ describe("AuthStreamsLive — ended at the recheck's next turn, for what another
         const target = await signedUpIn(application.serverUrl, "Tom");
 
         await ImpersonationProbeApp.setAdmin(harness, admin.id, true);
-        await tabAt(admin.browser, application.serverUrl).post("/impersonate", { userId: target.id });
+        await tabAt(admin.browser, application.serverUrl).post("/impersonation/start", { userId: target.id });
 
         const { stream } = await openedStream(application.serverUrl, admin.browser);
         const deleted = await otherProcess.fetch(`/operator/users/${target.id}/delete`, { method: "POST" });

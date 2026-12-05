@@ -7,12 +7,12 @@ import { registerSignInProbeRoutes } from "./Interface/Routes/sign-in-probe.rout
 /**
  * A module the sign-in live suites add to the auth live fixture app,
  * beside the shared `AuthProbe` module, which already puts the session,
- * the CSRF check and the loader in the web group and configures auth.
- * The suites need routes the shared module does not have: the calls
- * that change a session's user or end a user's sessions, routes that
- * need a signed-in user and a verified address, and the same calls held
- * at a named gate for a case to race another request against. This
- * module registers them.
+ * the CSRF check and the loader in the web group, configures auth and
+ * routes every plain call of it. The suites also race requests of one
+ * session against each other, so they need AuthProbe's calls held at a
+ * named gate, and two routes of their own: a sign-up that answers the
+ * whole user objects, and a request that gives the session a new ID.
+ * This module registers them.
  */
 export class SignInProbeModule extends Module
 {
