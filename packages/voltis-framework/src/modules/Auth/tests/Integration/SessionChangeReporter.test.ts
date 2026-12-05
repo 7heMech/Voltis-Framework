@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
+import { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
 import { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
 import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
 import { UserSignedOutEvent } from "@voltis/modules/Auth/Events/UserSignedOutEvent";
@@ -21,7 +22,9 @@ import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/S
  * save that changed nothing, a sign-in and a sign-out made through
  * `context.session` itself, a sign-in and a sign-out in one request, a
  * save another request superseded, a session the loader ended or left
- * locked, and an impersonation ended with its session.
+ * locked, and an impersonation ended with its session. It also pins the
+ * reason each sign-out is reported with, by which a listener tells a
+ * sign-out the visitor asked for from the end of an old session.
  */
 
 const PASSWORD = "correct horse battery staple";
@@ -57,6 +60,14 @@ function detachDirectly(context: RouteContext): HttpResponse
 function invalidateDirectly(context: RouteContext): HttpResponse
 {
     context.session.invalidate();
+
+    return context.response.noContent();
+}
+
+/** Signs the session's user out through `context.auth`. */
+async function signOut(context: RouteContext): Promise<HttpResponse>
+{
+    await context.auth.invalidateSession();
 
     return context.response.noContent();
 }
@@ -132,6 +143,15 @@ async function wiringWithUsers(options: AuthTestWiringOptions = {}): Promise<Aut
     wiring.webRoute("POST", "/impersonate-grace", impersonateGrace);
 
     return wiring;
+}
+
+/** The sign-out events heard since `heardBefore` events, in order, by user and the reason each gives. */
+function signOutReasonsSince(wiring: AuthTestWiring, heardBefore: number): readonly (readonly [SessionUserId, SignOutReason])[]
+{
+    return wiring.events.recorder.events().slice(heardBefore).flatMap((event): (readonly [SessionUserId, SignOutReason])[] =>
+    {
+        return event instanceof UserSignedOutEvent ? [[event.userId, event.reason]] : [];
+    });
 }
 
 /** The sign-in and sign-out events heard since `heardBefore` events, in order, by kind and user. */
@@ -295,5 +315,79 @@ describe("SessionChangeReporter — an impersonation ended with its session", ()
 
         expect([endedEvent.impersonatorId, endedEvent.userId, endedEvent.reason]).toEqual([ADA_ID, GRACE_ID, ImpersonationEndReason.SessionEnded]);
         expect(signInChangesSince(wiring, heardBefore)).toEqual([["signed-out", ADA_ID]]);
+    });
+});
+
+describe("SessionChangeReporter — the reason a sign-out is reported with", () =>
+{
+    test("context.auth.invalidateSession() reports SignedOut: the visitor asked to sign out", async () =>
+    {
+        const wiring = await wiringWithUsers();
+
+        wiring.webRoute("POST", "/sign-out", signOut);
+
+        const client = await wiring.signedInClient("ada@example.test", PASSWORD);
+        const heardBefore = wiring.events.recorder.events().length;
+
+        await client.send("POST", "/sign-out");
+
+        expect(signOutReasonsSince(wiring, heardBefore)).toEqual([[ADA_ID, SignOutReason.SignedOut]]);
+    });
+
+    test("another user signing in on the session reports ReplacedBySignIn for the user who held it", async () =>
+    {
+        const wiring = await wiringWithUsers();
+        const client = await wiring.signedInClient("ada@example.test", PASSWORD);
+        const heardBefore = wiring.events.recorder.events().length;
+
+        await client.signIn(AuthTestWiring.SIGN_IN_PATH, "grace@example.test", PASSWORD);
+
+        expect(signOutReasonsSince(wiring, heardBefore)).toEqual([[ADA_ID, SignOutReason.ReplacedBySignIn]]);
+    });
+
+    test("a session the loader ends because its stamp is no longer the user's reports SessionOutOfDate", async () =>
+    {
+        const wiring = await wiringWithUsers();
+        const session = await wiring.sessionWiring.withSession({ userId: ADA_ID, values: { [SessionFrameworkKeys.AUTH_SESSIONS_INVALIDATED_STAMP]: OTHER_STAMP } });
+
+        await wiring.harness.send("/whoami", { cookieHeader: session.cookieHeader, headers: { Accept: "application/json" } });
+
+        expect(signOutReasonsSince(wiring, 0)).toEqual([[ADA_ID, SignOutReason.SessionOutOfDate]]);
+    });
+
+    test("a session the loader ends because its user's row is gone reports UserGone", async () =>
+    {
+        const wiring = await wiringWithUsers();
+        const session = await wiring.sessionWiring.withSession({ userId: ADA_ID, values: { [SessionFrameworkKeys.AUTH_SESSIONS_INVALIDATED_STAMP]: TestUsersTable.STORED_STAMP } });
+
+        wiring.database.replaceHeldRows(TestUsersTable.TABLE_NAME, [TestUsersTable.heldRow({ id: GRACE_ID, email: "grace@example.test" })]);
+        await wiring.harness.send("/whoami", { cookieHeader: session.cookieHeader, headers: { Accept: "application/json" } });
+
+        expect(signOutReasonsSince(wiring, 0)).toEqual([[ADA_ID, SignOutReason.UserGone]]);
+    });
+
+    test.each([
+        ["detached", "/detach-directly"],
+        ["invalidated", "/invalidate-directly"],
+    ])("a user %s through context.session itself reports Direct, since no auth call took them off", async (_change, path) =>
+    {
+        const wiring = await wiringWithUsers();
+        const client = await wiring.signedInClient("ada@example.test", PASSWORD);
+        const heardBefore = wiring.events.recorder.events().length;
+
+        await client.send("POST", path);
+
+        expect(signOutReasonsSince(wiring, heardBefore)).toEqual([[ADA_ID, SignOutReason.Direct]]);
+    });
+
+    test("the first reason stands: an out-of-date session that the route then signs out still reports SessionOutOfDate", async () =>
+    {
+        const wiring = await wiringWithUsers();
+        const session = await wiring.sessionWiring.withSession({ userId: ADA_ID, values: { [SessionFrameworkKeys.AUTH_SESSIONS_INVALIDATED_STAMP]: OTHER_STAMP } });
+
+        wiring.webRoute("GET", "/sign-out-now", signOut);
+        await wiring.harness.send("/sign-out-now", { cookieHeader: session.cookieHeader, headers: { Accept: "application/json" } });
+
+        expect(signOutReasonsSince(wiring, 0)).toEqual([[ADA_ID, SignOutReason.SessionOutOfDate]]);
     });
 });

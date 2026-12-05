@@ -16,7 +16,8 @@ import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/Sess
  * hand out the CSRF token or an application's values. So this file pins
  * that live is judged as a request's load judges it, that only a key
  * kept for another module is read, that an id that is no session id
- * reaches no store, and each outcome of a read.
+ * reaches no store, that an id in capitals is the same session, and
+ * each outcome of a read.
  */
 
 /** The stamp the Auth module keeps under its key, a UUID's text. */
@@ -123,6 +124,17 @@ describe("StoredSessionReader — liveOwnersOf()", () =>
         expect(Object.fromEntries(owners)).toEqual({ [signedIn.record.id]: 42 });
         expect(wiring.driver.callsOf("findLiveOwnersByIds")).toBe(1);
     });
+
+    test("an id given in capitals is the same session, answered under the spelling it was given in, beside the same id in lower case", async () =>
+    {
+        const wiring = SessionTestWiring.create();
+        const signedIn = await wiring.withSession({ userId: 42 });
+        const inCapitals = signedIn.record.id.toUpperCase();
+
+        const owners = await wiring.storedSessionReader.liveOwnersOf([inCapitals, signedIn.record.id]);
+
+        expect(Object.fromEntries(owners)).toEqual({ [inCapitals]: 42, [signedIn.record.id]: 42 });
+    });
 });
 
 describe("StoredSessionReader — frameworkValueOf()", () =>
@@ -153,6 +165,17 @@ describe("StoredSessionReader — frameworkValueOf()", () =>
             [pastItsDeadline.record.id]: { state: "not-live" },
             [neverStored]: { state: "not-live" },
         });
+    });
+
+    test("an id given in capitals is read as the same session, and its value answered under the spelling it was given in", async () =>
+    {
+        const wiring = SessionTestWiring.create();
+        const holdingTheStamp = await wiring.withSession({ userId: 1, values: { [STAMP_KEY]: STORED_STAMP } });
+        const inCapitals = holdingTheStamp.record.id.toUpperCase();
+
+        const values = await wiring.storedSessionReader.frameworkValueOf([inCapitals], STAMP_KEY);
+
+        expect(Object.fromEntries(values)).toEqual({ [inCapitals]: { state: "held", value: STORED_STAMP } });
     });
 
     test("a held value is decoded and frozen, as a request reads it", async () =>

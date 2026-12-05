@@ -58,7 +58,10 @@ export class UsersTableGuard
     /**
      * Read by its shape and not with `instanceof`: an app's schema file
      * can hold a table built by another copy of the Database module
-     * than the one this code imports.
+     * than the one this code imports. Every part of the definition the
+     * checks below read is part of the shape, so an object that has
+     * only some of them is refused here, as not a table, and never
+     * fails later on a part it lacks.
      */
     private static definitionOf(usersTable: unknown): TableDefinition
     {
@@ -70,7 +73,10 @@ export class UsersTableGuard
             || definition === null
             || typeof Reflect.get(definition, "name") !== "string"
             || Array.isArray(Reflect.get(definition, "columns")) === false
-            || typeof Reflect.get(definition, "hasColumn") !== "function")
+            || Array.isArray(Reflect.get(definition, "primaryKey")) === false
+            || Array.isArray(Reflect.get(definition, "uniqueConstraints")) === false
+            || typeof Reflect.get(definition, "hasColumn") !== "function"
+            || typeof Reflect.get(definition, "column") !== "function")
         {
             throw new AuthUsersTableError(null, "`users` is not a table declared with table() from 'voltis/database'.");
         }

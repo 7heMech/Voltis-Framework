@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
 import { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
 import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { MalformedPlaintextError } from "@voltis/modules/Hashing/Errors/MalformedPlaintextError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
 import { Calibrator } from "@voltis/modules/Hashing/Internal/Calibrator";
 import { PasswordNormalisation } from "@voltis/modules/Hashing/Internal/PasswordNormalisation";
@@ -111,9 +112,18 @@ export class HashManager
      * before the driver sees the input — see the class JSDoc for the
      * rationale. `options.normalise` decides the normalisation for
      * this call alone.
+     *
+     * Text that is not well-formed throws `MalformedPlaintextError`: a
+     * lone surrogate has no UTF-8 form, so its hash would also be the
+     * hash of other text.
      */
     public async make(plaintext: string, options?: PasswordHashOptions): Promise<string>
     {
+        if (plaintext.isWellFormed() === false)
+        {
+            throw new MalformedPlaintextError();
+        }
+
         const preparedInput = this.prepareForDriver(plaintext, this.passwordNormalisation.isAppliedTo(options));
         return await this.driver().make(preparedInput);
     }
@@ -126,7 +136,9 @@ export class HashManager
      *
      * Returns `false` (never throws) for malformed or unknown-format
      * stored hashes, so call sites only need to branch on the
-     * boolean.
+     * boolean. Text that is not well-formed is answered `false` too,
+     * at once: `make()` refuses such text, and encoded it would read as
+     * other text, so no stored hash is its own.
      *
      * The password is prepared as `make` prepares it, so a hash
      * verifies only when both calls made the same choice about
@@ -137,6 +149,12 @@ export class HashManager
     public async verify(plaintext: string, storedHash: string, options?: PasswordHashOptions): Promise<boolean>
     {
         const normalisesPassword = this.passwordNormalisation.isAppliedTo(options);
+
+        if (plaintext.isWellFormed() === false)
+        {
+            return false;
+        }
+
         const parseResult = PhcStringParser.parse(storedHash);
         if (parseResult.ok === false)
         {

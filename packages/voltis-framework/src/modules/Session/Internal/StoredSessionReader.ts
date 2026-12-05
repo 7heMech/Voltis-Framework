@@ -23,6 +23,11 @@ import type { StoredFrameworkValue } from "@voltis/modules/Session/Types/StoredF
  *   other is refused.
  * - **An id that is not a session id names no session,** so it reaches
  *   no SQL and is answered as not live.
+ * - **An id is matched whatever the case of its letters,** as the store
+ *   compares a uuid, and each answer is keyed by the id as the caller
+ *   gave it. The store answers with the id in lower case, the form the
+ *   framework makes and stores, so each given id is looked up in its
+ *   answer in that form.
  *
  * Framework modules resolve it from the container. It is not exported
  * from `voltis/session`.
@@ -53,8 +58,14 @@ export class StoredSessionReader
 
         const now = Clock.now();
         const owners = await (await this.driverSource.driver()).findLiveOwnersByIds(readableIds, now, this.idleSince(now));
+        const ownerByStoredId = new Map(owners.map((owner) => [owner.id, owner.userId]));
 
-        return new Map(owners.map((owner) => [owner.id, owner.userId]));
+        return new Map(readableIds.flatMap((givenId): (readonly [string, SessionUserId | null])[] =>
+        {
+            const storedId = givenId.toLowerCase();
+
+            return ownerByStoredId.has(storedId) ? [[givenId, ownerByStoredId.get(storedId) ?? null]] : [];
+        }));
     }
 
     /**
@@ -88,10 +99,16 @@ export class StoredSessionReader
 
         const now = Clock.now();
         const records = await (await this.driverSource.driver()).findLiveByIds(readableIds, now, this.idleSince(now));
+        const recordByStoredId = new Map(records.map((record) => [record.id, record]));
 
-        for (const record of records)
+        for (const givenId of readableIds)
         {
-            valuesBySessionId.set(record.id, StoredSessionReader.storedValueOf(record.values, frameworkKey));
+            const record = recordByStoredId.get(givenId.toLowerCase());
+
+            if (record !== undefined)
+            {
+                valuesBySessionId.set(givenId, StoredSessionReader.storedValueOf(record.values, frameworkKey));
+            }
         }
 
         return valuesBySessionId;

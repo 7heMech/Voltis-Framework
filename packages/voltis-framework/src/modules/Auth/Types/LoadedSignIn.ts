@@ -1,4 +1,5 @@
 import type { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
+import type { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
 import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
 import type { IdentifiedUser } from "@voltis/modules/Auth/Types/IdentifiedUser";
 import type { ImpersonatedUser } from "@voltis/modules/Auth/Types/ImpersonatedUser";
@@ -26,4 +27,7 @@ export type LoadedSignIn = {
 
     /** Why the loader ended the impersonation the session recorded, or `null` when it ended none. */
     readonly impersonationEndedBy: ImpersonationEndReason | null;
+
+    /** Why the loader took the session's own user off it, or `null` when it did not. */
+    readonly signOutReason: SignOutReason | null;
 };

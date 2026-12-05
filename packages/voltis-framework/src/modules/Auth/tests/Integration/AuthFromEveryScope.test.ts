@@ -3,18 +3,21 @@ import { fileURLToPath } from "node:url";
 import { Auth } from "@voltis/modules/Auth/Auth";
 import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
 import { AuthInTransactionError } from "@voltis/modules/Auth/Errors/AuthInTransactionError";
+import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
 import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
+import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
+import { Passwords } from "@voltis/modules/Auth/Passwords";
+import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { LeftRunningWork } from "@voltis/modules/Testing/Internal/Async/LeftRunningWork";
+import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
 import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
@@ -27,8 +30,12 @@ import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modu
  * one is refused wherever a scope can see it, and cannot be refused
  * where no scope is open, which this file pins as the limit it is.
  *
- * Each call creates a user: the one call that writes and dispatches an
- * event, so both what it did and what it reported can be read.
+ * Each call from a live scope creates a user: the one call that writes
+ * and dispatches an event, so both what it did and what it reported can
+ * be read. From work that outlived its request, every call that writes
+ * or emails is refused before it reads anything, since nothing awaits
+ * that work and its event would reach no listener, while a read still
+ * answers.
  */
 
 const AUTH_APP_PATH: string = fileURLToPath(new URL("../fixtures/auth-app", import.meta.url));
@@ -46,6 +53,43 @@ beforeAll(async () =>
 async function createGrace(): Promise<unknown>
 {
     return await Auth.createUser(TestUsersTable.newUser({ email: "grace@example.test", firstName: "Grace" }));
+}
+
+/** The auth calls that email, each with the name its refusal gives it. */
+const CALLS_THAT_QUEUE_MAIL: readonly (readonly [string, () => Promise<unknown>])[] = [
+    ["Passwords.sendResetLink()", async () => await Passwords.sendResetLink("ada@example.test")],
+    ["Passwords.sendFirstPasswordLink()", async () => await Passwords.sendFirstPasswordLink(1)],
+    ["EmailVerification.send()", async () => await EmailVerification.send(TestUsersTable.appBuiltUser({ id: 1 }))],
+    ["MagicLinks.send()", async () => await MagicLinks.send("ada@example.test")],
+];
+
+/** Every auth call that writes or emails, each with the name its refusal gives it. */
+const CALLS_THAT_WRITE: readonly (readonly [string, () => Promise<unknown>])[] = [
+    ["Auth.createUser()", createGrace],
+    ["Auth.deleteUser()", async () => await Auth.deleteUser(1)],
+    ["Auth.changeEmail()", async () => await Auth.changeEmail(1, "ada.new@example.test")],
+    ["Passwords.set()", async () => await Passwords.set(1, "a passphrase nobody has used")],
+    ["Passwords.reset()", async () => await Passwords.reset({ token: "B".repeat(43), password: "a passphrase nobody has used" })],
+    ["EmailVerification.verify()", async () => await EmailVerification.verify(TestUsersTable.appBuiltUser({ id: 1 }), "ABCD-EFGH")],
+    ...CALLS_THAT_QUEUE_MAIL,
+];
+
+/**
+ * Starts `makeCall` in a request as work the request does not await,
+ * ends the request, and answers the refusal the call then met. Fails
+ * the case when the call did not throw `RequestScopeEndedError`.
+ */
+async function refusalOfLeftRunningWork(makeCall: () => Promise<unknown>): Promise<RequestScopeEndedError>
+{
+    const requestEnded = Promise.withResolvers<void>();
+    const leftRunning = await runInEndingTestRequestScope(() => LeftRunningWork.startAfter(
+        requestEnded.promise,
+        async () => await FailureCapture.rejection(makeCall, RequestScopeEndedError)
+    ));
+
+    requestEnded.resolve();
+
+    return await leftRunning.settled;
 }
 
 /** The users rows the INSERTs sent so far. */
@@ -224,23 +268,41 @@ describe("Auth.createUser() beside a beginTransaction() handle, in each scope", 
     });
 });
 
-describe("Auth.createUser() from work that outlived its request", () =>
+describe("every auth call that writes, from work that outlived its request", () =>
 {
-    test("the user is created, and UserCreatedEvent is refused by the dispatcher, logged on the Events channel, and heard by no listener", async () =>
+    test.each(CALLS_THAT_WRITE)("%s is refused with RequestScopeEndedError naming it, before it reads or writes anything, and nothing is dispatched or sent", async (call, makeCall) =>
     {
-        const wiring = await AuthTestWiring.create();
+        const wiring = await AuthTestWiring.create({ heldUsers: [TestUsersTable.heldRow()] });
+        const refusal = await refusalOfLeftRunningWork(makeCall);
+
+        expect(refusal.serviceLabel).toBe(call);
+        expect(wiring.database.statements()).toEqual([]);
+        expect(wiring.events.namesHeard()).toEqual([]);
+        expect(wiring.mailDriver.sentMails).toEqual([]);
+    });
+
+    test.each(CALLS_THAT_QUEUE_MAIL)("%s with auth.mail.queued on is refused the same way, and no job is pushed", async (call, makeCall) =>
+    {
+        const wiring = await AuthTestWiring.create({
+            heldUsers: [TestUsersTable.heldRow()],
+            auth: { ...AuthModuleBoot.DEFAULT_AUTH_CONFIG, mail: { queued: true } },
+        });
+        const refusal = await refusalOfLeftRunningWork(makeCall);
+
+        expect(refusal.serviceLabel).toBe(call);
+        expect(wiring.database.statements()).toEqual([]);
+        expect(wiring.jobs.pushes).toEqual([]);
+    });
+
+    test("a read is not refused: Auth.findUser() still answers from work that outlived its request", async () =>
+    {
+        await AuthTestWiring.create({ heldUsers: [TestUsersTable.heldRow()] });
+
         const requestEnded = Promise.withResolvers<void>();
-        const leftRunning = await runInEndingTestRequestScope(() => LeftRunningWork.startAfter(requestEnded.promise, createGrace));
+        const leftRunning = await runInEndingTestRequestScope(() => LeftRunningWork.startAfter(requestEnded.promise, async () => await Auth.findUser(1)));
 
         requestEnded.resolve();
-        await leftRunning.settled;
-        await flushTestLogger();
 
-        const refusedDeliveries = wiring.log.records().filter((record) => record.channel === "Events" && record.level === LogLevel.ERROR);
-
-        expect(insertedUserCount(wiring)).toBe(1);
-        expect(wiring.events.namesHeard()).toEqual([]);
-        expect(refusedDeliveries).toHaveLength(1);
-        expect(refusedDeliveries[0]?.context["event"]).toBe("UserCreatedEvent");
+        expect(TestUsersTable.rowOf(await leftRunning.settled).email).toBe("ada@example.test");
     });
 });

@@ -7,6 +7,7 @@ import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
 import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
 import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
 import { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
+import { MalformedPlaintextError } from "@voltis/modules/Hashing/Errors/MalformedPlaintextError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
 import { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
@@ -23,7 +24,9 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
  * older settings, and calibrates Argon2id. Hashing and checking make the
  * same choice about normalisation, so a password set in one Unicode form
  * signs in when typed in another, and only a call that asks for the
- * exact text checks the exact text.
+ * exact text checks the exact text. Text that is not well-formed is
+ * refused by `make()` and never matches in `verify()`, since encoded it
+ * would read as other text.
  */
 
 // `calibrate()` runs a real Argon2id benchmark loop — see
@@ -297,6 +300,37 @@ describe("HashManager", () => {
 
         test("a hash that is no hash, checked with an option that is true or false, still answers false", async () => {
             await expect(makeManager().verify("hunter2", "not-a-hash", { normalise: false })).resolves.toBe(false);
+        });
+    });
+
+    describe("text that is not well-formed — a lone surrogate has no UTF-8 form, so it is never hashed or matched", () => {
+        test.each([
+            ["a lone high surrogate", "Zq7xKv\uD800mPw"],
+            ["a lone low surrogate", "Zq7xKv\uDC00mPw"],
+            ["a pair in the wrong order", "Zq7xKv\uDC00\uD800mPw"],
+            ["a high surrogate at the end", "Zq7xKvmPw\uD83D"],
+        ])("make() refuses %s with MalformedPlaintextError, whose message does not repeat the text", async (_shape, plaintext) => {
+            const refusal = await FailureCapture.rejection(async () => await makeManager().make(plaintext), MalformedPlaintextError);
+
+            expect(refusal.code).toBe("hashing-malformed-plaintext");
+            expect(refusal.message).not.toContain("Zq7xKv");
+            expect(refusal.message).not.toContain("mPw");
+        });
+
+        test.each([true, false])("with normalisation %p, verify() answers false for a lone surrogate against the hash of the same text holding U+FFFD, which it would encode as", async (normalise) => {
+            const manager = makeManager(makeConfig({ normalisePasswords: normalise }));
+            const storedHash = await manager.make("pass\uFFFDword");
+
+            expect(await manager.verify("pass\uFFFDword", storedHash)).toBe(true);
+            expect(await manager.verify("pass\uD800word", storedHash)).toBe(false);
+        });
+
+        test("a surrogate pair, such as an emoji, is well-formed text: it is hashed and matched as any other", async () => {
+            const manager = makeManager();
+            const storedHash = await manager.make("pass\uD83D\uDE42word");
+
+            expect(await manager.verify("pass\uD83D\uDE42word", storedHash)).toBe(true);
+            expect(await manager.verify("pass\uD83Dword", storedHash)).toBe(false);
         });
     });
 

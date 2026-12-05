@@ -1,6 +1,7 @@
 import type { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
 import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
 import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
+import { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
 import { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
 import { ImpersonationStartedEvent } from "@voltis/modules/Auth/Events/ImpersonationStartedEvent";
 import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
@@ -27,7 +28,8 @@ import type { SessionFinaliseReport } from "@voltis/modules/Session/Types/Sessio
  *   that changed nothing, and one another request superseded, report
  *   nothing: nothing this request did to the session stands.
  * - **A change made through `context.session` itself is reported too,**
- *   as a `direct` sign-in, since the session is what is compared.
+ *   as a `direct` sign-in or sign-out, since the session is what is
+ *   compared.
  * - **Signing in over another user's session reports both:** the first
  *   user signed out, then the second signed in.
  * - **An impersonation changes no sign-in.** The session stays the
@@ -66,7 +68,11 @@ export class SessionChangeReporter
 
         if (userIdAtStart !== null)
         {
-            await this.frameworkEvents.dispatch(new UserSignedOutEvent(userIdAtStart, finalised.loadedSessionId));
+            await this.frameworkEvents.dispatch(new UserSignedOutEvent(
+                userIdAtStart,
+                finalised.loadedSessionId,
+                this.lifecycle.signOutReasonOf(finalised.context) ?? SignOutReason.Direct
+            ));
         }
 
         if (userIdNow !== null)

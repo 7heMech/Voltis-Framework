@@ -165,6 +165,7 @@ describe("voltis/auth export surface", () =>
             "SignInFailedEvent",
             "SignInFailureReason",
             "SignInMethod",
+            "SignOutReason",
             "UnknownUserColumnError",
             "UnusableEmailAddressError",
             "UnusablePasswordError",

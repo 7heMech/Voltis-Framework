@@ -53,6 +53,7 @@ export { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/Impersonati
 
 // Value sets the calls answer with, and the events and errors carry
 export { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
+export { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
 export { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
 export { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
 export { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";

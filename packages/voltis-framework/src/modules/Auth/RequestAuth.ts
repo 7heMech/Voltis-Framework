@@ -4,6 +4,7 @@ import { ImpersonationRefusal } from "@voltis/modules/Auth/Enums/ImpersonationRe
 import { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
 import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
 import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
+import { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
 import { ImpersonationRuleMissingError } from "@voltis/modules/Auth/Errors/ImpersonationRuleMissingError";
 import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
 import { NotImpersonatingError } from "@voltis/modules/Auth/Errors/NotImpersonatingError";
@@ -117,6 +118,14 @@ export class RequestAuth
     /** How the user was signed in by this request, or `null` when this request signed nobody in. */
     private methodOfSignIn: SignInMethod | null = null;
 
+    /**
+     * Why the user the session began with was taken off it, or `null`
+     * while they have not been. The first reason stands: a session the
+     * loader ended stays ended for that reason, whatever the request
+     * does after.
+     */
+    private reasonForSignOut: SignOutReason | null;
+
     public constructor(
         private readonly context: Context,
         private readonly services: RequestAuthServices,
@@ -128,6 +137,7 @@ export class RequestAuth
         this.impersonationAtStart = loaded.impersonationAtStart;
         this.impersonationEndReason = loaded.impersonationEndedBy;
         this.establishedStamp = loaded.establishedStamp;
+        this.reasonForSignOut = loaded.signOutReason;
         this.attachUserIdsReaderForLogRecords();
     }
 
@@ -191,6 +201,16 @@ export class RequestAuth
     public get signInMethod(): SignInMethod | null
     {
         return this.methodOfSignIn;
+    }
+
+    /**
+     * Why this request took the user its session began with off it, for
+     * `UserSignedOutEvent`, or `null` when it did not through this
+     * object or the loader.
+     */
+    public get signOutReason(): SignOutReason | null
+    {
+        return this.reasonForSignOut;
     }
 
     /** The user the request acts as, never `null`: a guest is answered with a `401`. */
@@ -604,6 +624,8 @@ export class RequestAuth
             this.impersonationEndReason = ImpersonationEndReason.SessionEnded;
         }
 
+        this.reasonForSignOut ??= SignOutReason.SignedOut;
+
         this.sessionUser = null;
         this.impersonation = null;
         this.establishedStamp = null;
@@ -961,6 +983,7 @@ export class RequestAuth
         if (sessionUserId !== null && String(sessionUserId) !== String(storedUserId))
         {
             session.invalidate();
+            this.reasonForSignOut ??= SignOutReason.ReplacedBySignIn;
         }
 
         const establishedStamp = stampReadWithCredentials ?? RequestAuth.stampOf(storedRow);

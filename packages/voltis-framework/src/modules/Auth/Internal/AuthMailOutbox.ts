@@ -50,13 +50,16 @@ export class AuthMailOutbox
 
     /**
      * Refuses `call` when its email could not be sent from where the
-     * call is made: the app named no mail class for it, or the email
-     * would be sent inside a database transaction. A caller asks this
+     * call is made: the call comes from work that outlived its request,
+     * the app named no mail class for it, or the email would be sent
+     * inside a database transaction. A caller asks this
      * before it looks any address up, so a refusal never says whether
      * an address has an account.
      */
     public async requireSendable(call: string, mailKind: AuthMailKind): Promise<void>
     {
+        this.transactionGate.requireLiveScope(call);
+
         if (this.configuredAuth.mailClassFor(mailKind) === null)
         {
             throw new AuthMailNotConfiguredError(

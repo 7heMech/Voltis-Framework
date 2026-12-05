@@ -88,6 +88,15 @@ describe("UsersTableGuard — a value that is no table", () =>
         ["an object whose definition has no name", { $definition: { columns: [], hasColumn: (): boolean => true } }],
         ["an object whose definition's columns are not a list", { $definition: { name: "users", columns: {}, hasColumn: (): boolean => true } }],
         ["an object whose definition cannot be asked for a column", { $definition: { name: "users", columns: [] } }],
+        ["an object whose definition can say it has a column but cannot hand one back", {
+            $definition: { name: "users", columns: [], primaryKey: ["id"], uniqueConstraints: [], hasColumn: (): boolean => true },
+        }],
+        ["an object whose definition has no primary key", {
+            $definition: { name: "users", columns: [], uniqueConstraints: [], hasColumn: (): boolean => true, column: (): unknown => ({}) },
+        }],
+        ["an object whose definition has no unique constraints", {
+            $definition: { name: "users", columns: [], primaryKey: ["id"], hasColumn: (): boolean => true, column: (): unknown => ({}) },
+        }],
     ])("%s is refused as not a table, with no column named", (_label, candidate) =>
     {
         const refusal = refusalOf(candidate);

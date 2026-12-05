@@ -8,6 +8,7 @@ import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMail
 import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
 import { Passwords } from "@voltis/modules/Auth/Passwords";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
+import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
@@ -15,7 +16,6 @@ import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { LeftRunningWork } from "@voltis/modules/Testing/Internal/Async/LeftRunningWork";
 import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
@@ -528,18 +528,18 @@ describe("a call that changes the request's session, inside a transaction, besid
         );
     });
 
-    test("from work that outlived its request, a call that changes the session is refused by the session's own SessionClosedError", async () =>
+    test("from work that outlived its request, a call that changes the session is refused with RequestScopeEndedError naming it, and the session is left as it was", async () =>
     {
         const wiring = await wiringWithAccounts();
         const requestAnswered = Promise.withResolvers<void>();
-        const startedInRequest: LeftRunningWork<SessionClosedError>[] = [];
+        const startedInRequest: LeftRunningWork<RequestScopeEndedError>[] = [];
 
         wiring.webRoute("POST", "/sign-in-then-leave-work", async (context: RouteContext): Promise<HttpResponse> =>
         {
             await context.auth.establishSession(TestUsersTable.appBuiltUser({ id: 1 }));
             startedInRequest.push(LeftRunningWork.startAfter(
                 requestAnswered.promise,
-                async () => await FailureCapture.rejection(async () => await context.auth.invalidateSession(), SessionClosedError)
+                async () => await FailureCapture.rejection(async () => await context.auth.invalidateSession(), RequestScopeEndedError)
             ));
 
             return context.response.noContent();
@@ -552,7 +552,7 @@ describe("a call that changes the request's session, inside a transaction, besid
 
         const refusal = await startedInRequest[0]!.settled;
 
-        expect(refusal.member).toBe("invalidate()");
+        expect(refusal.serviceLabel).toBe("context.auth.invalidateSession()");
         expect(((await (await client.send("GET", "/whoami")).response.json()) as WhoAmI).id).toBe(1);
     });
 });

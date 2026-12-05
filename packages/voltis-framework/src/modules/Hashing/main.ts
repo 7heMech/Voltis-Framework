@@ -28,6 +28,7 @@ export { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/Hashin
 export { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
 export { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
 export { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
+export { MalformedPlaintextError } from "@voltis/modules/Hashing/Errors/MalformedPlaintextError";
 
 // `as const` unions — both the value reference and the type alias
 // share the same name (matching the framework's `HttpMethod`

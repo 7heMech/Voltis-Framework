@@ -1,5 +1,6 @@
 import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
 import type { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
+import { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
 import { AuthNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthNotConfiguredError";
 import { AuthNotStartedError } from "@voltis/modules/Auth/Errors/AuthNotStartedError";
 import { ImpersonationEndedException } from "@voltis/modules/Auth/Exceptions/ImpersonationEndedException";
@@ -83,6 +84,7 @@ export class AuthLifecycle implements RequestAuthBinding
         impersonation: null,
         impersonationAtStart: null,
         impersonationEndedBy: null,
+        signOutReason: null,
     };
 
     /** The methods a request is handled as that change nothing. Every other method may. */
@@ -177,6 +179,18 @@ export class AuthLifecycle implements RequestAuthBinding
     }
 
     /**
+     * Why `context`'s request took the user its session began with off
+     * it, or `null` when it did not through `context.auth` or the
+     * loader, or has no sign-in state.
+     */
+    public signOutReasonOf(context: Context): SignOutReason | null
+    {
+        const requestAuth = this.requestAuths.get(context);
+
+        return requestAuth === undefined ? null : requestAuth.signOutReason;
+    }
+
+    /**
      * Stops the server from starting when a route loads the signed-in
      * user and the app never named its users table: every request to
      * such a route would fail. An app that uses no auth takes the
@@ -244,7 +258,7 @@ export class AuthLifecycle implements RequestAuthBinding
         {
             session.invalidate();
 
-            return AuthLifecycle.endedWithItsSession(recordedImpersonation);
+            return AuthLifecycle.endedWithItsSession(recordedImpersonation, SignOutReason.UserGone);
         }
 
         const establishedStamp = this.establishedStampOf(session, storedRow);
@@ -253,7 +267,7 @@ export class AuthLifecycle implements RequestAuthBinding
         {
             await this.services.sessionControl.invalidateUnlessReplacedOrLocked(context);
 
-            return AuthLifecycle.endedWithItsSession(recordedImpersonation);
+            return AuthLifecycle.endedWithItsSession(recordedImpersonation, SignOutReason.SessionOutOfDate);
         }
 
         const sessionUser: IdentifiedUser = { id: sessionUserId, user: UserSnapshot.of(storedRow) };
@@ -266,6 +280,7 @@ export class AuthLifecycle implements RequestAuthBinding
                 impersonation: null,
                 impersonationAtStart: null,
                 impersonationEndedBy: null,
+                signOutReason: null,
             };
         }
 
@@ -280,6 +295,7 @@ export class AuthLifecycle implements RequestAuthBinding
                 impersonation: null,
                 impersonationAtStart: null,
                 impersonationEndedBy: null,
+                signOutReason: null,
             };
         }
 
@@ -319,6 +335,7 @@ export class AuthLifecycle implements RequestAuthBinding
                 impersonation: { details: recordedImpersonation, target: target },
                 impersonationAtStart: recordedImpersonation,
                 impersonationEndedBy: null,
+                signOutReason: null,
             };
         }
 
@@ -334,6 +351,7 @@ export class AuthLifecycle implements RequestAuthBinding
             impersonation: null,
             impersonationAtStart: recordedImpersonation,
             impersonationEndedBy: endReason ?? ImpersonationEndReason.UserGone,
+            signOutReason: null,
         };
     }
 
@@ -431,8 +449,12 @@ export class AuthLifecycle implements RequestAuthBinding
         }
     }
 
-    /** What the loader answers for a request whose session it has just ended: a guest, with the impersonation the session recorded ended with it. */
-    private static endedWithItsSession(recordedImpersonation: ActiveImpersonation | null): LoadedSignIn
+    /**
+     * What the loader answers for a request whose session it has just
+     * ended, for `signOutReason`: a guest, with the impersonation the
+     * session recorded ended with it.
+     */
+    private static endedWithItsSession(recordedImpersonation: ActiveImpersonation | null, signOutReason: SignOutReason): LoadedSignIn
     {
         return {
             sessionUser: null,
@@ -440,6 +462,7 @@ export class AuthLifecycle implements RequestAuthBinding
             impersonation: null,
             impersonationAtStart: recordedImpersonation,
             impersonationEndedBy: recordedImpersonation === null ? null : ImpersonationEndReason.SessionEnded,
+            signOutReason: signOutReason,
         };
     }
 
