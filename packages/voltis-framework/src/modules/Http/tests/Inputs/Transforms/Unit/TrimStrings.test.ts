@@ -1,18 +1,51 @@
 import { describe, expect, test } from "bun:test";
 
+import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
 import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
 
-// `TrimStrings.apply(input)` is the built-in input transform that trims leading and
-// trailing whitespace from every string leaf in parsed request input. It is a one-line
-// `leaf.trim()` over `StringLeafWalker`, so deep traversal and the non-plain-object skip
-// are covered by the walker's own suite — these tests pin the trim semantics specifically:
-// exactly what JavaScript's `String.prototype.trim` removes, the whitespace-only collapse
-// to `""` (which `ConvertEmptyStringsToNull` later turns into `null`), and that the
-// structure is returned for chaining.
+/**
+ * `TrimStrings.apply(input)` is the built-in input transform that trims leading and
+ * trailing whitespace from every string leaf in parsed request input, over
+ * `StringLeafWalker`, so deep traversal and the non-plain-object skip are covered by the
+ * walker's own suite. These tests pin the trim semantics specifically: exactly what
+ * JavaScript's `String.prototype.trim` removes, the whitespace-only collapse to `""`
+ * (which `ConvertEmptyStringsToNull` later turns into `null`), that the structure is
+ * returned for chaining, and the fields it leaves as they were typed: a password is
+ * hashed exactly as the visitor entered it, so a field whose name contains `password`,
+ * at any depth and in any case, is never trimmed, and an application changes that list
+ * through a subclass.
+ */
 
 function applyTrim(input: unknown): unknown
 {
     return new TrimStrings().apply(input);
+}
+
+/** How an application leaves a field of its own untrimmed beside the password: it extends the transform and lists the subclass in its place. */
+class TrimInputStrings extends TrimStrings
+{
+    protected override neverTrimmedNames(): readonly string[]
+    {
+        return ["password", "passphrase"];
+    }
+}
+
+/** An application that replaces the list with one of its own, which no longer names the password. */
+class LeavePinsUntrimmed extends TrimStrings
+{
+    protected override neverTrimmedNames(): readonly string[]
+    {
+        return ["PIN"];
+    }
+}
+
+/** An application that trims every field, the password among them. */
+class TrimEverything extends TrimStrings
+{
+    protected override neverTrimmedNames(): readonly string[]
+    {
+        return [];
+    }
 }
 
 describe("TrimStrings.apply", () => {
@@ -135,5 +168,79 @@ describe("TrimStrings.apply", () => {
 
             expect(result).toBe(input);
         });
+    });
+});
+
+describe("TrimStrings.apply — the fields left as they were typed", () => {
+    test("a password with a space at each end is left as typed, at any depth, while the fields beside it are still trimmed", () => {
+        const result = applyTrim({
+            name: "  Ada  ",
+            password: " typed pass word ",
+            user: { newPassword: " nested ", city: "  London  " },
+            notes: ["  one  "],
+        });
+
+        expect(result).toEqual({
+            name: "Ada",
+            password: " typed pass word ",
+            user: { newPassword: " nested ", city: "London" },
+            notes: ["one"],
+        });
+    });
+
+    test.each([
+        ["password"],
+        ["Password"],
+        ["PASSWORD_CONFIRMATION"],
+        ["current_password"],
+        ["newPassword"],
+    ])("a field named %s, whose name contains password in some case, is left untrimmed", (fieldName) => {
+        expect(applyTrim({ [fieldName]: "  kept  " })).toEqual({ [fieldName]: "  kept  " });
+    });
+
+    test("a string in a list held by a password field has that field's name, so every element is left untrimmed", () => {
+        expect(applyTrim({ passwords: ["  first  ", ["  nested  "]] })).toEqual({ passwords: ["  first  ", ["  nested  "]] });
+    });
+
+    test("a password field inside an object inside a list is left untrimmed, by its own name", () => {
+        expect(applyTrim({ users: [{ password: "  kept  ", name: "  Ada  " }] })).toEqual({ users: [{ password: "  kept  ", name: "Ada" }] });
+    });
+
+    test("a string that is the input itself, or sits in a list no field holds, has no name and is trimmed", () => {
+        expect(applyTrim("  password  ")).toBe("password");
+        expect(applyTrim(["  password  "])).toEqual(["password"]);
+    });
+
+    test("whitespace other than spaces around a password is left too, a no-break space included", () => {
+        expect(applyTrim({ password: "\t\u00A0secret\u00A0\n" })).toEqual({ password: "\t\u00A0secret\u00A0\n" });
+    });
+
+    test("a password of spaces alone stays text, so ConvertEmptyStringsToNull after it keeps it as text, while a name of spaces becomes null", () => {
+        const trimmed = applyTrim({ password: "   ", name: "   " });
+        const converted = new ConvertEmptyStringsToNull().apply(trimmed);
+
+        expect(converted).toEqual({ password: "   ", name: null });
+    });
+});
+
+describe("TrimStrings.apply — an application's own list", () => {
+    test("a subclass's list replaces the default, so its own field is left as typed beside the password", () => {
+        const result = new TrimInputStrings().apply({ password: " p ", passphrase: " kept by the application's own list ", name: "  Ada  " });
+
+        expect(result).toEqual({ password: " p ", passphrase: " kept by the application's own list ", name: "Ada" });
+    });
+
+    test("a subclass's list is matched in any letter case, and a password it no longer names is trimmed", () => {
+        const result = new LeavePinsUntrimmed().apply({ pin: " 12 ", cardPIN: " 34 ", password: "  p  " });
+
+        expect(result).toEqual({ pin: " 12 ", cardPIN: " 34 ", password: "p" });
+    });
+
+    test("a subclass with an empty list trims every field, the password among them", () => {
+        expect(new TrimEverything().apply({ password: "  p  ", user: { password: "  q  " } })).toEqual({ password: "p", user: { password: "q" } });
+    });
+
+    test("the default list names only password", () => {
+        expect(TrimStrings.DEFAULT_NEVER_TRIMMED_NAMES).toEqual(["password"]);
     });
 });

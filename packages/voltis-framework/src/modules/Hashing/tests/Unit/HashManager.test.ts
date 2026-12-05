@@ -5,11 +5,26 @@ import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
 import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
 import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
 import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
+import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
 import { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
+/**
+ * `HashManager`, the engine behind `Hash`, `hash()` and an injected
+ * manager: it dispatches to a driver by name or by a stored hash's
+ * prefix, normalises a password to Unicode NFKC unless the setting or
+ * the call says otherwise, applies the pepper, reports a hash made with
+ * older settings, and calibrates Argon2id. Hashing and checking make the
+ * same choice about normalisation, so a password set in one Unicode form
+ * signs in when typed in another, and only a call that asks for the
+ * exact text checks the exact text.
+ */
 
 // `calibrate()` runs a real Argon2id benchmark loop — see
 // SlowTestGate.ts for the rationale on gating these.
@@ -28,6 +43,18 @@ function makeConfig(overrides: Partial<HashingConfigShape> = {}): HashingConfigS
         ...overrides,
     };
 }
+
+/** `café` with its `é` as one code point, as one keyboard sends it. */
+const COMPOSED_PASSWORD = "caf\u00E9-secret";
+
+/** `café` with its `é` as `e` and a combining accent, as another keyboard sends the same password. */
+const DECOMPOSED_PASSWORD = "cafe\u0301-secret";
+
+/** A password whose first letter is a full-width `A`. */
+const FULL_WIDTH_PASSWORD = "\uFF21dmin-secret";
+
+/** The same password with a plain `A`, the form NFKC rewrites the full-width one into. */
+const PLAIN_LETTER_PASSWORD = "Admin-secret";
 
 function makeManager(config: HashingConfigShape = makeConfig()): HashManager
 {
@@ -154,6 +181,122 @@ describe("HashManager", () => {
             const b = makeManager(makeConfig({ pepper: "" }));
             const stored = await a.make("hunter2");
             await expect(b.verify("hunter2", stored)).resolves.toBe(true);
+        });
+    });
+
+    describe("normalisation — one password typed in two Unicode forms is one password, unless the setting or the call says otherwise", () => {
+        /** A manager whose `hashing.normalisePasswords` is `normalisePasswords`. */
+        function managerNormalising(normalisePasswords: boolean): HashManager
+        {
+            return makeManager(makeConfig({ normalisePasswords: normalisePasswords }));
+        }
+
+        test.each([
+            ["setting on, no option", true, undefined],
+            ["setting on, normalise true", true, { normalise: true }],
+            ["setting on, normalise false", true, { normalise: false }],
+            ["setting off, no option", false, undefined],
+            ["setting off, normalise true", false, { normalise: true }],
+            ["setting off, normalise false", false, { normalise: false }],
+        ] as const)("an ASCII password set and checked with %s verifies, and verifies with every other choice too", async (_label, setting, options) => {
+            const manager = managerNormalising(setting);
+            const stored = await manager.make("correct horse battery staple", options);
+
+            await expect(manager.verify("correct horse battery staple", stored, options)).resolves.toBe(true);
+            await expect(managerNormalising(!setting).verify("correct horse battery staple", stored)).resolves.toBe(true);
+        });
+
+        test("with the setting on, a password set composed signs in typed decomposed, and the other way round", async () => {
+            const manager = managerNormalising(true);
+
+            await expect(manager.verify(DECOMPOSED_PASSWORD, await manager.make(COMPOSED_PASSWORD))).resolves.toBe(true);
+            await expect(manager.verify(COMPOSED_PASSWORD, await manager.make(DECOMPOSED_PASSWORD))).resolves.toBe(true);
+        });
+
+        test("with the setting on, a password set with a full-width letter is stored as the plain letter: the plain letter is accepted as typed, the full-width form refused as typed", async () => {
+            const manager = managerNormalising(true);
+            const stored = await manager.make(FULL_WIDTH_PASSWORD);
+
+            await expect(manager.verify(PLAIN_LETTER_PASSWORD, stored, { normalise: false })).resolves.toBe(true);
+            await expect(manager.verify(FULL_WIDTH_PASSWORD, stored, { normalise: false })).resolves.toBe(false);
+            await expect(manager.verify(FULL_WIDTH_PASSWORD, stored)).resolves.toBe(true);
+        });
+
+        test("with the setting on, a password set composed is stored composed: typed decomposed and checked as typed, it is refused", async () => {
+            const manager = managerNormalising(true);
+            const stored = await manager.make(COMPOSED_PASSWORD);
+
+            await expect(manager.verify(DECOMPOSED_PASSWORD, stored, { normalise: false })).resolves.toBe(false);
+            await expect(manager.verify(COMPOSED_PASSWORD, stored, { normalise: false })).resolves.toBe(true);
+        });
+
+        test("a make() given normalise false hashes the exact text, which a normalising check of another form refuses", async () => {
+            const manager = managerNormalising(true);
+            const stored = await manager.make(DECOMPOSED_PASSWORD, { normalise: false });
+
+            await expect(manager.verify(COMPOSED_PASSWORD, stored)).resolves.toBe(false);
+            await expect(manager.verify(DECOMPOSED_PASSWORD, stored, { normalise: false })).resolves.toBe(true);
+        });
+
+        test.each([
+            ["set composed, typed decomposed", COMPOSED_PASSWORD, DECOMPOSED_PASSWORD],
+            ["set full-width and normalised, typed full-width", FULL_WIDTH_PASSWORD, FULL_WIDTH_PASSWORD],
+        ])("with the setting off, a hash a normalising app made, %s: the check refuses it, and verify() with normalise true accepts it", async (_label, setForm, typedForm) => {
+            const stored = await managerNormalising(true).make(setForm);
+            const managerCheckingAsTyped = managerNormalising(false);
+
+            await expect(managerCheckingAsTyped.verify(typedForm, stored)).resolves.toBe(false);
+            await expect(managerCheckingAsTyped.verify(typedForm, stored, { normalise: true })).resolves.toBe(true);
+        });
+
+        test.each([
+            ["composed", COMPOSED_PASSWORD, DECOMPOSED_PASSWORD],
+            ["with a full-width letter", FULL_WIDTH_PASSWORD, PLAIN_LETTER_PASSWORD],
+        ])("with the setting off, a password set %s is checked exactly as typed: the other form is refused and the form it was set in is accepted", async (_label, setForm, otherForm) => {
+            const manager = managerNormalising(false);
+            const stored = await manager.make(setForm);
+
+            await expect(manager.verify(otherForm, stored)).resolves.toBe(false);
+            await expect(manager.verify(setForm, stored)).resolves.toBe(true);
+        });
+
+        test("normalisation runs before the pepper, so a peppered app still takes one password typed in two forms", async () => {
+            const manager = makeManager(makeConfig({ pepper: "a-pepper-of-the-apps-own", normalisePasswords: true }));
+
+            await expect(manager.verify(DECOMPOSED_PASSWORD, await manager.make(COMPOSED_PASSWORD))).resolves.toBe(true);
+        });
+
+        test("a setting left out normalises, as true does", async () => {
+            const manager = makeManager(makeConfig());
+
+            await expect(manager.verify(DECOMPOSED_PASSWORD, await manager.make(COMPOSED_PASSWORD))).resolves.toBe(true);
+        });
+
+        test.each([
+            ["text", "false", "text"],
+            ["a number", 1, "a number"],
+            ["null", null, "null"],
+        ])("a setting of %s fails the manager's construction, and so the boot, with HashingConfigInvalidError naming the setting", (_label, setting, kind) => {
+            const refusal = FailureCapture.thrown(
+                () => makeManager(makeConfig({ normalisePasswords: setting as unknown as boolean })),
+                HashingConfigInvalidError
+            );
+
+            expect([refusal.key, refusal.suppliedValue]).toEqual(["hashing.normalisePasswords", kind]);
+        });
+
+        test("an option that is not true or false is refused before the stored hash is read: even a hash that is no hash throws, rather than answering false", async () => {
+            const manager = makeManager();
+            const notTrueOrFalse = { normalise: "yes" } as unknown as PasswordHashOptions;
+
+            const fromVerify = await FailureCapture.rejection(async () => await manager.verify("hunter2", "not-a-hash", notTrueOrFalse), InvalidHashOptionError);
+            const fromMake = await FailureCapture.rejection(async () => await manager.make("hunter2", notTrueOrFalse), InvalidHashOptionError);
+
+            expect([fromVerify.optionName, fromMake.optionName]).toEqual(["normalise", "normalise"]);
+        });
+
+        test("a hash that is no hash, checked with an option that is true or false, still answers false", async () => {
+            await expect(makeManager().verify("hunter2", "not-a-hash", { normalise: false })).resolves.toBe(false);
         });
     });
 

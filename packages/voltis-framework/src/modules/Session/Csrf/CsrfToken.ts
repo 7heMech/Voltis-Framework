@@ -21,12 +21,18 @@ export class CsrfToken
     }
 
     /**
-     * Whether `value` is shaped like a token this class makes. A stored
-     * session comes from outside the process, so what it holds under the
-     * token's key is checked before it is used as one.
+     * Whether `value` is text this class could have made: 43 characters
+     * of unpadded base64url that decode to 32 bytes and encode back to
+     * the same text. Text whose last character carries bits no made token
+     * has passes the pattern alone, yet no disguise of it can ever verify,
+     * so it is refused here and the session is given a token of its own.
+     * A stored session comes from outside the process, so what it holds
+     * under the token's key is checked before it is used as one.
      */
     public static isWellFormed(value: unknown): value is string
     {
-        return typeof value === "string" && CsrfToken.TOKEN_PATTERN.test(value);
+        return typeof value === "string"
+            && CsrfToken.TOKEN_PATTERN.test(value)
+            && Buffer.from(value, "base64url").toString("base64url") === value;
     }
 }

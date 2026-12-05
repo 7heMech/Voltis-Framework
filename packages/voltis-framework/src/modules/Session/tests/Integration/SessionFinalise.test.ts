@@ -11,11 +11,15 @@ import { SessionUnavailableError } from "@voltis/modules/Http/Session/Errors/Ses
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
+import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
 import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
 import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
+import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import type { RequestSession } from "@voltis/modules/Session/RequestSession";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
+import type { SessionFinaliseReport } from "@voltis/modules/Session/Types/SessionFinaliseReport";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
@@ -29,15 +33,19 @@ import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/Sess
 
 /**
  * Finalising a request's session, through the real kernel: the one save
- * a request makes, the cookie its response carries for it, and what
- * happens when the save fails, the request is aborted, or the session's
- * ID was changed by another request while this one ran.
+ * a request makes, the cookie its response carries for it, the CSRF
+ * token it hands the page, what another framework module's listener is
+ * told of the save, and what happens when the save fails, the request
+ * is aborted, or the session's ID was changed by another request while
+ * this one ran.
  *
  * The save happens on the error path as on the success path, so a thrown
  * error never loses what the request changed. A response that carries
  * the session cookie can never be stored by any cache, and an aborted
  * request saves nothing, since whoever made it may never hold the cookie
- * a save would need them to hold.
+ * a save would need them to hold. The CSRF token goes only to the
+ * application's own pages, only when the store holds the token the
+ * response would carry, and in a new disguise each time.
  */
 
 const CartSession = SessionSchema.define("cart", { coupon: SessionSchema.value<string>() });
@@ -1326,5 +1334,657 @@ describe("SessionFinalise — wiring errors", () =>
 
         expect(failure).toBeInstanceOf(SessionUnavailableError);
         expect((failure as SessionUnavailableError).code).toBe("http-session-unavailable");
+    });
+});
+
+describe("SessionFinalise — the CSRF token on the response", () =>
+{
+    SessionTestWiring.installIsolation();
+
+    /** A token in the stored token's shape: 43 characters of base64url. */
+    const STORED_TOKEN = "E".repeat(43);
+
+    /** What a browser sends with a request a page of the application made. */
+    const FROM_OWN_PAGE = { "Accept": "application/json", "Sec-Fetch-Site": "same-origin" } as const;
+
+    /** A harness whose routes read the session, write to it, and sign a user in, each as a page of an app would. */
+    function harnessWithPageRoutes(): SessionKernelHarness
+    {
+        const harness = SessionKernelHarness.create();
+
+        for (const method of ["GET", "POST"] as const)
+        {
+            harness.route(method, "/page", (context) =>
+            {
+                context.session.get(CartSession.coupon);
+
+                return context.response.json({ ok: true });
+            });
+        }
+
+        harness.route("POST", "/form-token", (context) => context.response.json({ field: context.session.csrfToken() }));
+        harness.route("POST", "/sign-in", (context) =>
+        {
+            context.session.attachUser(42);
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/sign-out", (context) =>
+        {
+            context.session.invalidate();
+
+            return context.response.json({ ok: true });
+        });
+
+        return harness;
+    }
+
+    /** A stored session holding `STORED_TOKEN`, as one a page has already been given a token for. */
+    async function sessionHoldingToken(harness: SessionKernelHarness): Promise<SeededSession>
+    {
+        return await harness.wiring.withSession({ userId: 42, values: { [SessionFrameworkKeys.CSRF_TOKEN]: STORED_TOKEN } });
+    }
+
+    function tokenHeaderOf(sent: SentRequest): string | null
+    {
+        return sent.response.headers.get(CsrfTokenNames.HEADER_NAME);
+    }
+
+    test.each([
+        ["Sec-Fetch-Site: same-origin, a page of the app", { "Sec-Fetch-Site": "same-origin" }],
+        ["Sec-Fetch-Site: none, the visitor acting directly", { "Sec-Fetch-Site": "none" }],
+        ["an Origin that is app.url's, with no Sec-Fetch-Site", { "Origin": SessionKernelHarness.APPLICATION_URL }],
+        ["neither header, as a client that is not a browser sends", {}],
+        ["an Origin of null, with no Sec-Fetch-Site", { "Origin": "null" }],
+    ])("a request with %s is sent the stored token in a disguise of its own, on a response no shared cache may store", async (_label, originHeaders) =>
+    {
+        const harness = harnessWithPageRoutes();
+        const seeded = await sessionHoldingToken(harness);
+        const sent = await harness.send("/page", { cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json", ...originHeaders } });
+        const disguise = tokenHeaderOf(sent);
+
+        expect(disguise).not.toBe(STORED_TOKEN);
+        expect(disguise === null ? null : CsrfTokenMask.reveal(disguise)).toBe(STORED_TOKEN);
+        expect(sent.response.headers.get("Cache-Control")).toContain("private");
+        expect(sent.response.headers.get("Vary")).toContain("Cookie");
+    });
+
+    test.each([
+        ["GET", "Sec-Fetch-Site: cross-site", { "Sec-Fetch-Site": "cross-site" }],
+        ["POST", "Sec-Fetch-Site: cross-site", { "Sec-Fetch-Site": "cross-site" }],
+        ["GET", "Sec-Fetch-Site: same-site, a sibling subdomain", { "Sec-Fetch-Site": "same-site" }],
+        ["POST", "Sec-Fetch-Site: same-site, a sibling subdomain", { "Sec-Fetch-Site": "same-site" }],
+        ["GET", "a Sec-Fetch-Site this code does not know", { "Sec-Fetch-Site": "same-planet" }],
+        ["GET", "an Origin of another site, with no Sec-Fetch-Site", { "Origin": "https://evil.example" }],
+        ["POST", "an Origin of another site, with no Sec-Fetch-Site", { "Origin": "https://evil.example" }],
+        ["GET", "Sec-Fetch-Site: cross-site beside an Origin that is app.url's", { "Sec-Fetch-Site": "cross-site", "Origin": SessionKernelHarness.APPLICATION_URL }],
+    ])("a %s from another site, %s, is never sent the token", async (method, _label, originHeaders) =>
+    {
+        const harness = harnessWithPageRoutes();
+        const seeded = await sessionHoldingToken(harness);
+        const sent = await harness.send("/page", { method: method, cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json", ...originHeaders } });
+
+        expect(sent.response.status).toBe(200);
+        expect(tokenHeaderOf(sent)).toBeNull();
+    });
+
+    test("a route that never touches the session still hands its page the stored token, and the token alone makes the response private and varying on the cookie", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+
+        harness.route("GET", "/static-page", (context) => context.response.json({ ok: true }));
+
+        const seeded = await sessionHoldingToken(harness);
+        const sent = await harness.send("/static-page", { cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+        const disguise = tokenHeaderOf(sent);
+
+        expect(disguise === null ? null : CsrfTokenMask.reveal(disguise)).toBe(STORED_TOKEN);
+        expect(sent.response.headers.get("Cache-Control")).toContain("private");
+        expect(sent.response.headers.get("Vary")).toContain("Cookie");
+    });
+
+    test("each response carries the token in a new disguise, so no two responses share the text, and every one reveals the one token", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const seeded = await sessionHoldingToken(harness);
+        const disguises: (string | null)[] = [];
+
+        for (let requestNumber = 0; requestNumber < 3; requestNumber += 1)
+        {
+            disguises.push(tokenHeaderOf(await harness.send("/page", { cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE })));
+        }
+
+        expect(new Set(disguises).size).toBe(3);
+        expect(disguises.map((disguise) => disguise === null ? null : CsrfTokenMask.reveal(disguise))).toEqual([STORED_TOKEN, STORED_TOKEN, STORED_TOKEN]);
+    });
+
+    test("a session with values and no token gets no header, and no token is made or stored for one", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const seeded = await harness.wiring.withSession({ values: { "cart.coupon": "SPRING" } });
+        const sent = await harness.send("/page", { cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+
+        expect(tokenHeaderOf(sent)).toBeNull();
+        expect(harness.wiring.driver.storedRecord(seeded.record.id)).toEqual(seeded.record);
+    });
+
+    test("a visitor with no stored session gets no header, and no session is stored for them", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const sent = await harness.send("/page", { headers: FROM_OWN_PAGE });
+
+        expect(tokenHeaderOf(sent)).toBeNull();
+        expect(harness.wiring.driver.storedRecords()).toEqual([]);
+    });
+
+    test("a request that makes the token for a guest stores the session, and its response carries the token it stored", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const sent = await harness.send("/form-token", { method: "POST", headers: FROM_OWN_PAGE });
+        const stored = harness.wiring.driver.storedRecords();
+        const storedToken = stored[0] === undefined ? null : SessionTestWiring.csrfTokenStoredIn(stored[0]);
+        const disguise = tokenHeaderOf(sent);
+
+        expect(storedToken).not.toBeNull();
+        expect(disguise === null ? null : CsrfTokenMask.reveal(disguise)).toBe(storedToken);
+    });
+
+    test("a sign-in's response carries the new token its save stored, never the one the guest held", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const guest = await harness.wiring.withSession({ values: { [SessionFrameworkKeys.CSRF_TOKEN]: STORED_TOKEN } });
+        const sent = await harness.send("/sign-in", { method: "POST", cookieHeader: guest.cookieHeader, headers: FROM_OWN_PAGE });
+        const stored = harness.wiring.driver.storedRecord(guest.record.id);
+        const storedToken = stored === null ? null : SessionTestWiring.csrfTokenStoredIn(stored);
+        const disguise = tokenHeaderOf(sent);
+
+        expect(storedToken).not.toBe(STORED_TOKEN);
+        expect(disguise === null ? null : CsrfTokenMask.reveal(disguise)).toBe(storedToken);
+    });
+
+    test("a sign-out's response carries no token, since the session it held is gone", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const seeded = await sessionHoldingToken(harness);
+        const sent = await harness.send("/sign-out", { method: "POST", cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+
+        expect(harness.wiring.driver.storedRecords()).toEqual([]);
+        expect(tokenHeaderOf(sent)).toBeNull();
+    });
+
+    test("a request whose save found the session's ID rotated by another request is sent no token: the store no longer holds the session it read", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const held = gate();
+        const entered = gate();
+
+        harness.route("POST", "/slow", async (context) =>
+        {
+            context.session.get(CartSession.coupon);
+            entered.open();
+            await held.opened;
+            context.session.put(CartSession.coupon, "LATE");
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/rotate", (context) =>
+        {
+            context.session.regenerate();
+
+            return context.response.json({ ok: true });
+        });
+
+        const seeded = await sessionHoldingToken(harness);
+        const slow = harness.send("/slow", { method: "POST", cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+
+        await entered.opened;
+
+        const rotation = await harness.send("/rotate", { method: "POST", cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+
+        held.open();
+
+        expect(tokenHeaderOf(rotation)).not.toBeNull();
+        expect(tokenHeaderOf(await slow)).toBeNull();
+    });
+
+    test("a request whose activity write found the session's ID rotated by another request is sent no token", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const held = gate();
+        const entered = gate();
+
+        harness.route("GET", "/slow-read", async (context) =>
+        {
+            context.session.get(CartSession.coupon);
+            entered.open();
+            await held.opened;
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/rotate", (context) =>
+        {
+            context.session.regenerate();
+
+            return context.response.json({ ok: true });
+        });
+
+        const seeded = await harness.wiring.withSession({
+            values: { [SessionFrameworkKeys.CSRF_TOKEN]: STORED_TOKEN },
+            lastActivityAt: Clock.now().minus({ days: 1 }),
+        });
+        const slow = harness.send("/slow-read", { cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+
+        await entered.opened;
+        await harness.send("/rotate", { method: "POST", cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+        held.open();
+
+        const read = await slow;
+
+        expect(harness.wiring.driver.callsOf("touch")).toBe(1);
+        expect(tokenHeaderOf(read)).toBeNull();
+    });
+
+    test("a request whose session was judged out of date, and left to another request that rotated it, is sent no token", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const held = gate();
+        const entered = gate();
+
+        harness.route("POST", "/judged-out-of-date", async (context) =>
+        {
+            context.session.get(CartSession.coupon);
+            entered.open();
+            await held.opened;
+            endSessionAsJudged(harness, context);
+            context.session.csrfToken();
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/rotate", (context) =>
+        {
+            context.session.regenerate();
+
+            return context.response.json({ ok: true });
+        });
+
+        const seeded = await sessionHoldingToken(harness);
+        const judged = harness.send("/judged-out-of-date", { method: "POST", cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+
+        await entered.opened;
+        await harness.send("/rotate", { method: "POST", cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+        held.open();
+
+        expect(tokenHeaderOf(await judged)).toBeNull();
+        expect(harness.wiring.driver.callsOf("create")).toBe(0);
+    });
+
+    test("an aborted request, which saves nothing, is sent no token", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const broker = RequestAbortBroker.standalone();
+
+        harness.route("POST", "/abandoned", (context) =>
+        {
+            context.session.get(CartSession.coupon);
+            broker.abortForClientDisconnect();
+
+            return context.response.json({ ok: true });
+        });
+
+        const seeded = await sessionHoldingToken(harness);
+        const sent = await harness.send("/abandoned", { method: "POST", cookieHeader: seeded.cookieHeader, abortBroker: broker, headers: FROM_OWN_PAGE });
+
+        expect(tokenHeaderOf(sent)).toBeNull();
+    });
+
+    test("a request whose save failed is answered with a 500 that carries no token", async () =>
+    {
+        const capture = installCapturingLogger();
+
+        try
+        {
+            const harness = harnessWithPageRoutes();
+
+            harness.wiring.driver.failNext("create", new Error("The store refused the write."));
+
+            const sent = await harness.send("/form-token", { method: "POST", headers: FROM_OWN_PAGE });
+
+            expect(sent.response.status).toBe(500);
+            expect(tokenHeaderOf(sent)).toBeNull();
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("finalised a second time for one request, after its response was reset, the header is back in another disguise of the same token, with Vary: Cookie", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+        const seeded = await sessionHoldingToken(harness);
+        const sent = await harness.send("/page", { cookieHeader: seeded.cookieHeader, headers: FROM_OWN_PAGE });
+        const firstDisguise = tokenHeaderOf(sent);
+
+        sent.context.response.reset();
+        await harness.wiring.lifecycle.finalise(sent.context, "completed");
+
+        const secondDisguise = sent.context.response.headers.get(CsrfTokenNames.HEADER_NAME);
+
+        expect(secondDisguise).not.toBeNull();
+        expect(secondDisguise).not.toBe(firstDisguise);
+        expect([firstDisguise, secondDisguise].map((disguise) => disguise === null ? null : CsrfTokenMask.reveal(disguise))).toEqual([STORED_TOKEN, STORED_TOKEN]);
+        expect(sent.context.response.headers.get("Vary")).toContain("Cookie");
+        expect(sent.context.response.isSharedCachingForbidden).toBe(true);
+    });
+
+    test("the 500 a failed cookie flush leads to, which the kernel finalises a second time, carries the token the save stored, private and varying on the cookie", async () =>
+    {
+        const capture = installCapturingLogger();
+
+        try
+        {
+            const harness = harnessWithPageRoutes();
+
+            harness.route("POST", "/sign-in-with-a-refused-cookie", (context) =>
+            {
+                context.session.attachUser(42);
+                context.response.cookie(Cookie.create("__Host-theme", "dark").domain("example.test"));
+
+                return context.response.json({ ok: true });
+            });
+
+            const guest = await harness.wiring.withSession({ values: { "cart.coupon": "SPRING" } });
+            const sent = await harness.send("/sign-in-with-a-refused-cookie", { method: "POST", cookieHeader: guest.cookieHeader, headers: FROM_OWN_PAGE });
+            const stored = harness.wiring.driver.storedRecord(guest.record.id);
+            const storedToken = stored === null ? null : SessionTestWiring.csrfTokenStoredIn(stored);
+            const disguise = tokenHeaderOf(sent);
+
+            expect(sent.response.status).toBe(500);
+            expect(storedToken).not.toBeNull();
+            expect(disguise === null ? null : CsrfTokenMask.reveal(disguise)).toBe(storedToken);
+            expect(sent.response.headers.get("Cache-Control")).toBe("private, no-store");
+            expect(sent.response.headers.get("Vary")).toContain("Cookie");
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+});
+
+describe("SessionFinalise — what another framework module's listener is told", () =>
+{
+    SessionTestWiring.installIsolation();
+
+    /** A harness whose lifecycle tells a listener of each request's save, recording each report. */
+    function harnessReportingSaves(): { readonly harness: SessionKernelHarness; readonly reports: SessionFinaliseReport[] }
+    {
+        const harness = SessionKernelHarness.create();
+        const reports: SessionFinaliseReport[] = [];
+
+        harness.wiring.lifecycle.addFinaliseListener((report) =>
+        {
+            reports.push(report);
+        });
+        harness.route("GET", "/page", (context) =>
+        {
+            context.session.get(CartSession.coupon);
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/cart/coupon", (context) =>
+        {
+            context.session.put(CartSession.coupon, "SPRING");
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/sign-in", (context) =>
+        {
+            context.session.attachUser(42);
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/sign-out", (context) =>
+        {
+            context.session.invalidate();
+
+            return context.response.json({ ok: true });
+        });
+        harness.route("POST", "/sign-out-and-note", (context) =>
+        {
+            context.session.invalidate();
+            context.session.put(CartSession.coupon, "GUEST");
+
+            return context.response.json({ ok: true });
+        });
+
+        return { harness: harness, reports: reports };
+    }
+
+    /** A report without its context, for comparing what the listener was told. */
+    function withoutContext(report: SessionFinaliseReport | undefined): Omit<SessionFinaliseReport, "context"> | null
+    {
+        if (report === undefined)
+        {
+            return null;
+        }
+
+        return {
+            loadedSessionId: report.loadedSessionId,
+            storedSessionId: report.storedSessionId,
+            userIdAtStart: report.userIdAtStart,
+            userIdNow: report.userIdNow,
+            save: report.save,
+            endedSessionId: report.endedSessionId,
+        };
+    }
+
+    const JSON_REQUEST = { Accept: "application/json" } as const;
+
+    test("unchanged: a request that only read its session is reported with the session it loaded, its user before and after, and nothing ended", async () =>
+    {
+        const { harness, reports } = harnessReportingSaves();
+        const seeded = await harness.wiring.withSession({ userId: 42 });
+        const sent = await harness.send("/page", { cookieHeader: seeded.cookieHeader, headers: JSON_REQUEST });
+
+        expect(reports).toHaveLength(1);
+        expect(reports[0]?.context).toBe(sent.context);
+        expect(withoutContext(reports[0])).toEqual({
+            loadedSessionId: seeded.record.id,
+            storedSessionId: seeded.record.id,
+            userIdAtStart: 42,
+            userIdNow: 42,
+            save: "unchanged",
+            endedSessionId: null,
+        });
+    });
+
+    test("saved: a guest's first write is reported with no session loaded and the new session stored", async () =>
+    {
+        const { harness, reports } = harnessReportingSaves();
+
+        await harness.send("/cart/coupon", { method: "POST", headers: JSON_REQUEST });
+
+        expect(withoutContext(reports[0])).toEqual({
+            loadedSessionId: null,
+            storedSessionId: harness.wiring.driver.storedRecords()[0]?.id,
+            userIdAtStart: null,
+            userIdNow: null,
+            save: "saved",
+            endedSessionId: null,
+        });
+    });
+
+    test("saved: a sign-in on a stored session is reported with the user it had and the user it has now", async () =>
+    {
+        const { harness, reports } = harnessReportingSaves();
+        const guest = await harness.wiring.withSession({ values: { "cart.coupon": "SPRING" } });
+
+        await harness.send("/sign-in", { method: "POST", cookieHeader: guest.cookieHeader, headers: JSON_REQUEST });
+
+        expect(withoutContext(reports[0])).toEqual({
+            loadedSessionId: guest.record.id,
+            storedSessionId: guest.record.id,
+            userIdAtStart: null,
+            userIdNow: 42,
+            save: "saved",
+            endedSessionId: null,
+        });
+    });
+
+    test("ended: a sign-out is reported with the session it ended, and no session stored", async () =>
+    {
+        const { harness, reports } = harnessReportingSaves();
+        const seeded = await harness.wiring.withSession({ userId: 42 });
+
+        await harness.send("/sign-out", { method: "POST", cookieHeader: seeded.cookieHeader, headers: JSON_REQUEST });
+
+        expect(withoutContext(reports[0])).toEqual({
+            loadedSessionId: seeded.record.id,
+            storedSessionId: null,
+            userIdAtStart: 42,
+            userIdNow: null,
+            save: "ended",
+            endedSessionId: seeded.record.id,
+        });
+    });
+
+    test("a sign-out followed by a write is reported saved, for the new session, and still names the session it ended", async () =>
+    {
+        const { harness, reports } = harnessReportingSaves();
+        const seeded = await harness.wiring.withSession({ userId: 42 });
+
+        await harness.send("/sign-out-and-note", { method: "POST", cookieHeader: seeded.cookieHeader, headers: JSON_REQUEST });
+
+        const newSessionId = harness.wiring.driver.storedRecords()[0]?.id;
+
+        expect(newSessionId).not.toBe(seeded.record.id);
+        expect(withoutContext(reports[0])).toEqual({
+            loadedSessionId: seeded.record.id,
+            storedSessionId: newSessionId,
+            userIdAtStart: 42,
+            userIdNow: null,
+            save: "saved",
+            endedSessionId: seeded.record.id,
+        });
+    });
+
+    test("superseded: a write that found the session's ID rotated by another request is reported with no session stored for it", async () =>
+    {
+        const { harness, reports } = harnessReportingSaves();
+        const held = gate();
+        const entered = gate();
+
+        harness.route("POST", "/slow", async (context) =>
+        {
+            context.session.get(CartSession.coupon);
+            entered.open();
+            await held.opened;
+            context.session.put(CartSession.coupon, "LATE");
+
+            return context.response.json({ ok: true });
+        });
+
+        const seeded = await harness.wiring.withSession({ userId: 42 });
+        const slow = harness.send("/slow", { method: "POST", cookieHeader: seeded.cookieHeader, headers: JSON_REQUEST });
+
+        await entered.opened;
+        await harness.send("/sign-in", { method: "POST", cookieHeader: seeded.cookieHeader, headers: JSON_REQUEST });
+        held.open();
+
+        const superseded = await slow;
+        const reportOfTheSlowRequest = reports.find((report) => report.context === superseded.context);
+
+        expect(withoutContext(reportOfTheSlowRequest)).toEqual({
+            loadedSessionId: seeded.record.id,
+            storedSessionId: null,
+            userIdAtStart: 42,
+            userIdNow: 42,
+            save: "superseded",
+            endedSessionId: null,
+        });
+    });
+
+    test("an aborted request, whose session is not saved, is not reported", async () =>
+    {
+        const { harness, reports } = harnessReportingSaves();
+        const broker = RequestAbortBroker.standalone();
+
+        harness.route("POST", "/abandoned", (context) =>
+        {
+            context.session.put(CartSession.coupon, "LATE");
+            broker.abortForClientDisconnect();
+
+            return context.response.json({ ok: true });
+        });
+
+        await harness.send("/abandoned", { method: "POST", abortBroker: broker, headers: JSON_REQUEST });
+
+        expect(reports).toEqual([]);
+    });
+
+    test("a request the kernel finalises twice, after a cookie flush failed, is reported once", async () =>
+    {
+        const capture = installCapturingLogger();
+
+        try
+        {
+            const { harness, reports } = harnessReportingSaves();
+
+            harness.route("POST", "/sign-in-with-a-refused-cookie", (context) =>
+            {
+                context.session.attachUser(42);
+                context.response.cookie(Cookie.create("__Host-theme", "dark").domain("example.test"));
+
+                return context.response.json({ ok: true });
+            });
+
+            const sent = await harness.send("/sign-in-with-a-refused-cookie", { method: "POST", headers: JSON_REQUEST });
+
+            expect(sent.response.status).toBe(500);
+            expect(reports.map((report) => report.save)).toEqual(["saved"]);
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("a listener that throws is logged on the Session channel and never read as a failed save: the next listener is told, and the response and its cookie stand", async () =>
+    {
+        const capture = installCapturingLogger();
+
+        try
+        {
+            const { harness, reports } = harnessReportingSaves();
+
+            harness.wiring.lifecycle.addFinaliseListener(() =>
+            {
+                throw new Error("the module's streams could not be registered");
+            });
+
+            const toldAfterTheFailure: string[] = [];
+
+            harness.wiring.lifecycle.addFinaliseListener((report) =>
+            {
+                toldAfterTheFailure.push(report.save);
+            });
+
+            const sent = await harness.send("/cart/coupon", { method: "POST", headers: JSON_REQUEST });
+            const records = await recordsCapturedOnChannel(capture.transport, "Session");
+
+            expect(sent.response.status).toBe(200);
+            expect(sent.sessionSetCookie).not.toBeNull();
+            expect(harness.wiring.driver.storedRecords()).toHaveLength(1);
+            expect(reports.map((report) => report.save)).toEqual(["saved"]);
+            expect(toldAfterTheFailure).toEqual(["saved"]);
+            expect(records.map((record) => [record.levelName, record.message.startsWith("A framework module's listener failed after a request's session was saved.")]))
+                .toEqual([["ERROR", true]]);
+            expect(records[0]?.context).toMatchObject({ method: "POST", path: "/cart/coupon", error: "the module's streams could not be registered" });
+        }
+        finally
+        {
+            capture.restore();
+        }
     });
 });

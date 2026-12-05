@@ -12,6 +12,7 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
 import type { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
 import type { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
@@ -21,6 +22,7 @@ import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
 import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
+import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
@@ -77,6 +79,13 @@ export type SessionKernelHarnessOptions = SessionTestWiringOptions & {
 
     /** The auth binding every request's context is given, as the server gives it. None when omitted. */
     readonly authBinding?: RequestAuthBinding;
+
+    /**
+     * Whether each request is given an id, made as the server makes one
+     * when `http.requestId.enabled` is on, so the kernel runs it inside
+     * the logger's request-id scope. No request has an id when omitted.
+     */
+    readonly givesRequestIds?: boolean;
 };
 
 /** What a case may say about one request it sends. */
@@ -115,7 +124,8 @@ export type SentRequest = {
  * the in-memory store, for the session's integration tests: routes are
  * registered behind the session middleware (and, when asked, the lock),
  * and every request runs through the real kernel, finalise step and
- * cookie jar. Each request's context builds URLs, `context.redirect`'s
+ * cookie jar. The CSRF check, `VerifyCsrfTokenMiddleware`, is on the
+ * container too, so a case puts it on a route by naming it. Each request's context builds URLs, `context.redirect`'s
  * among them, against `APPLICATION_URL`, the origin its requests are
  * sent to. `browser()` hands out a client that keeps its session cookie
  * between requests, as a browser does.
@@ -126,6 +136,9 @@ export class SessionKernelHarness
 
     /** The application's URL, `app.url`, which is also the origin every request is sent to. */
     public static readonly APPLICATION_URL: string = "http://app.test";
+
+    /** Makes the ids requests are given when the harness gives them, as the server's own policy makes them. */
+    private static readonly REQUEST_IDS: RequestIdPolicy = RequestIdPolicy.standard();
 
     public readonly wiring: SessionTestWiring;
 
@@ -222,6 +235,22 @@ export class SessionKernelHarness
         return this.builtKernel;
     }
 
+    /**
+     * The `Cookie` header that presents the session cookie `sent` set,
+     * as a client sends it back. Fails loud when `sent` set none.
+     */
+    public static cookieHeaderOf(sent: SentRequest): string
+    {
+        const sessionCookie = sent.sessionSetCookie?.split(";")[0] ?? "";
+
+        if (sessionCookie === "")
+        {
+            throw new Error("The answer set no session cookie.");
+        }
+
+        return sessionCookie;
+    }
+
     /** The URL generator every request's context builds URLs with, over the harness's compiled routes. */
     private urlGenerator(): UrlGenerator
     {
@@ -268,6 +297,7 @@ export class SessionKernelHarness
                 : { contentSecurityPolicyUsesNonce: this.options.contentSecurityPolicyUsesNonce }),
             ...(this.options.allowMethodSpoofing === undefined ? {} : { allowMethodSpoofing: this.options.allowMethodSpoofing }),
             ...(this.options.referringPagePolicy === undefined ? {} : { referringPagePolicy: this.options.referringPagePolicy }),
+            ...(this.options.givesRequestIds === true ? { requestId: SessionKernelHarness.REQUEST_IDS.newRequestId() } : {}),
         });
         const response = await kernel.handle(context);
         const setCookies = response.headers.getSetCookie();
@@ -293,13 +323,15 @@ export class SessionKernelHarness
     }
 
     /**
-     * Puts the session middleware on the container, unless a suite's
-     * modules already registered it there over the same wiring.
+     * Puts the session middleware, the lock and the CSRF check on the
+     * container, each unless a suite's modules already registered it
+     * there over the same wiring.
      */
     private registerSessionMiddleware(): void
     {
         const sessionMiddlewareToken = SessionMiddleware as unknown as ServiceConstructor<SessionMiddleware>;
         const sessionLockMiddlewareToken = SessionLockMiddleware as unknown as ServiceConstructor<SessionLockMiddleware>;
+        const csrfMiddlewareToken = VerifyCsrfTokenMiddleware as unknown as ServiceConstructor<VerifyCsrfTokenMiddleware>;
 
         if (this.container.has(sessionMiddlewareToken) === false)
         {
@@ -309,6 +341,15 @@ export class SessionKernelHarness
         if (this.container.has(sessionLockMiddlewareToken) === false)
         {
             this.container.registerFrameworkSingleton(sessionLockMiddlewareToken, new SessionLockMiddleware(this.wiring.lifecycle), "SessionLockMiddleware");
+        }
+
+        if (this.container.has(csrfMiddlewareToken) === false)
+        {
+            this.container.registerFrameworkSingleton(
+                csrfMiddlewareToken,
+                new VerifyCsrfTokenMiddleware(this.wiring.originCheck, this.wiring.settings),
+                "VerifyCsrfTokenMiddleware"
+            );
         }
     }
 

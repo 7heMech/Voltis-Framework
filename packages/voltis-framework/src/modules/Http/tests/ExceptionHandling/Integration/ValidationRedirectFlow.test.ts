@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
 import { ValidationFailureRedirect } from "@voltis/modules/Http/ExceptionHandling/ValidationFailureRedirect";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
@@ -33,7 +34,9 @@ import { View } from "@voltis/modules/View/View";
  * other failed validation keeps its 422. The input is read before
  * anything is flashed, flashed only within a byte budget, and never
  * includes a password or a file. Each way the redirect is reduced is
- * logged at debug, by a sentence only that way writes.
+ * logged at debug, by a sentence only that way writes. A form refused
+ * for its CSRF token is sent back by the same redirect, and its records
+ * open with that refusal's own words.
  */
 const BROWSER_ACCEPT = SessionBrowser.BROWSER_PAGE_ACCEPT;
 const BUDGET = ValidationFailureRedirect.MAXIMUM_FLASHED_INPUT_BYTES;
@@ -65,6 +68,28 @@ function subscribeHarness(): SessionKernelHarness
     harness.plainRoute("POST", "/no-session", () =>
     {
         throw new ValidationException(FAILURE);
+    });
+
+    return harness;
+}
+
+/**
+ * A harness whose `POST /subscribe` refuses the form for its CSRF token,
+ * as the CSRF check refuses a form sent from one of the application's own
+ * pages, and whose `GET /subscribe` shows the form.
+ */
+function staleFormHarness(): SessionKernelHarness
+{
+    const harness = SessionKernelHarness.create({ viewRenderer: new ViewRenderer(new HtmlSanitiser()) });
+
+    harness.route("GET", "/subscribe", (context) => context.response.view(SubscribeFormView));
+    harness.route("POST", "/subscribe", () =>
+    {
+        throw new CsrfTokenMismatchException({
+            isFromOwnPage: true,
+            hasSubmittedToken: true,
+            comparedOrigins: { secFetchSite: "same-origin", originHeader: null, applicationOrigin: SessionKernelHarness.APPLICATION_URL },
+        });
     });
 
     return harness;
@@ -368,6 +393,87 @@ describe("the redirect back to a form that failed validation", () =>
             expect(response.status).toBe(422);
             expect(await debugLines()).toContain(
                 "A failed validation was answered with a 422, not a redirect back to its form, because the request's Context was built with no UrlGenerator to build the redirect with."
+            );
+        });
+    });
+    describe("the same redirect for a form refused for its CSRF token", () =>
+    {
+        /** Sends `body` to the refusing `POST /subscribe` as the form does, from a visitor whose session is stored. */
+        async function submitWithStoredSession(harness: SessionKernelHarness, body: string, contentType: string = "application/x-www-form-urlencoded"): Promise<SentRequest>
+        {
+            const seeded = await harness.wiring.withSession();
+
+            return await harness.send("/subscribe", {
+                method: "POST",
+                body: body,
+                cookieHeader: seeded.cookieHeader,
+                headers: { "Accept": BROWSER_ACCEPT, "Content-Type": contentType, "Referer": `${SessionKernelHarness.APPLICATION_URL}/subscribe` },
+            });
+        }
+
+        test("a body that cannot be read keeps the 403, flashes nothing, and is recorded in the CSRF refusal's own words", async () =>
+        {
+            const sent = await submitWithStoredSession(staleFormHarness(), "{not json", "application/json");
+
+            expect(sent.response.status).toBe(403);
+            expect(await debugLines()).toContain(
+                "A form refused for its CSRF token was answered with a 403, not a redirect back to its form, because the request's body could not be read to flash its input."
+            );
+        });
+
+        test("input over the byte budget is left out, the form is still sent back, and the record is in the CSRF refusal's own words", async () =>
+        {
+            const harness = staleFormHarness();
+            const sent = await submitWithStoredSession(harness, formBody({ long: "x".repeat(BUDGET) }));
+
+            expect(sent.response.status).toBe(303);
+            expect(await debugLines()).toContain(
+                "A form refused for its CSRF token was redirected back to its form with its errors but without its input, because the input is larger than the most the redirect flashes."
+            );
+        });
+
+        test("input the session refuses to hold is left out, the form is still sent back, and the record is in the CSRF refusal's own words", async () =>
+        {
+            const sent = await submitWithStoredSession(staleFormHarness(), "{\"email\":\"kept-not\",\"size\":1e400}", "application/json");
+
+            expect(sent.response.status).toBe(303);
+            expect(await debugLines()).toContain(
+                "A form refused for its CSRF token was redirected back to its form with its errors but without its input, because the session refused to hold the input."
+            );
+        });
+
+        test("from a visitor with no stored session the input is never read, so a body that cannot be read is still sent back, and no reduced redirect is recorded", async () =>
+        {
+            const sent = await submit(staleFormHarness(), "/subscribe", { body: "{not json", contentType: "application/json" });
+
+            expect(sent.response.status).toBe(303);
+            expect((await debugLines()).filter((line) => line.startsWith("A form refused for its CSRF token"))).toEqual([]);
+        });
+
+        test("a Context built with no URL generator keeps the 403, recorded in the CSRF refusal's own words", async () =>
+        {
+            const wiring = SessionTestWiring.create();
+            const container = createTestServiceContainer();
+            const router = new Router();
+
+            container.registerFrameworkSingleton(SessionMiddleware as unknown as ServiceConstructor<SessionMiddleware>, new SessionMiddleware(wiring.lifecycle), "SessionMiddleware");
+            router.post("/subscribe", () =>
+            {
+                throw new CsrfTokenMismatchException({
+                    isFromOwnPage: true,
+                    hasSubmittedToken: false,
+                    comparedOrigins: { secFetchSite: "same-origin", originHeader: null, applicationOrigin: SessionKernelHarness.APPLICATION_URL },
+                });
+            }).middleware(SessionMiddleware);
+            router.compile(container);
+
+            const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, { serviceContainer: container, ...wiring.kernelOptions() });
+            const context = wiring.context(wiring.request("/subscribe", { method: "POST", body: formBody({ email: "" }), headers: { "Accept": BROWSER_ACCEPT, "Content-Type": "application/x-www-form-urlencoded" } }), { abortBroker: RequestAbortBroker.standalone() });
+            const response = await kernel.handle(context);
+
+            expect(response.status).toBe(403);
+            expect(await debugLines()).toContain(
+                "A form refused for its CSRF token was answered with a 403, not a redirect back to its form, because the request's Context was built with no UrlGenerator to build the redirect with."
             );
         });
     });

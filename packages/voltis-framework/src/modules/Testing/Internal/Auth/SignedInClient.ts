@@ -23,7 +23,7 @@ export class SignedInClient
 
     private readonly tokenCarrier: CsrfTokenCarrier<SentRequest>;
 
-    private constructor(cookieKeeper: SessionBrowser)
+    private constructor(private readonly cookieKeeper: SessionBrowser)
     {
         this.tokenCarrier = new CsrfTokenCarrier<SentRequest>({
             send: async (path, request) => await cookieKeeper.send(path, request),
@@ -41,6 +41,12 @@ export class SignedInClient
     public get csrfToken(): string | null
     {
         return this.tokenCarrier.csrfToken;
+    }
+
+    /** The session cookie held, as a `Cookie` header's pair, or `null` for none. */
+    public get cookie(): string | null
+    {
+        return this.cookieKeeper.cookieHeader;
     }
 
     /** Forgets the token held, as `voltis/client`'s `forgetCsrfToken()` does once the app has ended its session. */

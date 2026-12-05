@@ -7,6 +7,12 @@ import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { Router } from "@voltis/modules/Http/Routing/Router";
+import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
@@ -15,6 +21,7 @@ import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/Sessio
 import { PruneExpiredSessionsJob } from "@voltis/modules/Session/FrameworkJobs/PruneExpiredSessionsJob";
 import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
 import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
+import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
 import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
@@ -23,19 +30,23 @@ import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Co
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
 import type { SessionTestWiringOptions } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
- * The Session framework module's boot, and the framework's own prune of
- * expired sessions. With sessions on, the boot refuses every
- * configuration that would store a session nowhere or send its cookie
- * unencrypted, so a mistake fails the boot rather than the first request.
- * The prune is registered whenever the app has a queue, so a run queued
- * earlier always finds its class, and scheduled hourly, once, only where
- * a worker can run it.
+ * The Session framework module's boot, the check it makes as the server
+ * starts, and the framework's own prune of expired sessions. With
+ * sessions on, the boot refuses every configuration that would store a
+ * session nowhere or send its cookie unencrypted, so a mistake fails the
+ * boot rather than the first request, and the server's start warns of
+ * every route that keeps a session and can change something with no
+ * CSRF check, which a page on another site could send with a visitor's
+ * session. The prune is registered whenever the app has a queue, so a
+ * run queued earlier always finds its class, and scheduled hourly, once,
+ * only where a worker can run it.
  */
 
 const SESSION_ON = { enabled: true, driver: "database", userIdType: "bigint", cookie: { name: "user_session" } } as const;
@@ -327,6 +338,168 @@ describe("SessionFrameworkModule — boot() registers and schedules the prune", 
 
         expect(container.has(PruneExpiredSessionsJob)).toBe(false);
         expect(container.has(FrameworkJobRegistry)).toBe(false);
+    });
+});
+
+describe("SessionFrameworkModule — the warning as the server starts, of a route that keeps a session with no CSRF check", () =>
+{
+    let warningCapture: ReturnType<typeof installCapturingLogger>;
+    let warningTransport: CapturingTransport;
+
+    beforeEach(() =>
+    {
+        warningCapture = installCapturingLogger();
+        warningTransport = warningCapture.transport;
+    });
+
+    afterEach(() =>
+    {
+        warningCapture.restore();
+    });
+
+    /** What every route below answers; the check reads the routes' stacks, never their answers. */
+    const answerNothing: RouteHandler = (context) => context.response.empty();
+
+    /**
+     * Runs the check the server runs as it starts, over the routes
+     * `registerRoutes` registers: the router compiled with the web group
+     * as an app's kernel declares it, the session and the CSRF check, and
+     * the global middleware `registerGlobal` adds. Answers the routes the
+     * warning names, or `null` when nothing was said.
+     */
+    async function routesNamedAsTheServerStarts(
+        container: ServiceContainer,
+        registerRoutes: (router: Router) => void,
+        registerGlobal: (middlewareGlobalRegistry: MiddlewareGlobalRegistry) => void = () => undefined
+    ): Promise<readonly string[] | null>
+    {
+        const router = new Router();
+        const groupRegistry = new MiddlewareGroupRegistry();
+        const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+
+        groupRegistry.register(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware], "the app's HTTP kernel");
+        registerRoutes(router);
+        registerGlobal(middlewareGlobalRegistry);
+        router.compile(container, groupRegistry);
+
+        (await container.resolve(SessionLifecycle)).checkBeforeServing(router.servedRoutes(middlewareGlobalRegistry));
+
+        const warnings = (await recordsCapturedOnChannel(warningTransport, "Session")).filter((record) => record.level === LogLevel.WARN);
+
+        expect(warnings.length).toBeLessThanOrEqual(1);
+
+        return warnings[0] === undefined ? null : warnings[0].context["routes"] as readonly string[];
+    }
+
+    test.each(["POST", "PUT", "PATCH", "DELETE"] as const)("a %s route with the session middleware and no CSRF check is named, with what to add", async (method) =>
+    {
+        const container = await bootSession();
+        const named = await routesNamedAsTheServerStarts(container, (router) =>
+        {
+            const register = { POST: router.post, PUT: router.put, PATCH: router.patch, DELETE: router.delete }[method].bind(router);
+
+            register("/bare/session-only", answerNothing).middleware(SessionMiddleware);
+        });
+        const warning = (await recordsCapturedOnChannel(warningTransport, "Session")).find((record) => record.level === LogLevel.WARN);
+
+        expect(named).toEqual([`${method} /bare/session-only`]);
+        expect(warning?.message).toContain("Add VerifyCsrfTokenMiddleware after SessionMiddleware, as the web group has it");
+    });
+
+    test.each(["GET", "HEAD", "OPTIONS"] as const)("a %s route with the session middleware and no CSRF check is not named: the check never runs on it", async (method) =>
+    {
+        const container = await bootSession();
+        const named = await routesNamedAsTheServerStarts(container, (router) =>
+        {
+            const register = { GET: router.get, HEAD: router.head, OPTIONS: router.options }[method].bind(router);
+
+            register("/bare/page", answerNothing).middleware(SessionMiddleware);
+        });
+
+        expect(named).toBeNull();
+    });
+
+    test("a route in the web group, which runs both, is not named", async () =>
+    {
+        const container = await bootSession();
+        const named = await routesNamedAsTheServerStarts(container, (router) =>
+        {
+            router.group({ middleware: [HttpGroup.Web] }, (webGroup) =>
+            {
+                webGroup.post("/profile", answerNothing);
+            });
+        });
+
+        expect(named).toBeNull();
+    });
+
+    test("a web-group route whose stack lost the session middleware through withoutMiddleware() keeps no session, and is not named", async () =>
+    {
+        const container = await bootSession();
+        const named = await routesNamedAsTheServerStarts(container, (router) =>
+        {
+            router.group({ middleware: [HttpGroup.Web] }, (webGroup) =>
+            {
+                webGroup.post("/webhook", answerNothing).withoutMiddleware(SessionMiddleware);
+            });
+        });
+
+        expect(named).toBeNull();
+    });
+
+    test("a web-group route whose stack lost only the CSRF check through withoutMiddleware() keeps its session, and is named", async () =>
+    {
+        const container = await bootSession();
+        const named = await routesNamedAsTheServerStarts(container, (router) =>
+        {
+            router.group({ middleware: [HttpGroup.Web] }, (webGroup) =>
+            {
+                webGroup.post("/profile", answerNothing);
+                webGroup.post("/unprotected", answerNothing).withoutMiddleware(VerifyCsrfTokenMiddleware);
+            });
+        });
+
+        expect(named).toEqual(["POST /unprotected"]);
+    });
+
+    test("the session middleware run globally counts as the route's own: a route that adds no CSRF check is named", async () =>
+    {
+        const container = await bootSession();
+        const named = await routesNamedAsTheServerStarts(
+            container,
+            (router) =>
+            {
+                router.post("/global-session", answerNothing);
+                router.post("/global-session-checked", answerNothing).middleware(VerifyCsrfTokenMiddleware);
+            },
+            (middlewareGlobalRegistry) => middlewareGlobalRegistry.registerBeforeMiddleware(SessionMiddleware)
+        );
+
+        expect(named).toEqual(["POST /global-session"]);
+    });
+
+    test("every unprotected route is named in the one warning, and a route that keeps no session is not", async () =>
+    {
+        const container = await bootSession();
+        const named = await routesNamedAsTheServerStarts(container, (router) =>
+        {
+            router.post("/first", answerNothing).middleware(SessionMiddleware);
+            router.post("/no-session", answerNothing);
+            router.delete("/second/:id", answerNothing).middleware(SessionMiddleware);
+        });
+
+        expect(named).toEqual(["POST /first", "DELETE /second/:id"]);
+    });
+
+    test("with sessions off there is no session to protect, and nothing is said", async () =>
+    {
+        const container = await bootSession({ session: { ...SESSION_ON, enabled: false } });
+        const named = await routesNamedAsTheServerStarts(container, (router) =>
+        {
+            router.post("/bare/session-only", answerNothing).middleware(SessionMiddleware);
+        });
+
+        expect(named).toBeNull();
     });
 });
 

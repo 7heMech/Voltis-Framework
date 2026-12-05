@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
 import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
 import { Passwords } from "@voltis/modules/Auth/Passwords";
+import { db } from "@voltis/modules/Database/Helpers/db";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
@@ -16,7 +18,8 @@ import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersT
  * through the kernel with the auth binding, the event an application
  * hears, the hash count, the statements the fake database recorded, a
  * guest refused by the auth group, and an auth email read back out of
- * the in-memory driver or out of the recording queue.
+ * the in-memory driver or out of the recording queue. They also pin what
+ * a case may change about the wiring and the helpers it reads it with.
  */
 
 const PASSWORD = "correct horse battery staple";
@@ -30,19 +33,17 @@ async function wiringWithAda(options: Parameters<typeof AuthTestWiring.create>[0
 
     wiring.database.hold(TestUsersTable.TABLE_NAME, [TestUsersTable.heldRow({ passwordHash: await wiring.hashes.make(PASSWORD) })]);
 
-    wiring.webRoute("POST", "/sign-in", signIn);
+    wiring.signInRoute();
     wiring.authRoute("GET", "/account", showAccount);
     wiring.hashes.resetCounts();
 
     return wiring;
 }
 
-async function signIn(context: RouteContext): Promise<HttpResponse>
+/** Answers with the method the request is handled as, and the one it was sent with. */
+function showMethods(context: RouteContext): HttpResponse
 {
-    const credentials = await context.request.json<{ email: string; password: string }>();
-    const user = await context.auth.authenticate(credentials);
-
-    return context.response.json({ id: String(TestUsersTable.rowOf(user).id) });
+    return context.response.json({ method: context.request.method, sentMethod: context.request.sentMethod });
 }
 
 function showAccount(context: RouteContext): HttpResponse
@@ -57,7 +58,7 @@ describe("AuthTestWiring — a request signed in through the real kernel", () =>
         const wiring = await wiringWithAda();
         const client = wiring.client();
 
-        const signedIn = await client.signIn("/sign-in", "ada@example.test", PASSWORD);
+        const signedIn = await client.signIn(AuthTestWiring.SIGN_IN_PATH, "ada@example.test", PASSWORD);
 
         expect(signedIn.response.status).toBe(200);
         expect(await signedIn.response.json()).toEqual({ id: "1" });
@@ -71,7 +72,7 @@ describe("AuthTestWiring — a request signed in through the real kernel", () =>
         const wiring = await wiringWithAda();
         const client = wiring.client();
 
-        await client.signIn("/sign-in", "ada@example.test", PASSWORD);
+        await client.signIn(AuthTestWiring.SIGN_IN_PATH, "ada@example.test", PASSWORD);
         const account = await client.send("GET", "/account");
 
         expect(account.response.status).toBe(200);
@@ -95,10 +96,94 @@ describe("AuthTestWiring — a request signed in through the real kernel", () =>
 
         expect(client.csrfToken).toBeNull();
 
-        await client.signIn("/sign-in", "ada@example.test", PASSWORD);
+        await client.signIn(AuthTestWiring.SIGN_IN_PATH, "ada@example.test", PASSWORD);
 
         expect(client.csrfToken).not.toBeNull();
         expect(SignedInClient.CSRF_TOKEN_PATH).toBe("/csrf-token");
+    });
+});
+
+describe("AuthTestWiring — the helpers a case signs in and reads with", () =>
+{
+    test("signedInClient() hands back a client signed in through the sign-in route, and fails loud when the sign-in is refused", async () =>
+    {
+        const wiring = await wiringWithAda();
+        const client = await wiring.signedInClient("ada@example.test", PASSWORD);
+
+        expect((await client.send("GET", "/account")).response.status).toBe(200);
+        expect(wiring.events.eventsOf(UserSignedInEvent)).toHaveLength(1);
+        await expect(wiring.signedInClient("ada@example.test", "not the password")).rejects.toThrow("Signing ada@example.test in was answered with");
+    });
+
+    test("sessionStore is the store the sign-in saved its session in, counted per user, and it and sessionWiring fail loud in an application with no Session module", async () =>
+    {
+        const wiring = await wiringWithAda();
+
+        await wiring.signedInClient("ada@example.test", PASSWORD);
+
+        expect(wiring.sessionStore.storedRecords().map((record) => String(record.userId))).toEqual(["1"]);
+        expect(wiring.sessionStore).toBe(wiring.harness.wiring.driver);
+        expect(wiring.sessionWiring).toBe(wiring.harness.wiring);
+        expect([wiring.storedSessionCountOf(1), wiring.storedSessionCountOf("1"), wiring.storedSessionCountOf(2)]).toEqual([1, 1, 0]);
+
+        const withoutSessions = await AuthTestWiring.create({ sessions: null });
+
+        expect(() => withoutSessions.sessionStore).toThrow("The wiring was built with no Session module");
+        expect(() => withoutSessions.sessionWiring).toThrow("The wiring was built with no Session module");
+    });
+
+    test("mailClassesWithout() leaves out the named emails' classes and keeps every other one", () =>
+    {
+        const withoutTwo = AuthTestWiring.mailClassesWithout("magicLink", "emailVerification");
+
+        expect(Object.keys(withoutTwo).sort()).toEqual(["emailChangeCode", "emailChangeNotice", "firstPassword", "passwordReset"]);
+        expect(withoutTwo.passwordReset).toBe(AuthTestWiring.FIXTURE_MAIL_CLASSES.passwordReset);
+        expect(Object.keys(AuthTestWiring.mailClassesWithout())).toHaveLength(6);
+    });
+});
+
+describe("AuthTestWiring — what a case may change", () =>
+{
+    test("allowMethodSpoofing lets a POST name DELETE as the method it is handled as; without it the POST stays a POST", async () =>
+    {
+        const spoofing = await AuthTestWiring.create({ allowMethodSpoofing: true });
+        const plain = await AuthTestWiring.create();
+
+        spoofing.webRoute("DELETE", "/thing", showMethods);
+        plain.webRoute("DELETE", "/thing", showMethods);
+        plain.webRoute("POST", "/thing", showMethods);
+
+        const spoofed = await spoofing.client().send("POST", "/thing?_method=DELETE");
+        const unspoofed = await plain.client().send("POST", "/thing?_method=DELETE");
+
+        expect(await spoofed.response.json()).toEqual({ method: "DELETE", sentMethod: "POST" });
+        expect(await unspoofed.response.json()).toEqual({ method: "POST", sentMethod: "POST" });
+    });
+
+    test("givesRequestIds gives each request an id, which the answer carries as X-Request-Id; without it a request has none", async () =>
+    {
+        const giving = await AuthTestWiring.create({ givesRequestIds: true });
+        const plain = await AuthTestWiring.create();
+        const answerRequestId = (context: RouteContext): HttpResponse => context.response.json({ id: context.requestId });
+
+        giving.webRoute("GET", "/id", answerRequestId);
+        plain.webRoute("GET", "/id", answerRequestId);
+
+        const given = await giving.client().send("GET", "/id");
+        const givenId = (await given.response.json() as { readonly id: string | null }).id;
+
+        expect(givenId).not.toBeNull();
+        expect(given.response.headers.get("X-Request-Id")).toBe(givenId);
+        expect(await (await plain.client().send("GET", "/id")).response.json()).toEqual({ id: null });
+    });
+
+    test("fakeDatabase reaches the fake database: with a read replica, a read outside any transaction runs on the read side", async () =>
+    {
+        const wiring = await AuthTestWiring.create({ fakeDatabase: { withReadReplica: true } });
+
+        await db().from(TestUsersTable.bigint).get();
+
+        expect(wiring.database.statementsContaining('from "users"').map((statement) => statement.side)).toEqual([ConnectionSide.Read]);
     });
 });
 

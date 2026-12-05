@@ -2,20 +2,22 @@ import { describe, expect, test } from "bun:test";
 
 import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 
-// `StringLeafWalker.walk(value, transformLeaf)` is the module-agnostic traversal primitive
-// that applies a per-leaf function to every string within a nested plain-object / array
-// structure. It recurses only into plain objects and arrays, applies `transformLeaf` to
-// every string leaf, mutates the structure in place, and returns its root. The built-in
-// HTTP input transforms (`TrimStrings`, `ConvertEmptyStringsToNull`) are its canonical
-// consumer. It is also a prototype-pollution boundary for parsed input: `JSON.parse` can
-// surface `__proto__` / `constructor` / `prototype` as own data keys, and the walker must
-// write those back without ever reaching `Object.prototype`'s setter.
-//
-// These tests pin three things precisely: WHAT gets walked (plain objects/arrays and
-// null-prototype records — never a File/Date/class instance), the in-place mutation
-// contract (same reference for containers, new value for primitive roots), and the
-// security contract (no pollution, while the dangerous keys' own VALUES are still
-// transformed).
+/**
+ * `StringLeafWalker.walk(value, transformLeaf)` is the module-agnostic traversal primitive
+ * that applies a per-leaf function to every string within a nested plain-object / array
+ * structure. It recurses only into plain objects and arrays, applies `transformLeaf` to
+ * every string leaf, mutates the structure in place, and returns its root. The built-in
+ * HTTP input transforms (`TrimStrings`, `ConvertEmptyStringsToNull`) are its canonical
+ * consumer. It is also a prototype-pollution boundary for parsed input: `JSON.parse` can
+ * surface `__proto__` / `constructor` / `prototype` as own data keys, and the walker must
+ * write those back without ever reaching `Object.prototype`'s setter.
+ *
+ * These tests pin four things precisely: WHAT gets walked (plain objects/arrays and
+ * null-prototype records — never a File/Date/class instance), the in-place mutation
+ * contract (same reference for containers, new value for primitive roots), the security
+ * contract (no pollution, while the dangerous keys' own VALUES are still transformed), and
+ * the key each leaf is handed, which is how `TrimStrings` leaves a password field as typed.
+ */
 
 // A leaf marker that makes "was this string visited?" observable in assertions. Any
 // untouched string passes through unchanged; any visited string gains the suffix.
@@ -373,5 +375,59 @@ describe("StringLeafWalker.walk", () => {
 
             expect(result).toEqual({ count: 1, active: false, missing: null, nested: { n: 2 } });
         });
+    });
+});
+
+describe("StringLeafWalker.walk — the key each leaf is handed", () => {
+    /** Walks `value`, recording each leaf with the key it was handed, and leaves every leaf as it was. */
+    function keysHandedOver(value: unknown): readonly (readonly [string, string | null])[]
+    {
+        const handedOver: (readonly [string, string | null])[] = [];
+
+        StringLeafWalker.walk(value, (leaf, key) => {
+            handedOver.push([leaf, key]);
+
+            return leaf;
+        });
+
+        return handedOver;
+    }
+
+    test("a property's string is handed the property's own name, at every depth of plain objects", () => {
+        expect(keysHandedOver({ a: "1", nested: { b: "2", deeper: { c: "3" } } })).toEqual([["1", "a"], ["2", "b"], ["3", "c"]]);
+    });
+
+    test("every element of a list, at any depth of lists, is handed the name of the property that holds the outer list", () => {
+        expect(keysHandedOver({ list: ["2", ["3", ["4"]]] })).toEqual([["2", "list"], ["3", "list"], ["4", "list"]]);
+    });
+
+    test("an object inside a list hands its strings their own property names, not the list's", () => {
+        expect(keysHandedOver({ users: [{ name: "Ada", roles: ["admin"] }] })).toEqual([["Ada", "name"], ["admin", "roles"]]);
+    });
+
+    test("a string that is the root, or sits in a list no property holds, is handed null", () => {
+        expect(keysHandedOver("root")).toEqual([["root", null]]);
+        expect(keysHandedOver(["in a bare list", ["deeper"]])).toEqual([["in a bare list", null], ["deeper", null]]);
+    });
+
+    test("a property whose name reads as a number is handed its name as text", () => {
+        expect(keysHandedOver({ 0: "first", "10": "tenth" })).toEqual([["first", "0"], ["tenth", "10"]]);
+    });
+
+    test("a null-prototype record hands each string its property's name", () => {
+        const record: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+
+        record["password"] = "secret";
+
+        expect(keysHandedOver(record)).toEqual([["secret", "password"]]);
+    });
+
+    test("the keys JSON can surface as own data keys are handed their names like any other, and nothing reaches the prototype", () => {
+        const parsed: unknown = JSON.parse("{\"__proto__\": {\"password\": \"secret\"}, \"constructor\": \"c\", \"prototype\": [\"p\"]}");
+        const stringUnderProto: unknown = JSON.parse("{\"__proto__\": \"direct\"}");
+
+        expect(keysHandedOver(parsed)).toEqual([["secret", "password"], ["c", "constructor"], ["p", "prototype"]]);
+        expect(keysHandedOver(stringUnderProto)).toEqual([["direct", "__proto__"]]);
+        expect(({} as Record<string, unknown>)["password"]).toBeUndefined();
     });
 });

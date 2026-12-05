@@ -38,12 +38,14 @@ import type { TestUsersTableForm } from "@voltis/modules/Testing/Internal/Auth/T
 import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { CountingHashManager } from "@voltis/modules/Testing/Internal/Hashing/CountingHashManager";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
 import type { RecordingFrameworkJobQueue } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
+import type { InMemorySessionDriver } from "@voltis/modules/Testing/Internal/Session/InMemorySessionDriver";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import type { SessionTestWiring, SessionTestWiringOptions } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
@@ -80,6 +82,15 @@ export type AuthTestWiringOptions = AuthModuleConfigTrees & {
 
     /** Listeners an application registered, beside the event recorder's. */
     readonly registerListeners?: (events: EventRegistrar) => void;
+
+    /** The fake database's own options, such as the `database.transactions` settings. Its defaults when omitted. */
+    readonly fakeDatabase?: FakeOrmDatabaseOptions;
+
+    /** Whether a form may name the method its request is handled as (`http.allowMethodSpoofing`). Off when omitted. */
+    readonly allowMethodSpoofing?: boolean;
+
+    /** Whether each request is given an id, as the server gives one when `http.requestId.enabled` is on. None when omitted. */
+    readonly givesRequestIds?: boolean;
 };
 
 /**
@@ -96,7 +107,8 @@ export type AuthTestWiringOptions = AuthModuleConfigTrees & {
  * group's middleware (the session, the CSRF check, the loader), and
  * `authRoute()` one that also needs a signed-in user. `client()` hands
  * out a `SignedInClient`, which keeps its session cookie and the CSRF
- * token the last answer carried.
+ * token the last answer carried, and `signInRoute()` registers the route
+ * most cases sign a user in through.
  *
  * The fake database answers a statement from the rows it holds by the
  * statement's first comparison only, and changes nothing an UPDATE or a
@@ -104,7 +116,11 @@ export type AuthTestWiringOptions = AuthModuleConfigTrees & {
  * Postgres makes of a statement scripts that statement's answer, and the
  * live tier shows the same behaviour against a real database.
  *
- * `create()` installs a capturing logger, read as `log`. The calling
+ * `create()` installs a capturing logger, read as `log`. A record
+ * reaches it once the logger hands it on, so a case awaits
+ * `flushTestLogger()` before reading it, and a debug record is logged
+ * only once the case lowers the logger's level (and its framework
+ * level, for a framework channel) to debug. The calling
  * describe block runs `installIsolation()`, which freezes the clock and
  * binds an encryption manager before each case, and releases every
  * wiring made in the case and resets the framework's globals after it.
@@ -118,6 +134,9 @@ export class AuthTestWiring
 
     /** The moment the clock is frozen at by `installIsolation()`. */
     public static readonly FROZEN_AT: Instant = TestUsersTable.STORED_AT;
+
+    /** The path `signInRoute()` registers its route at, and `signedInClient()` signs in through. */
+    public static readonly SIGN_IN_PATH: string = "/sign-in";
 
     /** The six mail classes of the fixture app, one for each auth email. */
     public static readonly FIXTURE_MAIL_CLASSES: AuthMailClasses = {
@@ -158,7 +177,7 @@ export class AuthTestWiring
     {
         const configRepository = installTestConfigRepository();
         const capturingLogger = installCapturingLogger();
-        const database = FakeOrmDatabase.bind();
+        const database = FakeOrmDatabase.bind(options.fakeDatabase ?? {});
         const container = (await AuthTestWiring.scanFixture()).createContainer();
         const hashes = CountingHashManager.create();
 
@@ -188,6 +207,8 @@ export class AuthTestWiring
             container: container,
             authBinding: registered.lifecycle,
             ...(registered.sessions === null ? {} : { wiring: registered.sessions }),
+            ...(options.allowMethodSpoofing === undefined ? {} : { allowMethodSpoofing: options.allowMethodSpoofing }),
+            ...(options.givesRequestIds === undefined ? {} : { givesRequestIds: options.givesRequestIds }),
         });
 
         if (registered.sessions !== null)
@@ -224,6 +245,17 @@ export class AuthTestWiring
         AuthTestWiring.madeWirings.push(wiring);
 
         return wiring;
+    }
+
+    /**
+     * The fixture app's mail classes without the ones `leftOut` names, as
+     * an app that named no class for those emails has them.
+     */
+    public static mailClassesWithout(...leftOut: readonly (keyof AuthMailClasses)[]): AuthMailClasses
+    {
+        return Object.fromEntries(
+            Object.entries(AuthTestWiring.FIXTURE_MAIL_CLASSES).filter(([declarationKey]) => leftOut.includes(declarationKey as keyof AuthMailClasses) === false)
+        ) as AuthMailClasses;
     }
 
     /**
@@ -265,6 +297,29 @@ export class AuthTestWiring
         return this.inMemoryMailDriver;
     }
 
+    /** The session's services, for a case that seeds a session or reads its settings. Fails loud in an application with no Session module. */
+    public get sessionWiring(): SessionTestWiring
+    {
+        if (this.sessions === null)
+        {
+            throw new Error("The wiring was built with no Session module, so it keeps no sessions.");
+        }
+
+        return this.sessions;
+    }
+
+    /** The in-memory store the sessions are kept in. Fails loud in an application with no Session module. */
+    public get sessionStore(): InMemorySessionDriver
+    {
+        return this.sessionWiring.driver;
+    }
+
+    /** How many sessions the store holds for the user whose id is `userId`, compared as text, as the store keeps it. */
+    public storedSessionCountOf(userId: number | string): number
+    {
+        return this.sessionStore.storedRecords().filter((record) => String(record.userId) === String(userId)).length;
+    }
+
     /** The recording job queue. Fails loud when the wiring was built with the real Queue module or none. */
     public get jobs(): RecordingFrameworkJobQueue
     {
@@ -292,10 +347,48 @@ export class AuthTestWiring
         return this.webRoute(method, path, handler).middleware(RequireAuthenticatedUserMiddleware);
     }
 
+    /**
+     * Registers the sign-in route at `SIGN_IN_PATH`, behind the web
+     * group's middleware: it signs in with the address and password the
+     * JSON body posts, through `context.auth.authenticate()`, and answers
+     * with the user's id as text.
+     */
+    public signInRoute(): RouteDefinitionBuilder
+    {
+        return this.webRoute("POST", AuthTestWiring.SIGN_IN_PATH, AuthTestWiring.signInWithPostedCredentials);
+    }
+
     /** A client that keeps its session cookie and the CSRF token each answer carries. */
     public client(): SignedInClient
     {
         return SignedInClient.over(this.harness);
+    }
+
+    /**
+     * A client signed in as the user with `emailAddress` and `password`,
+     * through the route `signInRoute()` registers. Fails loud when the
+     * sign-in is answered with anything but a `200`.
+     */
+    public async signedInClient(emailAddress: string, password: string): Promise<SignedInClient>
+    {
+        const client = this.client();
+        const sent = await client.signIn(AuthTestWiring.SIGN_IN_PATH, emailAddress, password);
+
+        if (sent.response.status !== 200)
+        {
+            throw new Error(`Signing ${emailAddress} in was answered with ${sent.response.status}.`);
+        }
+
+        return client;
+    }
+
+    /** Signs in with the posted address and password, and answers with the user's id as text. */
+    private static async signInWithPostedCredentials(context: RouteContext): Promise<HttpResponse>
+    {
+        const credentials = await context.request.json<{ email: string; password: string }>();
+        const user = await context.auth.authenticate(credentials);
+
+        return context.response.json({ id: String(TestUsersTable.rowOf(user).id) });
     }
 
     /** Makes the session's token, when it has none yet, as the shipped apps' token route does. The session middleware writes it on the answer. */

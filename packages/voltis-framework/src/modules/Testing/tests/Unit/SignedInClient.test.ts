@@ -9,7 +9,8 @@ import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWi
  * sends, so this file sends through an `AuthTestWiring` kernel, with the
  * session, the CSRF check and the loader in front of a route that echoes
  * the request, and pins that the token it fetched gets a write through
- * and that a write without it, or from another site, is refused.
+ * and that a write without it, or from another site, is refused, and
+ * that the cookie it reports is the one it sends.
  * `CsrfTokenCarrier.test.ts` pins how the token is carried.
  */
 
@@ -62,5 +63,22 @@ describe("SignedInClient", () =>
         const refused = await wiring.client().send("POST", "/echo", { headers: { "Sec-Fetch-Site": "cross-site" } });
 
         expect(refused.response.status).toBe(403);
+    });
+
+    test("cookie is the session cookie it holds and sends back: none before its first answer, the one that answer set after", async () =>
+    {
+        const wiring = await AuthTestWiring.create();
+
+        wiring.webRoute("GET", "/cookie", (context) => context.response.json({ cookie: context.request.header("Cookie") ?? null }));
+
+        const client = wiring.client();
+
+        expect(client.cookie).toBeNull();
+
+        const fetched = await client.fetchCsrfToken();
+        const echoed = await (await client.send("GET", "/cookie")).response.json() as { cookie: string | null };
+
+        expect(client.cookie).toBe(fetched.sessionSetCookie?.split(";")[0] ?? "no cookie was set");
+        expect(echoed.cookie).toBe(client.cookie);
     });
 });

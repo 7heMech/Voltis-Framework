@@ -4,6 +4,7 @@ import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNo
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SessionKernelHarnessOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
 import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 
@@ -12,7 +13,8 @@ import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
  * kernel: what `with()`, `withErrors()` and `withInput()` put in the
  * session is read on the request the redirect leads to, and gone on the
  * one after, which is how a form shows its errors and keeps what the
- * visitor typed. A password typed into the form is never kept.
+ * visitor typed. A password typed into the form is never kept, nor any
+ * field the never-flash lists name, at any depth of the input.
  */
 
 const NoticeSession = SessionSchema.define("notice", { status: SessionSchema.value<string>() });
@@ -56,6 +58,37 @@ function harnessWithForm(): SessionKernelHarness
     });
 
     return harness;
+}
+
+/**
+ * A harness whose `POST /keep` flashes everything it was sent with
+ * `withInput()`, and whose `GET /kept` answers what was kept, with the
+ * session's never-flash lists as `input` sets them.
+ */
+function harnessKeepingInput(input: NonNullable<SessionKernelHarnessOptions["session"]>["input"] = undefined): SessionKernelHarness
+{
+    const harness = SessionKernelHarness.create(input === undefined ? {} : { session: { input: input } });
+
+    harness.route("POST", "/keep", async (context) =>
+    {
+        return context.redirect.withInput(await context.request.body.all()).to("/kept");
+    });
+    harness.route("GET", "/kept", (context) =>
+    {
+        return context.response.json({ oldInput: context.session.oldInput() });
+    });
+
+    return harness;
+}
+
+/** Sends `body` to `POST /keep` and answers what the next request read back as the old input. */
+async function inputKeptFrom(harness: SessionKernelHarness, body: string, contentType: string = "application/json"): Promise<unknown>
+{
+    const browser = harness.browser();
+
+    await browser.send("/keep", { method: "POST", body: body, headers: { "Content-Type": contentType, "Accept": "application/json" } });
+
+    return ((await (await browser.send("/kept", { headers: { "Accept": "application/json" } })).response.json()) as { readonly oldInput: unknown }).oldInput;
 }
 
 describe("RedirectFlash — what the next request reads", () =>
@@ -139,5 +172,75 @@ describe("RedirectFlash — on a route with no session", () =>
 
         expect(sent.response.headers.get("Location")).toBe("http://app.test/home");
         expect(sent.setCookies).toEqual([]);
+    });
+});
+
+describe("RedirectFlash — the fields withInput() never keeps", () =>
+{
+    SessionTestWiring.installIsolation();
+
+    test("by default, a field whose name contains password or token is left out, at any depth and in any letter case", async () =>
+    {
+        const kept = await inputKeptFrom(harnessKeepingInput(), JSON.stringify({
+            name: "Ada",
+            password: "p1",
+            newPassword: "p2",
+            PASSWORD_CONFIRMATION: "p3",
+            reset_token: "t1",
+            apiToken: "t2",
+            _token: "t3",
+            nested: { currentPassword: "p4", city: "London", deeper: [{ Token: "t4", label: "kept" }] },
+        }));
+
+        expect(kept).toEqual({ name: "Ada", nested: { city: "London", deeper: [{ label: "kept" }] } });
+    });
+
+    test("a form's bracket-named fields are judged by the names they expand to, so user[password] is left out as a password", async () =>
+    {
+        const kept = await inputKeptFrom(
+            harnessKeepingInput(),
+            "user%5Bname%5D=Ada&user%5Bpassword%5D=p1&user%5Bnew_password%5D=p2&tokens%5B%5D=t1&tokens%5B%5D=t2",
+            "application/x-www-form-urlencoded"
+        );
+
+        expect(kept).toEqual({ user: { name: "Ada" } });
+    });
+
+    test("neverFlash leaves out a field by its whole name, in any case and at any depth, beside neverFlashContaining, and keeps a name that only contains an entry", async () =>
+    {
+        const kept = await inputKeptFrom(harnessKeepingInput({ neverFlashContaining: ["password"], neverFlash: ["pin", "Code"] }), JSON.stringify({
+            name: "Ada",
+            pin: "1234",
+            shipping: "London",
+            new_password: "p1",
+            card: { PIN: "9", opinion: "fine", code: "c1", postcode: "N1", items: [{ pin: "7", spinner: "kept" }] },
+        }));
+
+        expect(kept).toEqual({ name: "Ada", shipping: "London", card: { opinion: "fine", postcode: "N1", items: [{ spinner: "kept" }] } });
+    });
+
+    test("an application that empties both lists has passwords and tokens kept, and still never the form's _token, at any depth", async () =>
+    {
+        const kept = await inputKeptFrom(harnessKeepingInput({ neverFlashContaining: [], neverFlash: [] }), JSON.stringify({
+            name: "Ada",
+            password: "p1",
+            reset_token: "t1",
+            _token: "t3",
+            nested: { _token: "t4", password: "p2" },
+        }));
+
+        expect(kept).toEqual({ name: "Ada", password: "p1", reset_token: "t1", nested: { password: "p2" } });
+    });
+
+    test("an application's own neverFlashContaining replaces the default: a password is kept, and a name holding the application's part is not", async () =>
+    {
+        const kept = await inputKeptFrom(harnessKeepingInput({ neverFlashContaining: ["Secret"] }), JSON.stringify({
+            name: "Ada",
+            password: "p1",
+            client_secret: "s1",
+            nested: { SECRET_ANSWER: "s2", city: "London" },
+        }));
+
+        expect(kept).toEqual({ name: "Ada", password: "p1", nested: { city: "London" } });
     });
 });

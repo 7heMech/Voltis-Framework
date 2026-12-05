@@ -14,6 +14,7 @@ import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
 import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
 import { MailManager } from "@voltis/modules/Mail/MailManager";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
+import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import { StoredSessionReader } from "@voltis/modules/Session/Internal/StoredSessionReader";
 import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
@@ -24,6 +25,7 @@ import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import { AuthEventRecording } from "@voltis/modules/Testing/Internal/Auth/AuthEventRecording";
 import { authConfig } from "@voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
 import { CountingHashManager } from "@voltis/modules/Testing/Internal/Hashing/CountingHashManager";
+import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
 import { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
 import { RecordingFrameworkJobQueue } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
@@ -37,7 +39,12 @@ export const AuthModuleQueue = {
     /** A framework job queue that records each push and queues nothing, with a job registry beside it. */
     Recording: "recording",
 
-    /** The real Queue module, over the `queue` and `database` trees, as a case about the module's schedule needs. */
+    /**
+     * The real Queue module, over the `queue` and `database` trees, as a
+     * case about the module's schedule needs. `boot()` connects its job
+     * runtime, as the module's own `boot()` does, so a `sync` connection
+     * runs a job inside the call that queues it.
+     */
     Module: "module",
 
     /** No queue at all, as an application without the Queue module has none. */
@@ -75,6 +82,14 @@ export type AuthModuleBootOptions = AuthModuleConfigTrees & {
      * through the application's dispatcher.
      */
     readonly sessions?: Omit<SessionTestWiringOptions, "frameworkEvents" | "databaseManager"> | null;
+
+    /**
+     * Whether `session.enabled` is on, in an application that has the
+     * Session module. It is, unless a case says otherwise: `false` keeps
+     * the session's services on the container, as a real app with
+     * sessions turned off in `config/session.ts` has them.
+     */
+    readonly sessionsEnabled?: boolean;
 
     /** The hash manager the Hashing module would publish. A counting one at the fixture's settings when omitted. */
     readonly hashManager?: HashManager;
@@ -210,12 +225,21 @@ export class AuthModuleBoot
         };
     }
 
-    /** Registers as `register()` does, then runs the Auth module's `boot()`. */
+    /**
+     * Registers as `register()` does, then runs the Auth module's `boot()`,
+     * and connects the real Queue module's job runtime when the case asked
+     * for that module.
+     */
     public static async boot(configRepository: ConfigRepository, options: AuthModuleBootOptions): Promise<RegisteredAuthModule>
     {
         const registered = await AuthModuleBoot.register(configRepository, options);
 
         await registered.authModule.boot(registered.container);
+
+        if (options.queueModule === AuthModuleQueue.Module)
+        {
+            await AuthModuleBoot.connectJobRuntime(registered.container);
+        }
 
         return registered;
     }
@@ -237,7 +261,7 @@ export class AuthModuleBoot
             databaseManager: options.databaseManager,
         });
 
-        configRepository.set("session", { enabled: true, userIdType: sessions.settings.userIdType });
+        configRepository.set("session", { enabled: options.sessionsEnabled !== false, userIdType: sessions.settings.userIdType });
 
         // The container only uses these classes as lookup tokens, as the
         // Session module's own registration does.
@@ -300,6 +324,20 @@ export class AuthModuleBoot
         container.registerFrameworkSingleton(FrameworkJobRegistry, new FrameworkJobRegistry(), "FrameworkJobRegistry");
 
         return jobs;
+    }
+
+    /**
+     * Connects a job kernel to the queue, as the Queue module's `boot()`
+     * does, over the container's job registry and with no exception
+     * handlers of the app's. It is built here, outside any request, as it
+     * is at boot, so a job it runs carries no request's async context.
+     */
+    private static async connectJobRuntime(container: ServiceContainer): Promise<void>
+    {
+        const queues = await container.resolve(QueueManager as unknown as ServiceConstructor<QueueManager>);
+        const frameworkJobs = await container.resolve(FrameworkJobRegistry);
+
+        queues.connectJobKernel(JobKernelHarness.kernelOver(container, { frameworkJobs: frameworkJobs }));
     }
 
     /** Gives the default mailer an in-memory driver, so a case reads every auth email that was sent. */

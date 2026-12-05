@@ -269,6 +269,18 @@ export class FakeOrmDatabase
         return this;
     }
 
+    /**
+     * Replaces the rows `tableName` holds with `rows`: a row changed or
+     * gone from the database, which the fake's own UPDATE and DELETE
+     * never do to what it holds.
+     */
+    public replaceHeldRows(tableName: string, rows: readonly DatabaseRow[]): this
+    {
+        this.heldRows.set(tableName, [...rows]);
+
+        return this;
+    }
+
     /** Makes every later statement whose text contains `textFragment` reject with `error`. */
     public failStatementsContaining(textFragment: string, error: Error): this
     {
@@ -384,6 +396,49 @@ export class FakeOrmDatabase
             text: statement.text,
             parameters: statement.parameters,
         }));
+    }
+
+    /** The statements of `statements()` whose text contains `textFragment`, in the same order. */
+    public statementsContaining(textFragment: string): readonly FakeOrmStatement[]
+    {
+        return this.statements().filter((statement) => statement.text.includes(textFragment));
+    }
+
+    /** The text of every statement of `statements()`, in the same order. */
+    public statementTexts(): readonly string[]
+    {
+        return this.statements().map((statement) => statement.text);
+    }
+
+    /** Runs `work`, and hands back what it returned beside the statements sent while it ran, in order. */
+    public async statementsSentDuring<ResultType>(
+        work: () => Promise<ResultType>
+    ): Promise<{ readonly result: ResultType; readonly statements: readonly FakeOrmStatement[] }>
+    {
+        const sentBefore = this.statements().length;
+        const result = await work();
+
+        return { result: result, statements: this.statements().slice(sentBefore) };
+    }
+
+    /** The one statement of `statements` whose text contains `textFragment`. Fails naming how many did when that is not one. */
+    public static onlyStatementContaining(statements: readonly FakeOrmStatement[], textFragment: string): FakeOrmStatement
+    {
+        const containing = statements.filter((statement) => statement.text.includes(textFragment));
+        const [onlyStatement] = containing;
+
+        if (onlyStatement === undefined || containing.length !== 1)
+        {
+            throw new Error(`Expected one statement containing ${textFragment}, and ${String(containing.length)} did.`);
+        }
+
+        return onlyStatement;
+    }
+
+    /** The texts of the INSERT, UPDATE and DELETE statements among `statements`, in order: what they wrote, without the reads. */
+    public static writeTextsAmong(statements: readonly FakeOrmStatement[]): readonly string[]
+    {
+        return statements.map((statement) => statement.text).filter((statementText) => /^(insert|update|delete)\b/u.test(statementText));
     }
 
     /**

@@ -27,6 +27,9 @@ export class VerificationCodeFormat
     /** What a person may type between a code's characters. */
     private static readonly SEPARATORS_PATTERN: RegExp = /[\s-]/gu;
 
+    /** A lower-case ASCII letter, the only kind a typed code has put in capitals. */
+    private static readonly LOWER_CASE_ASCII_LETTER_PATTERN: RegExp = /[a-z]/gu;
+
     /** A new code, as its eight characters with no separator. */
     public static generate(): string
     {
@@ -59,7 +62,12 @@ export class VerificationCodeFormat
             return null;
         }
 
-        const characters = typedCode.replace(VerificationCodeFormat.SEPARATORS_PATTERN, "").toUpperCase();
+        // Only ASCII letters are put in capitals: full Unicode case mapping
+        // turns some characters outside the alphabet into letters of it,
+        // such as a sharp s into SS, which would then pass the check below.
+        const characters = typedCode
+            .replace(VerificationCodeFormat.SEPARATORS_PATTERN, "")
+            .replace(VerificationCodeFormat.LOWER_CASE_ASCII_LETTER_PATTERN, (letter) => letter.toUpperCase());
 
         if (characters.length !== VerificationCodeFormat.CODE_LENGTH)
         {

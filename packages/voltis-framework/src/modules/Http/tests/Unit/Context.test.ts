@@ -1,12 +1,31 @@
 import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
+import type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
+import { AuthUnavailableError } from "@voltis/modules/Http/Auth/Errors/AuthUnavailableError";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
+import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import type { RespondToMap } from "@voltis/modules/Http/Context";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+
+/**
+ * `Context`, the object every handler and middleware is given for one
+ * request: its declarative responder, its state map, how it reaches the
+ * signed-in user through the auth system the kernel was built with, and
+ * the record of which middleware run for the route the request matched,
+ * which a framework check reads. A context built with no auth system
+ * must fail loud when asked for the user, never answer as a guest, and
+ * the record of the matched route's middleware must be the kernel's
+ * first one, which no code the request runs can replace.
+ */
 
 /**
  * Build a Context whose request carries the given `Accept` header.
@@ -835,5 +854,150 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
 
             expect(context.state.size).toBe(0);
         });
+    });
+});
+
+describe("Context.auth and Context.user", () =>
+{
+    /**
+     * An auth binding that answers with values a case can recognise, and
+     * records the context each call was made for.
+     */
+    class RecordingAuthBinding implements RequestAuthBinding
+    {
+        public static readonly displayName: string = "RecordingAuthBinding";
+
+        public readonly requestAuth: RequestAuth = Object.freeze({ isAuthenticated: true }) as unknown as RequestAuth;
+
+        public readonly user: AuthUser = Object.freeze({ id: 42 }) as unknown as AuthUser;
+
+        public readonly contextsAsked: Context[] = [];
+
+        public constructor(private readonly loadedForTheRequest: boolean) {}
+
+        public authFor(context: Context): RequestAuth
+        {
+            this.contextsAsked.push(context);
+
+            return this.requestAuth;
+        }
+
+        public userFor(context: Context): AuthUser | null
+        {
+            this.contextsAsked.push(context);
+
+            return this.user;
+        }
+
+        public hasAuth(context: Context): boolean
+        {
+            this.contextsAsked.push(context);
+
+            return this.loadedForTheRequest;
+        }
+
+        public checkBeforeServing(): void
+        {
+            throw new Error("A context never runs the server's start-up check.");
+        }
+    }
+
+    test.each([
+        ["context.auth", (context: Context) => context.auth],
+        ["context.user", (context: Context) => context.user],
+    ])("%s on a context built with no auth system throws AuthUnavailableError naming the member, never answering as a guest", (memberName, readMember) =>
+    {
+        const context = testContext(new Request("https://voltis.test/account"));
+        const refusal = FailureCapture.thrown(() => readMember(context), AuthUnavailableError);
+
+        expect(refusal.code).toBe("http-auth-unavailable");
+        expect(refusal.message.startsWith(`${memberName} is unavailable because this Context was built with no auth system`)).toBe(true);
+    });
+
+    test("hasAuth() on a context built with no auth system is false, and throws nothing", () =>
+    {
+        expect(testContext(new Request("https://voltis.test/account")).hasAuth()).toBe(false);
+    });
+
+    test("with an auth binding, auth and user are what the binding answers for this very context", () =>
+    {
+        const binding = new RecordingAuthBinding(true);
+        const context = testContext(new Request("https://voltis.test/account"), { authBinding: binding });
+
+        expect(context.auth).toBe(binding.requestAuth);
+        expect(context.user).toBe(binding.user);
+        expect(binding.contextsAsked).toEqual([context, context]);
+    });
+
+    test.each([
+        ["has loaded the request's sign-in state", true],
+        ["has not loaded it, as on a route outside the web group", false],
+    ])("hasAuth() answers whether the binding %s", (_label, loadedForTheRequest) =>
+    {
+        const binding = new RecordingAuthBinding(loadedForTheRequest);
+        const context = testContext(new Request("https://voltis.test/account"), { authBinding: binding });
+
+        expect(context.hasAuth()).toBe(loadedForTheRequest);
+        expect(binding.contextsAsked).toEqual([context]);
+    });
+});
+
+describe("Context.recordMatchedRouteMiddleware and matchedRouteMiddleware", () =>
+{
+    /** A middleware the matched route runs. */
+    class LoadsVisitor extends Middleware
+    {
+        public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+        {
+            return next();
+        }
+    }
+
+    /** A middleware some later code would like the framework's checks to believe runs. */
+    class AllowsEverything extends Middleware
+    {
+        public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+        {
+            return next();
+        }
+    }
+
+    test("a context the kernel recorded nothing for answers that no middleware runs", () =>
+    {
+        expect(testContext(new Request("https://voltis.test/unmatched")).matchedRouteMiddleware()).toEqual([]);
+    });
+
+    test("the list is built only when it is asked for, and from the source the kernel recorded", () =>
+    {
+        const context = testContext(new Request("https://voltis.test/profile"));
+        let listsBuilt = 0;
+
+        context.recordMatchedRouteMiddleware(() =>
+        {
+            listsBuilt += 1;
+
+            return [LoadsVisitor as unknown as MiddlewareIdentity];
+        });
+
+        expect(listsBuilt).toBe(0);
+        expect(context.matchedRouteMiddleware()).toEqual([LoadsVisitor as unknown as MiddlewareIdentity]);
+        expect(listsBuilt).toBe(1);
+    });
+
+    test("the first record stands: a later one changes nothing a framework check reads, and its list is never built", () =>
+    {
+        const context = testContext(new Request("https://voltis.test/profile"));
+        let laterListsBuilt = 0;
+
+        context.recordMatchedRouteMiddleware(() => [LoadsVisitor as unknown as MiddlewareIdentity]);
+        context.recordMatchedRouteMiddleware(() =>
+        {
+            laterListsBuilt += 1;
+
+            return [AllowsEverything as unknown as MiddlewareIdentity];
+        });
+
+        expect(context.matchedRouteMiddleware()).toEqual([LoadsVisitor as unknown as MiddlewareIdentity]);
+        expect(laterListsBuilt).toBe(0);
     });
 });

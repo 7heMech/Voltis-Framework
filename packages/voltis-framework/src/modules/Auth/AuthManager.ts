@@ -302,7 +302,30 @@ export class AuthManager
     /** The user with this id, or `null` when there is none. A retired user is not found. */
     public async findUser(userId: AuthUserId): Promise<AuthUser | null>
     {
-        const usersTable = this.configuredAuth.usersTable("Auth.findUser()");
+        return await this.findUserFor(userId, "Auth.findUser()");
+    }
+
+    /** The user with this id, or `UserNotFoundError`, which the HTTP layer answers with a `404`. */
+    public async findUserOrFail(userId: AuthUserId): Promise<AuthUser>
+    {
+        const user = await this.findUserFor(userId, "Auth.findUserOrFail()");
+
+        if (user === null)
+        {
+            throw new UserNotFoundError(await this.configuredAuth.usersTable("Auth.findUserOrFail()").findByIdStatementText());
+        }
+
+        return user;
+    }
+
+    /**
+     * The user with this id, or `null`, read for the call named
+     * `calledAs`, which is the call an app that never configured auth is
+     * told was refused.
+     */
+    private async findUserFor(userId: AuthUserId, calledAs: string): Promise<AuthUser | null>
+    {
+        const usersTable = this.configuredAuth.usersTable(calledAs);
 
         // An id the key column could never hold names no user, and is
         // never sent: the statement would fail, and a transaction with it.
@@ -314,19 +337,6 @@ export class AuthManager
         const storedRow = await usersTable.findById(userId);
 
         return storedRow === null ? null : UserSnapshot.of(storedRow);
-    }
-
-    /** The user with this id, or `UserNotFoundError`, which the HTTP layer answers with a `404`. */
-    public async findUserOrFail(userId: AuthUserId): Promise<AuthUser>
-    {
-        const user = await this.findUser(userId);
-
-        if (user === null)
-        {
-            throw new UserNotFoundError(await this.configuredAuth.usersTable("Auth.findUserOrFail()").findByIdStatementText());
-        }
-
-        return user;
     }
 
     /**

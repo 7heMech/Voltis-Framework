@@ -3,6 +3,8 @@ import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { ConfigurableUsersTable } from "@voltis/modules/Auth/Types/ConfigurableUsersTable";
 import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
+import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
+import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -18,12 +20,25 @@ export type TestUserRow = InferRow<typeof TestUsersTable.bigint>;
 /** A row of the uuid table. */
 export type TestUuidUserRow = InferRow<typeof TestUsersTable.uuid>;
 
+/** The document the `withDocuments` table keeps in its `preferences` column, nested so a case can read its depth. */
+export type TestUserPreferences = {
+    readonly theme: string;
+    readonly panels: readonly { readonly name: string; readonly isOpen: boolean }[];
+};
+
+/** A row of the `withDocuments` table. */
+export type TestDocumentsUserRow = InferRow<typeof TestUsersTable.withDocuments>;
+
 /** What a new user of the `bigint` table is given: its insert, without the framework's columns, and a password. */
 export type TestNewUser = Omit<InferInsert<typeof TestUsersTable.bigint>, "id" | "passwordHash" | "emailVerifiedAt" | "sessionsInvalidatedStamp">
     & { readonly password?: string };
 
-/** One of the three forms of the test users table. */
-export type TestUsersTableForm = typeof TestUsersTable.bigint | typeof TestUsersTable.uuid | typeof TestUsersTable.withSoftDeletes;
+/** One of the forms of the test users table. */
+export type TestUsersTableForm =
+    | typeof TestUsersTable.bigint
+    | typeof TestUsersTable.uuid
+    | typeof TestUsersTable.withSoftDeletes
+    | typeof TestUsersTable.withDocuments;
 
 /** What a case may set on a users row the fake database holds; everything else is the default `heldRow()` gives. */
 export type HeldUserRowValues = {
@@ -35,6 +50,12 @@ export type HeldUserRowValues = {
     readonly firstName?: string;
     readonly lastName?: string | null;
     readonly deletedAt?: Instant | null;
+
+    /** The `withDocuments` table's document; the row has no such cell when omitted. */
+    readonly preferences?: TestUserPreferences | null;
+
+    /** The `withDocuments` table's bytes; the row has no such cell when omitted. */
+    readonly avatar?: Uint8Array | null;
 };
 
 /**
@@ -88,6 +109,19 @@ export class TestUsersTable
         ...softDeletes(),
     }, { timestamps: true, softDeletes: true });
 
+    /**
+     * The table with a `bigint` key and two columns of the app's own whose
+     * values are not text: a `jsonb` document and `bytea` bytes.
+     */
+    public static readonly withDocuments = table("users", {
+        ...userColumns(),
+        firstName: text(),
+        lastName: text().nullable(),
+        preferences: jsonb<TestUserPreferences>().nullable(),
+        avatar: bytea().nullable(),
+        ...timestamps(),
+    }, { timestamps: true });
+
     /** The form of the table whose key is `userIdType`, as the session's `userIdType` names it. */
     public static withKey(userIdType: UserIdType): typeof TestUsersTable.bigint | typeof TestUsersTable.uuid
     {
@@ -117,6 +151,22 @@ export class TestUsersTable
         return user as unknown as Readonly<Omit<TestUserRow, "passwordHash" | "sessionsInvalidatedStamp">>;
     }
 
+    /** A user the module handed back from the `withDocuments` table, read as its row, without the two columns it never hands back. */
+    public static rowWithDocumentsOf(user: AuthUser | null): Readonly<Omit<TestDocumentsUserRow, "passwordHash" | "sessionsInvalidatedStamp">>
+    {
+        return TestUsersTable.rowOf(user) as unknown as Readonly<Omit<TestDocumentsUserRow, "passwordHash" | "sessionsInvalidatedStamp">>;
+    }
+
+    /**
+     * An object an app built itself and hands the module as a user, such
+     * as `{ id: 1 }`, which the module's user type refuses: for a case
+     * about a call given a user the module never read.
+     */
+    public static appBuiltUser(properties: object): AuthUser
+    {
+        return properties as unknown as AuthUser;
+    }
+
     /**
      * A users row as the fake database holds it, keyed by column name as
      * the database stores them. The defaults are a verified user with no
@@ -139,6 +189,16 @@ export class TestUsersTable
         if (values.deletedAt !== undefined)
         {
             row["deleted_at"] = values.deletedAt;
+        }
+
+        if (values.preferences !== undefined)
+        {
+            row["preferences"] = values.preferences;
+        }
+
+        if (values.avatar !== undefined)
+        {
+            row["avatar"] = values.avatar;
         }
 
         return row as DatabaseRow;
