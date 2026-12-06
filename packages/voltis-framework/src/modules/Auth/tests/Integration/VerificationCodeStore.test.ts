@@ -23,6 +23,7 @@ import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWi
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { TestVerificationCodes } from "@voltis/modules/Testing/Internal/Auth/TestVerificationCodes";
 import type { HeldVerificationCodeRowValues } from "@voltis/modules/Testing/Internal/Auth/TestVerificationCodes";
+import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { FakeOrmAnswer, FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
@@ -104,35 +105,6 @@ function statementsSince(fixture: CodeStoreFixture, mark: number): readonly Fake
     return fixture.wiring.database.statements().slice(mark);
 }
 
-/** The one statement that begins with `leadingText`; fails naming how many did otherwise. */
-function onlyStatementBeginning(fixture: CodeStoreFixture, leadingText: string): FakeOrmStatement
-{
-    const matching = fixture.wiring.database.statements().filter((statement) => statement.text.startsWith(leadingText));
-    const [onlyMatch] = matching;
-
-    if (onlyMatch === undefined || matching.length !== 1)
-    {
-        throw new Error(`Expected one statement beginning '${leadingText}', and ${String(matching.length)} were sent.`);
-    }
-
-    return onlyMatch;
-}
-
-/** The value bound to the placeholder that follows `conditionText` in `statement`; fails loud when there is none. */
-function boundValueAfter(statement: FakeOrmStatement, conditionText: string): unknown
-{
-    const placeholderIndex = statement.text.indexOf(`${conditionText} $`);
-
-    if (placeholderIndex === -1)
-    {
-        throw new Error(`The statement holds no condition '${conditionText} $n': ${statement.text}`);
-    }
-
-    const placeholderNumber = Number(/^\$(\d+)/.exec(statement.text.slice(placeholderIndex + conditionText.length + 1))?.[1]);
-
-    return statement.parameters[placeholderNumber - 1];
-}
-
 /** The text of `statement` from its `where` on, up to what follows the conditions. */
 function conditionsOf(statement: FakeOrmStatement): string
 {
@@ -201,7 +173,7 @@ describe("VerificationCodeStore.issue() — storing a code for the account's own
 
         await underLock(fixture, async (lockedUser) => await fixture.store.issue(lockedUser, VerificationCodePurpose.VerifyCurrentAddress, newCode, CODE_LIFETIME_MS, RESEND_AFTER_MS));
 
-        const gapCheck = onlyStatementBeginning(fixture, `select exists (select "${CODES_TABLE}"`);
+        const gapCheck = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select exists (select "${CODES_TABLE}"`);
 
         expect(conditionsOf(gapCheck)).toBe(
             `"${CODES_TABLE}"."user_id" = $1 and "${CODES_TABLE}"."purpose" = any($2) and "${CODES_TABLE}"."send_failed_at" is null ` +
@@ -217,7 +189,7 @@ describe("VerificationCodeStore.issue() — storing a code for the account's own
 
         await underLock(fixture, async (lockedUser) => await fixture.store.issue(lockedUser, VerificationCodePurpose.VerifyCurrentAddress, newCode, CODE_LIFETIME_MS, RESEND_AFTER_MS));
 
-        const gapConditions = conditionsOf(onlyStatementBeginning(fixture, `select exists (select "${CODES_TABLE}"`));
+        const gapConditions = conditionsOf(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select exists (select "${CODES_TABLE}"`));
 
         expect(gapConditions).not.toContain("failed_attempts");
         expect(gapConditions).not.toContain("code_hash");
@@ -249,7 +221,7 @@ describe("VerificationCodeStore.issue() — storing a code for the account's own
         const [replacement, insert] = fixture.wiring.database.writeStatements();
 
         expect(replacement).toBe(`delete from "${CODES_TABLE}" where "${CODES_TABLE}"."user_id" = $1 and "${CODES_TABLE}"."purpose" = $2`);
-        expect(onlyStatementBeginning(fixture, `delete from "${CODES_TABLE}"`).parameters).toEqual([1, VerificationCodePurpose.VerifyCurrentAddress]);
+        expect(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `delete from "${CODES_TABLE}"`).parameters).toEqual([1, VerificationCodePurpose.VerifyCurrentAddress]);
         expect(insert).toStartWith(`insert into "${CODES_TABLE}"`);
     });
 
@@ -260,7 +232,7 @@ describe("VerificationCodeStore.issue() — storing a code for the account's own
 
         await underLock(fixture, async (lockedUser) => await fixture.store.issue(lockedUser, VerificationCodePurpose.VerifyCurrentAddress, newCode, CODE_LIFETIME_MS, RESEND_AFTER_MS));
 
-        const insert = onlyStatementBeginning(fixture, `insert into "${CODES_TABLE}"`);
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `insert into "${CODES_TABLE}"`);
 
         expect(insert.text).toContain('("id", "user_id", "purpose", "email", "code_hash", "expires_at")');
         expect(insert.parameters.slice(1, 5)).toEqual([1, VerificationCodePurpose.VerifyCurrentAddress, "ada@new.example.test", newCode.codeHash]);
@@ -274,7 +246,7 @@ describe("VerificationCodeStore.issue() — storing a code for the account's own
 
         await underLock(fixture, async (lockedUser) => await fixture.store.issue(lockedUser, VerificationCodePurpose.VerifyCurrentAddress, newCode, CODE_LIFETIME_MS, RESEND_AFTER_MS));
 
-        const insert = onlyStatementBeginning(fixture, `insert into "${CODES_TABLE}"`);
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `insert into "${CODES_TABLE}"`);
 
         expect(insert.text).toContain("now() + $6::interval");
         expect(insert.parameters[5]).toBe("PT900S");
@@ -295,7 +267,9 @@ describe("VerificationCodeStore.checkTypedCode() — a typed code, checked under
 
         await underLock(fixture, async (lockedUser) => await fixture.store.checkTypedCode(lockedUser, VerificationCodePurpose.VerifyCurrentAddress, "K7QM4XTP", 3));
 
-        expect(boundValueAfter(onlyStatementBeginning(fixture, `select "${CODES_TABLE}"`), conditionText)).toEqual(expectedBoundValue);
+        const lookup = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select "${CODES_TABLE}"`);
+
+        expect(FakeOrmDatabase.boundValueAfter(lookup, conditionText)).toEqual(expectedBoundValue);
     });
 
     test("only a code that has a hash and has not expired by the database's clock is checked, the newest first", async () =>
@@ -304,7 +278,7 @@ describe("VerificationCodeStore.checkTypedCode() — a typed code, checked under
 
         await underLock(fixture, async (lockedUser) => await fixture.store.checkTypedCode(lockedUser, VerificationCodePurpose.VerifyCurrentAddress, "K7QM4XTP", MAX_ATTEMPTS));
 
-        const lookup = onlyStatementBeginning(fixture, `select "${CODES_TABLE}"`);
+        const lookup = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select "${CODES_TABLE}"`);
 
         expect(lookup.text).toContain(`"${CODES_TABLE}"."code_hash" is not null and "${CODES_TABLE}"."expires_at" > now()`);
         expect(lookup.text).toContain(`order by "${CODES_TABLE}"."created_at" desc limit $`);
@@ -350,7 +324,7 @@ describe("VerificationCodeStore.checkTypedCode() — a typed code, checked under
 
         await underLock(fixture, async (lockedUser) => await fixture.store.checkTypedCode(lockedUser, VerificationCodePurpose.VerifyCurrentAddress, "WRONG234", MAX_ATTEMPTS));
 
-        const countRaise = onlyStatementBeginning(fixture, `update "${CODES_TABLE}"`);
+        const countRaise = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `update "${CODES_TABLE}"`);
 
         expect(countRaise.text).toStartWith(
             `update "${CODES_TABLE}" set "failed_attempts" = "${CODES_TABLE}"."failed_attempts" + 1 where "${CODES_TABLE}"."id" = $1 returning `
@@ -422,7 +396,7 @@ describe("VerificationCodeStore — a code for an address the account has since 
 
         expect(refusal.needsNewCode).toBe(true);
         expect(refusal.message).toBe(InvalidVerificationCodeException.NEW_CODE_NEEDED_MESSAGE);
-        expect(lookup === undefined ? null : boundValueAfter(lookup, `"${CODES_TABLE}"."email" =`)).toBe("ada@new.example.test");
+        expect(lookup === undefined ? null : FakeOrmDatabase.boundValueAfter(lookup, `"${CODES_TABLE}"."email" =`)).toBe("ada@new.example.test");
         expect(wiring.database.writeStatements().filter((statementText) => statementText.startsWith('update "users"'))).toEqual([]);
     });
 });
@@ -435,7 +409,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
 
         const saved = await underLock(fixture, async (lockedUser) => await fixture.store.savePendingAddressChange(lockedUser, "ada@new.example.test", RESEND_AFTER_MS));
 
-        const insert = onlyStatementBeginning(fixture, `insert into "${CODES_TABLE}"`);
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `insert into "${CODES_TABLE}"`);
 
         expect(saved).toBe("saved");
         expect(insert.text).toContain('("id", "user_id", "purpose", "email") values ($1, $2, $3, $4)');
@@ -448,7 +422,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
 
         await underLock(fixture, async (lockedUser) => await fixture.store.savePendingAddressChange(lockedUser, "ada@new.example.test", RESEND_AFTER_MS));
 
-        const replacement = onlyStatementBeginning(fixture, `delete from "${CODES_TABLE}"`);
+        const replacement = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `delete from "${CODES_TABLE}"`);
 
         expect(replacement.text).toBe(`delete from "${CODES_TABLE}" where "${CODES_TABLE}"."user_id" = $1 and "${CODES_TABLE}"."purpose" = any($2)`);
         expect(replacement.parameters).toEqual([1, [VerificationCodePurpose.ProveNewAddress, VerificationCodePurpose.CancelledAddressChange]]);
@@ -464,7 +438,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
 
         expect(saved).toBe("too-soon");
         expect(fixture.wiring.database.writeStatements()).toEqual([]);
-        expect(onlyStatementBeginning(fixture, `select exists (select "${CODES_TABLE}"`).parameters[1])
+        expect(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select exists (select "${CODES_TABLE}"`).parameters[1])
             .toEqual([VerificationCodePurpose.ProveNewAddress, VerificationCodePurpose.CancelledAddressChange]);
     });
 
@@ -480,7 +454,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
 
         await underLock(fixture, async (lockedUser) => await fixture.store.issueAddressChangeCode(lockedUser, newCode, CODE_LIFETIME_MS, PENDING_EXPIRY_MS));
 
-        expect(onlyStatementBeginning(fixture, `update "${CODES_TABLE}"`).text).toContain(conditionText);
+        expect(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `update "${CODES_TABLE}"`).text).toContain(conditionText);
     });
 
     test("issueAddressChangeCode() stores the code of a change as its hash, never the code, with its expiry computed by the database", async () =>
@@ -490,7 +464,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
 
         await underLock(fixture, async (lockedUser) => await fixture.store.issueAddressChangeCode(lockedUser, newCode, CODE_LIFETIME_MS, PENDING_EXPIRY_MS));
 
-        const fill = onlyStatementBeginning(fixture, `update "${CODES_TABLE}"`);
+        const fill = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `update "${CODES_TABLE}"`);
 
         expect(fill.text).toStartWith(`update "${CODES_TABLE}" set "code_hash" = $1, "expires_at" = now() + $2::interval where `);
         expect(fill.parameters.slice(0, 2)).toEqual([newCode.codeHash, "PT900S"]);
@@ -516,7 +490,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
 
         await underLock(fixture, async (lockedUser) => await fixture.store.renewAddressChange(lockedUser, WAITING_CHANGE));
 
-        const insert = onlyStatementBeginning(fixture, `insert into "${CODES_TABLE}"`);
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `insert into "${CODES_TABLE}"`);
 
         expect(fixture.wiring.database.writeStatements().map((statementText) => statementText.split(" where ")[0]?.split(" values ")[0])).toEqual([
             `delete from "${CODES_TABLE}"`,
@@ -556,7 +530,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
 
         await underLock(fixture, async (lockedUser) => await fixture.store.checkTypedCodeForNewAddress(lockedUser, "K7QM4XTP", MAX_ATTEMPTS, PENDING_EXPIRY_MS));
 
-        expect(onlyStatementBeginning(fixture, `select "${CODES_TABLE}"`).text).toContain(conditionText);
+        expect(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select "${CODES_TABLE}"`).text).toContain(conditionText);
     });
 
     test.each([
@@ -574,7 +548,7 @@ describe("VerificationCodeStore — the rows of a change of email address", () =
         );
 
         expect(checked).toEqual({ outcome: expectedOutcome });
-        expect(onlyStatementBeginning(fixture, `update "${CODES_TABLE}"`).text)
+        expect(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `update "${CODES_TABLE}"`).text)
             .toContain(`set "failed_attempts" = "${CODES_TABLE}"."failed_attempts" + 1 where "${CODES_TABLE}"."id" = $1`);
     });
 
@@ -628,7 +602,10 @@ describe("VerificationCodeStore — a change kept past auth.emailChange.pendingE
         fixture.wiring.database.answerNoRowsToNextStatementContaining(`select "${CODES_TABLE}"`);
 
         expect(await fixture.store.findWaitingAddressChange(1, PENDING_EXPIRY_MS, MAX_ATTEMPTS)).toBeNull();
-        expect(boundValueAfter(onlyStatementBeginning(fixture, `select "${CODES_TABLE}"`), KEPT_TOO_LONG_CONDITION)).toBe("PT172800S");
+
+        const lookup = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select "${CODES_TABLE}"`);
+
+        expect(FakeOrmDatabase.boundValueAfter(lookup, KEPT_TOO_LONG_CONDITION)).toBe("PT172800S");
     });
 
     test("checkTypedCodeForNewAddress() confirms nothing with the code of a change kept too long, though the code itself has not expired", async () =>
@@ -637,10 +614,10 @@ describe("VerificationCodeStore — a change kept past auth.emailChange.pendingE
 
         await underLock(fixture, async (lockedUser) => await fixture.store.checkTypedCodeForNewAddress(lockedUser, "K7QM4XTP", MAX_ATTEMPTS, PENDING_EXPIRY_MS));
 
-        const lookup = onlyStatementBeginning(fixture, `select "${CODES_TABLE}"`);
+        const lookup = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `select "${CODES_TABLE}"`);
 
         expect(lookup.text).toContain(`"${CODES_TABLE}"."expires_at" > now()`);
-        expect(boundValueAfter(lookup, KEPT_TOO_LONG_CONDITION)).toBe("PT172800S");
+        expect(FakeOrmDatabase.boundValueAfter(lookup, KEPT_TOO_LONG_CONDITION)).toBe("PT172800S");
     });
 
     test("issueAddressChangeCode() gives a change kept too long no code, and answers no-change-waiting when it filled no row", async () =>
@@ -651,7 +628,10 @@ describe("VerificationCodeStore — a change kept past auth.emailChange.pendingE
         const issued = await underLock(fixture, async (lockedUser) => await fixture.store.issueAddressChangeCode(lockedUser, newCode, CODE_LIFETIME_MS, PENDING_EXPIRY_MS));
 
         expect(issued).toEqual({ outcome: "no-change-waiting" });
-        expect(boundValueAfter(onlyStatementBeginning(fixture, `update "${CODES_TABLE}"`), KEPT_TOO_LONG_CONDITION)).toBe("PT172800S");
+
+        const codeFill = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), `update "${CODES_TABLE}"`);
+
+        expect(FakeOrmDatabase.boundValueAfter(codeFill, KEPT_TOO_LONG_CONDITION)).toBe("PT172800S");
     });
 });
 

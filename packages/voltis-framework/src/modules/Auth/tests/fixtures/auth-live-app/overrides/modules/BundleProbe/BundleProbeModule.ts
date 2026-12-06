@@ -7,11 +7,15 @@ import { registerBundleProbeRoutes } from "./Interface/Routes/bundle-probe.route
 /**
  * The module the minified build's live cases add to the auth live app.
  * Those cases run the main auth flows from the app's minified bundle
- * through `AuthProbe`'s routes, and show read-only mode finds its mark
- * by the class itself, so they need one route of their own: a write
- * carrying `ReadOnlyMarkLookalikeMiddleware`, a middleware that shares
- * only the mark's readable name. It registers that route at boot, in
- * the groups `AuthProbe` sets up, and binds nothing.
+ * through `AuthProbe`'s routes, show read-only mode finds its mark by
+ * the class itself, and show the bundle's container finds auth's
+ * services by the type names the Auth module registered them under, so
+ * they need two routes of their own: a write carrying
+ * `ReadOnlyMarkLookalikeMiddleware`, a middleware that shares only the
+ * mark's readable name, and a page whose controller,
+ * `AuthServicesController`, takes the four services through its
+ * constructor. It registers both at boot, the write in the groups
+ * `AuthProbe` sets up, and binds nothing.
  */
 export class BundleProbeModule extends Module
 {

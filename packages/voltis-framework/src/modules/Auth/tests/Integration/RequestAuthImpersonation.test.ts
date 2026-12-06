@@ -48,10 +48,11 @@ import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Ty
  * It is needed because the session stays the impersonator's own
  * throughout, and only a record in it makes a request act as the other
  * user. These cases pin that nobody the app's rule does not answer
- * exactly `true` for is ever let in, that the rule is asked again on
- * every request, that each ending (the time limit, the rule, the other
- * user gone, the impersonator's own session gone) leaves the request as
- * the impersonator or a guest and never as the other user, and that a
+ * exactly `true` for, and nobody at all in an app that gives no rule,
+ * is ever let in, that the rule is asked again on every request, that
+ * each ending (the time limit, the rule, the other user gone, the
+ * impersonator's own session gone) leaves the request as the
+ * impersonator or a guest and never as the other user, and that a
  * record a stored row was made to hold is removed rather than trusted.
  */
 
@@ -1342,6 +1343,30 @@ describe("it ends by itself when its rule or its users change", () =>
 
         expect(await scenario.whoIs(admin)).toMatchObject({ userId: String(ADMIN.id), isImpersonating: false });
         expect(scenario.wiring.events.onlyEventOf(ImpersonationEndedEvent).reason).toBe(ImpersonationEndReason.RuleRefused);
+    });
+
+    test("the app gives no rule any longer: a session's record of an impersonation is ended, so the next request goes on as the impersonator, the record is removed, and the event says rule-refused", async () =>
+    {
+        const scenario = await scenarioWithUsers({ withRule: false });
+        const admin = await scenario.signedIn(ADMIN.email);
+
+        // A record of an impersonation, as the session holds it from a
+        // time when the app still gave a rule.
+        scenario.storeImpersonationRecord(ADMIN.id, {
+            impersonatorId: ADMIN.id,
+            userId: ADA.id,
+            startedAtMs: AuthTestWiring.FROZEN_AT.toEpochMilliseconds(),
+            maxDurationMs: DEFAULT_TIME_LIMIT_MS,
+            readOnly: true,
+        });
+
+        expect(await scenario.whoIs(admin)).toMatchObject({ userId: String(ADMIN.id), impersonatorId: null, isImpersonating: false });
+        expect(scenario.storedSessionOf(ADMIN.id).values[SessionFrameworkKeys.AUTH_IMPERSONATION]).toBeUndefined();
+        expect(scenario.wiring.events.onlyEventOf(ImpersonationEndedEvent)).toMatchObject({
+            impersonatorId: ADMIN.id,
+            userId: ADA.id,
+            reason: ImpersonationEndReason.RuleRefused,
+        });
     });
 
     test("the other user is deleted: the next request goes on as the impersonator, and the event says user-gone", async () =>

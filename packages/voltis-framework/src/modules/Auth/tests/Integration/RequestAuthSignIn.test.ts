@@ -33,12 +33,14 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
  * through the real kernel with the web group's middleware. A sign-in is
  * where an attacker learns which addresses have accounts, plants a
  * session ID, or sends a user on to another site, so this file pins that
- * every failed sign-in gets one answer after one hash verification, that
- * a sign-in gives the session a new ID and CSRF token under the stamp
- * read with the password, that an outdated hash is replaced only under
- * the hash that was verified, and that `next` is followed only when it
- * is a path inside the app. The cost of a failed sign-in, measured, is
- * behind the slow gate.
+ * every failed sign-in gets one answer after one hash verification, run
+ * against a hash that makes it do real work (the decoy, where the user
+ * has no hash that can be read), that a sign-in another site's page
+ * posts is refused, that a sign-in gives the session a new ID and CSRF
+ * token under the stamp read with the password, that an outdated hash is
+ * replaced only under the hash that was verified, and that `next` is
+ * followed only when it is a path inside the app. The cost of a failed
+ * sign-in, measured, is behind the slow gate.
  */
 
 const PASSWORD = "correct horse battery staple";
@@ -379,6 +381,42 @@ describe("context.auth.authenticate() — a sign-in that fails", () =>
         expect(wiring.hashes.verificationCount).toBe(1);
     });
 
+    test("a stored hash that cannot be read: the one verification checks the posted password against the decoy, the hash an address nobody has is checked against, and never against the stored text, which would be answered at once", async () =>
+    {
+        const wiring = await wiringWithUsers();
+        const client = wiring.client();
+
+        await client.send("POST", "/sign-in", { json: { email: "nobody@example.test", password: PASSWORD } });
+
+        const decoyHash = wiring.hashes.verifications[0]?.storedHash ?? "no verification was run";
+
+        wiring.hashes.resetCounts();
+        await client.send("POST", "/sign-in", { json: { email: "broken@example.test", password: PASSWORD } });
+
+        // A hash the manager can read is one verify() does the hashing work for.
+        expect(wiring.hashes.inspect(decoyHash).ok).toBe(true);
+        expect(wiring.hashes.verifications).toEqual([{ plaintext: PASSWORD, storedHash: decoyHash }]);
+    });
+
+    test.each([
+        { label: "a password that is not text", password: 12345 },
+        { label: "no password at all", password: undefined },
+        { label: "the password with a lone surrogate after it", password: `${PASSWORD}\uD800` },
+        { label: "a lone low surrogate", password: "\uDC00" },
+    ])("$label: the one verification checks the empty text against the user's own hash, a check that does the hashing work a wrong password does", async ({ password }) =>
+    {
+        const wiring = await wiringWithUsers();
+        const ownHash = await wiring.hashes.make(PASSWORD);
+
+        wiring.database.hold(TestUsersTable.TABLE_NAME, [TestUsersTable.heldRow({ id: 7, email: "own-hash@example.test", passwordHash: ownHash })]);
+        wiring.hashes.resetCounts();
+
+        const refused = await wiring.client().send("POST", "/sign-in", { json: { email: "own-hash@example.test", password: password } });
+
+        expect(refused.response.status).toBe(422);
+        expect(wiring.hashes.verifications).toEqual([{ plaintext: "", storedHash: ownHash }]);
+    });
+
     test.each(FAILED_SIGN_INS)("$label: SignInFailedEvent says why and for whom, and the guest's session is left with no user", async ({ credentials, reason, userId, emailAddress }) =>
     {
         const wiring = await wiringWithUsers();
@@ -462,6 +500,31 @@ describe("context.auth.authenticate() — a sign-in that fails", () =>
         expect(refused.response.status).toBe(422);
         expect(wiring.hashes.verificationCount).toBe(1);
         expect([failedEvent.reason, failedEvent.userId]).toEqual([SignInFailureReason.UnknownAddress, null]);
+    });
+});
+
+describe("a sign-in posted by a page on another site", () =>
+{
+    test("marked cross-site by the browser, it is refused for where it came from, though it carries the visitor's own token, and signs the visitor in to nobody's account", async () =>
+    {
+        // The other site's page posts its owner's address and password,
+        // with the visitor's cookie, to sign the visitor in to that account.
+        const wiring = await wiringWithUsers();
+        const visitor = wiring.client();
+
+        await visitor.fetchCsrfToken();
+
+        const posted = await visitor.send("POST", "/sign-in", {
+            json: { email: "ada@example.test", password: PASSWORD },
+            headers: { "Sec-Fetch-Site": "cross-site", "X-CSRF-Token": visitor.csrfToken ?? "no token was fetched" },
+        });
+
+        expect(posted.response.status).toBe(403);
+        expect(await posted.response.json()).toMatchObject({ code: "csrf_cross_site_request" });
+        expect(wiring.hashes.verificationCount).toBe(0);
+        expect(wiring.events.eventsOf(UserSignedInEvent)).toEqual([]);
+        expect(wiring.storedSessionCountOf(ADA_ID)).toBe(0);
+        expect(await userSeenBy(visitor)).toBeNull();
     });
 });
 

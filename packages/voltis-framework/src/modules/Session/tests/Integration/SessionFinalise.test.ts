@@ -45,7 +45,8 @@ import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/Sess
  * request saves nothing, since whoever made it may never hold the cookie
  * a save would need them to hold. The CSRF token goes only to the
  * application's own pages, only when the store holds the token the
- * response would carry, and in a new disguise each time.
+ * response would carry, and in a new disguise each time, on a response
+ * no shared cache may store, whatever cache headers the route set.
  */
 
 const CartSession = SessionSchema.define("cart", { coupon: SessionSchema.value<string>() });
@@ -254,7 +255,6 @@ function textOfRecords(records: readonly LogRecord[]): string
     return JSON.stringify(records.map((record) => ({ message: record.message, context: record.context })));
 }
 
-/** A promise a case resolves by hand, to hold a request mid-flight while another runs. */
 /**
  * Ends the session of a route's request as a framework module does when
  * it judges the session out of date. A route's context is the request's
@@ -266,6 +266,7 @@ function endSessionAsJudged(harness: SessionKernelHarness, context: RouteContext
     harness.wiring.lifecycle.invalidateUnlessReplacedOrLocked(context as unknown as Context);
 }
 
+/** A promise a case resolves by hand, to hold a request mid-flight while another runs. */
 function gate(): { readonly opened: Promise<void>; readonly open: () => void }
 {
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -900,6 +901,23 @@ describe("SessionFinalise — a session ended over what the request read with it
         expect(closedFailure.message).toContain("invalidateUnlessReplacedOrLocked()");
         expect(withoutSession.response.status).toBe(500);
     });
+
+    test("once the response is finalised, taking the session's lock throws SessionClosedError and leaves no lease on the stored session, so a call that locks first refuses before it writes", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+
+        harness.route("GET", "/with-session", (context) => context.response.json({ ok: true }));
+
+        const seeded = await harness.wiring.withSession({ userId: 42 });
+        const finalised = await harness.send("/with-session", { cookieHeader: seeded.cookieHeader, headers: { Accept: "application/json" } });
+        const closedFailure = await FailureCapture.rejection(
+            async () => await harness.wiring.lifecycle.lock(finalised.context),
+            SessionClosedError
+        );
+
+        expect(closedFailure.message).toContain("lock()");
+        expect(harness.wiring.driver.storedLease(seeded.record.id)).toEqual({ lockOwner: null, lockedUntil: null });
+    });
 });
 
 describe("SessionFinalise — a save that fails", () =>
@@ -1441,6 +1459,34 @@ describe("SessionFinalise — the CSRF token on the response", () =>
         expect(disguise === null ? null : CsrfTokenMask.reveal(disguise)).toBe(STORED_TOKEN);
         expect(sent.response.headers.get("Cache-Control")).toContain("private");
         expect(sent.response.headers.get("Vary")).toContain("Cookie");
+    });
+
+    test("a route that declares itself public and never touches the session is narrowed to private by the token alone, and the same route for a session with no token stays public", async () =>
+    {
+        const harness = harnessWithPageRoutes();
+
+        // Declared public, a response is left as it is unless something
+        // marks it as one visitor's: the private default for a response
+        // with no Cache-Control of its own does not apply.
+        harness.route("GET", "/public-page", (context) =>
+        {
+            context.response.setHeader("Cache-Control", "public, max-age=600");
+            context.response.setHeader("CDN-Cache-Control", "max-age=600");
+
+            return context.response.json({ ok: true });
+        });
+
+        const holdingToken = await sessionHoldingToken(harness);
+        const holdingNoToken = await harness.wiring.withSession({ values: { "cart.coupon": "SPRING" } });
+        const sentTheToken = await harness.send("/public-page", { cookieHeader: holdingToken.cookieHeader, headers: FROM_OWN_PAGE });
+        const sentNoToken = await harness.send("/public-page", { cookieHeader: holdingNoToken.cookieHeader, headers: FROM_OWN_PAGE });
+        const disguise = tokenHeaderOf(sentTheToken);
+
+        expect(disguise === null ? null : CsrfTokenMask.reveal(disguise)).toBe(STORED_TOKEN);
+        expect(sentTheToken.response.headers.get("Cache-Control")).toBe("private, max-age=600");
+        expect(sentTheToken.response.headers.get("CDN-Cache-Control")).toBeNull();
+        expect(tokenHeaderOf(sentNoToken)).toBeNull();
+        expect(sentNoToken.response.headers.get("Cache-Control")).toBe("public, max-age=600");
     });
 
     test("each response carries the token in a new disguise, so no two responses share the text, and every one reveals the one token", async () =>

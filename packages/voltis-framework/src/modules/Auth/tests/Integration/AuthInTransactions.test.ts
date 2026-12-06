@@ -3,6 +3,7 @@ import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
 import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
 import { AuthInTransactionError } from "@voltis/modules/Auth/Errors/AuthInTransactionError";
+import { EmailVerifiedEvent } from "@voltis/modules/Auth/Events/EmailVerifiedEvent";
 import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
 import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
 import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
@@ -38,9 +39,13 @@ import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestS
  * `Auth.deleteUser()` join the one read-write transaction on the users
  * table's connection, and hold their event and the sessions they revoke
  * for its COMMIT, and a failure in that held work follows the
- * transaction's `afterCommitHookFailure` setting. With auth mail queued,
- * the email is left to the queue, whose `sync` connection makes and
- * sends it at the COMMIT of the transaction around the call.
+ * transaction's `afterCommitHookFailure` setting. A call that writes in a
+ * transaction of its own, such as `Passwords.set()` or
+ * `EmailVerification.verify()`, dispatches its event only once that
+ * COMMIT stands, and the reads run inside any transaction, reading
+ * through it when it is on the users table's connection. With auth mail
+ * queued, the email is left to the queue, whose `sync` connection makes
+ * and sends it at the COMMIT of the transaction around the call.
  *
  * Each shape of transaction is opened through the Database module's own
  * calls. Another connection is the `secondary` connection of a second
@@ -566,6 +571,35 @@ describe("Passwords.reset(), Passwords.set(), EmailVerification.verify() and Aut
         expect(wiring.storedSessionCountOf(1)).toBe(0);
     });
 
+    test("with no transaction, EmailVerification.verify() marks the address verified in a transaction of its own, and dispatches EmailVerifiedEvent only once its COMMIT stands", async () =>
+    {
+        const wiring = await AuthTestWiring.create({
+            heldUsers: [TestUsersTable.heldRow({ id: 1, email: "ada@example.test", emailVerifiedAt: null })],
+        });
+        const ada = TestUsersTable.appBuiltUser({ id: 1 });
+        const verifiedEventsWhenCommitWasSent: number[] = [];
+
+        await EmailVerification.send(ada);
+
+        const mailedCode = AuthMailReading.lastSentTo(wiring.mailDriver.sentMails, "ada@example.test").code ?? "no code was mailed";
+        const statementsBeforeVerify = wiring.database.statementTexts().length;
+
+        wiring.database.whileAnsweringNextStatementContaining("commit", () =>
+        {
+            verifiedEventsWhenCommitWasSent.push(wiring.events.eventsOf(EmailVerifiedEvent).length);
+        });
+
+        await EmailVerification.verify(ada, mailedCode);
+
+        const verifyStatements = wiring.database.statementTexts().slice(statementsBeforeVerify);
+
+        expect(verifyStatements[0]).toBe("begin");
+        expect(verifyStatements.some((statementText) => statementText.startsWith("update \"users\" set \"email_verified_at\""))).toBe(true);
+        expect(verifyStatements.at(-1)).toBe("commit");
+        expect(verifiedEventsWhenCommitWasSent).toEqual([0]);
+        expect(wiring.events.onlyEventOf(EmailVerifiedEvent).userId).toBe(1);
+    });
+
     test.each(MANAGER_CALLS.flatMap(([call, run]) => SHAPES_REFUSING_EVERY_CALL.map(
         ([shape, expectedRefusal]) => [call, shape, expectedRefusal, run] as const
     )))("%s inside %s is refused with AuthInTransactionError (%s) before any password is hashed or any row is read or changed", async (call, shape, expectedRefusal, run) =>
@@ -980,5 +1014,21 @@ describe("the reads, which run anywhere", () =>
         const status = await wiring.database.manager.connection().transaction(async () => await wiring.auth.installationStatus());
 
         expect(status.installed).toBe(false);
+    });
+
+    test("Auth.installationStatus() inside a transaction on the users table's connection reads every table it asks about through that transaction", async () =>
+    {
+        const wiring = await wiringWithAccounts();
+
+        await wiring.database.manager.connection().transaction(async () => await wiring.auth.installationStatus());
+
+        // The fake lists each connection's statements together, so a read
+        // sent on a connection other than the transaction's would be
+        // listed after its COMMIT.
+        const sent = wiring.database.statements();
+        const tablesRead = sent.slice(1, -1).map((statement) => statement.parameters[0]);
+
+        expect([sent[0]?.text, sent.at(-1)?.text]).toEqual(["begin", "commit"]);
+        expect(tablesRead.toSorted()).toEqual(["\"email_verification_codes\"", "\"magic_login_links\"", "\"reset_tokens\"", "\"sessions\"", "\"users\""]);
     });
 });

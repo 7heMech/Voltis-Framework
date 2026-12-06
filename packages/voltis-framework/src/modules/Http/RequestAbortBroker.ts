@@ -1,4 +1,5 @@
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
@@ -132,7 +133,10 @@ export class RequestAbortBroker
      * The captured request identity for log context (`null` on standalone
      * brokers). Read where no request object is in scope: by the stream
      * engine, the request-body stream and the response when they log a
-     * stream's teardown.
+     * stream's teardown. The address is written as every log record
+     * writes one, with the value of each query parameter that may carry a
+     * secret hidden (`LoggedRequestAddress`), so a link's token never
+     * reaches the log through a stream that failed.
      */
     public describeRequest(): { readonly method: string; readonly url: string } | null
     {
@@ -141,7 +145,7 @@ export class RequestAbortBroker
             return null;
         }
 
-        return { method: this.describedMethod, url: this.describedUrl };
+        return { method: this.describedMethod, url: LoggedRequestAddress.hidingSecrets(this.describedUrl) };
     }
 
     /**

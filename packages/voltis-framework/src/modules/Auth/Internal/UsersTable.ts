@@ -50,12 +50,6 @@ export class UsersTable
         this.definition = table.$definition;
     }
 
-    /** The table's name in the database. */
-    public get name(): string
-    {
-        return this.definition.name;
-    }
-
     /** The table's declaration, for the install command. */
     public get declaration(): TableDefinition
     {

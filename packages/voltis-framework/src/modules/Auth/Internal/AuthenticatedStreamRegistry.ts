@@ -197,14 +197,30 @@ export class AuthenticatedStreamRegistry
      * store no longer holds it for that user. A stream whose session
      * cannot be read is ended too, and that is logged: a stream that
      * cannot be checked is not left open unregistered.
+     *
+     * A request that began with a user and has none by its save (it
+     * signed its session out, or the loader did) is ended at once when
+     * that save deleted the session's row, though no standing is left to
+     * register it under: the stream was opened for a session that is
+     * gone. A guest's stream is not tracked.
      */
     private async registerStreamOf(finalised: SessionFinaliseReport, requestAuth: RequestAuth): Promise<void>
     {
         const engine = finalised.context.response.streamedBodyEngine;
         const standing = requestAuth.sessionStanding();
 
-        if (engine === null || engine.isEnded || standing === null)
+        if (engine === null || engine.isEnded)
         {
+            return;
+        }
+
+        if (standing === null)
+        {
+            if (finalised.userIdAtStart !== null && finalised.endedSessionId !== null)
+            {
+                this.endEngine(engine, { sessionId: finalised.endedSessionId, userId: finalised.userIdAtStart });
+            }
+
             return;
         }
 

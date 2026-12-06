@@ -9,11 +9,22 @@ import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/Password
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import { hashingConfig } from "@voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
 
+/** One `verify()` call: the password it was given, and the stored hash it was checked against. */
+export type RecordedVerification = {
+    readonly plaintext: string;
+    readonly storedHash: string;
+};
+
 /**
  * A real hash manager that counts the hashes it makes and the passwords
  * it verifies, so a case can pin how much hashing a call did: a failed
  * sign-in verifies one password whatever made it fail, which is what
  * keeps its time the same for an address with no account.
+ *
+ * It also records what each `verify()` was given, since a count alone
+ * cannot tell a real check from one the real manager answers at once:
+ * text that is not well-formed, or a stored hash it cannot read, is
+ * answered `false` with no hashing work.
  *
  * It hashes with the drivers the Hashing module builds, at the settings
  * of `HashingFixtureDefaults` unless a case gives others, so a hash it
@@ -23,7 +34,7 @@ export class CountingHashManager extends HashManager
 {
     public static override readonly displayName: string = "CountingHashManager";
 
-    private verificationsRun: number = 0;
+    private readonly verificationsRecorded: RecordedVerification[] = [];
 
     private hashesMade: number = 0;
 
@@ -46,7 +57,16 @@ export class CountingHashManager extends HashManager
     /** How many passwords `verify()` has checked since the manager was made or last reset. */
     public get verificationCount(): number
     {
-        return this.verificationsRun;
+        return this.verificationsRecorded.length;
+    }
+
+    /**
+     * What each `verify()` call was given since the manager was made or
+     * last reset, in the order of the calls.
+     */
+    public get verifications(): readonly RecordedVerification[]
+    {
+        return [...this.verificationsRecorded];
     }
 
     /** How many hashes `make()` has made since the manager was made or last reset. */
@@ -55,10 +75,13 @@ export class CountingHashManager extends HashManager
         return this.hashesMade;
     }
 
-    /** Sets both counts back to none, for a case that counts only what one call does. */
+    /**
+     * Sets both counts back to none, and forgets the verifications
+     * recorded, for a case that counts only what one call does.
+     */
     public resetCounts(): void
     {
-        this.verificationsRun = 0;
+        this.verificationsRecorded.length = 0;
         this.hashesMade = 0;
     }
 
@@ -71,7 +94,7 @@ export class CountingHashManager extends HashManager
 
     public override async verify(plaintext: string, storedHash: string, options?: PasswordHashOptions): Promise<boolean>
     {
-        this.verificationsRun += 1;
+        this.verificationsRecorded.push({ plaintext: plaintext, storedHash: storedHash });
 
         return await super.verify(plaintext, storedHash, options);
     }

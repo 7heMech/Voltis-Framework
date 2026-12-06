@@ -23,7 +23,7 @@ import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session
 
 /**
  * The auth system run from a minified build, as a deploy runs it. The
- * auth live app, with the `BundleProbe` module's route added, is built
+ * auth live app, with the `BundleProbe` module's routes added, is built
  * once for the file with `voltis build --minify`, which renames every
  * class, and every case drives that bundle: its server, run as a process
  * of its own, over a real socket, and its commands, each run to its
@@ -39,9 +39,14 @@ import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session
  * user, where the loader finds `AllowWhileImpersonatingMiddleware` on a
  * route by the class itself: a write on an unmarked route, and on a
  * route carrying a middleware of the app's own with the mark's readable
- * name, is refused, and one on a marked route runs. Every mail goes to a
- * local mail server on 127.0.0.1, and the bundle's server writes each
- * auth event it hears to the events file, with its own process id.
+ * name, is refused, and one on a marked route runs. A controller of the
+ * app's own that takes `AuthManager`, `PasswordManager`, `EmailVerifier`
+ * and `MagicLinkManager` through its constructor is built with the
+ * instances the facades front, which the bundle's container finds only
+ * by the type names the Auth module registered them under, since the
+ * build renames those classes. Every mail goes to a local mail server
+ * on 127.0.0.1, and the bundle's server writes each auth event it hears
+ * to the events file, with its own process id.
  *
  * The tables are installed once, by the bundle's own commands, and the
  * users and sessions emptied before each case. Runs only under the open
@@ -72,12 +77,20 @@ const PASSWORD = "correct horse battery";
 
 const NEW_PASSWORD = "a new horse, battery included";
 
-/** The `BundleProbe` module's files, laid over the auth live app's own: its write carrying a lookalike of the read-only mark. */
+/**
+ * The `BundleProbe` module's files, laid over the auth live app's own:
+ * its write carrying a lookalike of the read-only mark, and its page
+ * whose controller takes auth's services through its constructor.
+ */
 const BUNDLE_PROBE_FILES: readonly string[] = [
     "modules/BundleProbe/BundleProbeModule.ts",
     "modules/BundleProbe/Interface/Routes/bundle-probe.routes.ts",
     "modules/BundleProbe/Interface/Middleware/ReadOnlyMarkLookalikeMiddleware.ts",
+    "modules/BundleProbe/Interface/Controllers/AuthServicesController.ts",
 ];
+
+/** Auth's services an application takes through a constructor, by the type names it writes for them. */
+const AUTH_SERVICE_TYPE_NAMES: readonly string[] = ["AuthManager", "PasswordManager", "EmailVerifier", "MagicLinkManager"];
 
 /** The tables auth's install creates beside the users table, by their default names. */
 const LINK_AND_CODE_TABLES: readonly string[] = ["reset_tokens", "magic_login_links", "email_verification_codes"];
@@ -430,6 +443,28 @@ describe("read-only mode while signed in as another user, judged by the mark's c
         const write = await admin.client.send("POST", "/writes/lookalike");
 
         expect(refusalOf(write)).toEqual({ status: 403, code: "impersonation_read_only", errors: null });
+    });
+});
+
+describe("auth's services, taken through the constructor of a controller of the app's own", () =>
+{
+    liveTest("the bundle renames AuthManager, PasswordManager, EmailVerifier and MagicLinkManager, so none is declared under the name an application writes for it", () =>
+    {
+        const bundleSource = readFileSync(joinPath(built().app.composedRoot, LiveApp.BUNDLE_ENTRY), "utf-8");
+
+        expect(AUTH_SERVICE_TYPE_NAMES.filter((typeName) => new RegExp(`class ${typeName}\\b`, "u").test(bundleSource))).toEqual([]);
+    });
+
+    liveTest("the bundle's server builds the controller with the instances the facades front, since each service is registered under the type name its parameter is written with, never its class's minified name", async () =>
+    {
+        const answer = await clientOfTheBundle().send("GET", "/auth-services");
+
+        expect([answer.status, JSON.parse(answer.body)]).toEqual([200, {
+            AuthManager: true,
+            PasswordManager: true,
+            EmailVerifier: true,
+            MagicLinkManager: true,
+        }]);
     });
 });
 

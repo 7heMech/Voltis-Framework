@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
@@ -190,6 +191,98 @@ function releaseCountedBroker(): ReleaseCountedBroker
     const releaseSpy = spyOn(broker, "release");
 
     return { broker: broker, releaseCallCount: () => releaseSpy.mock.calls.length };
+}
+
+/** A request-scope frame of the shape the kernel opens around one request. */
+function requestFrame(): RequestScopeFrame
+{
+    return {
+        requestScopedInstanceStore: new RequestScopedInstanceStore(),
+        channel: RequestScopeChannel.TEST,
+        channelContext: {},
+        parentFrame: null,
+    };
+}
+
+/**
+ * Runs `work` as the request `requestId` signed in as `userId`: inside
+ * its log frame, with the user's ids attached as the Auth module
+ * attaches them, and inside its request-scope frame.
+ */
+function asRequest<WorkResult>(requestId: string, userId: number, frame: RequestScopeFrame, work: () => WorkResult): WorkResult
+{
+    return RequestLogFrame.run(requestId, () =>
+    {
+        RequestLogFrame.attachUserIdsReader(() => ({ userId: userId, impersonatorId: null }));
+
+        return RequestScope.run(frame, work);
+    });
+}
+
+/** Runs a callback in one async context, as `AsyncLocalStorage.snapshot()` answers. */
+type AsyncContextRunner = <CallbackReturn>(callback: () => CallbackReturn) => CallbackReturn;
+
+/**
+ * A `ReadableStream` whose underlying source's `pull()` is called in the
+ * async context of the stream's reader, which a case names, rather than
+ * the context the stream was built in. Bun 1.4.2 restores the building
+ * context around those callbacks, which no specification asks of a
+ * runtime; this stands in for a runtime that does not, so a case can
+ * show what the engine's own re-entry of its armed context does.
+ *
+ * It stands in for the global `ReadableStream` only while
+ * `whileStandingIn()` runs its build, so no other stream is affected.
+ */
+class ReaderContextReadableStream<ChunkType> extends ReadableStream<ChunkType>
+{
+    public static readonly displayName: string = "ReaderContextReadableStream";
+
+    /** The reader's context for the streams built by the `whileStandingIn()` call that is running. */
+    private static readerContextOfStreamsBeingBuilt: AsyncContextRunner | null = null;
+
+    public constructor(underlyingSource: Bun.UnderlyingSource<ChunkType>, strategy?: QueuingStrategy<ChunkType>)
+    {
+        const runInReaderContext = ReaderContextReadableStream.readerContextOfStreamsBeingBuilt;
+
+        if (runInReaderContext === null)
+        {
+            throw new Error("A ReaderContextReadableStream was built outside whileStandingIn().");
+        }
+
+        const sourcePulledInReaderContext: Bun.UnderlyingSource<ChunkType> = {
+            ...underlyingSource,
+            pull: (controller) =>
+            {
+                return runInReaderContext(() => underlyingSource.pull?.(controller));
+            },
+        };
+
+        super(sourcePulledInReaderContext, strategy);
+    }
+
+    /**
+     * Runs `build` with this class standing in for the global
+     * `ReadableStream`, and puts the runtime's own back before it
+     * returns. A stream built meanwhile calls `pull()` through
+     * `runInReaderContext`.
+     */
+    public static whileStandingIn<BuiltType>(runInReaderContext: AsyncContextRunner, build: () => BuiltType): BuiltType
+    {
+        const runtimeReadableStream: unknown = Reflect.get(globalThis, "ReadableStream");
+
+        ReaderContextReadableStream.readerContextOfStreamsBeingBuilt = runInReaderContext;
+        Reflect.set(globalThis, "ReadableStream", ReaderContextReadableStream);
+
+        try
+        {
+            return build();
+        }
+        finally
+        {
+            Reflect.set(globalThis, "ReadableStream", runtimeReadableStream);
+            ReaderContextReadableStream.readerContextOfStreamsBeingBuilt = null;
+        }
+    }
 }
 
 describe("StreamedResponseBody", () =>
@@ -2344,32 +2437,6 @@ describe("StreamedResponseBody", () =>
 
     describe("endForSessionEnd — ended as its own request, whoever ends it", () =>
     {
-        /** A request-scope frame of the shape the kernel opens around one request. */
-        function requestFrame(): RequestScopeFrame
-        {
-            return {
-                requestScopedInstanceStore: new RequestScopedInstanceStore(),
-                channel: RequestScopeChannel.TEST,
-                channelContext: {},
-                parentFrame: null,
-            };
-        }
-
-        /**
-         * Runs `work` as the request `requestId` signed in as `userId`:
-         * inside its log frame, with the user's ids attached as the Auth
-         * module attaches them, and inside its request-scope frame.
-         */
-        function asRequest<WorkResult>(requestId: string, userId: number, frame: RequestScopeFrame, work: () => WorkResult): WorkResult
-        {
-            return RequestLogFrame.run(requestId, () =>
-            {
-                RequestLogFrame.attachUserIdsReader(() => ({ userId: userId, impersonatorId: null }));
-
-                return RequestScope.run(frame, work);
-            });
-        }
-
         test("the request's scope settles as failed, with the reason session-ended", () =>
         {
             const settledOutcomes: ScopeOutcome[] = [];
@@ -2442,12 +2509,12 @@ describe("StreamedResponseBody", () =>
     {
         test("the producer runs inside the frame captured when the stream was armed — never the consumer's ambient scope", async () =>
         {
-            // The explicit re-entry is the contract under test: Bun 1.4.2
-            // happens to restore the construction-time async context around
-            // underlying-source callbacks, but consuming inside a DIFFERENT
-            // frame is the case native propagation cannot be trusted to
-            // decide — only the engine's own captured-frame wrap makes the
-            // arm-time frame win deterministically.
+            // Read inside another frame. Bun 1.4.2 itself restores the
+            // context a stream was built in around its source's pull(),
+            // and the engine builds its stream as it is armed, so on this
+            // runtime the producer finds the armed frame with or without
+            // the engine's own re-entry. The next case shows that re-entry
+            // on a runtime that calls pull() in the reader's context.
             const armFrame: RequestScopeFrame = {
                 requestScopedInstanceStore: new RequestScopedInstanceStore(),
                 channel: RequestScopeChannel.TEST,
@@ -2479,6 +2546,32 @@ describe("StreamedResponseBody", () =>
 
             expect(observedFrames).toHaveLength(1);
             expect(observedFrames[0]).toBe(armFrame);
+        });
+
+        test("on a runtime that calls a stream's pull() in its reader's context, the producer still runs in the frame it was armed in, and logs as the request that armed it", async () =>
+        {
+            const armFrame = requestFrame();
+            const readFrame = requestFrame();
+            const producerSaw: { frame: RequestScopeFrame | null; requestId: string | null }[] = [];
+            const runInReaderContext = asRequest("reading-request", 9, readFrame, () => AsyncLocalStorage.snapshot());
+
+            const buildEngine = (): StreamedResponseBody => StreamedResponseBody.forCallback(async (stream) =>
+            {
+                producerSaw.push({ frame: RequestScope.currentFrame(), requestId: RequestLogFrame.currentRequestId() });
+                await stream.write("payload");
+            }, RequestAbortBroker.standalone());
+
+            const engine = asRequest("streaming-request", 7, armFrame, () =>
+            {
+                return ReaderContextReadableStream.whileStandingIn(runInReaderContext, buildEngine);
+            });
+
+            await drainToCompletion(engine.readable.getReader());
+
+            expect(engine.readable).toBeInstanceOf(ReaderContextReadableStream);
+            expect(producerSaw).toHaveLength(1);
+            expect(producerSaw[0]?.frame).toBe(armFrame);
+            expect(producerSaw[0]?.requestId).toBe("streaming-request");
         });
 
         test("with no frame at arm time the producer starts as a plain call — no frame is invented for it", async () =>

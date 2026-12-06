@@ -31,7 +31,6 @@ import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersT
 import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -106,20 +105,6 @@ function propNamesHandedTo(mail: OutgoingMail): string
     }
 
     return propsLine.slice("PROPS:".length);
-}
-
-/** The one statement that begins with `leadingText`; fails naming how many did otherwise. */
-function onlyStatementBeginning(wiring: AuthTestWiring, leadingText: string): FakeOrmStatement
-{
-    const matching = wiring.database.statements().filter((statement) => statement.text.startsWith(leadingText));
-    const [onlyMatch] = matching;
-
-    if (onlyMatch === undefined || matching.length !== 1)
-    {
-        throw new Error(`Expected one statement beginning '${leadingText}', and ${String(matching.length)} were sent.`);
-    }
-
-    return onlyMatch;
 }
 
 /** Has the next UPDATE of the codes table answer one filled change of address, as Postgres does for a change that waits for its code. */
@@ -223,7 +208,7 @@ describe("AuthMailSender — what each kind of email is handed", () =>
         await (await senderOf(wiring.container)).send(requestFor(AuthMailKind.EmailVerification));
 
         const mailedCode = AuthMailReading.lastSentTo(wiring.mailDriver.sentMails, "ada@example.test").code ?? "";
-        const storedHash = String(onlyStatementBeginning(wiring, `insert into "${CODES_TABLE}"`).parameters[4]);
+        const storedHash = String(FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), `insert into "${CODES_TABLE}"`).parameters[4]);
 
         expect(mailedCode).toMatch(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
         expect(await wiring.hashes.verify(VerificationCodeFormat.readTyped(mailedCode) ?? "", storedHash)).toBe(true);
@@ -237,7 +222,7 @@ describe("AuthMailSender — what each kind of email is handed", () =>
 
         const mailedToken = AuthMailReading.lastSentTo(wiring.mailDriver.sentMails, "ada@example.test").token ?? "";
 
-        expect(onlyStatementBeginning(wiring, 'insert into "reset_tokens"').parameters[3])
+        expect(FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), 'insert into "reset_tokens"').parameters[3])
             .toBe(createHash("sha512").update(mailedToken, "utf8").digest("hex"));
     });
 
@@ -286,9 +271,9 @@ describe("AuthMailSender — a send that fails", () =>
         wiring.mailDriver.refuseRecipient("ada@example.test");
         await FailureCapture.rejection(async () => await (await senderOf(wiring.container)).send(requestFor(AuthMailKind.MagicLink)), AuthMailNotSentError);
 
-        const insertedLinkId = onlyStatementBeginning(wiring, 'insert into "magic_login_links"').parameters[0];
+        const insertedLinkId = FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), 'insert into "magic_login_links"').parameters[0];
         const statementTexts = wiring.database.statements().map((statement) => statement.text);
-        const withdrawal = onlyStatementBeginning(wiring, 'delete from "magic_login_links" where "magic_login_links"."id"');
+        const withdrawal = FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), 'delete from "magic_login_links" where "magic_login_links"."id"');
 
         expect(withdrawal.parameters).toEqual([insertedLinkId]);
         expect(statementTexts.indexOf(withdrawal.text)).toBeGreaterThan(statementTexts.lastIndexOf("commit"));
@@ -304,8 +289,8 @@ describe("AuthMailSender — a send that fails", () =>
             AuthMailNotSentError
         );
 
-        const insertedCodeId = onlyStatementBeginning(wiring, `insert into "${CODES_TABLE}"`).parameters[0];
-        const failureRecord = onlyStatementBeginning(wiring, `update "${CODES_TABLE}"`);
+        const insertedCodeId = FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), `insert into "${CODES_TABLE}"`).parameters[0];
+        const failureRecord = FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), `update "${CODES_TABLE}"`);
 
         expect(failureRecord.text).toContain('set "code_hash" = $1, "expires_at" = $2, "send_failed_at" = now()');
         expect(failureRecord.parameters).toEqual([null, null, insertedCodeId]);
@@ -340,8 +325,8 @@ describe("AuthMailSender — a send that fails", () =>
         );
 
         expect(failure.message).toContain(RenderFailingPasswordResetMail.RENDER_FAILURE_MESSAGE);
-        expect(onlyStatementBeginning(wiring, 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
-            .toEqual([onlyStatementBeginning(wiring, 'insert into "reset_tokens"').parameters[0]]);
+        expect(FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
+            .toEqual([FakeOrmDatabase.onlyStatementBeginning(wiring.database.statements(), 'insert into "reset_tokens"').parameters[0]]);
     });
 
     test("a failed send dispatches no PasswordResetRequestedEvent, since no email was handed over", async () =>

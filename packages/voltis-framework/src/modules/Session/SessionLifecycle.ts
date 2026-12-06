@@ -319,6 +319,11 @@ export class SessionLifecycle implements RequestSessionBinding
      * `session.lock.wait` has passed or the request is aborted, and then
      * refuses the request with a 503 and `Retry-After`. The lease lasts
      * `session.lock.lease` and is not renewed.
+     *
+     * Once the request's session has closed (its save is done, as it is
+     * for a stream's producer) it throws `SessionClosedError` and takes no
+     * lease, so a call that changes the session and takes the lock first,
+     * such as a change of password, is refused before it writes anything.
      */
     public async lock(context: Context): Promise<void>
     {
@@ -332,6 +337,11 @@ export class SessionLifecycle implements RequestSessionBinding
         if (startedSession === undefined)
         {
             throw new SessionNotStartedError("no-session-middleware");
+        }
+
+        if (startedSession.state.isClosed)
+        {
+            throw new SessionClosedError("lock()");
         }
 
         const loadedRecord = startedSession.identity.loadedRecord;

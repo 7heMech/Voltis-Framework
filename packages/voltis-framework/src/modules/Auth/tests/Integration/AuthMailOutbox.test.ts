@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { Auth } from "@voltis/modules/Auth/Auth";
 import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
 import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
+import { EmailChangeRequestOutcome } from "@voltis/modules/Auth/Enums/EmailChangeRequestOutcome";
 import { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
 import { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
 import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
@@ -14,6 +16,10 @@ import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMail
 import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
 import { Passwords } from "@voltis/modules/Auth/Passwords";
 import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { RequestEmailChangeInput } from "@voltis/modules/Auth/Types/RequestEmailChangeInput";
+import type { SendAuthMailRequest } from "@voltis/modules/Auth/Types/SendAuthMailRequest";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
 import { AccountsMagicLinkMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsMagicLinkMail";
@@ -21,21 +27,24 @@ import { AccountsPasswordResetMail } from "@voltis/modules/Auth/tests/fixtures/a
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
 import { AuthModuleBoot, AuthModuleQueue } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
 import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Where a call that asks for an auth email hands it on, driven through
  * the facades an app calls: `Passwords.sendResetLink()` and
  * `sendFirstPasswordLink()`, `MagicLinks.send()` and
- * `EmailVerification.send()`, over the fake database and the in-memory
- * mail driver.
+ * `EmailVerification.send()`, and for a change of address
+ * `context.auth.requestEmailChange()` and `Auth.changeEmail()`, over the
+ * fake database and the in-memory mail driver.
  *
  * With `auth.mail.queued` on, the email is one queued job holding the
- * kind and the user's id and nothing secret, and on a `sync` connection
+ * kind and the user's id and nothing secret (the notice of a changed
+ * address also both addresses and the time), and on a `sync` connection
  * that job runs inside the call. With it off, the email is sent inside
  * the call, which a database transaction refuses. Either way an email
  * that could not be sent is answered, never thrown: `send-failed` where
@@ -62,6 +71,12 @@ const ONE_ANSWER_FAILURE_MESSAGE = "An auth email could not be made or queued";
 const ADA = TestUsersTable.heldRow({ id: 1, email: "ada@example.test" });
 const BEA = TestUsersTable.heldRow({ id: 2, email: "bea@example.test", emailVerifiedAt: null });
 
+/** Cleo's password, which asking to change her address needs. */
+const CLEO_PASSWORD = "correct horse battery staple";
+
+/** The stamp the database gives Ada's row when a change of her address replaces it. */
+const STAMP_AFTER_ADDRESS_CHANGE = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+
 /** A wiring whose fake database holds Ada and Bea. */
 async function wiringWithAdaAndBea(options: AuthTestWiringOptions = {}): Promise<AuthTestWiring>
 {
@@ -84,19 +99,89 @@ async function bea(wiring: AuthTestWiring): Promise<AuthUser>
     return await wiring.auth.findUserOrFail(2);
 }
 
-/** The one statement that begins with `leadingText`; fails naming how many did otherwise. */
-function onlyStatementBeginning(wiring: AuthTestWiring, leadingText: string): FakeOrmStatement
+/** Asks for the signed-in user's address to change to the one posted, as an app's page posts it, and answers the outcome. */
+async function askForAddressChange(context: RouteContext): Promise<HttpResponse>
 {
-    const matching = wiring.database.statements().filter((statement) => statement.text.startsWith(leadingText));
-    const [onlyMatch] = matching;
+    const report = await context.auth.requestEmailChange(await context.request.json<RequestEmailChangeInput>());
 
-    if (onlyMatch === undefined || matching.length !== 1)
-    {
-        throw new Error(`Expected one statement beginning '${leadingText}', and ${String(matching.length)} were sent.`);
-    }
-
-    return onlyMatch;
+    return context.response.json({ outcome: report.outcome });
 }
+
+/**
+ * Holds Cleo, id 3, verified and with `CLEO_PASSWORD`, signs her in,
+ * and has her ask for her address to change to
+ * `cleo.new@example.test`, which hands the code's email on. Fails loud
+ * when the change was not saved. Cleo is held for this alone: asking
+ * for a change of address needs the current password, and neither Ada
+ * nor Bea has one.
+ */
+async function askToChangeCleosAddress(wiring: AuthTestWiring): Promise<void>
+{
+    wiring.database.hold(TestUsersTable.TABLE_NAME, [
+        TestUsersTable.heldRow({ id: 3, email: "cleo@example.test", passwordHash: await wiring.hashes.make(CLEO_PASSWORD) }),
+    ]);
+    wiring.signInRoute();
+    wiring.authRoute("POST", "/email-change", askForAddressChange);
+
+    const cleo = await wiring.signedInClient("cleo@example.test", CLEO_PASSWORD);
+    const asked = await cleo.send("POST", "/email-change", { json: { email: "cleo.new@example.test", currentPassword: CLEO_PASSWORD } });
+    const answer = await asked.response.json() as { readonly outcome?: unknown };
+
+    if (answer.outcome !== EmailChangeRequestOutcome.Requested)
+    {
+        throw new Error(`Asking to change Cleo's address was answered ${String(asked.response.status)} with ${JSON.stringify(answer)}.`);
+    }
+}
+
+/** Changes Ada's verified address with `Auth.changeEmail()`, as an admin page does, which hands the notice to her old address on. */
+async function changeAdasAddress(wiring: AuthTestWiring): Promise<void>
+{
+    AuthStatementAnswers.addressWritten(wiring.database, STAMP_AFTER_ADDRESS_CHANGE);
+    await Auth.changeEmail(1, "ada.new@example.test");
+}
+
+/** One auth email, the call that asks for it, and the request its queued job carries. */
+type QueuedAuthMail = readonly [description: string, askForTheEmail: (wiring: AuthTestWiring) => Promise<unknown>, queuedRequest: SendAuthMailRequest];
+
+/** Each auth email asked for with `auth.mail.queued` on, and all its job may carry. */
+const QUEUED_AUTH_MAILS: readonly QueuedAuthMail[] = [
+    [
+        "a reset link",
+        async (_wiring) => await Passwords.sendResetLink("ada@example.test"),
+        { kind: AuthMailKind.PasswordReset, userId: 1 },
+    ],
+    [
+        "a magic link",
+        async (_wiring) => await MagicLinks.send("ada@example.test"),
+        { kind: AuthMailKind.MagicLink, userId: 1 },
+    ],
+    [
+        "a first-password link",
+        async (_wiring) => await Passwords.sendFirstPasswordLink(2),
+        { kind: AuthMailKind.FirstPassword, userId: 2 },
+    ],
+    [
+        "a verification code",
+        async (wiring) => await EmailVerification.send(await bea(wiring)),
+        { kind: AuthMailKind.EmailVerification, userId: 2 },
+    ],
+    [
+        "the code for a change of address, sent to the new address,",
+        askToChangeCleosAddress,
+        { kind: AuthMailKind.EmailChangeCode, userId: 3 },
+    ],
+    [
+        "the notice of a changed address, which also names both addresses and the time of the change,",
+        changeAdasAddress,
+        {
+            kind: AuthMailKind.EmailChangeNotice,
+            userId: 1,
+            previousEmail: "ada@example.test",
+            newEmail: "ada.new@example.test",
+            changedAtMs: AuthTestWiring.FROZEN_AT.toEpochMilliseconds(),
+        },
+    ],
+];
 
 /**
  * Has the next `checkCount` checks of the gap in `tableName` answer that
@@ -134,19 +219,14 @@ AuthTestWiring.installIsolation();
 
 describe("AuthMailOutbox — with auth.mail.queued on, each email is a queued job", () =>
 {
-    test.each([
-        ["a reset link", AuthMailKind.PasswordReset, 1, async (_wiring: AuthTestWiring) => await Passwords.sendResetLink("ada@example.test")],
-        ["a magic link", AuthMailKind.MagicLink, 1, async (_wiring: AuthTestWiring) => await MagicLinks.send("ada@example.test")],
-        ["a first-password link", AuthMailKind.FirstPassword, 2, async (_wiring: AuthTestWiring) => await Passwords.sendFirstPasswordLink(2)],
-        ["a verification code", AuthMailKind.EmailVerification, 2, async (wiring: AuthTestWiring) => await EmailVerification.send(await bea(wiring))],
-    ] as const)("%s is queued as one SendAuthMailJob holding the kind and the user's id, never a token, code or link", async (_description, kind, userId, askForTheEmail) =>
+    test.each(QUEUED_AUTH_MAILS)("%s is queued as one SendAuthMailJob holding the kind and the user's id, never a token, code or link", async (_description, askForTheEmail, queuedRequest) =>
     {
         const wiring = await wiringWithAdaAndBea({ auth: QUEUED_AUTH_CONFIG });
 
         await askForTheEmail(wiring);
 
         expect(wiring.jobs.pushes.map((push) => [push.route, push.jobClass, push.payload])).toEqual([
-            ["application-queue", SendAuthMailJob, { kind: kind, userId: userId }],
+            ["application-queue", SendAuthMailJob, queuedRequest],
         ]);
     });
 
@@ -297,8 +377,11 @@ describe("AuthMailOutbox — with auth.mail.queued on, on a sync connection, the
         wiring.mailDriver.refuseRecipient("ada@example.test");
 
         expect(await Passwords.sendResetLink("ada@example.test")).toBeUndefined();
-        expect(onlyStatementBeginning(wiring, 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
-            .toEqual([onlyStatementBeginning(wiring, 'insert into "reset_tokens"').parameters[0]]);
+
+        const statements = wiring.database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
+            .toEqual([FakeOrmDatabase.onlyStatementBeginning(statements, 'insert into "reset_tokens"').parameters[0]]);
     });
 
     test("a reset mail that could not be sent dispatches no PasswordResetRequestedEvent", async () =>
@@ -331,10 +414,11 @@ describe("AuthMailOutbox — with auth.mail.queued on, on a sync connection, the
         wiring.mailDriver.refuseRecipient("bea@example.test");
         await EmailVerification.send(await bea(wiring));
 
-        const failureRecord = onlyStatementBeginning(wiring, 'update "email_verification_codes"');
+        const statements = wiring.database.statements();
+        const failureRecord = FakeOrmDatabase.onlyStatementBeginning(statements, 'update "email_verification_codes"');
 
         expect(failureRecord.text).toContain('set "code_hash" = $1, "expires_at" = $2, "send_failed_at" = now()');
-        expect(failureRecord.parameters).toEqual([null, null, onlyStatementBeginning(wiring, 'insert into "email_verification_codes"').parameters[0]]);
+        expect(failureRecord.parameters).toEqual([null, null, FakeOrmDatabase.onlyStatementBeginning(statements, 'insert into "email_verification_codes"').parameters[0]]);
     });
 
     test("a verification that could not be sent is not held back when asked for again at once, and its mail arrives", async () =>
@@ -413,8 +497,11 @@ describe("AuthMailOutbox — with auth.mail.queued off, each email is sent insid
         wiring.mailDriver.refuseRecipient("ada@example.test");
 
         expect(await Passwords.sendResetLink("ada@example.test")).toBeUndefined();
-        expect(onlyStatementBeginning(wiring, 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
-            .toEqual([onlyStatementBeginning(wiring, 'insert into "reset_tokens"').parameters[0]]);
+
+        const statements = wiring.database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
+            .toEqual([FakeOrmDatabase.onlyStatementBeginning(statements, 'insert into "reset_tokens"').parameters[0]]);
     });
 
     test("a first-password mail the mail server refuses is answered send-failed to the app's own code, with the mail module's refusal as the error's cause, and the link is deleted", async () =>
@@ -427,8 +514,11 @@ describe("AuthMailOutbox — with auth.mail.queued off, each email is sent insid
 
         expect(report.outcome).toBe(FirstPasswordLinkOutcome.SendFailed);
         expect(report.outcome === FirstPasswordLinkOutcome.SendFailed ? report.error.cause : null).toBeInstanceOf(MailRejectedError);
-        expect(onlyStatementBeginning(wiring, 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
-            .toEqual([onlyStatementBeginning(wiring, 'insert into "reset_tokens"').parameters[0]]);
+
+        const statements = wiring.database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'delete from "reset_tokens" where "reset_tokens"."id"').parameters)
+            .toEqual([FakeOrmDatabase.onlyStatementBeginning(statements, 'insert into "reset_tokens"').parameters[0]]);
     });
 
     test("a first-password link that could not be sent is not held back when asked for again at once, and its mail arrives", async () =>
@@ -452,8 +542,11 @@ describe("AuthMailOutbox — with auth.mail.queued off, each email is sent insid
         const report = await EmailVerification.send(await bea(wiring));
 
         expect(report.outcome === VerificationSendOutcome.SendFailed ? report.error.cause : null).toBeInstanceOf(MailRejectedError);
-        expect(onlyStatementBeginning(wiring, 'update "email_verification_codes"').parameters)
-            .toEqual([null, null, onlyStatementBeginning(wiring, 'insert into "email_verification_codes"').parameters[0]]);
+
+        const statements = wiring.database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'update "email_verification_codes"').parameters)
+            .toEqual([null, null, FakeOrmDatabase.onlyStatementBeginning(statements, 'insert into "email_verification_codes"').parameters[0]]);
     });
 
     test("a verification that could not be sent is not held back when asked for again at once, and a code is sent", async () =>

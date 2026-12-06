@@ -848,6 +848,14 @@ describe("Passwords.sendFirstPasswordLink()", () =>
         expect(wiring.database.insertedRowsSoFar()).toEqual([]);
     });
 
+    test("queued, for an account that has a password it answers `already-has-password` from its own check and pushes no job, so the app is never told a link was asked for", async () =>
+    {
+        const wiring = await wiringWithAda({}, { auth: { ...AuthModuleBoot.DEFAULT_AUTH_CONFIG, mail: { queued: true } } });
+
+        expect(await Passwords.sendFirstPasswordLink(1)).toEqual({ outcome: FirstPasswordLinkOutcome.AlreadyHasPassword });
+        expect(wiring.jobs.pushes).toEqual([]);
+    });
+
     test("for an id no user has, it throws UserNotFoundError and sends nothing", async () =>
     {
         const wiring = await wiringWithAda({ hasPassword: false, isVerified: false });

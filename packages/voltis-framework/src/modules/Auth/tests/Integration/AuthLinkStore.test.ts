@@ -18,6 +18,7 @@ import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModule
 import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
 import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
@@ -111,35 +112,6 @@ function statementsNaming(fixture: LinkStoreFixture, tableName: string): readonl
     return fixture.wiring.database.statements().filter((statement) => statement.text.includes(`"${tableName}"`));
 }
 
-/** The one statement that begins with `leadingText`; fails naming how many did otherwise. */
-function onlyStatementBeginning(fixture: LinkStoreFixture, leadingText: string): FakeOrmStatement
-{
-    const matching = fixture.wiring.database.statements().filter((statement) => statement.text.startsWith(leadingText));
-    const [onlyMatch] = matching;
-
-    if (onlyMatch === undefined || matching.length !== 1)
-    {
-        throw new Error(`Expected one statement beginning '${leadingText}', and ${String(matching.length)} were sent.`);
-    }
-
-    return onlyMatch;
-}
-
-/** The value bound to the placeholder that follows `conditionText` in `statement`; fails loud when there is none. */
-function boundValueAfter(statement: FakeOrmStatement, conditionText: string): unknown
-{
-    const placeholderIndex = statement.text.indexOf(`${conditionText} $`);
-
-    if (placeholderIndex === -1)
-    {
-        throw new Error(`The statement holds no condition '${conditionText} $n': ${statement.text}`);
-    }
-
-    const placeholderNumber = Number(/^\$(\d+)/.exec(statement.text.slice(placeholderIndex + conditionText.length + 1))?.[1]);
-
-    return statement.parameters[placeholderNumber - 1];
-}
-
 /** The error Postgres gives a statement that names a table it does not have. */
 function undefinedTableFailure(tableName: string): QueryExecutionError
 {
@@ -156,7 +128,7 @@ describe("AuthLinkStore.issue() — making a link under the lock on the user's r
 
         await issueUnderLock(fixture, AuthLinkKind.PasswordReset);
 
-        const gapCheck = onlyStatementBeginning(fixture, 'select exists (select "reset_tokens"');
+        const gapCheck = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'select exists (select "reset_tokens"');
 
         expect(gapCheck.text).toContain('"reset_tokens"."created_at" > (now() - $2::interval)');
         expect(gapCheck.parameters).toEqual([1, "PT120S"]);
@@ -186,7 +158,7 @@ describe("AuthLinkStore.issue() — making a link under the lock on the user's r
             'delete from "reset_tokens" where "reset_tokens"."user_id" = $1',
             'insert into "reset_tokens" ("id", "user_id", "email", "token_hash", "expires_at")',
         ]);
-        expect(onlyStatementBeginning(fixture, 'delete from "reset_tokens"').parameters).toEqual([1]);
+        expect(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'delete from "reset_tokens"').parameters).toEqual([1]);
     });
 
     test.each([
@@ -212,7 +184,7 @@ describe("AuthLinkStore.issue() — making a link under the lock on the user's r
             throw new Error(`Expected a link to be made, and the store answered '${issued.outcome}'.`);
         }
 
-        const insert = onlyStatementBeginning(fixture, 'insert into "reset_tokens"');
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'insert into "reset_tokens"');
 
         expect(insert.parameters).toContain(createHash("sha512").update(issued.token, "utf8").digest("hex"));
         expect(insert.parameters.some((parameter) => String(parameter).includes(issued.token))).toBe(false);
@@ -224,7 +196,7 @@ describe("AuthLinkStore.issue() — making a link under the lock on the user's r
 
         await issueUnderLock(fixture, AuthLinkKind.PasswordReset);
 
-        const insert = onlyStatementBeginning(fixture, 'insert into "reset_tokens"');
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'insert into "reset_tokens"');
 
         expect(insert.parameters[2]).toBe("ada@new.example.test");
     });
@@ -235,7 +207,7 @@ describe("AuthLinkStore.issue() — making a link under the lock on the user's r
 
         await issueUnderLock(fixture, AuthLinkKind.PasswordReset);
 
-        const insert = onlyStatementBeginning(fixture, 'insert into "reset_tokens"');
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'insert into "reset_tokens"');
 
         expect(insert.text).toContain("now() + $5::interval");
         expect(insert.parameters[4]).toBe("PT600S");
@@ -247,8 +219,9 @@ describe("AuthLinkStore.issue() — making a link under the lock on the user's r
         const fixture = await linkStoreFor();
 
         const issued = await issueUnderLock(fixture, AuthLinkKind.MagicLink);
+        const insert = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'insert into "magic_login_links"');
 
-        expect(issued).toMatchObject({ outcome: "issued", linkId: onlyStatementBeginning(fixture, 'insert into "magic_login_links"').parameters[0] });
+        expect(issued).toMatchObject({ outcome: "issued", linkId: insert.parameters[0] });
     });
 
     test("binds a uuid key as the link's user id, for a users table keyed by uuid", async () =>
@@ -257,8 +230,10 @@ describe("AuthLinkStore.issue() — making a link under the lock on the user's r
 
         await issueUnderLock(fixture, AuthLinkKind.PasswordReset, UUID_USER_ID);
 
-        expect(onlyStatementBeginning(fixture, 'insert into "reset_tokens"').parameters[1]).toBe(UUID_USER_ID);
-        expect(onlyStatementBeginning(fixture, 'delete from "reset_tokens"').parameters).toEqual([UUID_USER_ID]);
+        const statements = fixture.wiring.database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'insert into "reset_tokens"').parameters[1]).toBe(UUID_USER_ID);
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'delete from "reset_tokens"').parameters).toEqual([UUID_USER_ID]);
     });
 });
 
@@ -287,7 +262,9 @@ describe("AuthLinkStore.use() — one DELETE … RETURNING that finds and uses u
 
         await useUnderLock(fixture, AuthLinkKind.PasswordReset, TOKEN_HASH);
 
-        expect(boundValueAfter(onlyStatementBeginning(fixture, 'delete from "reset_tokens"'), conditionText)).toEqual(expectedBoundValue);
+        const linkUse = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'delete from "reset_tokens"');
+
+        expect(FakeOrmDatabase.boundValueAfter(linkUse, conditionText)).toEqual(expectedBoundValue);
     });
 
     test("only a link that has not expired by the database's clock is used", async () =>
@@ -296,7 +273,7 @@ describe("AuthLinkStore.use() — one DELETE … RETURNING that finds and uses u
 
         await useUnderLock(fixture, AuthLinkKind.PasswordReset, TOKEN_HASH);
 
-        expect(onlyStatementBeginning(fixture, 'delete from "reset_tokens"').text).toContain('"reset_tokens"."expires_at" > now()');
+        expect(FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'delete from "reset_tokens"').text).toContain('"reset_tokens"."expires_at" > now()');
     });
 
     test("answers that a link was used when the DELETE returned its row", async () =>
@@ -341,9 +318,9 @@ describe("AuthLinkStore.findUserIdOfUsableLink() — whose row to lock before a 
 
         expect(await fixture.store.findUserIdOfUsableLink(AuthLinkKind.PasswordReset, TOKEN_HASH)).toBe(1);
 
-        const lookup = onlyStatementBeginning(fixture, 'select "reset_tokens"');
+        const lookup = FakeOrmDatabase.onlyStatementBeginning(fixture.wiring.database.statements(), 'select "reset_tokens"');
 
-        expect(boundValueAfter(lookup, '"reset_tokens"."token_hash" =')).toBe(TOKEN_HASH);
+        expect(FakeOrmDatabase.boundValueAfter(lookup, '"reset_tokens"."token_hash" =')).toBe(TOKEN_HASH);
         expect(lookup.text).toContain('"reset_tokens"."expires_at" > now()');
     });
 

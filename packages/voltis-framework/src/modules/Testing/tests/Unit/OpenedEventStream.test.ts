@@ -4,6 +4,7 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import type { EventStreamWriter } from "@voltis/modules/Http/Streaming/EventStreamWriter";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AbortSignalWaiter } from "@voltis/modules/Testing/Internal/Async/AbortSignalWaiter";
 import { OpenedEventStream } from "@voltis/modules/Testing/Internal/Session/OpenedEventStream";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
@@ -27,25 +28,6 @@ function wasHeldStreamEnded(): boolean
     return heldStream.signal?.aborted === true;
 }
 
-/** Resolves once `signal` is aborted, which is how the server tells a producer its stream has ended. */
-function untilAborted(signal: AbortSignal): Promise<void>
-{
-    return new Promise((resolve) =>
-    {
-        if (signal.aborted)
-        {
-            resolve();
-
-            return;
-        }
-
-        signal.addEventListener("abort", () =>
-        {
-            resolve();
-        }, { once: true });
-    });
-}
-
 /** A stream that sends one greeting, then ends. */
 function greetThenEnd(context: RouteContext): HttpResponse
 {
@@ -64,7 +46,7 @@ function greetThenHold(context: RouteContext): HttpResponse
         heldStream.signal = stream.signal;
 
         await stream.send({ hello: "held" });
-        await untilAborted(stream.signal);
+        await AbortSignalWaiter.untilAborted(stream.signal);
     }, { heartbeatIntervalMs: 0 });
 }
 

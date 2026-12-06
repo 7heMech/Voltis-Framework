@@ -6,6 +6,7 @@ import { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenE
 import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
 import { Passwords } from "@voltis/modules/Auth/Passwords";
 import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
@@ -15,6 +16,7 @@ import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/Signed
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { RolledBackTransaction } from "@voltis/modules/Testing/Internal/Database/RolledBackTransaction";
 import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 import type { Application } from "@voltis/modules/System/Application";
 
@@ -28,6 +30,12 @@ import type { Application } from "@voltis/modules/System/Application";
  * writes with its own SQL. Six sign-ups for one address, held at a lock
  * until all six insert at once, make one account and five answers that
  * the address is taken, never a server error.
+ *
+ * A user made with `Auth.createUser()` inside a read-write transaction
+ * on the users table's connection is inserted in that transaction, so
+ * when it rolls back no row is left for the address, no
+ * `UserCreatedEvent` is dispatched, and the address can be signed up
+ * with after.
  *
  * Deleting a user removes their reset links, magic links and
  * verification codes and revokes their sessions, whether the row is
@@ -99,6 +107,14 @@ function deletedEvents(served: ServedApp): readonly (readonly [unknown, unknown]
     return AuthLiveApp.eventsIn(served.app.eventsFile)
         .filter((event) => event.name === "UserDeletedEvent")
         .map((event) => [event.fields["userId"], event.fields["wasRetired"]] as const);
+}
+
+/** The user's id each `UserCreatedEvent` the app dispatched carries. */
+function createdEventUserIds(served: ServedApp): readonly unknown[]
+{
+    return AuthLiveApp.eventsIn(served.app.eventsFile)
+        .filter((event) => event.name === "UserCreatedEvent")
+        .map((event) => event.fields["userId"]);
 }
 
 /** The app's own table of orders, each referring to its user through a foreign key with no `ON DELETE` action, written as `referenceClause` says. */
@@ -236,6 +252,49 @@ describe("one account for each address, whatever its letter case", () =>
             await held.release();
         }
     }, SIGN_UPS_WAITING_CEILING_MS + 15_000);
+});
+
+describe("a user created inside a transaction that rolls back", () =>
+{
+    LiveApp.installTeardown();
+
+    liveTest("Auth.createUser() inside a read-write transaction on the users table's connection joins it, so its rollback leaves no row for the address and no UserCreatedEvent, and a sign-up with the address after makes the one account", async () =>
+    {
+        const served = await serveApp("voltis-live-auth-users-rolled-back");
+        const database = await served.application.container.resolve(DatabaseManager);
+
+        // The fixture's users table names no connection, so it is on the
+        // app's default one, whose transaction the call joins.
+        const seenInside = await RolledBackTransaction.run(database, database.defaultConnectionName(), async (transaction) =>
+        {
+            const createdId = await AuthLiveApp.createUser({ email: "ada@example.test", password: PASSWORD });
+            const rowsSeenBySession = await transaction.select(`select id::text as id, email from ${harness.qualifiedName(AuthLiveTable.Users)}`);
+
+            return {
+                createdId: String(createdId),
+                bySession: rowsSeenBySession.map((row) => [row["id"], row["email"]]),
+                byAnotherConnection: await served.store.rowCount(AuthLiveTable.Users),
+                eventsDispatched: AuthLiveApp.eventsIn(served.app.eventsFile).map((event) => event.name),
+            };
+        });
+
+        expect(seenInside.bySession).toEqual([[seenInside.createdId, "ada@example.test"]]);
+        expect([seenInside.byAnotherConnection, seenInside.eventsDispatched]).toEqual([0, []]);
+        expect(await served.store.rowCount(AuthLiveTable.Users)).toBe(0);
+        expect(createdEventUserIds(served)).toEqual([]);
+
+        const signUpAfter = await new SignedInLiveClient(served.application).send("POST", "/sign-up", {
+            json: { email: "ada@example.test", password: PASSWORD, firstName: "Ada" },
+        });
+
+        expect(signUpAfter.status).toBe(201);
+
+        const signedUpId = String(JSON.parse(signUpAfter.body).id);
+
+        expect((await served.store.rowsOf(AuthLiveTable.Users)).map((row) => [String(row["id"]), row["email"]])).toEqual([[signedUpId, "ada@example.test"]]);
+        // A `bigint` key small enough to be exact reads as a number in the event.
+        expect(createdEventUserIds(served)).toEqual([Number(signedUpId)]);
+    });
 });
 
 describe("deleting a user", () =>

@@ -435,6 +435,52 @@ export class FakeOrmDatabase
         return onlyStatement;
     }
 
+    /**
+     * The one statement of `statements` whose text begins with
+     * `leadingText`, so `'delete from "orders"'` finds that DELETE and
+     * not a select that only names the table further on. Fails naming
+     * how many did when that is not one.
+     */
+    public static onlyStatementBeginning(statements: readonly FakeOrmStatement[], leadingText: string): FakeOrmStatement
+    {
+        const beginning = statements.filter((statement) => statement.text.startsWith(leadingText));
+        const [onlyStatement] = beginning;
+
+        if (onlyStatement === undefined || beginning.length !== 1)
+        {
+            throw new Error(`Expected one statement beginning ${leadingText}, and ${String(beginning.length)} did.`);
+        }
+
+        return onlyStatement;
+    }
+
+    /**
+     * The value `statement` binds to the placeholder that follows the
+     * first `conditionText` in its text: given `"orders"."id" =`, the
+     * value of `$2` in `where "orders"."id" = $2`. Fails loud when the
+     * text holds no such condition, or when its placeholder names no
+     * value the statement binds.
+     */
+    public static boundValueAfter(statement: FakeOrmStatement, conditionText: string): unknown
+    {
+        const conditionIndex = statement.text.indexOf(`${conditionText} $`);
+
+        if (conditionIndex === -1)
+        {
+            throw new Error(`The statement holds no condition '${conditionText} $n': ${statement.text}`);
+        }
+
+        const placeholderText = statement.text.slice(conditionIndex + conditionText.length + 1);
+        const placeholderNumber = Number(/^\$(\d+)/u.exec(placeholderText)?.[1]);
+
+        if (Number.isSafeInteger(placeholderNumber) === false || placeholderNumber < 1 || placeholderNumber > statement.parameters.length)
+        {
+            throw new Error(`The placeholder after '${conditionText}' names no value the statement binds: ${statement.text}`);
+        }
+
+        return statement.parameters[placeholderNumber - 1];
+    }
+
     /** The texts of the INSERT, UPDATE and DELETE statements among `statements`, in order: what they wrote, without the reads. */
     public static writeTextsAmong(statements: readonly FakeOrmStatement[]): readonly string[]
     {

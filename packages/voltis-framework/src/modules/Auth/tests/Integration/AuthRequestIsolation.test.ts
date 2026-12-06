@@ -1,4 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { Auth } from "@voltis/modules/Auth/Auth";
+import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
+import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
+import { Passwords } from "@voltis/modules/Auth/Passwords";
+import { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
+import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
+import { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
@@ -12,7 +19,10 @@ import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersT
  * `context.user` after an await that lets the others run: from a route's
  * handler, from a guest's request, from a later request, and from a
  * stream's producer that runs after its handler has returned and another
- * user's request has ended.
+ * user's request has ended. It also notes every own field of the four
+ * managers behind the facades and of the lifecycle that loads each
+ * request's user, which live for the whole process, and pins that
+ * requests calling the facades leave each field as it was.
  */
 
 const PASSWORD = "correct horse battery staple";
@@ -86,6 +96,72 @@ function arrivalsOf(expected: number): { readonly arrive: () => void; readonly a
         },
         allArrived: allArrived.promise,
     };
+}
+
+/**
+ * A route that calls each manager through its facade, for the user the
+ * request acts as, or, for a guest, for Ada, found by her address, and
+ * keeps the request's context, its `context.auth` and every user it
+ * handled in `handledInRequests`.
+ */
+function callEveryFacade(handledInRequests: object[]): RouteHandler
+{
+    return async function callEveryFacadeAndAnswer(context: RouteContext): Promise<HttpResponse>
+    {
+        const emailAddress = emailOf(context) ?? "ada@example.test";
+        const foundByEmail = await Auth.findUserByEmail(emailAddress);
+
+        if (foundByEmail === null)
+        {
+            throw new Error(`The fake database holds no user with ${emailAddress}.`);
+        }
+
+        const userId = TestUsersTable.rowOf(foundByEmail).id as AuthUserId;
+        const foundById = await Auth.findUser(userId);
+        const isUsersPassword = await Passwords.verify(userId, PASSWORD);
+
+        await EmailVerification.codeStatus(foundByEmail);
+        await MagicLinks.send(emailAddress);
+        handledInRequests.push(context, context.auth, foundByEmail);
+        handledInRequests.push(...[context.user, foundById].filter((user) => user !== null));
+
+        return context.response.json({ user: emailOf(context), isUsersPassword: isUsersPassword });
+    };
+}
+
+/**
+ * The objects that live for the whole process and serve every request:
+ * the four managers behind the facades, and the lifecycle that loads
+ * each request's user.
+ */
+function processWideAuthObjects(wiring: AuthTestWiring): ReadonlyMap<string, object>
+{
+    return new Map<string, object>([
+        ["AuthManager", Auth.current()],
+        ["PasswordManager", Passwords.current()],
+        ["EmailVerifier", EmailVerification.current()],
+        ["MagicLinkManager", MagicLinks.current()],
+        ["AuthLifecycle", wiring.lifecycle],
+    ]);
+}
+
+/** Every own field of each object, keyed `<object>.<field>` (`AuthManager.hashManager`), with the value it holds now. */
+function ownFieldsOf(holders: ReadonlyMap<string, object>): ReadonlyMap<string, unknown>
+{
+    return new Map([...holders].flatMap(([holderName, holder]) => Reflect.ownKeys(holder).map(
+        (fieldKey) => [`${holderName}.${String(fieldKey)}`, Reflect.get(holder, fieldKey)] as const
+    )));
+}
+
+/** The fields that hold another value than they did, compared by identity, or that only one of the two notes has. */
+function fieldsChangedBetween(before: ReadonlyMap<string, unknown>, after: ReadonlyMap<string, unknown>): readonly string[]
+{
+    const fieldNames = new Set([...before.keys(), ...after.keys()]);
+
+    return [...fieldNames].filter((fieldName) =>
+    {
+        return before.has(fieldName) !== after.has(fieldName) || Object.is(before.get(fieldName), after.get(fieldName)) === false;
+    });
 }
 
 /** A wiring whose users table holds Ada and Grace, with the sign-in route and `whoami`. */
@@ -205,5 +281,42 @@ describe("one request never reads another request's user", () =>
         released.resolve();
 
         expect(await Promise.all([adaBody, graceBody])).toEqual(["ada@example.test", "grace@example.test"]);
+    });
+});
+
+describe("the objects every request shares", () =>
+{
+    test("the four managers and the lifecycle hold what they held at boot after requests as two users and as a guest have called every facade: no field holds a context, a context.auth or a user", async () =>
+    {
+        const wiring = await wiringWithUsers();
+        const handledInRequests: object[] = [];
+        const fieldsAtBoot = ownFieldsOf(processWideAuthObjects(wiring));
+
+        wiring.webRoute("POST", "/call-every-facade", callEveryFacade(handledInRequests));
+
+        const ada = await wiring.signedInClient("ada@example.test", PASSWORD);
+        const grace = await wiring.signedInClient("grace@example.test", PASSWORD);
+        const answers = [
+            await ada.send("POST", "/call-every-facade"),
+            await grace.send("POST", "/call-every-facade"),
+            await wiring.client().send("POST", "/call-every-facade"),
+        ];
+        const fieldsAfterRequests = ownFieldsOf(processWideAuthObjects(wiring));
+
+        // The lifecycle keeps each request's sign-in in a WeakMap keyed by
+        // the request's context. The map is one of its fields and stays
+        // the same map, and as a WeakMap it keeps no context alive.
+        const fieldsHoldingRequestObjects = [...fieldsAfterRequests].filter(([, value]) =>
+        {
+            return value instanceof Context || value instanceof RequestAuth || handledInRequests.includes(value as object);
+        });
+
+        expect(await Promise.all(answers.map(async (answer) => await answer.response.json()))).toEqual([
+            { user: "ada@example.test", isUsersPassword: true },
+            { user: "grace@example.test", isUsersPassword: true },
+            { user: null, isUsersPassword: true },
+        ]);
+        expect(fieldsChangedBetween(fieldsAtBoot, fieldsAfterRequests)).toEqual([]);
+        expect(fieldsHoldingRequestObjects.map(([fieldName]) => fieldName)).toEqual([]);
     });
 });

@@ -493,6 +493,40 @@ describe("FakeOrmDatabase", () => {
         expect(() => FakeOrmDatabase.onlyStatementContaining(statements, "nothing holds this")).toThrow("and 0 did.");
     });
 
+    test("onlyStatementBeginning() hands back the one statement whose text begins with the text given, never one that only holds it further on, and fails naming how many did when none or two do", async () => {
+        const database = bindDatabase();
+
+        await db().statement('update "orders" set "reference" = $1 where "orders"."id" = $2', ["R-1b", 1]);
+        await db().statement('delete from "orders" where "orders"."id" = $1', [2]);
+        await db().statement('delete from "tags" where "tags"."id" = $1', ["tag-1"]);
+
+        const statements = database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'delete from "orders"').parameters).toEqual([2]);
+        expect(() => FakeOrmDatabase.onlyStatementBeginning(statements, '"orders"')).toThrow('Expected one statement beginning "orders", and 0 did.');
+        expect(() => FakeOrmDatabase.onlyStatementBeginning(statements, "delete from")).toThrow("Expected one statement beginning delete from, and 2 did.");
+    });
+
+    test("boundValueAfter() hands back the value bound to the placeholder after the first condition given, and fails loud when there is no such condition or its placeholder binds nothing", async () => {
+        const database = bindDatabase();
+
+        await db().statement('update "orders" set "reference" = $1 where "orders"."id" = $2', ["R-1b", 1]);
+
+        const [update] = database.statements();
+
+        if (update === undefined)
+        {
+            throw new Error("The UPDATE the case sent was not recorded.");
+        }
+
+        const placeholderPastTheValues = { ...update, text: 'update "orders" set "reference" = $1 where "orders"."id" = $3' };
+
+        expect(FakeOrmDatabase.boundValueAfter(update, '"orders"."id" =')).toBe(1);
+        expect(FakeOrmDatabase.boundValueAfter(update, '"reference" =')).toBe("R-1b");
+        expect(() => FakeOrmDatabase.boundValueAfter(update, '"orders"."reference" =')).toThrow("holds no condition '\"orders\".\"reference\" = $n'");
+        expect(() => FakeOrmDatabase.boundValueAfter(placeholderPastTheValues, '"orders"."id" =')).toThrow("names no value the statement binds");
+    });
+
     test("writeTextsAmong() keeps the INSERT, UPDATE and DELETE texts, in order, and leaves out every read", async () => {
         const database = bindDatabase();
 

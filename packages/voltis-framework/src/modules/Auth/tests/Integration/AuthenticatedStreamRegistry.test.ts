@@ -5,6 +5,7 @@ import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
 import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
 import { AuthenticatedStreamRegistry } from "@voltis/modules/Auth/Internal/AuthenticatedStreamRegistry";
 import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
@@ -22,6 +23,7 @@ import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosed
 import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AbortSignalWaiter } from "@voltis/modules/Testing/Internal/Async/AbortSignalWaiter";
 import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
 import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
 import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
@@ -44,13 +46,16 @@ import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Ty
  * makes no further request for the loader to judge, so a signed-out,
  * revoked, deleted or no-longer-allowed user could otherwise go on
  * receiving it. These cases pin that a signed-in request's stream is
- * registered as its session is saved, that each change that ends a
- * session in this process ends its streams at once, as a clean close,
- * that the recheck (driven through the registry's public `recheck()`)
- * holds every stream to what a request would be held to, the stamp, the
- * rule and an impersonation's time limit among it, and that the timer
- * behind the recheck is armed once, lets the process exit, stops with
- * the last stream and ends every stream after three failed turns.
+ * registered as its session is saved, and ended at once instead when
+ * that save did not leave the session its user's, that a call made
+ * inside a producer cannot change the session, that each change that
+ * ends a session in this process ends its streams at once, as a clean
+ * close, that the recheck (driven through the registry's public
+ * `recheck()`) holds every stream to what a request would be held to,
+ * the stamp, the rule and an impersonation's time limit among it, and
+ * that the timer behind the recheck is armed once, lets the process
+ * exit, stops with the last stream and ends every stream after three
+ * failed turns.
  */
 
 const PASSWORD = "correct horse battery staple";
@@ -76,6 +81,12 @@ const ADAS_NEW_EMAIL = "ada.new@example.test";
 /** The code mailed for the change Ada asked for, as its eight characters. */
 const EMAIL_CHANGE_CODE = "K7QM4XTP";
 
+/** The token hash another request of the same session leaves on the stored row when it gives the session a new ID. */
+const ANOTHER_REQUESTS_TOKEN_HASH = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+/** `auth.impersonation.maxDuration` as the wiring's settings have it, an hour. */
+const DEFAULT_TIME_LIMIT_MS = 60 * 60 * 1000;
+
 /** What a call made inside a stream's producer did: returned, or threw, and what. */
 type ProducerCallOutcome = "returned" | "threw SessionClosedError" | `threw ${string}` | "not made";
 
@@ -87,24 +98,25 @@ type StreamGreeting = {
     readonly signOut: ProducerCallOutcome;
 };
 
-/** Resolves once `signal` is aborted, which is how the server tells a producer its stream has ended. */
-function untilAborted(signal: AbortSignal): Promise<void>
-{
-    return new Promise((resolve) =>
-    {
-        if (signal.aborted)
-        {
-            resolve();
+/** A call a case has a stream's producer make, with its request's context. */
+type ProducerCall = (context: RouteContext) => Promise<unknown>;
 
-            return;
-        }
+/** What the producer of a stream opened with `openStreamMakingCall()` sends first: what its call did. */
+type ProducerCallReport = {
+    readonly outcome: ProducerCallOutcome;
+};
 
-        signal.addEventListener("abort", () =>
-        {
-            resolve();
-        }, { once: true });
-    });
-}
+/**
+ * A call that changes the session, made inside a stream's producer: who
+ * opens the stream, whose stored session it is, what the case does
+ * before opening it, and the call itself.
+ */
+type SessionChangingCall = {
+    readonly signedInAs: string;
+    readonly sessionUserId: number;
+    readonly prepare: (scenario: StreamScenario, client: SignedInClient) => Promise<void>;
+    readonly call: ProducerCall;
+};
 
 /** Opens the stream at `path` with `client`'s session, as a browser's `EventSource` does. */
 async function openStream(client: SignedInClient, path: string = "/stream"): Promise<OpenedEventStream>
@@ -120,27 +132,39 @@ type ImpersonationRuleAnswer = {
 /**
  * The Auth module with three users, a sign-in route, and the routes these
  * cases open streams on and end them with: a stream behind the auth
- * group, one whose request revokes its own session first, one a guest can
- * open, and routes that sign out, change the password, confirm a change
- * of email address, and start and stop signing in as another user.
+ * group, ones whose request first revokes its own session, signs itself
+ * out, takes its user off its session or finds its session given a new
+ * ID meanwhile, one whose producer makes a call a case hands it, one a
+ * guest can open, and routes that sign out, change the password, confirm
+ * a change of email address, and start and stop signing in as another
+ * user.
  */
 class StreamScenario
 {
+    /** The call the next stream opened with `openStreamMakingCall()` has its producer make. */
+    private producerCall: ProducerCall | null = null;
+
     private constructor(
         public readonly wiring: AuthTestWiring,
         public readonly impersonationRule: ImpersonationRuleAnswer,
         public readonly registry: AuthenticatedStreamRegistry
     ) {}
 
+    /** The scenario, with the app's rule for signing in as another user given to `Auth.configure()` unless `withRule` is false. */
     public static async create(
-        options: AuthTestWiringOptions & { readonly userIds?: { readonly admin: number | string; readonly ada: number | string; readonly bob: number | string } } = {}
+        options: AuthTestWiringOptions & {
+            readonly userIds?: { readonly admin: number | string; readonly ada: number | string; readonly bob: number | string };
+            readonly withRule?: boolean;
+        } = {}
     ): Promise<StreamScenario>
     {
         const impersonationRule: ImpersonationRuleAnswer = { allows: (impersonatorId) => impersonatorId === ADMIN.id };
-        const { userIds, ...wiringOptions } = options;
+        const { userIds, withRule, ...wiringOptions } = options;
         const wiring = await AuthTestWiring.create({
             ...wiringOptions,
-            allowImpersonationWhen: (signedInUser) => impersonationRule.allows(TestUsersTable.rowOf(signedInUser).id),
+            ...(withRule === false
+                ? {}
+                : { allowImpersonationWhen: (signedInUser: AuthUser) => impersonationRule.allows(TestUsersTable.rowOf(signedInUser).id) }),
         });
         const passwordHash = await wiring.hashes.make(PASSWORD);
         const ids = userIds ?? { admin: ADMIN.id, ada: ADA.id, bob: BOB.id };
@@ -181,6 +205,13 @@ class StreamScenario
             email: ADAS_NEW_EMAIL,
             codeHash: await this.wiring.hashes.make(EMAIL_CHANGE_CODE),
         })]);
+    }
+
+    /** Holds Ada's waiting change of address, and answers the write that confirming it sends as Postgres would. */
+    public async holdAdasEmailChangeReadyToConfirm(): Promise<void>
+    {
+        await this.holdAdasWaitingEmailChange();
+        AuthStatementAnswers.addressWritten(this.wiring.database, NEW_STAMP);
     }
 
     /** Signs `client`'s user in as the user with `targetId`, for `maxDurationMs` when one is given. */
@@ -243,6 +274,25 @@ class StreamScenario
         return sessions.manager;
     }
 
+    /**
+     * Opens a stream with `client`'s session whose producer makes `call`
+     * once it starts, sends what the call did as its first event, and
+     * then stays open until its stream ends.
+     */
+    public async openStreamMakingCall(client: SignedInClient, call: ProducerCall): Promise<OpenedEventStream>
+    {
+        this.producerCall = call;
+
+        try
+        {
+            return await openStream(client, "/stream-making-call");
+        }
+        finally
+        {
+            this.producerCall = null;
+        }
+    }
+
     private registerRoutes(): void
     {
         this.wiring.signInRoute();
@@ -255,6 +305,10 @@ class StreamScenario
         this.wiring.authRoute("GET", "/stream", (context) => StreamScenario.greetingStream(context, { triesToSignOut: false }));
         this.wiring.authRoute("GET", "/stream-signing-out", (context) => StreamScenario.greetingStream(context, { triesToSignOut: true }));
         this.wiring.authRoute("GET", "/stream-after-revoking-its-session", async (context) => await this.streamAfterRevokingItsSession(context));
+        this.wiring.authRoute("GET", "/stream-after-signing-itself-out", StreamScenario.streamAfterSigningItselfOut);
+        this.wiring.authRoute("GET", "/stream-after-detaching-its-user", StreamScenario.streamAfterDetachingItsUser);
+        this.wiring.authRoute("GET", "/stream-after-its-session-id-changed", (context) => this.streamAfterItsSessionIdChanged(context));
+        this.wiring.authRoute("GET", "/stream-making-call", (context) => this.streamMakingCall(context));
         this.wiring.authRoute("GET", "/plain", (context) => context.response.json({ streamed: false }));
         this.wiring.webRoute("GET", "/guest-stream", (context) => StreamScenario.greetingStream(context, { triesToSignOut: false }));
     }
@@ -263,6 +317,62 @@ class StreamScenario
     private async streamAfterRevokingItsSession(context: RouteContext): Promise<HttpResponse>
     {
         await this.sessionManager().revoke(String(context.session.id));
+
+        return StreamScenario.greetingStream(context, { triesToSignOut: false });
+    }
+
+    /**
+     * Gives the stored session a new ID, as another request of the same
+     * session could while this one ran, then asks for a new ID itself, so
+     * this request's save finds the session changed under it and stores
+     * nothing. Then answers with a stream.
+     */
+    private streamAfterItsSessionIdChanged(context: RouteContext): HttpResponse
+    {
+        const storedRecord = this.wiring.sessionStore.storedRecord(String(context.session.id));
+
+        if (storedRecord === null)
+        {
+            throw new Error("The request's own session is not stored.");
+        }
+
+        this.wiring.sessionStore.seed({ ...storedRecord, tokenHash: ANOTHER_REQUESTS_TOKEN_HASH });
+        context.session.regenerate();
+
+        return StreamScenario.greetingStream(context, { triesToSignOut: false });
+    }
+
+    /** A stream whose producer makes the call a case handed `openStreamMakingCall()`, sends what it did, and stays open. */
+    private streamMakingCall(context: RouteContext): HttpResponse
+    {
+        const call = this.producerCall;
+
+        if (call === null)
+        {
+            throw new Error("A stream was opened on the route that makes a case's call, with no call handed to it.");
+        }
+
+        return context.response.eventStream(async (stream: EventStreamWriter) =>
+        {
+            const report: ProducerCallReport = { outcome: await StreamScenario.outcomeOf(async () => await call(context)) };
+
+            await stream.send(report, { event: "call" });
+            await AbortSignalWaiter.untilAborted(stream.signal);
+        }, { heartbeatIntervalMs: 0 });
+    }
+
+    /** Signs its own session out, then answers with a stream. */
+    private static async streamAfterSigningItselfOut(context: RouteContext): Promise<HttpResponse>
+    {
+        await context.auth.invalidateSession();
+
+        return StreamScenario.greetingStream(context, { triesToSignOut: false });
+    }
+
+    /** Takes the user off its own session, keeping the session's values, then answers with a stream. */
+    private static streamAfterDetachingItsUser(context: RouteContext): HttpResponse
+    {
+        context.session.detachUser();
 
         return StreamScenario.greetingStream(context, { triesToSignOut: false });
     }
@@ -288,7 +398,7 @@ class StreamScenario
             };
 
             await stream.send(greeting, { event: "who" });
-            await untilAborted(stream.signal);
+            await AbortSignalWaiter.untilAborted(stream.signal);
         }, { heartbeatIntervalMs: 0 });
     }
 
@@ -362,6 +472,14 @@ function answerStampsReadWithoutUser(database: FakeOrmDatabase, userId: number |
         ...answer,
         rows: answer.rows.filter((row) => String(row["c0"]) !== String(userId)),
     }));
+}
+
+/** The text of each statement that writes, of those sent after the first `sentBefore`. */
+function writesSentSince(database: FakeOrmDatabase, sentBefore: number): readonly string[]
+{
+    return database.statements().slice(sentBefore)
+        .map((statement) => statement.text)
+        .filter((text) => /^(insert|update|delete)\b/i.test(text.trimStart()));
 }
 
 /** Answers the deletion of the user with `userId` as Postgres would, with the deleted row's id: the fake deletes nothing. */
@@ -441,6 +559,50 @@ describe("registering a stream", () =>
 
         const stream = await openStream(ada, "/stream-after-revoking-its-session");
 
+        expect(stream.isEnded).toBe(true);
+        expect(scenario.registry.openStreamCount).toBe(0);
+        expect(await stream.ending()).toEqual({ text: "", closedCleanly: true });
+    });
+
+    test("a stream whose request signed its own session out is ended at once, closes with no event, and is never registered", async () =>
+    {
+        const scenario = await StreamScenario.create();
+        const ada = await scenario.signedIn(ADA.email);
+
+        const stream = await openStream(ada, "/stream-after-signing-itself-out");
+
+        expect(scenario.storedSessionsOf(ADA.id)).toHaveLength(0);
+        expect(stream.isEnded).toBe(true);
+        expect(scenario.registry.openStreamCount).toBe(0);
+        expect(await stream.ending()).toEqual({ text: "", closedCleanly: true });
+    });
+
+    test("a stream whose request's save was superseded, another request having given the session a new ID meanwhile, is ended at once, closes with no event, and is never registered", async () =>
+    {
+        const scenario = await StreamScenario.create();
+        const ada = await scenario.signedIn(ADA.email);
+
+        const stream = await openStream(ada, "/stream-after-its-session-id-changed");
+
+        expect(scenario.storedSessionOf(ADA.id).tokenHash).toBe(ANOTHER_REQUESTS_TOKEN_HASH);
+        expect(stream.isEnded).toBe(true);
+        expect(scenario.registry.openStreamCount).toBe(0);
+        expect(await stream.ending()).toEqual({ text: "", closedCleanly: true });
+    });
+
+    test("a stream whose request left its session with no user is ended at once from what the save reported, without asking the store, and is never registered", async () =>
+    {
+        const scenario = await StreamScenario.create();
+        const ada = await scenario.signedIn(ADA.email);
+        const storeReadsBefore = scenario.wiring.sessionStore.callsOf("findLiveOwnersByIds");
+
+        const stream = await openStream(ada, "/stream-after-detaching-its-user");
+
+        // The save stored the session on its own row, with no user: the
+        // stream is ended from that report alone, so the store is not
+        // asked whether the session is still Ada's.
+        expect(scenario.storedSessionsOf(ADA.id)).toHaveLength(0);
+        expect(scenario.wiring.sessionStore.callsOf("findLiveOwnersByIds")).toBe(storeReadsBefore);
         expect(stream.isEnded).toBe(true);
         expect(scenario.registry.openStreamCount).toBe(0);
         expect(await stream.ending()).toEqual({ text: "", closedCleanly: true });
@@ -557,6 +719,93 @@ describe("the stream's producer", () =>
 
         expect(producerRecords[0]?.extra).toMatchObject({ userId: ADA.id, impersonatorId: ADMIN.id });
     });
+
+    test("with no rule given to Auth.configure(), a stream opened on a session that records an impersonation acts as the impersonator, never the other user", async () =>
+    {
+        const scenario = await StreamScenario.create({ withRule: false });
+        const admin = await scenario.signedIn(ADMIN.email);
+
+        // A record of an impersonation, as the session holds it from a
+        // time when the app still gave a rule.
+        scenario.storeSessionValues(scenario.storedSessionOf(ADMIN.id), {
+            [SessionFrameworkKeys.AUTH_IMPERSONATION]: {
+                impersonatorId: ADMIN.id,
+                userId: ADA.id,
+                startedAtMs: AuthTestWiring.FROZEN_AT.toEpochMilliseconds(),
+                maxDurationMs: DEFAULT_TIME_LIMIT_MS,
+                readOnly: true,
+            },
+        });
+
+        const greeting = await (await openStream(admin)).firstEventData<StreamGreeting>();
+
+        expect(greeting).toMatchObject({ userId: String(ADMIN.id), impersonatorId: null });
+        expect(scenario.storedSessionOf(ADMIN.id).values[SessionFrameworkKeys.AUTH_IMPERSONATION]).toBeUndefined();
+        expect(scenario.registry.openStreamCount).toBe(1);
+    });
+
+    const sessionChangingCalls: readonly (readonly [string, SessionChangingCall])[] = [
+        ["impersonate()", {
+            signedInAs: ADMIN.email,
+            sessionUserId: ADMIN.id,
+            prepare: async () => undefined,
+            call: async (context) => await context.auth.impersonate(await Auth.findUserOrFail(ADA.id)),
+        }],
+        ["stopImpersonating()", {
+            signedInAs: ADMIN.email,
+            sessionUserId: ADMIN.id,
+            prepare: async (scenario, client) => await scenario.impersonate(client, ADA.id),
+            call: async (context) => await context.auth.stopImpersonating(),
+        }],
+        ["changePassword()", {
+            signedInAs: ADA.email,
+            sessionUserId: ADA.id,
+            prepare: async (scenario) => AuthStatementAnswers.passwordWritten(scenario.wiring.database, NEW_STAMP),
+            call: async (context) => await context.auth.changePassword({ currentPassword: PASSWORD, password: "a brand new passphrase" }),
+        }],
+        ["confirmEmailChange()", {
+            signedInAs: ADA.email,
+            sessionUserId: ADA.id,
+            prepare: async (scenario) => await scenario.holdAdasEmailChangeReadyToConfirm(),
+            call: async (context) => await context.auth.confirmEmailChange(EMAIL_CHANGE_CODE),
+        }],
+        ["authenticate(), signing in as another user", {
+            signedInAs: ADA.email,
+            sessionUserId: ADA.id,
+            prepare: async () => undefined,
+            call: async (context) => await context.auth.authenticate({ email: BOB.email, password: PASSWORD }),
+        }],
+        ["establishSession(), signing in as another user", {
+            signedInAs: ADA.email,
+            sessionUserId: ADA.id,
+            prepare: async () => undefined,
+            call: async (context) => await context.auth.establishSession(await Auth.findUserOrFail(BOB.id)),
+        }],
+    ];
+
+    test.each(sessionChangingCalls)("%s, made inside the producer, is refused with the session's own SessionClosedError before it writes anything, and the stored session is left as it was, its lock included", async (_label, sessionChangingCall) =>
+    {
+        const scenario = await StreamScenario.create();
+        const client = await scenario.signedIn(sessionChangingCall.signedInAs);
+
+        await sessionChangingCall.prepare(scenario, client);
+
+        // The producer starts only once the stream's body is read, so
+        // what is stored here is the session as its request saved it.
+        const stream = await scenario.openStreamMakingCall(client, sessionChangingCall.call);
+        const storedBefore = scenario.storedSessionOf(sessionChangingCall.sessionUserId);
+        const leaseBefore = scenario.wiring.sessionStore.storedLease(storedBefore.id);
+        const sentBefore = scenario.wiring.database.statements().length;
+
+        const report = await stream.firstEventData<ProducerCallReport>();
+
+        expect(report.outcome).toBe("threw SessionClosedError");
+        expect(writesSentSince(scenario.wiring.database, sentBefore)).toEqual([]);
+        expect(scenario.storedSessionOf(sessionChangingCall.sessionUserId)).toEqual(storedBefore);
+        expect(scenario.wiring.sessionStore.storedLease(storedBefore.id)).toEqual(leaseBefore);
+        expect(scenario.registry.openStreamCount).toBe(1);
+        expect(stream.isEnded).toBe(false);
+    });
 });
 
 describe("ended at once, in this process", () =>
@@ -646,6 +895,22 @@ describe("ended at once, in this process", () =>
         expect(adasStream.isEnded).toBe(true);
         expect(adasOtherStream.isEnded).toBe(true);
         expect(bobsStream.isEnded).toBe(false);
+    });
+
+    test("every session revoked by the session manager: every user's stream ends at once", async () =>
+    {
+        const scenario = await StreamScenario.create();
+        const ada = await scenario.signedIn(ADA.email);
+        const bob = await scenario.signedIn(BOB.email);
+        const adasStream = await openStream(ada);
+        const bobsStream = await openStream(bob);
+
+        await scenario.sessionManager().revokeEverySession();
+
+        expect(adasStream.isEnded).toBe(true);
+        expect(bobsStream.isEnded).toBe(true);
+        expect(scenario.registry.openStreamCount).toBe(0);
+        expect(await bobsStream.ending()).toMatchObject({ closedCleanly: true });
     });
 
     test("revoking every session of its user but one spares the stream of the session spared", async () =>
