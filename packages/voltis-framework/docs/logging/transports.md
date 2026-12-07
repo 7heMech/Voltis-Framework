@@ -244,22 +244,24 @@ Implement `TransportContract` and add the instance manually after Phase 2 of the
 
 ```typescript
 import type { LogRecord, TransportContract } from 'voltis/logging';
-import { LogLevel, log } from 'voltis/logging';
+import { JsonFormatter, LogLevel, log } from 'voltis/logging';
 
 export class HttpLogTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.WARN;
     public readonly bubble: boolean = true;
 
+    private readonly formatter = new JsonFormatter();
+
     public async handle(record: LogRecord): Promise<void>
     {
         await fetch('https://logs.example.com/ingest', {
             method: 'POST',
-            body: JSON.stringify(record),
+            body: this.formatter.format(record),
         });
     }
 
-    public handleSync(record: LogRecord): void
+    public handleSync(_record: LogRecord): void
     {
         // Nothing useful we can do synchronously over HTTP — drop or buffer.
     }
@@ -271,6 +273,8 @@ export class HttpLogTransport implements TransportContract
 // Anywhere after Application has booted:
 log().addTransport(new HttpLogTransport());
 ```
+
+Write a record through a formatter, as `HttpLogTransport` does, rather than with `JSON.stringify(record)`: the formatter writes every value readably ([How each value is written](./formatters.md#how-each-value-is-written)), where `JSON.stringify` writes an `Error` as `{}` and throws on a `bigint`.
 
 The Logger fans every record to your transport in the same order it appears in the list. `flush()` is awaited during graceful shutdown; `close()` is awaited last and should release any file handles, sockets, or HTTP keepalive sessions. Keep both prompt — the whole shutdown sequence, this close included, races the [shutdown watchdog](../system/shutdown.md#failure-and-timeout-semantics), and a transport that hangs is what the timed-out diagnosis will name.
 

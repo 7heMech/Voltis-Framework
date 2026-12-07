@@ -257,6 +257,8 @@ Event listener and subscriber classes join this contract, since the container re
 
 Job classes, queued listeners, the events a queued listener hears and scheduled job classes join it too. A worker finds each again from a key stored with the job, which a build maps to the class by identity. A class not exported from a scanned file is refused with `InvalidJobClassError`, naming why: a job class when it is queued, an event when it is dispatched to a queued listener, and a queued listener or a scheduled job class when the app boots, where that error is the cause of the boot's own refusal (`ListenerRegistrationError`, `ScheduleDefinitionError`). One difference between the two modes: development finds a class by its name, so two classes of the same name in different modules are refused there (`ambiguous`), while a build accepts them and runs each as itself. Give job classes names unique across modules ([Jobs](../queue/jobs.md)).
 
+Log output reads a class's name too, for a class instance or a function a log call is given: a build shortens it, and a static `displayName` keeps it readable ([Formatters — Class names in a production build](../logging/formatters.md#class-names-in-a-production-build)). An error is written with its `name`, which needs nothing extra.
+
 Mail classes join it too. The container builds a mail class, and a queue worker finds a queued mail's class again by a key stored with the mail. So a mail class must be exported from a file under `modules/` or `shared/`: one that is not is refused with `InvalidMailClassError` (`unexported`, `unscanned`) when `send()`, `queue()` or `preview()` names it. The same rule applies in development, so a class that sends there sends from a build ([Mail — Mail classes](../mail/mail-classes.md)).
 
 ---

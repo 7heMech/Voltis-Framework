@@ -325,6 +325,8 @@ The cause is accessible on the exception object at `exception.cause` if your own
 
 Not every exception your application throws is an HTTP error. Voltis provides two base classes from `voltis/exceptions` for this: `DomainException` (business rule violations — `InsufficientStockException`, etc.) and `AppException` (application coordination failures — `OrderAlreadyProcessedException`, etc.). Neither imports from `voltis/http`. They live in `Domain/Exceptions/` and `Application/Exceptions/` respectively, and get translated to HTTP responses at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. Because all domain exceptions share a common base, a single `{ exceptions: [DomainException], handler: ... }` entry on `bootstrap/HttpKernel.ts` catches the whole family via prototype-chain dispatch. One that no handler translates meets the framework default, which answers it with a generic 500 and logs it as an error.
 
+A logged exception is written with every field it holds, so a field you add to carry what the exception was about (an order id, a status) reaches the log beside its message. Keep a field that holds a secret or personal data out of the log with `ErrorLogDetails.leaveOut()` in the exception's constructor ([Keeping a field out of the log](../logging/formatters.md#keeping-a-field-out-of-the-log)).
+
 See the full guide: [Domain and Application Exceptions](./domain-exceptions.md)
 
 ---

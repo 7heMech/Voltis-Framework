@@ -200,7 +200,27 @@ Nothing is left out without a placeholder saying so:
 - A value that throws when it is read — a getter, a `toJSON()`, a revoked proxy — is written as `"[Unreadable: RangeError: total is not loaded]"`, and the rest of the record is still written.
 - A message passed as something other than a string, from code the types do not check, is written as its text.
 
-A class name is read from the class's own `displayName`, if it declares one, so it survives a minified production build; otherwise from its name, which a minified build shortens.
+A class instance is written as its own enumerable properties: the getters its class declares, which live on its prototype, are never run, since reading one can run code with effects of its own. So a class that keeps its data in `#private` fields, or reads it through getters, is written as its class name alone, `{"@class":"Account"}`. Give such a class a `toJSON()` method that returns what a log should show; the logs write what it returns, as they do for a `Date` or a `URL`.
+
+### Class names in a production build
+
+A production build minifies your code (`bun voltis build --minify`), which shortens class and function names to a letter or two. A class instance logged from a build would show `"@class":"a"`, and a function `"[Function: b]"`, where development shows the real names.
+
+The logs read a class's own static `displayName` before its name, so give one to a class whose instances you log and whose name you want to read in production logs, such as a value object or a DTO class:
+
+```typescript
+// Illustrative — a class whose instances you log
+export class Money
+{
+    public static readonly displayName = 'Money';
+
+    public constructor(public readonly amount: number, public readonly currency: string) {}
+}
+```
+
+It is optional: a class without one is still logged with all its fields, and only its name is shortened in a build. A `displayName` is read only from the class itself, never inherited, so a subclass declares its own.
+
+An error needs none for the logs: it is written with its `name`, which an error class sets from a string in its constructor (`this.name = 'CardDeclinedException'`), and a string survives minification.
 
 ---
 
