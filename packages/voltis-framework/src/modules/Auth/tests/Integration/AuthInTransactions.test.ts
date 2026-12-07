@@ -418,6 +418,11 @@ const SESSION_CALLS_IN_EVERY_SHAPE = SESSION_CALLS.flatMap((sessionCall) => SHAP
     ([shape, expectedRefusal]) => [sessionCall.label, shape, expectedRefusal, sessionCall] as const
 ));
 
+/** Every session call that needs someone signed in, as rows of a case table. */
+const SESSION_CALLS_NEEDING_A_SIGNED_IN_USER = SESSION_CALLS
+    .filter((sessionCall) => sessionCall.signedIn !== SignedInBeforeCall.Guest)
+    .map((sessionCall) => [sessionCall.label, sessionCall] as const);
+
 /** The calls outside a request that write in a transaction of their own, each as its refusal names it. */
 const MANAGER_CALLS: readonly (readonly [string, (wiring: AuthTestWiring) => Promise<unknown>])[] = [
     ["Passwords.reset()", async () => await Passwords.reset({ token: "A".repeat(43), password: NEW_PASSWORD })],
@@ -498,6 +503,28 @@ describe("a call that changes the request's session, inside a transaction, besid
         expect(wiring.hashes.verificationCount).toBe(0);
         expect(wiring.hashes.hashCount).toBe(0);
         expect(afterwards).toEqual(WHO_IS_SIGNED_IN[sessionCall.signedIn]);
+    });
+
+    // A call made inside a transaction is a mistake in the app's code,
+    // whoever the visitor is, so it is refused for a guest too, and not
+    // answered as a guest's call would be.
+    test.each(SESSION_CALLS_NEEDING_A_SIGNED_IN_USER)("%s made by a guest inside a transaction is refused with AuthInTransactionError, the transaction checked before who is signed in", async (_label, sessionCall) =>
+    {
+        const wiring = await wiringWithAccounts();
+        const refusals: AuthInTransactionError[] = [];
+
+        wiring.webRoute("POST", "/guest-call-inside", async (context: RouteContext): Promise<HttpResponse> =>
+        {
+            refusals.push(await refusalInside(wiring, TransactionShape.Open, async () => await sessionCall.run(context)));
+
+            return context.response.noContent();
+        });
+
+        const answer = await wiring.client().send("POST", "/guest-call-inside");
+
+        expect(answer.response.status).toBe(204);
+        expect(refusals).toHaveLength(1);
+        expectRefusal(refusals[0]!, sessionCall.call, AuthTransactionRefusal.InsideTransaction);
     });
 
     test("the refusal tells the caller to make the call once the transaction has returned, and not from an afterCommit() callback queued inside it", async () =>

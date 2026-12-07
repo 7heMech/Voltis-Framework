@@ -10,7 +10,7 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
 /**
  * `CacheHeaderGuard` decides, as a response is finalised, what its cache
  * headers let a cache do. A response that sets a cookie, or was marked
- * because it used the session, is narrowed to private, whatever cache
+ * as built for one visitor, is narrowed to private, whatever cache
  * headers it carried: a shared cache that stored it would hand one
  * visitor's cookie or data to the next. Every other response is private
  * unless application code declared it public.
@@ -250,6 +250,23 @@ describe("CacheHeaderGuard — the warning", () =>
         }
 
         expect((await warningsCapturedBy(transport)).map((warning) => (warning.context as Record<string, unknown> | undefined)?.["route"])).toEqual(["GET (no matched route)"]);
+    });
+
+    test("the warning names every way a response is marked as one visitor's, the session's CSRF token among them, and the remedy that covers each: a route without the session and the signed-in user", async () =>
+    {
+        const guard = new CacheHeaderGuard();
+        const context = responseWith("mark", "public, max-age=60");
+
+        guard.apply(context, context.response);
+
+        const message = (await warningsCapturedBy(transport))[0]?.message ?? "";
+
+        for (const cause of ["set a cookie", "read the session", "the session's CSRF token", "loaded the signed-in user", "forbidSharedCaching()"])
+        {
+            expect(message).toContain(cause);
+        }
+
+        expect(message).toContain("runs neither the session middleware nor the middleware that loads the signed-in user");
     });
 
     test("nothing is logged when the guard narrowed nothing that declared the response shareable", async () =>

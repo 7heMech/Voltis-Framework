@@ -360,17 +360,13 @@ export class RequestAuth
     public async changePassword(input: ChangePasswordInput, options?: ChangePasswordOptions): Promise<void>
     {
         const call = "context.auth.changePassword()";
-        const sessionUser = this.sessionUser;
-
-        if (sessionUser === null)
-        {
-            throw new UnauthorisedException();
-        }
 
         await this.services.transactionGate.requireOutsideTransaction(call);
+
+        const userId = this.sessionUserIdOrFail();
+
         this.refuseWhileImpersonating();
 
-        const userId = sessionUser.id;
         const endsOtherSessions = AuthCallInput.readBooleanOption(call, options, "invalidateOtherSessions", true);
 
         // A lock is given only on the ID this request loaded the session

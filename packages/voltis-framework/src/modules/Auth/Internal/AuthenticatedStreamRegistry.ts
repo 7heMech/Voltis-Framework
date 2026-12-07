@@ -46,11 +46,11 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   user is also ended when its session no longer records that
  *   impersonation, when the other user has no row, and when the app's
  *   rule no longer answers `true`.
- * - **A stream is ended as its own request.** The registry calls the
- *   stream from an async context captured when it was built, which
- *   holds nothing of any request, and the stream re-enters the context
- *   of its own. Nothing of the request that caused an ending is in
- *   reach of the stream's teardown.
+ * - **A stream is ended as its own request.** Whoever ends it, a
+ *   request whose save ended its session or a turn of the recheck
+ *   timer, the stream runs its teardown in the async context captured
+ *   when it was armed, its own request's. Nothing of the request that
+ *   caused an ending is in reach of the stream's teardown.
  * - **A turn that cannot read fails closed.** A failed read is logged
  *   as a warning, and after three failed turns in a row every
  *   registered stream is ended.
@@ -73,7 +73,8 @@ export class AuthenticatedStreamRegistry
     /**
      * Runs a callback in the async context that was current when the
      * registry was built, as the module registered: no request's scope
-     * frame, and no request's log fields.
+     * frame, and no request's log fields. The recheck timer is armed
+     * through it.
      */
     private readonly runOutsideAnyRequest: <CallbackReturn>(callback: () => CallbackReturn) => CallbackReturn;
 
@@ -444,9 +445,8 @@ export class AuthenticatedStreamRegistry
     }
 
     /**
-     * Ends one stream, from the registry's own async context: the
-     * stream then runs its teardown in the context of its own request.
-     * One that fails to end is logged, and does not stop the others.
+     * Ends one stream. One that fails to end is logged, and does not
+     * stop the others.
      */
     private endStream(stream: AuthenticatedStream): void
     {
@@ -461,10 +461,7 @@ export class AuthenticatedStreamRegistry
     {
         try
         {
-            this.runOutsideAnyRequest(() =>
-            {
-                engine.endForSessionEnd();
-            });
+            engine.endForSessionEnd();
         }
         catch (endingFailure)
         {
