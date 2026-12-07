@@ -7,7 +7,9 @@ export const sessionConfig: SessionConfigShape = {
      * route it covers, and a route or group outside it can be given
      * SessionMiddleware from voltis/session on its own. Sessions are
      * stored in the database, so an app with none sets this to false,
-     * which turns them off on every route.
+     * which turns them off on every route. The web group's CSRF check
+     * then has no session to keep a token in: it still refuses a request
+     * another site sent, and checks no token.
      * `bun voltis session:install-table` creates the table.
      */
     enabled: true,
@@ -52,6 +54,8 @@ export const sessionConfig: SessionConfigShape = {
          * '__Host-' cookie only from this exact host, so no other subdomain
          * can plant one. That name needs `secure: true`, the path '/' and
          * no domain.
+         *
+         * TODO (before launch): in production, name it '__Host-user_session'.
          */
         name: 'user_session',
 
@@ -84,11 +88,20 @@ export const sessionConfig: SessionConfigShape = {
         wait: Duration.ofSeconds(10),
     },
 
+    // What is left out when a redirect flashes the request's input for the
+    // next request. The two lists apply together: a field is left out when
+    // either one matches its name, at any depth and whatever the name's
+    // case. A form's own _token field is never flashed.
     input: {
-        // Input names never kept for the next request when a redirect
-        // flashes the request's input, at any depth, matched whatever
-        // their case.
-        neverFlash: ['password', 'password_confirmation', 'current_password'],
+        // A field whose name contains one of these is left out: newPassword
+        // and reset_token as much as password and token. Take an entry off
+        // the list to have such a field flashed back.
+        neverFlashContaining: ['password', 'token'],
+
+        // A field whose whole name is one of these is left out. Use it for
+        // a name too short or too common to match by what it contains:
+        // 'pin' here leaves out pin, and not shipping.
+        neverFlash: [],
     },
 
     prune: {

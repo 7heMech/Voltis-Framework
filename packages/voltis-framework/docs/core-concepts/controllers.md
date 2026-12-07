@@ -258,7 +258,7 @@ return context.response.text("Hello, world!");          // Plain text
 return context.response.view(HomeView);                 // A server-rendered view, escaped
 return context.response.html("<h1>Hello</h1>");         // HTML from a string, sent as it is
 return context.response.empty();                         // 204 No Content
-return context.response.redirect("/login");              // 302 redirect
+return context.response.redirect("/sign-in");              // 302 redirect
 ```
 
 ---

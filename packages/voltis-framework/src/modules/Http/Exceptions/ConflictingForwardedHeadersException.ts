@@ -13,6 +13,10 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
  * choosing a source. This is the operator contract for enabling RFC 7239
  * mode: the edge proxy MUST strip `X-Forwarded-*`.
  *
+ * The client is told only that its forwarded headers conflict, in
+ * `clientMessage`. The message, which says what the edge proxy must
+ * send, is the server's own.
+ *
  * Userland-targetable via the HttpKernel's `exceptionHandlers`.
  */
 export class ConflictingForwardedHeadersException extends HttpException
@@ -25,7 +29,7 @@ export class ConflictingForwardedHeadersException extends HttpException
             HttpStatus.BAD_REQUEST,
             "conflicting_forwarded_headers",
             message ?? "Conflicting forwarded headers.",
-            options
+            { cause: options?.cause, clientMessage: "Conflicting forwarded headers." }
         );
         this.name = "ConflictingForwardedHeadersException";
     }

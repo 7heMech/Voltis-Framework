@@ -40,6 +40,10 @@ packages/voltis-framework/
 
 The `Http/` suite drives request → response through the booted server; it starts with the serve round-trip smoke above and grows as more of the HTTP surface is covered.
 
+## A header for the reviewer
+
+Every feature test file and every class in `tests/Feature/Support/` opens with the short reviewer's header the internal testing rules describe (*A header for the reviewer*): what the file is for, why it is needed, and what it tests or is responsible for, in a brief `/** … */` block of plain English.
+
 ## Entry-point discipline
 
 Drive the framework the way a consumer does — `Application.boot()`, real requests — **not** by constructing internal classes. Reaching into internals turns a feature test back into an integration test; public-surface entry is what makes it a feature test.
@@ -130,6 +134,6 @@ Feature tests are **opt-in by necessity, not the default tier.** When asked for 
 
 ## Running
 
-`bun run test:feature:all` runs the suite. Note: `test:all` targets `src/` only, so it does **not** include `tests/Feature/` — run feature tests via their own command.
+`bun run test:feature:all` runs the suite. Note: `test:all` targets `src/` only, so it does **not** include `tests/Feature/` — run feature tests via their own command. It runs its files one after another, unlike the module-local suites: its files boot the same committed fixture apps and share their `storage/` folders, so two at once can remove what the other is using (*Parallel runs* in the internal testing rules).
 
 Feature cases over the ~500ms threshold are gated behind `VOLTIS_TEST_SLOW` exactly like module-local tests (see *Slow tests* in the internal testing rules) and run via `bun run test:feature:all:slow`. CI's `/run-ci` always runs the `:slow` variants of both tiers, so gated feature cases stay covered by automation.

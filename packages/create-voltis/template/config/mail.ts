@@ -9,6 +9,10 @@ export const mailConfig: MailConfigShape = {
      * below. 'log' writes each mail to the app's log files and sends
      * nothing, so a fresh app needs no mail server. It is for development:
      * set MAIL_MAILER=smtp where mail must be sent.
+     *
+     * TODO (before launch): where the app runs, set MAIL_MAILER, the mail
+     * server's MAIL_ settings, and MAIL_FROM_ADDRESS to an address of your
+     * app's own.
      */
     default: env<string>('MAIL_MAILER', 'log'),
 

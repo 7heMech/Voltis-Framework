@@ -99,18 +99,22 @@ export function registerCalendarRoutes(router: Router): void
     // .../cookie-demo SETS the cookies; GET .../cookie-read reads them back.
     // On the wire "cart" is an opaque encrypted token, yet the handler reads
     // back the plain value; "theme" is signed (readable by the client but
-    // tamper-evident); "XSRF-TOKEN" is plaintext because it's in
-    // http.cookies.except. Every cookie is HttpOnly + SameSite=Lax by default
-    // (and Secure in production). See docs/core-concepts/http/cookies.md:
+    // tamper-evident); "consent" is written with .plain() and
+    // .httpOnly(false), so a script in the page can read and change it.
+    // The server reads its value back with request.cookie() because
+    // config/http.ts names it in http.cookies.except: a plain cookie whose
+    // name is not listed there reads as absent. Every other cookie is
+    // HttpOnly, and every cookie is SameSite=Lax by default (and Secure in
+    // production). See docs/core-concepts/http/cookies.md:
     //   curl -i .../cookie-demo                       -> 3x Set-Cookie
-    //   curl -i -b "$COOKIES_FROM_ABOVE" .../cookie-read  -> values decrypted / verified
+    //   curl -i -b "$COOKIES_FROM_ABOVE" .../cookie-read  -> values decrypted / verified / as sent
     router.get('/cookie-demo', (context) =>
     {
         return context.response
             .cookie('cart', 'cart-42')                          // encrypted by default
             .cookie(Cookie.create('theme', 'dark').signed())    // readable + tamper-evident
-            .cookie('XSRF-TOKEN', 'tok_abc123')                 // plaintext (http.cookies.except)
-            .json({ set: ['cart (encrypted)', 'theme (signed)', 'XSRF-TOKEN (plain)'] });
+            .cookie(Cookie.create('consent', 'accepted').plain().httpOnly(false))   // plain, for a script in the page
+            .json({ set: ['cart (encrypted)', 'theme (signed)', 'consent (plain)'] });
     });
 
     router.get('/cookie-read', async (context) =>
@@ -120,7 +124,7 @@ export function registerCalendarRoutes(router: Router): void
         return context.response.json({
             cart:  (await request.cookie('cart')) ?? null,            // decrypted, null if absent/tampered
             theme: (await request.signedCookie('theme')) ?? null,     // verified, null if tampered
-            xsrf:  (await request.cookie('XSRF-TOKEN')) ?? null,      // plaintext (excepted name)
+            consent: (await request.cookie('consent')) ?? null,       // plain: the value as the browser sent it
             cookieCount: request.cookieCount(),
         });
     });

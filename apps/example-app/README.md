@@ -40,12 +40,32 @@ bun voltis mail:install-table        # the table the record of each mail's outco
 
 To send real mail, set `MAIL_MAILER=smtp` and the mail server's `MAIL_*` lines in `.env`: most mail providers can be reached over SMTP. A queued mail is sent by a queue worker, which must be running. Mail is documented in [Mail](../../packages/voltis-framework/docs/mail/index.md).
 
+The `Users` module's pages sign a person up, in and out. They need the session table and the users tables, so create them once:
+
+```bash
+bun voltis session:install-table     # the table sessions are kept in
+bun voltis users:install             # auth's tables, then this app's own columns of the users table
+```
+
+`users:install` is the module's own command (`modules/Users/Interface/Commands/InstallUsersCommand.ts`). It runs the framework's `auth:install-tables`, which creates the users table with the columns auth needs, and then adds the columns `UsersTable.ts` declares beside them. Until both commands have run, the sign-in page shows what is left to do. With the `log` mailer, a verification code and every link the pages send are in the app's log. The framework's [authentication documentation](../../packages/voltis-framework/docs/auth/index.md) covers each part, and [the starter kit](../../packages/voltis-framework/docs/auth/starter-kit.md) the pages this module shares with a new app.
+
+An admin is a user whose `is_admin` column is true. No page makes one, so set it by hand in the database:
+
+```sql
+update users set is_admin = true where email = 'ada@example.com';
+```
+
 The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, and `bun run start` runs `main.ts`.
 
 The server listens on port 80 (`APP_PORT`). Run in the dev container, it is reached from the host at the port compose publishes, `HTTP_PORT` (`http://127.0.0.1:8080` by default; see [Running in the container or on the host](#running-in-the-container-or-on-the-host)). Its pages:
 
 - `GET /` — the front page, a server-rendered view
 - `GET /calendar` and `GET /calendar/:id` — the calendar, a Vue application (see [The front end](#the-front-end))
+- `GET /sign-in`, `/sign-up`, `/forgot-password`, `/verify-email` and `/profile` — signing up, in and out, verifying an email address, and the signed-in user's account, where they change their email address and password. `/reset-password` and `/set-password` are the pages the links in the reset and first-password emails open. All are pages of the Vue application
+- `GET /sign-in/link` — signing in with an emailed link, with no password
+- `GET /verified-only` — a page only a user with a verified email address can see
+- `GET /profile/activity` — a stream that belongs to the signed-in user's session, and ends when they sign out
+- `GET /admin/users` — the admin's page: the users, making an account for someone, replacing a user's email address, and signing in as a user
 - `GET /subscribe` and `POST /subscribe` — a server-rendered form, which a failed validation redirects back to
 - `GET /mail-demo` — the event reminder mail as it would be sent, with buttons that send it or queue it. Opening the page sends nothing. It answers only under `APP_ENV=development`
 
@@ -66,7 +86,7 @@ Test routes:
 - `GET /database/repository/teams/:team`
 - `POST /database/repository`
 
-The `/database/repository` routes are DatabaseDemo's tier-1 repository routes. `Calendar` registers further demo routes beside these (`/calendar-request-scope`, `/negotiated` and `/cookie-demo` among them), and the `Activity`, `DatabaseDemo`, `Links`, `Security` and `Streaming` showcase modules register further routes of their own, each in its module's `Interface/Routes/` file.
+The `/database/repository` routes are DatabaseDemo's tier-1 repository routes. `Calendar` registers further demo routes beside these (`/calendar-request-scope`, `/negotiated` and `/cookie-demo` among them), and the `Activity`, `DatabaseDemo`, `Links`, `Security`, `Streaming` and `Users` showcase modules register further routes of their own, each in its module's `Interface/Routes/` file.
 
 ---
 
@@ -95,7 +115,7 @@ Domain never knows about HTTP or the database. You can test your business rules 
 
 ## The front end
 
-The app has two kinds of page. The front page, the subscribe form and the streaming demo (`/streaming`) are **views**, rendered on the server; the streaming demo's view loads a script of its own, `modules/Streaming/resources/streaming-demo.ts`, built by Vite, with `assets()`. The calendar is a **Vue application**: its pages live in `modules/Calendar/resources/`, are built by Vite, and read and change data through `voltis/client`.
+The app has two kinds of page. The front page, the subscribe form and the streaming demo (`/streaming`) are **views**, rendered on the server; the streaming demo's view loads a script of its own, `modules/Streaming/resources/streaming-demo.ts`, built by Vite, with `assets()`. The calendar and the users' pages are a **Vue application**: their pages live in `modules/Calendar/resources/` and `modules/Users/resources/`, are built by Vite, and read and change data through `voltis/client`. `shared/resources/auth.ts` holds who is signed in, for every page.
 
 ```bash
 bun voltis dev                # the server and Vite's development server; open the address it prints
@@ -108,6 +128,7 @@ bun run typecheck:resources   # type-checks the browser code and vite.config.ts
 - **What `dev` does not do.** It starts and restarts no queue worker: after a change to a job, restart workers by hand, with `bun voltis queue:restart`, or `Ctrl+C` and `bun voltis queue:work` again. Vite's keyboard shortcuts are off under it. One `dev` runs per directory, and not beside a server started with `serve` or `server:start`.
 - **Each page has a route on both sides.** `modules/Calendar/Interface/Routes/calendar.pages.ts` holds the pages' addresses; the server's routes answer each with the shell (`shared/Interface/Views/AppShellView.ts`), and the Vue router shows the page. An address with no route gets the shell with a `404`, from the fallback route in `shared/Interface/Routes/site.routes.ts`.
 - **The pages in the web group need the database.** The shell and the streaming demo write the session's CSRF token for their scripts to send, which stores the session, so `/calendar` and `/streaming` need the sessions table (`bun voltis session:install-table`).
+- **The users' pages open with no database.** Their page routes are outside the web group, so the sign-in page can show what is left to set up. The shell they are answered with carries no CSRF token, so before its first request that needs one the client asks `GET /data/csrf-token` for it (its `csrfTokenPath` option, in `shared/resources/client.ts`).
 - **A content security policy is on** (`config/http.ts`): scripts and styles load from the app's own address, and an inline one only from a tag that carries the response's nonce.
 
 ### Installing, on the host and in the container
@@ -149,6 +170,7 @@ apps/example-app/
 │
 ├── config/
 │   ├── app.ts                App name, environment, debug flag, host, port, URL, shutdown windows, timezone, locale, keys
+│   ├── auth.ts               Auth: the pages a visitor is sent to, how long links and codes last, and how auth mail is sent
 │   ├── console.ts            Console output: colour, interactive prompts, the banner
 │   ├── cors.ts               CORS rules consumed directly by the framework's HTTP runtime
 │   ├── database.ts           Database connections, pooling, TLS, boot check, logging, transactions, annotations, streaming and ORM settings
@@ -203,10 +225,7 @@ apps/example-app/
 │   │   ├── Controllers/
 │   │   │   ├── AppShellController.ts    Returns the Vue application's shell, with 200 or with 404
 │   │   │   └── SiteController.ts        The front page
-│   │   ├── Middleware/                  App-wide middleware shared across modules
-│   │   │   ├── ApiMiddleware.ts
-│   │   │   ├── AuthMiddleware.ts
-│   │   │   └── WebMiddleware.ts
+│   │   ├── Middleware/                  App-wide middleware shared across modules (none yet)
 │   │   ├── Routes/
 │   │   │   └── site.routes.ts           The front page, and the fallback route
 │   │   ├── Session/
@@ -238,7 +257,8 @@ apps/example-app/
     ├── DatabaseDemo/         The database surface: SQL, transactions, the query builder, and a tier-1 repository
     ├── Links/                URL generation, signed URLs and redirects
     ├── Security/             The default security response headers
-    └── Streaming/            Streamed responses and server-sent events
+    ├── Streaming/            Streamed responses and server-sent events
+    └── Users/                The app's users: the users table, the emails auth sends, Auth.configure(), and the account routes
 ```
 
 `bootstrap/App.ts` only constructs the `App` and supplies the per-channel kernels. CORS lives in `config/cors.ts` and is read directly by the framework. Routes are not wired here — each module registers its own routes from its `boot()` hook, and the framework auto-discovers modules at startup.

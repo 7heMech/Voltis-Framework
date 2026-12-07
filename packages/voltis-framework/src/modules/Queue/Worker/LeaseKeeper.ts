@@ -48,6 +48,9 @@ export type LeaseKeeperOptions = {
     readonly plan: LeaseRenewalPlan;
     readonly leaseMs: number;
 
+    /** How long the thread lets the main thread stay blocked before it kills the process: `worker.blockedThreadGrace`. */
+    readonly blockedThreadGraceMs: number;
+
     /** Renews from the main thread, for when the thread has died. */
     readonly renewOnMainThread: (lease: JobLease) => Promise<LeaseSettlement>;
 
@@ -159,6 +162,7 @@ export class LeaseKeeper
             kind: LeaseThread.WORKER_DATA_KIND,
             plan: this.options.plan,
             leaseMs: this.options.leaseMs,
+            blockedThreadGraceMs: this.options.blockedThreadGraceMs,
         };
         const thread = this.options.startThread(start);
         const readiness = await LeaseKeeper.waitForReady(thread);

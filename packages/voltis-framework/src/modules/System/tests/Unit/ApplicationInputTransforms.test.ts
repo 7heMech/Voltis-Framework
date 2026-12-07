@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { Application } from "@voltis/modules/System/Application";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
 import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 
@@ -24,13 +23,20 @@ import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transf
  *      registered too late fails loud rather than being silently dropped after
  *      the kernel has already read the registry.
  *
- * The full-boot post-boot test reuses the System `app` fixture exactly as
+ * Each case runs over a copy of the System `app` fixture of its own, as
  * `KernelBoot` / `FrameworkModuleBootLifecycle` do — a complete, bootable mock
  * app (all required config files present, one userland module).
  */
-const systemFixtureAppBasePath = fileURLToPath(
-    new URL("../fixtures/app", import.meta.url)
-);
+
+const composer = new FixtureComposer({
+    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
+    temporaryDirectoryPrefix: "voltis-system-input-transforms-",
+});
+
+// The copy of the System `app` fixture the running case uses, composed
+// for that case alone: a boot writes under the app's storage/ folder, and
+// other test files, running at the same time, copy the committed fixture.
+let fixtureAppBasePath: string;
 
 // Distinct transform class identities. The registry / application never invoke
 // apply(); these exist purely as reference values to forward and read back.
@@ -93,8 +99,12 @@ function installRecordingRegistry(application: Application): RecordingInputTrans
 }
 
 describe("Application.inputTransforms", () => {
+    beforeEach(async () => {
+        fixtureAppBasePath = await composer.compose("app");
+    });
+
     afterEach(async () => {
-        await rm(resolvePath(systemFixtureAppBasePath, "storage"), { recursive: true, force: true });
+        await FixtureComposer.removeAll();
         resetCompiledArtefactsForTesting();
 
         // The post-boot guard test runs a real `Application.boot()`, which installs
@@ -107,7 +117,7 @@ describe("Application.inputTransforms", () => {
 
     describe("collection (pre-boot happy path)", () => {
         test("forwards a single call's references into the registry in declaration order", () => {
-            const application = new Application({ basePath: systemFixtureAppBasePath });
+            const application = new Application({ basePath: fixtureAppBasePath });
             const recordingRegistry = installRecordingRegistry(application);
 
             application.inputTransforms(FirstStubInputTransform, SecondStubInputTransform);
@@ -127,7 +137,7 @@ describe("Application.inputTransforms", () => {
         });
 
         test("accumulates references across successive calls, preserving cross-call order", () => {
-            const application = new Application({ basePath: systemFixtureAppBasePath });
+            const application = new Application({ basePath: fixtureAppBasePath });
             const recordingRegistry = installRecordingRegistry(application);
 
             application.inputTransforms(FirstStubInputTransform);
@@ -149,7 +159,7 @@ describe("Application.inputTransforms", () => {
             // ordered and duplicates are permitted — a transform listed twice
             // runs twice, which is the author's explicit choice. The application
             // method must not silently collapse duplicates.
-            const application = new Application({ basePath: systemFixtureAppBasePath });
+            const application = new Application({ basePath: fixtureAppBasePath });
             const recordingRegistry = installRecordingRegistry(application);
 
             application.inputTransforms(FirstStubInputTransform, FirstStubInputTransform);
@@ -164,7 +174,7 @@ describe("Application.inputTransforms", () => {
             // Mirrors the kernel's `length > 0` guard from the other side: even
             // if the method is reached with an empty spread it must not invent a
             // phantom transform.
-            const application = new Application({ basePath: systemFixtureAppBasePath });
+            const application = new Application({ basePath: fixtureAppBasePath });
             const recordingRegistry = installRecordingRegistry(application);
 
             application.inputTransforms();
@@ -176,7 +186,7 @@ describe("Application.inputTransforms", () => {
             // Parity with `middleware()` / `afterMiddleware()`: the fluent
             // methods return `this`. A kernel or userland caller relies on this
             // to chain registrations.
-            const application = new Application({ basePath: systemFixtureAppBasePath });
+            const application = new Application({ basePath: fixtureAppBasePath });
             installRecordingRegistry(application);
 
             const returnValue = application.inputTransforms(FirstStubInputTransform);
@@ -187,7 +197,7 @@ describe("Application.inputTransforms", () => {
 
     describe("post-boot guard", () => {
         test("throws the boot-state guard error when called after the application has booted", async () => {
-            const application = new Application({ basePath: systemFixtureAppBasePath });
+            const application = new Application({ basePath: fixtureAppBasePath });
 
             await application.boot();
 

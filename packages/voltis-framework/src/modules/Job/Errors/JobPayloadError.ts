@@ -14,7 +14,7 @@ export class JobPayloadError extends JobError
 
     /**
      * Where in the payload or the event, such as `payload.user.tags[2]` or
-     * `UserRegisteredEvent.user`.
+     * `OrderShippedEvent.order`.
      */
     public readonly path: string;
 

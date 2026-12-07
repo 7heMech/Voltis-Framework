@@ -2,7 +2,8 @@
  * Why a queue worker stopped taking jobs:
  *
  * - `stopped`: it was asked to stop, by a signal.
- * - `max-jobs`: it took the number of jobs it was given.
+ * - `max-jobs`: it took the number of jobs it was given, from the
+ *   application's queues.
  * - `max-runtime`: it ran for the time it was given.
  * - `job-outlived-timeout`: a job's code kept running after its attempt
  *   ended, so the worker exits rather than let that code linger. It names

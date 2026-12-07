@@ -2,7 +2,7 @@
 
 Voltis ships a first-party Hashing module with two distinct surfaces:
 
-- **`Hash`** — password hashing. Slow, one-way, auth-oriented. Backed by a driver registry (Argon2id default, plus bcrypt, scrypt, PBKDF2) with built-in pepper, transparent rehash-on-verify, and optional per-host work-factor calibration.
+- **`Hash`** — password hashing. Slow, one-way, auth-oriented. Backed by a driver registry (Argon2id default, plus bcrypt, scrypt, PBKDF2) with a password normalised to Unicode NFKC, built-in pepper, transparent rehash-on-verify, and optional per-host work-factor calibration. The [Auth module](../auth/index.md) hashes and checks users' passwords through it.
 - **`Hasher`** — general-purpose hashing. Fast, deterministic, integrity-oriented. SHA-256/384/512, BLAKE2b, BLAKE3, HMAC, secure random, and a dedicated token-generation API.
 
 Both are static facades — `Hash.make(plaintext)`, `Hasher.sha256(data)` — so they're ergonomic at every call site. The engine behind `Hash` is also DI-injectable as `HashManager` when explicit wiring is preferred.
@@ -13,7 +13,7 @@ Both are static facades — `Hash.make(plaintext)`, `Hasher.sha256(data)` — so
 
 Hashing and **encryption** are different operations: hashing is one-way and deterministic, encryption is two-way and reversible. Voltis keeps them in distinct modules — see [`voltis/encryption`](../encryption/index.md) for the round-trippable counterpart.
 
-The framework's `Security` module is reserved for higher-level concerns — CSRF protection, rate limiting, security headers — none of which need to share state with hashing primitives.
+Higher-level protections live with what they protect: CSRF with the session, and the security headers with HTTP. None of them shares state with hashing primitives.
 
 ---
 

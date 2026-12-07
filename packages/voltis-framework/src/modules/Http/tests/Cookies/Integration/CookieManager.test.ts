@@ -234,16 +234,16 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
 
         test("a name in the `except` list is written plain — the raw value is visible on the wire", async () =>
         {
-            // The canonical case is a CSRF token a frontend reads from
+            // An excepted name is one a page's script reads from
             // document.cookie. Even under encrypt-by-default, an excepted name
             // bypasses encryption so the value is readable verbatim.
-            const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+            const manager = CookieManager.fromConfig({ except: ["consent"] }, true);
             const context = requestContext();
-            context.response.cookie("XSRF-TOKEN", "csrf-abc123");
+            context.response.cookie("consent", "accepted");
 
             await manager.flush(context);
 
-            expect(wireValueFor(context, "XSRF-TOKEN")).toBe("csrf-abc123");
+            expect(wireValueFor(context, "consent")).toBe("accepted");
         });
     });
 
@@ -292,22 +292,22 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
             const { transport, restore } = installCapturingLogger();
             try
             {
-                const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+                const manager = CookieManager.fromConfig({ except: ["consent"] }, true);
                 const context = requestContext();
-                context.response.cookie(Cookie.create("XSRF-TOKEN", "csrf-abc123").encrypted());
+                context.response.cookie(Cookie.create("consent", "accepted").encrypted());
 
                 await manager.flush(context);
                 await flushTestLogger();
 
                 // The wire value is the raw plaintext, NOT a Lockbox token.
-                const wireValue = wireValueFor(context, "XSRF-TOKEN");
-                expect(wireValue).toBe("csrf-abc123");
+                const wireValue = wireValueFor(context, "consent");
+                expect(wireValue).toBe("accepted");
                 // The warning came from the excepted-name path specifically — not
                 // the no-crypto fallback, which shares the "writing it plain" tail.
-                expect(exceptDowngradeWarningWasLogged(transport, "XSRF-TOKEN")).toBe(true);
+                expect(exceptDowngradeWarningWasLogged(transport, "consent")).toBe(true);
 
                 // Symmetry restored: the inbound leg returns the same plaintext.
-                expect(await manager.resolve("XSRF-TOKEN", wireValue!)).toBe("csrf-abc123");
+                expect(await manager.resolve("consent", wireValue!)).toBe("accepted");
             }
             finally
             {
@@ -324,17 +324,17 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
             const { transport, restore } = installCapturingLogger();
             try
             {
-                const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+                const manager = CookieManager.fromConfig({ except: ["consent"] }, true);
                 const context = requestContext();
-                context.response.cookie(Cookie.create("XSRF-TOKEN", "csrf-abc123").signed());
+                context.response.cookie(Cookie.create("consent", "accepted").signed());
 
                 await manager.flush(context);
                 await flushTestLogger();
 
-                const wireValue = wireValueFor(context, "XSRF-TOKEN");
-                expect(wireValue).toBe("csrf-abc123");
+                const wireValue = wireValueFor(context, "consent");
+                expect(wireValue).toBe("accepted");
                 expect(wireValue!.startsWith("vs1.")).toBe(false);
-                expect(exceptDowngradeWarningWasLogged(transport, "XSRF-TOKEN")).toBe(true);
+                expect(exceptDowngradeWarningWasLogged(transport, "consent")).toBe(true);
             }
             finally
             {
@@ -350,15 +350,15 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
             const { transport, restore } = installCapturingLogger();
             try
             {
-                const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+                const manager = CookieManager.fromConfig({ except: ["consent"] }, true);
                 const context = requestContext();
-                context.response.cookie(Cookie.create("XSRF-TOKEN", "csrf-abc123").plain());
+                context.response.cookie(Cookie.create("consent", "accepted").plain());
 
                 await manager.flush(context);
                 await flushTestLogger();
 
-                expect(wireValueFor(context, "XSRF-TOKEN")).toBe("csrf-abc123");
-                expect(degradeWarningWasLogged(transport, "XSRF-TOKEN")).toBe(false);
+                expect(wireValueFor(context, "consent")).toBe("accepted");
+                expect(degradeWarningWasLogged(transport, "consent")).toBe(false);
             }
             finally
             {
@@ -372,7 +372,7 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
             // NOT on the except list still encrypts when .encrypted() is requested,
             // round-tripping under the cookie purpose + name AAD. If this regressed
             // to plain, encryption-by-builder would be broken for every cookie.
-            const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+            const manager = CookieManager.fromConfig({ except: ["consent"] }, true);
             const context = requestContext();
             context.response.cookie(Cookie.create("session", "secret-value").encrypted());
 
@@ -909,9 +909,9 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
         {
             // An excepted name is plaintext on both legs: resolve returns whatever
             // raw value arrived, without trying (and failing) to decrypt it.
-            const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+            const manager = CookieManager.fromConfig({ except: ["consent"] }, true);
 
-            expect(await manager.resolve("XSRF-TOKEN", "csrf-raw-value")).toBe("csrf-raw-value");
+            expect(await manager.resolve("consent", "accepted")).toBe("accepted");
         });
 
         test("with encrypt:false every name resolves as plaintext, so even a genuine Lockbox token comes back raw rather than decrypted", async () =>

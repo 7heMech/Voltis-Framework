@@ -5,30 +5,21 @@ import { ApplicationEnvironment, config } from 'voltis/config';
 import { Mail } from 'voltis/mail';
 import { EventReminderMail } from '@modules/Calendar/Application/Mail/EventReminderMail';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
+import { CalendarAdminMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarAdminMiddleware';
 import { CalendarMiddlewareGroup } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareGroups';
 import { CalendarThrottleMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarThrottleMiddleware';
 
 export function registerCalendarApiRoutes(router: Router): void
 {
-    // Demonstrates the CalendarAdmin composed group — expands to HttpGroup.Web + CalendarAdminMiddleware.
+    // The routes that read. They demonstrate the CalendarAdmin composed group, which
+    // expands to HttpGroup.Web + CalendarAdminMiddleware, so each has a session.
     router.group({
         prefix: '/api/calendar',
         middleware: [HttpGroup.Api, CalendarMiddlewareGroup.CalendarAdmin],
     }, (group) =>
     {
         group.get('/', CalendarController.index);
-        group.post('/', CalendarController.store);
         group.get('/:id', CalendarController.show);
-
-        // Queues SyncCalendarJob with a one-minute delay. The e2e build smoke
-        // posts here to prove a job and a queued listener run from the
-        // minified bundle under the sync driver:
-        //   curl -X POST .../api/calendar/sync/google       -> 202, synced
-        //   curl -X POST .../api/calendar/sync/outlook      -> 202, dropped by the kernel's handler
-        //   curl -X POST .../api/calendar/sync/unavailable  -> 503, its failed() hook run
-        // Under the database driver every call answers 202, and a worker
-        // gives `unavailable` five attempts before it fails.
-        group.post('/sync/:provider', CalendarController.queueSync);
 
         // Demonstrates middleware params applied directly at the route level.
         // The export endpoint is more restricted — 5 exports per hour.
@@ -98,6 +89,30 @@ export function registerCalendarApiRoutes(router: Router): void
                 },
             });
         });
+
+    });
+
+    // The routes that change something. A script or `curl` calls these, with no
+    // cookie and no page to carry a CSRF token, so they sit in a group with no
+    // session: the web group's CSRF check would refuse every one of them. A route
+    // a page of the app calls belongs in the web group instead, as the Vue
+    // calendar page's routes under /action/calendar are.
+    router.group({
+        prefix: '/api/calendar',
+        middleware: [HttpGroup.Api, CalendarAdminMiddleware],
+    }, (group) =>
+    {
+        group.post('/', CalendarController.store);
+
+        // Queues SyncCalendarJob with a one-minute delay. The e2e build smoke
+        // posts here to prove a job and a queued listener run from the
+        // minified bundle under the sync driver:
+        //   curl -X POST .../api/calendar/sync/google       -> 202, synced
+        //   curl -X POST .../api/calendar/sync/outlook      -> 202, dropped by the kernel's handler
+        //   curl -X POST .../api/calendar/sync/unavailable  -> 503, its failed() hook run
+        // Under the database driver every call answers 202, and a worker
+        // gives `unavailable` five attempts before it fails.
+        group.post('/sync/:provider', CalendarController.queueSync);
 
         // Sends the event reminder through the default mailer: a mail class
         // built by the framework, with a service injected, an HTML body from

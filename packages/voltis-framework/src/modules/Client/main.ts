@@ -12,7 +12,7 @@
 export { VoltisClient } from "./VoltisClient";
 export type { VoltisClientOptions } from "./Types/VoltisClientOptions";
 export type { ClientRequestOptions } from "./Types/ClientRequestOptions";
-export type { ClientPage } from "./Types/ClientPage";
+export type { ClientPage, ClientPageElement } from "./Types/ClientPage";
 
 // What a call hands back: a successful answer, or a refused input
 export type { ClientResponse } from "./Types/ClientResponse";
@@ -30,5 +30,9 @@ export type { FieldErrors } from "./Types/FieldErrors";
 export { ClientError } from "./Errors/ClientError";
 export { ValidationFailedError } from "./Errors/ValidationFailedError";
 export { RequestFailedError } from "./Errors/RequestFailedError";
+export { UnauthenticatedError } from "./Errors/UnauthenticatedError";
+export { EmailUnverifiedError } from "./Errors/EmailUnverifiedError";
 export { CrossOriginRequestError } from "./Errors/CrossOriginRequestError";
+export { CsrfTokenUnavailableError } from "./Errors/CsrfTokenUnavailableError";
 export { RedirectedRequestError } from "./Errors/RedirectedRequestError";
+export { RequestTimedOutError } from "./Errors/RequestTimedOutError";

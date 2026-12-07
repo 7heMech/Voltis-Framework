@@ -203,9 +203,9 @@ export class SessionConfigValidator
             throw new SessionConfigInvalidError("session.cookie.secure", "must be 'auto', true or false.");
         }
 
-        // TODO: 'none' sends the cookie on cross-site requests, which needs
-        // the CSRF middleware to enforce the session's token first. Offer it
-        // once that middleware arrives with the auth work.
+        // TODO: offer 'none' when a front end served from another site is
+        // supported (VOLT-862). Until then the CSRF middleware refuses every
+        // request another site sends that would change something.
         if (cookieConfig.sameSite !== undefined
             && cookieConfig.sameSite !== SessionSameSite.Lax
             && cookieConfig.sameSite !== SessionSameSite.Strict)
@@ -360,16 +360,29 @@ export class SessionConfigValidator
 
     private static validateInput(sessionConfig: SessionConfigShape): void
     {
-        const neverFlash: unknown = sessionConfig.input?.neverFlash;
+        SessionConfigValidator.requireInputNameList(
+            sessionConfig.input?.neverFlashContaining,
+            "session.input.neverFlashContaining",
+            "must be a list of non-empty parts of input names."
+        );
+        SessionConfigValidator.requireInputNameList(
+            sessionConfig.input?.neverFlash,
+            "session.input.neverFlash",
+            "must be a list of non-empty input names."
+        );
+    }
 
-        if (neverFlash === undefined)
+    /** Refuses a never-flash list that is set and is not a list of non-empty text. */
+    private static requireInputNameList(configured: unknown, settingKey: string, requirement: string): void
+    {
+        if (configured === undefined)
         {
             return;
         }
 
-        if (Array.isArray(neverFlash) === false || neverFlash.some((name) => typeof name !== "string" || name === ""))
+        if (Array.isArray(configured) === false || configured.some((entry) => typeof entry !== "string" || entry === ""))
         {
-            throw new SessionConfigInvalidError("session.input.neverFlash", "must be a list of non-empty input names.");
+            throw new SessionConfigInvalidError(settingKey, requirement);
         }
     }
 

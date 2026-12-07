@@ -4,13 +4,63 @@ import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
+/**
+ * The router on its own, through its public surface: compiling routes
+ * and dispatching requests to them, the methods each registers, how
+ * routes are counted, the guards on its lifecycle, and the list of
+ * every route it serves with the middleware that runs for each, which
+ * the server reads as it starts so the Session and Auth modules can
+ * check how the routes use them.
+ */
+
 function createRequestContext(path: string, init: RequestInit = {}): Context
 {
     return testContext(new Request(`https://voltis.test${path}`, init));
+}
+
+/** A global middleware that runs before every route's own. */
+class RequestIdStamp extends Middleware
+{
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        return next();
+    }
+}
+
+/** A global middleware registered to run after every route's own. */
+class ResponseTimer extends Middleware
+{
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        return next();
+    }
+}
+
+/** A middleware a group of routes declares. */
+class LoadsVisitor extends Middleware
+{
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        return next();
+    }
+}
+
+/** A middleware one route declares for itself. */
+class ChecksToken extends Middleware
+{
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        return next();
+    }
 }
 
 describe("Router routing integration", () => {
@@ -383,6 +433,118 @@ describe("Router routing integration", () => {
             router.compile(createTestServiceContainer());
 
             expect(router.count()).toBe(3);
+        });
+    });
+
+    describe("served routes: every route the server will answer, with the middleware that runs for it", () => {
+        /** The global middleware an app's kernel registers: one before every route, one after. */
+        function globalMiddleware(): MiddlewareGlobalRegistry
+        {
+            return new MiddlewareGlobalRegistry().registerBeforeMiddleware(RequestIdStamp).registerAfterMiddleware(ResponseTimer);
+        }
+
+        /** The web group as the app declares it, which a route names by its key. */
+        function webGroup(): MiddlewareGroupRegistry
+        {
+            const groupRegistry = new MiddlewareGroupRegistry();
+
+            groupRegistry.register(HttpGroup.Web, [LoadsVisitor], "the app's HTTP kernel");
+
+            return groupRegistry;
+        }
+
+        test("lists each route's method, its path and every middleware that runs for it: the global ones and its own built stack, a group's expanded", () => {
+            const router = new Router();
+
+            router.group({ middleware: [HttpGroup.Web] }, (group) => {
+                group.post("/profile", (context) => context.response.empty()).middleware(ChecksToken);
+            });
+            router.get("/health", (context) => context.response.empty());
+
+            router.compile(createTestServiceContainer(), webGroup());
+
+            expect(router.servedRoutes(globalMiddleware())).toEqual([
+                { method: HttpMethod.POST, path: "/profile", middleware: [RequestIdStamp, ResponseTimer, LoadsVisitor, ChecksToken] },
+                { method: HttpMethod.GET, path: "/health", middleware: [RequestIdStamp, ResponseTimer] },
+            ]);
+        });
+
+        test("leaves out what a route removed with withoutMiddleware(), whether a global middleware or one its group declares", () => {
+            const router = new Router();
+
+            router.group({ middleware: [HttpGroup.Web] }, (group) => {
+                group.post("/webhook", (context) => context.response.empty()).withoutMiddleware(LoadsVisitor, RequestIdStamp);
+            });
+
+            router.compile(createTestServiceContainer(), webGroup());
+
+            expect(router.servedRoutes(globalMiddleware())).toEqual([
+                { method: HttpMethod.POST, path: "/webhook", middleware: [ResponseTimer] },
+            ]);
+        });
+
+        test("includes the fallback route, under a label in place of a path, with the middleware of the group it was registered in", () => {
+            const router = new Router();
+
+            router.group({ middleware: [HttpGroup.Web] }, (group) => {
+                group.fallback((context) => context.response.empty());
+            });
+
+            router.compile(createTestServiceContainer(), webGroup());
+
+            expect(router.servedRoutes(new MiddlewareGlobalRegistry())).toEqual([
+                { method: HttpMethod.GET, path: "(fallback)", middleware: [LoadsVisitor] },
+            ]);
+        });
+
+        test("an instance of a middleware class is identified by its class, and a plain object registered as middleware by the object itself", () => {
+            const router = new Router();
+            const plainObjectMiddleware = {
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    return next();
+                },
+            };
+
+            router.post("/action", (context) => context.response.empty()).middleware(new ChecksToken(), plainObjectMiddleware);
+
+            router.compile(createTestServiceContainer());
+
+            const servedMiddleware = router.servedRoutes(new MiddlewareGlobalRegistry())[0]?.middleware ?? [];
+
+            expect(servedMiddleware).toHaveLength(2);
+            expect(servedMiddleware[0]).toBe(ChecksToken);
+            expect(servedMiddleware[1]).toBe(plainObjectMiddleware);
+        });
+
+        test("reads the same list the kernel reads for a request that matched the route", () => {
+            const router = new Router();
+
+            router.group({ middleware: [HttpGroup.Web] }, (group) => {
+                group.post("/profile", (context) => context.response.empty()).middleware(ChecksToken);
+            });
+
+            router.compile(createTestServiceContainer(), webGroup());
+
+            const middlewareGlobalRegistry = globalMiddleware();
+            const context = createRequestContext("/profile", { method: "POST" });
+            const resolved = router.resolve(context);
+
+            if (resolved.status !== "matched")
+            {
+                throw new Error(`expected POST /profile to match, but it was '${resolved.status}'`);
+            }
+
+            expect(router.middlewareThatRunsFor(resolved.handle.definition, middlewareGlobalRegistry))
+                .toEqual(router.servedRoutes(middlewareGlobalRegistry)[0]?.middleware ?? []);
+        });
+
+        test("refuses to list the routes before the router has been compiled, which is what builds each route's stack", () => {
+            const router = new Router();
+
+            router.post("/profile", (context) => context.response.empty());
+
+            expect(() => router.servedRoutes(new MiddlewareGlobalRegistry())).toThrow("Cannot list the served routes before the router has been compiled.");
         });
     });
 

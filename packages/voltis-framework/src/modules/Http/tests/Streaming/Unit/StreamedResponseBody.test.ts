@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
@@ -11,6 +12,7 @@ import type { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventS
 import { EventStreamClosedError } from "@voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
 import { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import {
     ensureTestLoggerBootstrapped,
@@ -30,6 +32,10 @@ const HEARTBEAT_FRAME = ": heartbeat\n\n";
 // server drains for shutdown. An SSE comment: leading ":" so clients ignore
 // the payload, "\n\n" so the frame is terminated.
 const SHUTDOWN_FRAME = ": server shutting down\n\n";
+
+// The notice an event stream emits as its last frame when the session it
+// was streamed for ends, an SSE comment like the shutdown notice.
+const SESSION_ENDED_FRAME = ": session ended\n\n";
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 const utf8Encoder = new TextEncoder();
@@ -185,6 +191,98 @@ function releaseCountedBroker(): ReleaseCountedBroker
     const releaseSpy = spyOn(broker, "release");
 
     return { broker: broker, releaseCallCount: () => releaseSpy.mock.calls.length };
+}
+
+/** A request-scope frame of the shape the kernel opens around one request. */
+function requestFrame(): RequestScopeFrame
+{
+    return {
+        requestScopedInstanceStore: new RequestScopedInstanceStore(),
+        channel: RequestScopeChannel.TEST,
+        channelContext: {},
+        parentFrame: null,
+    };
+}
+
+/**
+ * Runs `work` as the request `requestId` signed in as `userId`: inside
+ * its log frame, with the user's ids attached as the Auth module
+ * attaches them, and inside its request-scope frame.
+ */
+function asRequest<WorkResult>(requestId: string, userId: number, frame: RequestScopeFrame, work: () => WorkResult): WorkResult
+{
+    return RequestLogFrame.run(requestId, () =>
+    {
+        RequestLogFrame.attachUserIdsReader(() => ({ userId: userId, impersonatorId: null }));
+
+        return RequestScope.run(frame, work);
+    });
+}
+
+/** Runs a callback in one async context, as `AsyncLocalStorage.snapshot()` answers. */
+type AsyncContextRunner = <CallbackReturn>(callback: () => CallbackReturn) => CallbackReturn;
+
+/**
+ * A `ReadableStream` whose underlying source's `pull()` is called in the
+ * async context of the stream's reader, which a case names, rather than
+ * the context the stream was built in. Bun 1.4.2 restores the building
+ * context around those callbacks, which no specification asks of a
+ * runtime; this stands in for a runtime that does not, so a case can
+ * show what the engine's own re-entry of its armed context does.
+ *
+ * It stands in for the global `ReadableStream` only while
+ * `whileStandingIn()` runs its build, so no other stream is affected.
+ */
+class ReaderContextReadableStream<ChunkType> extends ReadableStream<ChunkType>
+{
+    public static readonly displayName: string = "ReaderContextReadableStream";
+
+    /** The reader's context for the streams built by the `whileStandingIn()` call that is running. */
+    private static readerContextOfStreamsBeingBuilt: AsyncContextRunner | null = null;
+
+    public constructor(underlyingSource: Bun.UnderlyingSource<ChunkType>, strategy?: QueuingStrategy<ChunkType>)
+    {
+        const runInReaderContext = ReaderContextReadableStream.readerContextOfStreamsBeingBuilt;
+
+        if (runInReaderContext === null)
+        {
+            throw new Error("A ReaderContextReadableStream was built outside whileStandingIn().");
+        }
+
+        const sourcePulledInReaderContext: Bun.UnderlyingSource<ChunkType> = {
+            ...underlyingSource,
+            pull: (controller) =>
+            {
+                return runInReaderContext(() => underlyingSource.pull?.(controller));
+            },
+        };
+
+        super(sourcePulledInReaderContext, strategy);
+    }
+
+    /**
+     * Runs `build` with this class standing in for the global
+     * `ReadableStream`, and puts the runtime's own back before it
+     * returns. A stream built meanwhile calls `pull()` through
+     * `runInReaderContext`.
+     */
+    public static whileStandingIn<BuiltType>(runInReaderContext: AsyncContextRunner, build: () => BuiltType): BuiltType
+    {
+        const runtimeReadableStream: unknown = Reflect.get(globalThis, "ReadableStream");
+
+        ReaderContextReadableStream.readerContextOfStreamsBeingBuilt = runInReaderContext;
+        Reflect.set(globalThis, "ReadableStream", ReaderContextReadableStream);
+
+        try
+        {
+            return build();
+        }
+        finally
+        {
+            Reflect.set(globalThis, "ReadableStream", runtimeReadableStream);
+            ReaderContextReadableStream.readerContextOfStreamsBeingBuilt = null;
+        }
+    }
 }
 
 describe("StreamedResponseBody", () =>
@@ -2027,16 +2125,396 @@ describe("StreamedResponseBody", () =>
         });
     });
 
+    describe("endForSessionEnd — event streams close cleanly", () =>
+    {
+        test("a consumed event stream receives the final ': session ended' comment frame and then a clean close, its signal aborted with the session-ended reason", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("tick");
+                await producerGate.promise;
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("data: tick\n\n");
+
+            engine.endForSessionEnd();
+
+            const finalRead = await reader.read();
+            expect(Array.from(finalRead.value ?? [])).toEqual(Array.from(utf8Encoder.encode(SESSION_ENDED_FRAME)));
+
+            // A clean close, so an EventSource client reconnects, and that
+            // request is answered as any request of an ended session is.
+            expect((await reader.read()).done).toBe(true);
+            expect(engine.isEnded).toBe(true);
+            expect(broker.signal.reason).toBe(RequestAbortBroker.sessionEndedReason);
+
+            producerGate.resolve();
+        });
+
+        test("an armed-but-never-consumed event stream closes with no final frame, its producer never started, and the request released once", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            let producerInvoked = false;
+
+            const engine = StreamedResponseBody.forEventStream(async () =>
+            {
+                producerInvoked = true;
+            }, broker, 0);
+
+            engine.endForSessionEnd();
+
+            const firstRead = await engine.readable.getReader().read();
+
+            expect(firstRead.done).toBe(true);
+            expect(producerInvoked).toBe(false);
+            expect(broker.signal.reason).toBe(RequestAbortBroker.sessionEndedReason);
+            expect(releaseCallCount()).toBe(1);
+        });
+
+        test("the producer's signal is aborted with the session-ended reason, and its next send finds the stream closed", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const producerGate = deferred();
+            const producerFinished = deferred();
+            const observedReason = observeAbortReason(broker.signal);
+            let postEndingSendError: unknown = null;
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("one");
+                await producerGate.promise;
+
+                try
+                {
+                    await stream.send("after the ending");
+                }
+                catch (sendError)
+                {
+                    postEndingSendError = sendError;
+                }
+
+                producerFinished.resolve();
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("data: one\n\n");
+
+            engine.endForSessionEnd();
+            producerGate.resolve();
+            await producerFinished.promise;
+
+            expect(observedReason.reason()).toBe(RequestAbortBroker.sessionEndedReason);
+            expect(postEndingSendError).toBeInstanceOf(EventStreamClosedError);
+            expect(await drainToCompletion(reader)).toEqual([SESSION_ENDED_FRAME]);
+        });
+    });
+
+    describe("endForSessionEnd — finite streams are errored, never closed", () =>
+    {
+        test("a callback stream's next read rejects with the session-ended reason, so a body cut off part way is never taken as complete", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("first half of the download");
+                await producerGate.promise;
+            }, broker);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("first half of the download");
+
+            engine.endForSessionEnd();
+
+            let caughtError: unknown = null;
+            let observedCleanCompletion = false;
+
+            try
+            {
+                observedCleanCompletion = (await reader.read()).done;
+            }
+            catch (readError)
+            {
+                caughtError = readError;
+            }
+
+            expect(observedCleanCompletion).toBe(false);
+            expect(caughtError).toBe(RequestAbortBroker.sessionEndedReason);
+            expect(engine.isEnded).toBe(true);
+
+            producerGate.resolve();
+        });
+
+        test("a relayed source has its upstream reader cancelled with the session-ended reason, and the next read rejects with it", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            let recordedSourceCancelReason: unknown = null;
+
+            const source = new ReadableStream<Uint8Array | string>({
+                start: function(controller)
+                {
+                    controller.enqueue("first");
+                },
+                cancel: function(reason)
+                {
+                    recordedSourceCancelReason = reason;
+                },
+            });
+
+            const engine = StreamedResponseBody.forSource(source, broker);
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("first");
+
+            const pendingRead = reader.read().then(
+                () => null,
+                (readError: unknown) => readError
+            );
+
+            engine.endForSessionEnd();
+
+            expect(await pendingRead).toBe(RequestAbortBroker.sessionEndedReason);
+            expect(recordedSourceCancelReason).toBe(RequestAbortBroker.sessionEndedReason);
+        });
+    });
+
+    describe("endForSessionEnd — idempotent, and the request released once", () =>
+    {
+        test("calling it twice releases the request once and sends one final frame", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("tick");
+                await producerGate.promise;
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("data: tick\n\n");
+
+            engine.endForSessionEnd();
+            engine.endForSessionEnd();
+
+            expect(await drainToCompletion(reader)).toEqual([SESSION_ENDED_FRAME]);
+            expect(releaseCallCount()).toBe(1);
+
+            producerGate.resolve();
+        });
+
+        test("after the server's shutdown has ended the stream it changes nothing: one release, and the shutdown's reason stands", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("tick");
+                await producerGate.promise;
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            await reader.read();
+
+            engine.endForServerShutdown();
+            engine.endForSessionEnd();
+
+            expect(await drainToCompletion(reader)).toEqual([SHUTDOWN_FRAME]);
+            expect(releaseCallCount()).toBe(1);
+            expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+
+            producerGate.resolve();
+        });
+
+        test("once it has ended the stream, the server's shutdown changes nothing: the session-ended reason stands", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const engine = StreamedResponseBody.forEventStream(async () => undefined, broker, 0);
+
+            engine.endForSessionEnd();
+            engine.endForServerShutdown();
+
+            expect(releaseCallCount()).toBe(1);
+            expect(broker.signal.reason).toBe(RequestAbortBroker.sessionEndedReason);
+        });
+
+        test("after the writer closed the stream it changes nothing: one release, and the signal never fires", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("complete body");
+                stream.close();
+                await producerGate.promise;
+            }, broker);
+
+            const reader = engine.readable.getReader();
+            await reader.read();
+            expect((await reader.read()).done).toBe(true);
+
+            engine.endForSessionEnd();
+
+            expect(releaseCallCount()).toBe(1);
+            expect(broker.signal.aborted).toBe(false);
+
+            producerGate.resolve();
+        });
+
+        test("after the producer completed it changes nothing: one release, and the signal never fires", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("whole body");
+            }, broker);
+
+            await drainToCompletion(engine.readable.getReader());
+
+            engine.endForSessionEnd();
+
+            expect(releaseCallCount()).toBe(1);
+            expect(broker.signal.aborted).toBe(false);
+        });
+
+        test("after the client left it changes nothing: the disconnect's reason stands, and the request is released once", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("streaming");
+                await producerGate.promise;
+            }, broker);
+
+            const reader = engine.readable.getReader();
+            await reader.read();
+            await reader.cancel("client walked away");
+
+            engine.endForSessionEnd();
+
+            expect(releaseCallCount()).toBe(1);
+            expect(broker.signal.reason).not.toBe(RequestAbortBroker.sessionEndedReason);
+
+            producerGate.resolve();
+        });
+
+        test("after the producer failed it changes nothing: one release, and the signal never fires", async () =>
+        {
+            const { restore } = installCapturingLogger();
+
+            try
+            {
+                const { broker, releaseCallCount } = releaseCountedBroker();
+                const producerFailure = new Error("producer exploded mid-stream");
+
+                const engine = StreamedResponseBody.forCallback(async () =>
+                {
+                    throw producerFailure;
+                }, broker);
+
+                expect(await engine.readable.getReader().read().then(() => null, (readError: unknown) => readError)).toBe(producerFailure);
+
+                engine.endForSessionEnd();
+
+                expect(releaseCallCount()).toBe(1);
+                expect(broker.signal.aborted).toBe(false);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+    });
+
+    describe("endForSessionEnd — ended as its own request, whoever ends it", () =>
+    {
+        test("the request's scope settles as failed, with the reason session-ended", () =>
+        {
+            const settledOutcomes: ScopeOutcome[] = [];
+            const engine = StreamedResponseBody.forEventStream(async () => undefined, RequestAbortBroker.standalone(), 0);
+
+            engine.onRequestSettled((streamOutcome) =>
+            {
+                settledOutcomes.push(streamOutcome);
+            });
+
+            engine.endForSessionEnd();
+
+            expect(settledOutcomes).toEqual([{ outcome: "failed", reason: "session-ended" }]);
+        });
+
+        test("ended from another request, its teardown runs in its own request's frame, with its own request's id and its own user's id, never the caller's", () =>
+        {
+            const streamFrame = requestFrame();
+            const endingFrame = requestFrame();
+            const teardownSaw: { frame: RequestScopeFrame | null; requestId: string | null; userId: string | number | null }[] = [];
+
+            const engine = asRequest("stream-request", 7, streamFrame, () =>
+            {
+                return StreamedResponseBody.forEventStream(async () => undefined, RequestAbortBroker.standalone(), 0);
+            });
+
+            engine.onRequestSettled(() =>
+            {
+                teardownSaw.push({
+                    frame: RequestScope.currentFrame(),
+                    requestId: RequestLogFrame.currentRequestId(),
+                    userId: RequestLogFrame.currentUserIds().userId,
+                });
+            });
+
+            // The sign-out request that ends the stream: another frame,
+            // another request id and another user.
+            asRequest("sign-out-request", 9, endingFrame, () =>
+            {
+                engine.endForSessionEnd();
+            });
+
+            expect(teardownSaw).toHaveLength(1);
+            expect(teardownSaw[0]?.frame).toBe(streamFrame);
+            expect([teardownSaw[0]?.requestId, teardownSaw[0]?.userId]).toEqual(["stream-request", 7]);
+        });
+
+        test("ended from outside any request, as the recheck's timer ends it, its teardown still runs in its own request's frame", () =>
+        {
+            const streamFrame = requestFrame();
+            const teardownFrames: (RequestScopeFrame | null)[] = [];
+
+            const engine = asRequest("stream-request", 7, streamFrame, () =>
+            {
+                return StreamedResponseBody.forEventStream(async () => undefined, RequestAbortBroker.standalone(), 0);
+            });
+
+            engine.onRequestSettled(() =>
+            {
+                teardownFrames.push(RequestScope.currentFrame());
+            });
+
+            engine.endForSessionEnd();
+
+            expect(teardownFrames).toEqual([streamFrame]);
+        });
+    });
+
     describe("request-scope inheritance", () =>
     {
         test("the producer runs inside the frame captured when the stream was armed — never the consumer's ambient scope", async () =>
         {
-            // The explicit re-entry is the contract under test: Bun 1.4.2
-            // happens to restore the construction-time async context around
-            // underlying-source callbacks, but consuming inside a DIFFERENT
-            // frame is the case native propagation cannot be trusted to
-            // decide — only the engine's own captured-frame wrap makes the
-            // arm-time frame win deterministically.
+            // Read inside another frame. Bun 1.4.2 itself restores the
+            // context a stream was built in around its source's pull(),
+            // and the engine builds its stream as it is armed, so on this
+            // runtime the producer finds the armed frame with or without
+            // the engine's own re-entry. The next case shows that re-entry
+            // on a runtime that calls pull() in the reader's context.
             const armFrame: RequestScopeFrame = {
                 requestScopedInstanceStore: new RequestScopedInstanceStore(),
                 channel: RequestScopeChannel.TEST,
@@ -2068,6 +2546,32 @@ describe("StreamedResponseBody", () =>
 
             expect(observedFrames).toHaveLength(1);
             expect(observedFrames[0]).toBe(armFrame);
+        });
+
+        test("on a runtime that calls a stream's pull() in its reader's context, the producer still runs in the frame it was armed in, and logs as the request that armed it", async () =>
+        {
+            const armFrame = requestFrame();
+            const readFrame = requestFrame();
+            const producerSaw: { frame: RequestScopeFrame | null; requestId: string | null }[] = [];
+            const runInReaderContext = asRequest("reading-request", 9, readFrame, () => AsyncLocalStorage.snapshot());
+
+            const buildEngine = (): StreamedResponseBody => StreamedResponseBody.forCallback(async (stream) =>
+            {
+                producerSaw.push({ frame: RequestScope.currentFrame(), requestId: RequestLogFrame.currentRequestId() });
+                await stream.write("payload");
+            }, RequestAbortBroker.standalone());
+
+            const engine = asRequest("streaming-request", 7, armFrame, () =>
+            {
+                return ReaderContextReadableStream.whileStandingIn(runInReaderContext, buildEngine);
+            });
+
+            await drainToCompletion(engine.readable.getReader());
+
+            expect(engine.readable).toBeInstanceOf(ReaderContextReadableStream);
+            expect(producerSaw).toHaveLength(1);
+            expect(producerSaw[0]?.frame).toBe(armFrame);
+            expect(producerSaw[0]?.requestId).toBe("streaming-request");
         });
 
         test("with no frame at arm time the producer starts as a plain call — no frame is invented for it", async () =>

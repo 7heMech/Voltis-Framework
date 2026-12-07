@@ -99,9 +99,14 @@ describe("the client module's boundary", () =>
         expect(runtimeClosureOf(joinPath(CLIENT_FOLDER, "main.ts"))).toEqual([
             "Client/Errors/ClientError.ts",
             "Client/Errors/CrossOriginRequestError.ts",
+            "Client/Errors/CsrfTokenUnavailableError.ts",
+            "Client/Errors/EmailUnverifiedError.ts",
             "Client/Errors/RedirectedRequestError.ts",
             "Client/Errors/RequestFailedError.ts",
+            "Client/Errors/RequestTimedOutError.ts",
+            "Client/Errors/UnauthenticatedError.ts",
             "Client/Errors/ValidationFailedError.ts",
+            "Client/Internal/CallAbortSignal.ts",
             "Client/VoltisClient.ts",
             "Client/main.ts",
         ]);

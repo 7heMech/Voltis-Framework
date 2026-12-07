@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
 import type { LeaseKeeperEvents } from "@voltis/modules/Queue/Worker/LeaseKeeper";
@@ -146,6 +147,7 @@ describe("what keepWhile() leaves behind", () =>
             connectionName: "jobs-primary",
             plan: InProcessLeaseThreads.planFor(WORKER_ID),
             leaseMs: LEASE_MS,
+            blockedThreadGraceMs: QueueSettings.DEFAULT_BLOCKED_THREAD_GRACE_MS,
             renewOnMainThread: async () => "settled",
             startThread: threads.starter,
             events: reports.events,

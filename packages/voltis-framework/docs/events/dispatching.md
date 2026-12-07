@@ -3,28 +3,28 @@
 Dispatching an event delivers it to its listeners now: `await dispatch(event)` resolves once every one of them has run.
 
 ```typescript
-// modules/Accounts/Application/Actions/ChangePassword/ChangePasswordHandler.ts
+// modules/Orders/Application/Actions/ShipOrder/ShipOrderHandler.ts
 import { Handler } from '@shared/Application/Handlers/Handler';
-import { PasswordChangedEvent } from '@modules/Accounts/Application/Events/PasswordChangedEvent';
-import type { ChangePasswordAction } from '@modules/Accounts/Application/Actions/ChangePassword/ChangePasswordAction';
-import type { UserRepositoryInterface } from '@modules/Accounts/Application/Contracts/UserRepositoryInterface';
+import { OrderShippedEvent } from '@modules/Orders/Application/Events/OrderShippedEvent';
+import type { ShipOrderAction } from '@modules/Orders/Application/Actions/ShipOrder/ShipOrderAction';
+import type { OrderRepositoryInterface } from '@modules/Orders/Application/Contracts/OrderRepositoryInterface';
 
-export class ChangePasswordHandler extends Handler
+export class ShipOrderHandler extends Handler
 {
-    public constructor(private readonly users: UserRepositoryInterface)
+    public constructor(private readonly orders: OrderRepositoryInterface)
     {
         super();
     }
 
-    public async handle(action: ChangePasswordAction): Promise<void>
+    public async handle(action: ShipOrderAction): Promise<void>
     {
-        const user = await this.users.findOrFail(action.userId);
+        const order = await this.orders.findOrFail(action.orderId);
 
-        user.changePassword(action.passwordHash);
-        this.users.stage(user);
+        order.markShipped(action.trackingNumber);
+        this.orders.stage(order);
         await this.commit();
 
-        await this.dispatch(new PasswordChangedEvent(action.userId));
+        await this.dispatch(new OrderShippedEvent(action.orderId, action.trackingNumber));
     }
 }
 ```
@@ -143,7 +143,7 @@ It is on `EventDispatcher` and the `Events` facade. The bases carry only `dispat
 
 ## Framework events
 
-The framework dispatches events of its own, such as the session's `SessionUserAttachedEvent` from `voltis/session`, and the mail module's `MailSentEvent` and `MailFailedEvent` from `voltis/mail`. Each extends `FrameworkEvent`, exported from `voltis/events`. You listen to one as to any event:
+The framework dispatches events of its own, such as the session's `SessionUserAttachedEvent` from `voltis/session`, the mail module's `MailSentEvent` and `MailFailedEvent` from `voltis/mail`, and the Auth module's, such as `UserSignedInEvent` and `PasswordChangedEvent`, from `voltis/auth`. Each extends `FrameworkEvent`, exported from `voltis/events`. You listen to one as to any event:
 
 ```typescript
 // Illustrative — in a module's events() hook; NotifyOfNewDevice is a listener of your own.
@@ -156,7 +156,7 @@ What differs:
 - **It is never queued.** A queued listener registered for one fails the boot (`queued-framework-event`). A listener that needs slow work runs in-process and queues a job.
 - **A listener that fails is logged, and changes nothing.** A framework event reports work that already stands, so a listener's error is logged on the `Events` channel and is not thrown to the code that caused the event. The listeners registered after the one that failed do not run for that event.
 
-[Framework events](./framework-events.md) lists every one. The session's events, with their fields and when each goes out, are on [Session events](../session/events.md), and the mail's on [Mail events](../mail/events.md).
+[Framework events](./framework-events.md) lists every one. The session's events, with their fields and when each goes out, are on [Session events](../session/events.md), the mail's on [Mail events](../mail/events.md), and auth's on [Auth events](../auth/events.md).
 
 ---
 
@@ -210,4 +210,5 @@ A chain of nested event dispatches passed 100 levels, which is almost always a c
 - [Errors](./errors.md) — every refusal, with its message.
 - [Framework events](./framework-events.md) — every framework event, in one list.
 - [Session events](../session/events.md) — the framework events the session dispatches.
+- [Auth events](../auth/events.md) — the framework events the Auth module dispatches.
 - [Mail events](../mail/events.md) — the framework events a sent or failed mail dispatches.

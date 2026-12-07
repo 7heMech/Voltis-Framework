@@ -15,7 +15,7 @@ export interface LoggerContract
 {
     channel(channelName: string): ChannelLogger;
 
-    runWithRequestId<CallbackReturn>(requestId: string, callback: () => CallbackReturn): CallbackReturn;
+    runWithRequestId<CallbackReturn>(requestId: string | null, callback: () => CallbackReturn): CallbackReturn;
 
     /** The request id the ambient `runWithRequestId` scope carries — `null` outside one, or when the processor is off. */
     currentRequestId(): string | null;

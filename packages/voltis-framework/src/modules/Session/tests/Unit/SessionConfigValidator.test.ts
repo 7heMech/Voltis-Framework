@@ -83,7 +83,7 @@ describe("SessionConfigValidator — configurations it passes", () =>
             activityRenewalInterval: Duration.ofMinutes(1),
             cookie: { name: "__Host-user_session", path: "/", domain: null, secure: "auto", sameSite: "lax", expireOnClose: false },
             lock: { lease: Duration.ofSeconds(30), wait: Duration.ofSeconds(10) },
-            input: { neverFlash: ["password"] },
+            input: { neverFlashContaining: ["password"], neverFlash: ["pin"] },
             prune: { queueConnection: null },
         };
 
@@ -290,6 +290,18 @@ describe("SessionConfigValidator — input and pruning", () =>
         }
     });
 
+    test("neverFlashContaining must be a list of non-empty parts of names", () =>
+    {
+        for (const neverFlashContaining of ["password", ["password", ""], ["password", 5]])
+        {
+            expectRefused(
+                minimalConfig({ input: { neverFlashContaining: neverFlashContaining as readonly string[] } }),
+                "session.input.neverFlashContaining",
+                "must be a list of non-empty parts of input names."
+            );
+        }
+    });
+
     test("the prune's queue connection must be null or a non-empty name", () =>
     {
         expectRefused(minimalConfig({ prune: { queueConnection: "" } }), "session.prune.queueConnection", "must be null or a non-empty name.");
@@ -316,7 +328,8 @@ describe("SessionSettings — the defaults an unset setting takes", () =>
         expect(settings.cookieSecure).toBe("auto");
         expect(settings.cookieSameSite).toBe("lax");
         expect(settings.cookieExpiresOnClose).toBe(false);
-        expect(settings.neverFlashedInputNames).toEqual(["password", "password_confirmation", "current_password"]);
+        expect(settings.neverFlashedInputNameParts).toEqual(["password", "token"]);
+        expect(settings.neverFlashedInputNames).toEqual([]);
         expect(settings.pruneQueueConnectionName).toBeNull();
     });
 
@@ -328,5 +341,61 @@ describe("SessionSettings — the defaults an unset setting takes", () =>
         expect(settings.tableName).toBe("web_sessions");
         expect(settings.cookieName).toBe("app_session");
         expect(settings.cookieSameSite).toBe("strict");
+    });
+});
+
+describe("SessionConfigValidator and SessionSettings — the never-flash lists", () =>
+{
+    const NEVER_FLASH_SETTINGS = [
+        ["neverFlashContaining", "session.input.neverFlashContaining", "must be a list of non-empty parts of input names."],
+        ["neverFlash", "session.input.neverFlash", "must be a list of non-empty input names."],
+    ] as const;
+
+    const VALUES_THAT_ARE_NOT_A_LIST_OF_NAMES: readonly (readonly [string, unknown])[] = [
+        ["null, which is not read as the default", null],
+        ["an object", { password: true }],
+        ["a list holding null", ["password", null]],
+        ["a list holding a list", [["password"]]],
+        ["a list holding true", [true]],
+    ];
+
+    for (const [settingName, configKeyPath, requirement] of NEVER_FLASH_SETTINGS)
+    {
+        test.each(VALUES_THAT_ARE_NOT_A_LIST_OF_NAMES)(`${settingName} as %s is refused, naming its key`, (_label, configured) =>
+        {
+            expectRefused(minimalConfig({ input: { [settingName]: configured as readonly string[] } }), configKeyPath, requirement);
+        });
+    }
+
+    test("both lists emptied pass, and the settings keep them empty rather than putting the defaults back", () =>
+    {
+        const config = minimalConfig({ input: { neverFlashContaining: [], neverFlash: [] } });
+
+        SessionConfigValidator.validate(config, true);
+
+        const settings = SessionSettings.fromConfig(config);
+
+        expect(settings.neverFlashedInputNameParts).toEqual([]);
+        expect(settings.neverFlashedInputNames).toEqual([]);
+    });
+
+    test("an application's own lists pass and are the lists the settings hold, in place of the defaults", () =>
+    {
+        const config = minimalConfig({ input: { neverFlashContaining: ["secret", "Passphrase"], neverFlash: ["pin", "CVC"] } });
+
+        SessionConfigValidator.validate(config, true);
+
+        const settings = SessionSettings.fromConfig(config);
+
+        expect(settings.neverFlashedInputNameParts).toEqual(["secret", "Passphrase"]);
+        expect(settings.neverFlashedInputNames).toEqual(["pin", "CVC"]);
+    });
+
+    test("an input block that names neither list leaves both at their defaults", () =>
+    {
+        const settings = SessionSettings.fromConfig(minimalConfig({ input: {} }));
+
+        expect(settings.neverFlashedInputNameParts).toEqual(SessionSettings.DEFAULT_NEVER_FLASHED_INPUT_NAME_PARTS);
+        expect(settings.neverFlashedInputNames).toEqual([]);
     });
 });

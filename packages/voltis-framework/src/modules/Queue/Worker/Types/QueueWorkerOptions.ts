@@ -7,7 +7,9 @@ export type QueueWorkerOptions = {
 
     /**
      * How many jobs this worker takes before it exits for recycling, or
-     * `null` for no limit. Counted per worker, never across workers.
+     * `null` for no limit. Counted per worker, never across workers, and
+     * only the jobs of the application's queues: a job on the framework's
+     * own queue, which every worker also serves, is not counted.
      */
     readonly maxJobs: number | null;
 

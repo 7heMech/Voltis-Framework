@@ -3,12 +3,15 @@ import { describe, expect, test } from "bun:test";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
+import { SessionReservedKeyError } from "@voltis/modules/Session/Errors/SessionReservedKeyError";
 import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
+import { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
 import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
 import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import { RequestSession } from "@voltis/modules/Session/RequestSession";
+import { SessionKey } from "@voltis/modules/Session/SessionKey";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -20,9 +23,10 @@ import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 /**
  * `RequestSession` is the session application code holds, through
  * `context.session`. These cases pin its data members, its flash helpers
- * and two guarantees that hold for every member: none can be used once
- * the response is finalised, and none leaks what the session keeps
- * private, the hash of its ID above all.
+ * and three guarantees that hold for every member: none can be used once
+ * the response is finalised, none leaks what the session keeps private,
+ * the hash of its ID above all, and none that takes an application's key
+ * reaches a value the framework keeps for itself, such as the CSRF token.
  */
 
 const CartSession = SessionSchema.define("cart", {
@@ -33,7 +37,7 @@ const CartSession = SessionSchema.define("cart", {
 
 const NoticeSession = SessionSchema.define("notice", { status: SessionSchema.value<string>() });
 
-const NEVER_FLASHED: readonly string[] = ["password", "password_confirmation", "current_password"];
+const NEVER_FLASHED_NAME_PARTS: readonly string[] = ["password"];
 
 type Built = {
     readonly session: RequestSession;
@@ -64,7 +68,8 @@ function sessionOver(values: Readonly<Record<string, PlainDataValue>> = {}): Bui
     });
     const identity = new SessionIdentity(record);
     const session = new RequestSession(state, identity, {
-        neverFlashedInputNames: NEVER_FLASHED,
+        neverFlashedInputNameParts: NEVER_FLASHED_NAME_PARTS,
+        neverFlashedInputNames: [],
         userIdType: SessionUserIdType.Bigint,
         userAgent: record.userAgent,
         revokeOtherSessions: async () => 0,
@@ -426,7 +431,7 @@ describe("RequestSession — flashed errors and input", () =>
         expect(JSON.stringify(built.state.encodedValues())).not.toMatch(/one|two|three/u);
     });
 
-    test("a never-flashed name configured in another case still matches", () =>
+    test("a whole name configured in another case still matches, and a name that only contains it is kept", () =>
     {
         let firstUses = 0;
         const state = new SessionState({}, () =>
@@ -434,15 +439,114 @@ describe("RequestSession — flashed errors and input", () =>
             firstUses += 1;
         });
         const session = new RequestSession(state, new SessionIdentity(null), {
+            neverFlashedInputNameParts: [],
             neverFlashedInputNames: ["API_Token"],
             userIdType: SessionUserIdType.Bigint,
             userAgent: null,
             revokeOtherSessions: async () => 0,
         });
 
-        session.flashInput({ api_token: "secret", name: "Ada" });
+        session.flashInput({ api_token: "secret", old_api_token_hint: "kept", name: "Ada" });
 
-        expect(session.oldInput()).toEqual({ name: "Ada" });
+        expect(session.oldInput()).toEqual({ old_api_token_hint: "kept", name: "Ada" });
         expect(firstUses).toBe(1);
+    });
+});
+
+describe("RequestSession — a key that names one of the framework's own values", () =>
+{
+    /** The CSRF token the session holds, in the stored token's shape: 43 characters of base64url. */
+    const STORED_CSRF_TOKEN = "A".repeat(43);
+
+    /** What the Auth module keeps of a session's sign-in as another user. */
+    const STORED_IMPERSONATION = { impersonatedUserId: 7, startedAtMs: 1_700_000_000_000, maxDurationMs: 3_600_000, readOnly: true };
+
+    /**
+     * Each member that takes an application's key, called with `key`. A
+     * key made by `SessionSchema.define()` can never name a stored key
+     * that begins with `$`, so each case builds its key by hand, as code
+     * that tried to reach the framework's values would.
+     */
+    const MEMBERS_TAKING_A_KEY: Readonly<Record<string, (session: RequestSession, key: SessionKey<string>) => unknown>> = {
+        "get()": (session, key) => session.get(key),
+        "has()": (session, key) => session.has(key),
+        "put()": (session, key) => session.put(key, "written by the application"),
+        "forget()": (session, key) => session.forget(key),
+        "pull()": (session, key) => session.pull(key),
+        "flash()": (session, key) => session.flash(key, "flashed by the application"),
+        "keep()": (session, key) => session.keep(key),
+    };
+
+    /** Each member that also takes a key for a name a value used to be stored under. */
+    const MEMBERS_TAKING_A_FORMER_KEY: Readonly<Record<string, (session: RequestSession, key: FormerSessionKey<string>) => unknown>> = {
+        "get()": (session, key) => session.get(key),
+        "has()": (session, key) => session.has(key),
+        "forget()": (session, key) => session.forget(key),
+        "pull()": (session, key) => session.pull(key),
+    };
+
+    /** A session holding the framework's own values beside one of the application's. */
+    function sessionHoldingFrameworkValues(): Built
+    {
+        return sessionOver({
+            [SessionFrameworkKeys.CSRF_TOKEN]: STORED_CSRF_TOKEN,
+            [SessionFrameworkKeys.AUTH_IMPERSONATION]: STORED_IMPERSONATION,
+            "cart.coupon": "SPRING",
+        });
+    }
+
+    /** Asserts the framework's values are as they were stored, and nothing in the session changed. */
+    function expectFrameworkValuesUntouched(built: Built): void
+    {
+        expect(built.state.csrfToken()).toBe(STORED_CSRF_TOKEN);
+        expect(built.state.read(SessionFrameworkKeys.AUTH_IMPERSONATION)).toEqual(STORED_IMPERSONATION);
+        expect(built.state.hasChanges).toBe(false);
+    }
+
+    test.each(Object.entries(MEMBERS_TAKING_A_KEY))("%s refuses a key whose stored name is the CSRF token's, with SessionReservedKeyError naming it, and leaves the token as it was", (_memberName, useMember) =>
+    {
+        const built = sessionHoldingFrameworkValues();
+        const refusal = FailureCapture.thrown(() => useMember(built.session, new SessionKey<string>(SessionFrameworkKeys.CSRF_TOKEN)), SessionReservedKeyError);
+
+        expect([refusal.code, refusal.storedKey]).toEqual(["session-key-reserved", SessionFrameworkKeys.CSRF_TOKEN]);
+        expect(refusal.message).toContain(`The session key '${SessionFrameworkKeys.CSRF_TOKEN}' cannot be used`);
+        expectFrameworkValuesUntouched(built);
+    });
+
+    test.each(Object.entries(MEMBERS_TAKING_A_FORMER_KEY))("%s refuses a former key whose stored name begins with $, and leaves the framework's values as they were", (_memberName, useMember) =>
+    {
+        const built = sessionHoldingFrameworkValues();
+        const refusal = FailureCapture.thrown(() => useMember(built.session, new FormerSessionKey<string>(SessionFrameworkKeys.AUTH_IMPERSONATION)), SessionReservedKeyError);
+
+        expect(refusal.storedKey).toBe(SessionFrameworkKeys.AUTH_IMPERSONATION);
+        expectFrameworkValuesUntouched(built);
+    });
+
+    test.each([
+        ["the CSRF token's", SessionFrameworkKeys.CSRF_TOKEN],
+        ["the sign-in as another user's", SessionFrameworkKeys.AUTH_IMPERSONATION],
+        ["the sessions-invalidated stamp's", SessionFrameworkKeys.AUTH_SESSIONS_INVALIDATED_STAMP],
+        ["the flashed input's", SessionFrameworkKeys.OLD_INPUT],
+        ["the flashed errors'", SessionFrameworkKeys.ERRORS],
+        ["one the framework does not use yet", "$reserved_for_later"],
+        ["the bare prefix", "$"],
+    ])("put() refuses %s stored name, so no application write can overwrite a framework value", (_label, storedKey) =>
+    {
+        const built = sessionHoldingFrameworkValues();
+        const refusal = FailureCapture.thrown(() => built.session.put(new SessionKey<string>(storedKey), "overwritten"), SessionReservedKeyError);
+
+        expect(refusal.storedKey).toBe(storedKey);
+        expectFrameworkValuesUntouched(built);
+    });
+
+    test("a stored name with a $ after its namespace is the application's own, and is read and written as one", () =>
+    {
+        const built = sessionHoldingFrameworkValues();
+        const keyWithDollarInside = new SessionKey<string>("cart.$discount");
+
+        built.session.put(keyWithDollarInside, "TEN-OFF");
+
+        expect(built.session.get(keyWithDollarInside)).toBe("TEN-OFF");
+        expect(built.state.csrfToken()).toBe(STORED_CSRF_TOKEN);
     });
 });

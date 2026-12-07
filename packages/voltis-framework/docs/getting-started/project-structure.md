@@ -33,7 +33,7 @@ my-app/
 | `bootstrap/HttpKernel.ts` | The HTTP channel's declarations: global middleware, the input transforms run on every request body, and the app-wide exception handler mappings ([Exception handling](../core-concepts/exception-handling.md)). |
 | `bootstrap/ConsoleKernel.ts` | The console channel's declarations: commands from outside the scanned folders, console exception handlers and command aliases ([Console](../console/index.md)). |
 | `bootstrap/JobKernel.ts` | The job channel's kernel: how a job's failure is answered, through its exception handler mappings ([Failures and retries](../queue/failures-and-retries.md)). |
-| `config/` | The framework's settings, one file per area — `app.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts`, `mail.ts`, `queue.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
+| `config/` | The framework's settings, one file per area — `app.ts`, `auth.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts`, `mail.ts`, `queue.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
 | `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |
@@ -147,13 +147,17 @@ shared/
       Schema/                     ← tables no single module owns
   Interface/
     Commands/ConsoleCommand.ts
-    Middleware/                   ← app-wide middleware: WebMiddleware, ApiMiddleware, AuthMiddleware
+    Middleware/                   ← app-wide middleware of the app's own
     Session/                      ← session schemas several modules read
     Views/AppShellView.ts         ← the shell the Vue application starts in
     Controllers/AppShellController.ts
     Routes/shell.routes.ts        ← the fallback route
+    Routes/csrf.routes.ts         ← the route the browser's client asks for a CSRF token
   resources/                      ← the browser code the modules share
     main.ts  App.vue  router.ts  client.ts  PageRoute.ts  app.css
+    auth.ts                       ← who is signed in, and the router's guard
+    UncaughtErrors.ts             ← what happens to an error no code caught
+    components/                   ← components several modules' pages use
     pages/NotFound.vue
 ```
 
@@ -169,7 +173,7 @@ A class of each kind below extends the app's own base, never the framework's dir
 | `shared/Domain/DomainEvent.ts` | `DomainEvent` from `voltis/domain` | a domain event, such as `OrderPlaced` |
 | `shared/Application/Handlers/Handler.ts` | `Handler` from `voltis/application` | an action or query handler |
 | `shared/Application/Services/Service.ts` | `Service` from `voltis/application` | an application service |
-| `shared/Application/Events/ApplicationEvent.ts` | `ApplicationEvent` from `voltis/application` | an application event, such as `UserRegisteredEvent` |
+| `shared/Application/Events/ApplicationEvent.ts` | `ApplicationEvent` from `voltis/application` | an application event, such as `OrderShippedEvent` |
 | `shared/Application/Events/Publisher.ts` | `Publisher` from `voltis/application` | a publisher, declaring the domain events its module makes public |
 | `shared/Application/Listeners/Listener.ts` | `Listener` from `voltis/application` | a listener, reacting to one kind of event |
 | `shared/Application/Listeners/Subscriber.ts` | `Subscriber` from `voltis/application` | a subscriber, handling several events |
@@ -200,7 +204,8 @@ export class PostRepository extends TableRepository<typeof posts>
 - **`Interface/Middleware/`** holds middleware every module uses ([Middleware groups](../core-concepts/middleware-groups.md)).
 - **`Interface/Session/`** holds the session schemas several modules read, such as a notice any module can flash for the next page. A module's own schemas live in its `Interface/Session/` ([Session schemas](../session/schemas.md#where-schemas-live)).
 - **`Interface/Views/AppShellView.ts`**, with `Interface/Controllers/AppShellController.ts` and `Interface/Routes/shell.routes.ts`, is the Vue application's shell: the one HTML page every page address answers with, the controller that returns it, and the fallback route, which answers a page address no route has with the shell and a `404`.
-- **`resources/`** holds the browser code the modules share: the front end's entry (`main.ts`), its root component, the Vue router that gathers each module's pages, the client pages call the app through, and the not-found page. A module's own pages live in its `resources/` folder. Nothing under a `resources/` folder runs on the server.
+- **`Interface/Routes/csrf.routes.ts`** registers `GET /data/csrf-token`, in the web group, which the browser's client asks for the session's CSRF token before its first request that needs one, since the pages open outside the web group ([CSRF protection](../session/csrf.md#how-a-page-gets-the-token)).
+- **`resources/`** holds the browser code the modules share: the front end's entry (`main.ts`), its root component, the Vue router that gathers each module's pages, the client pages call the app through, who is signed in (`auth.ts`), what happens to an error no code caught (`UncaughtErrors.ts`), components several modules use, and the not-found page. A module's own pages live in its `resources/` folder. Nothing under a `resources/` folder runs on the server.
 - **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
 - **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, `shared/Application/Mail/Views/` for the mail layouts and components several modules' mail views use, in its `Layouts/` and `Components/` folders ([Mail views](../mail/mail-views.md)), and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
 
@@ -210,7 +215,7 @@ export class PostRepository extends TableRepository<typeof posts>
 
 ## What a new app starts with
 
-A new app is created from the template in `packages/create-voltis/template/`. Beside the bootstrap files, the `config/` files and the shared bases above, it ships one module, `Welcome`, in the shape every module takes:
+A new app is created from the template in `packages/create-voltis/template/`. Beside the bootstrap files, the `config/` files and the shared bases above, it ships two modules: `Welcome`, the front page, in the shape every module takes, and `Users`, the [starter kit](../auth/starter-kit.md), with the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address. The `Welcome` module:
 
 ```
 modules/
@@ -248,7 +253,7 @@ Then the address `bun run dev` prints shows the welcome page ([Key management](.
 {"applicationName":"my-app","environment":"development"}
 ```
 
-The starter needs no database. Its routes sit outside the web group, which starts a session, and sessions are stored in the database; `shared/Interface/Routes/shell.routes.ts` says when to move them in.
+The welcome page needs no database. Its routes, and every page's route, sit outside the web group, which starts a session, and sessions are stored in the database. Signing in needs one: until its tables exist, the sign-in page lists what is left to set up, in development ([Authentication quick start](../auth/quick-start.md)).
 
 - **`Interface/`** holds the routes and the controller, and **`resources/`** the page, written for the browser.
 - **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/` ([Jobs and Queues](../queue/index.md)).

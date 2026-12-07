@@ -231,3 +231,12 @@ export { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackR
 // "link expired" page by registering a handler for InvalidSignatureException).
 export { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
 export { InvalidSignatureException } from "@voltis/modules/Http/Exceptions/InvalidSignatureException";
+
+// What the CSRF middleware (`VerifyCsrfTokenMiddleware`, from voltis/session)
+// refuses a request with: one another site sent, and one whose token is
+// missing or no longer the session's. Both are answered with a 403 by
+// default; register a handler for either to answer it another way.
+export { CsrfOriginException } from "@voltis/modules/Http/Exceptions/CsrfOriginException";
+export { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
+export type { CsrfComparedOrigins } from "@voltis/modules/Http/Types/CsrfComparedOrigins";
+export type { CsrfTokenRefusalDetails } from "@voltis/modules/Http/Types/CsrfTokenRefusalDetails";

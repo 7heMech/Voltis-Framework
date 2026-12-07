@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
 import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
@@ -18,9 +25,10 @@ import { View } from "@voltis/modules/View/View";
  * sessions wired over the in-memory store, for the session's
  * integration tests. These cases pin what those tests rely on: a session
  * route really starts and saves a session, the browser it hands out
- * sends that session's cookie back, and a route registered without the
- * session middleware has no session. `SessionBrowser.test.ts` covers the
- * browser itself.
+ * sends that session's cookie back, a route registered without the
+ * session middleware has no session, the CSRF check is ready to name on
+ * a route, and each request can be given an id as the server gives one.
+ * `SessionBrowser.test.ts` covers the browser itself.
  */
 
 const VisitSession = SessionSchema.define("visit", { count: SessionSchema.value<number>() });
@@ -116,6 +124,63 @@ describe("SessionKernelHarness", () =>
         expect(sent.response.headers.get("Location")).toBe(`${SessionKernelHarness.APPLICATION_URL}/thanks`);
     });
 
+    test("cookieHeaderOf() reads the session cookie an answer set as the Cookie header that sends it back, and fails loud on an answer that set none", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+
+        harness.route("POST", "/count", (context) =>
+        {
+            context.session.put(VisitSession.count, 1);
+
+            return context.response.noContent();
+        });
+        harness.route("GET", "/read", (context) => context.response.json({ count: context.session.get(VisitSession.count) }));
+
+        const started = await harness.send("/count", { method: "POST" });
+        const cookieHeader = SessionKernelHarness.cookieHeaderOf(started);
+        const readBack = await harness.send("/read", { cookieHeader: cookieHeader });
+
+        expect(cookieHeader.startsWith(`${harness.wiring.settings.cookieName}=`)).toBe(true);
+        expect(cookieHeader).not.toContain(";");
+        expect(await readBack.response.json()).toEqual({ count: 1 });
+        expect(() => SessionKernelHarness.cookieHeaderOf(readBack)).toThrow("The answer set no session cookie.");
+    });
+
+    test("the CSRF check is on its container, so a route that names it refuses a write carrying no token and lets a read through", async () =>
+    {
+        const harness = SessionKernelHarness.create();
+
+        harness.route("POST", "/form", (context) => context.response.noContent()).middleware(VerifyCsrfTokenMiddleware);
+        harness.route("GET", "/form", (context) => context.response.noContent()).middleware(VerifyCsrfTokenMiddleware);
+
+        const write = await harness.send("/form", { method: "POST", headers: { Accept: "application/json" } });
+
+        expect(write.response.status).toBe(403);
+        expect(await write.response.json()).toMatchObject({ code: "csrf_token_mismatch" });
+        expect((await harness.send("/form")).response.status).toBe(204);
+    });
+
+    test("given givesRequestIds, each request has an id of its own, sent back as X-Request-Id; without it a request has none", async () =>
+    {
+        const giving = SessionKernelHarness.create({ givesRequestIds: true });
+        const plain = SessionKernelHarness.create();
+        const answerId = (context: RouteContext): HttpResponse => context.response.json({ id: context.requestId });
+
+        giving.route("GET", "/id", answerId);
+        plain.route("GET", "/id", answerId);
+
+        const first = await giving.send("/id");
+        const second = await giving.send("/id");
+        const firstId = (await first.response.json() as { readonly id: string | null }).id;
+        const without = await plain.send("/id");
+
+        expect(firstId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+        expect(first.response.headers.get("X-Request-Id")).toBe(firstId);
+        expect(second.response.headers.get("X-Request-Id")).not.toBe(firstId);
+        expect(await without.response.json()).toEqual({ id: null });
+        expect(without.response.headers.has("X-Request-Id")).toBe(false);
+    });
+
     describe("what the views and forms suites give it", () =>
     {
         afterEach(() =>
@@ -197,5 +262,72 @@ describe("SessionKernelHarness", () =>
             expect(sent.response.status).toBe(303);
             expect(sent.response.headers.get("Location")).toBe(`${SessionKernelHarness.APPLICATION_URL}/subscribe`);
         });
+    });
+});
+
+describe("SessionKernelHarness — over a suite's own container, wiring and auth binding", () =>
+{
+    SessionTestWiring.installIsolation();
+
+    test("given a container, it resolves routes' middleware from it and registers its URL generator there, as the Http module does", async () =>
+    {
+        const container = createTestServiceContainer();
+        const harness = SessionKernelHarness.create({ container: container });
+
+        harness.route("GET", "/ping", (context) => context.response.json({ ok: true }));
+
+        expect(harness.container).toBe(container);
+        expect((await harness.send("/ping")).response.status).toBe(200);
+        expect(container.has(UrlGenerator as unknown as ServiceConstructor<UrlGenerator>)).toBe(true);
+        expect((await container.resolve(UrlGenerator as unknown as ServiceConstructor<UrlGenerator>)).to("/account", {}, { absolute: true }))
+            .toBe(`${SessionKernelHarness.APPLICATION_URL}/account`);
+    });
+
+    test("given a wiring, it runs its requests through that wiring's sessions, and refuses the wiring's own options beside it", async () =>
+    {
+        const wiring = SessionTestWiring.create();
+        const harness = SessionKernelHarness.create({ wiring: wiring });
+
+        harness.route("POST", "/count", (context) =>
+        {
+            context.session.put(VisitSession.count, 1);
+
+            return context.response.noContent();
+        });
+        await harness.send("/count", { method: "POST" });
+
+        expect(harness.wiring).toBe(wiring);
+        expect(wiring.driver.storedRecords()).toHaveLength(1);
+        expect(() => SessionKernelHarness.create({ wiring: wiring, isProduction: true }))
+            .toThrow("SessionKernelHarness was given a session wiring and options of the wiring's own beside it");
+    });
+
+    test("given an auth binding, every request's context reads its user through it, and without one a context has none", async () =>
+    {
+        const askedFor: string[] = [];
+        const authBinding: RequestAuthBinding = {
+            authFor: () =>
+            {
+                throw new Error("not read in this case");
+            },
+            userFor: (context) =>
+            {
+                askedFor.push(context.request.path);
+
+                return null;
+            },
+            hasAuth: () => true,
+            checkBeforeServing: () => undefined,
+        };
+        const bound = SessionKernelHarness.create({ authBinding: authBinding });
+        const unbound = SessionKernelHarness.create();
+        const readUser = (context: RouteContext): HttpResponse => context.response.json({ user: context.user });
+
+        bound.route("GET", "/who", readUser);
+        unbound.route("GET", "/who", readUser);
+
+        expect((await bound.send("/who")).response.status).toBe(200);
+        expect(askedFor).toEqual(["/who"]);
+        expect((await unbound.send("/who")).response.status).toBe(500);
     });
 });

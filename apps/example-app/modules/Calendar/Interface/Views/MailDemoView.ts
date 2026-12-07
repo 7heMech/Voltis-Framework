@@ -115,6 +115,7 @@ export class MailDemoView extends View<MailDemoViewProps>
                 </p>
                 <form method="post" action="${ this.route('calendar.mail-demo.send') }">
                     ${ this.csrfInputField() }
+                    ${ this.errors('_token').map((message) => html`<p class="field-error">${ message }</p>`) }
                     <label class="field">
                         <span class="field-label">Send it to</span>
                         <input name="to" type="email" value="${ this.old('to') }" autocomplete="email">

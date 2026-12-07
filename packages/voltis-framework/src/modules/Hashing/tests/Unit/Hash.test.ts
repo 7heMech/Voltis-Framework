@@ -5,12 +5,27 @@ import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
 import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
 import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
 import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
+import { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
 import { Hash } from "@voltis/modules/Hashing/Hash";
 import { HashManager } from "@voltis/modules/Hashing/HashManager";
 import { hash } from "@voltis/modules/Hashing/Helpers/hash";
 import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
 import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+
+/**
+ * The `Hash` facade and the `hash()` helper, the two ways application
+ * code reaches the bound `HashManager` without the container. Both must
+ * hand every call to the one bound manager, its options included, so a
+ * password hashed through one is checked the same way through the other,
+ * and a call that asks for the exact text gets it whichever way it came.
+ */
+
+/** `é` as one code point, and as `e` with a combining accent: one password, typed on two keyboards. */
+const COMPOSED_PASSWORD = "caf\u00E9-secret";
+const DECOMPOSED_PASSWORD = "cafe\u0301-secret";
 
 function makeManager(config?: Partial<HashingConfigShape>): HashManager
 {
@@ -94,6 +109,45 @@ describe("Hash (static facade)", () => {
         test("driver(name) returns the matching driver instance", () => {
             expect(Hash.driver(HashAlgorithm.Bcrypt)).toBeInstanceOf(BcryptDriver);
             expect(Hash.driver(HashAlgorithm.Argon2id)).toBeInstanceOf(Argon2idDriver);
+        });
+    });
+
+    describe("the normalise option, passed through to the bound manager", () => {
+        test("Hash.verify() takes one password typed in another Unicode form, and with normalise false checks the exact text", async () => {
+            const stored = await Hash.make(COMPOSED_PASSWORD);
+
+            await expect(Hash.verify(DECOMPOSED_PASSWORD, stored)).resolves.toBe(true);
+            await expect(Hash.verify(DECOMPOSED_PASSWORD, stored, { normalise: false })).resolves.toBe(false);
+        });
+
+        test("Hash.make() with normalise false hashes the exact text, which a normalising check of another form refuses", async () => {
+            const stored = await Hash.make(DECOMPOSED_PASSWORD, { normalise: false });
+
+            await expect(Hash.verify(COMPOSED_PASSWORD, stored)).resolves.toBe(false);
+            await expect(Hash.verify(DECOMPOSED_PASSWORD, stored, { normalise: false })).resolves.toBe(true);
+        });
+
+        test("with the setting off, Hash.verify() given normalise true accepts a hash a normalising app made", async () => {
+            const stored = await makeManager().make(COMPOSED_PASSWORD);
+
+            Hash.bind(makeManager({ normalisePasswords: false }));
+
+            await expect(Hash.verify(DECOMPOSED_PASSWORD, stored)).resolves.toBe(false);
+            await expect(Hash.verify(DECOMPOSED_PASSWORD, stored, { normalise: true })).resolves.toBe(true);
+        });
+
+        test("hash().make() and hash().verify() pass the option on as the facade does", async () => {
+            const stored = await hash().make(DECOMPOSED_PASSWORD, { normalise: false });
+
+            await expect(hash().verify(COMPOSED_PASSWORD, stored)).resolves.toBe(false);
+            await expect(hash().verify(DECOMPOSED_PASSWORD, stored, { normalise: false })).resolves.toBe(true);
+        });
+
+        test("an option that is not true or false is refused through the facade with InvalidHashOptionError", async () => {
+            const notTrueOrFalse = { normalise: 1 } as unknown as PasswordHashOptions;
+            const refusal = await FailureCapture.rejection(async () => await Hash.verify("hunter2", await Hash.make("hunter2"), notTrueOrFalse), InvalidHashOptionError);
+
+            expect(refusal.optionName).toBe("normalise");
         });
     });
 

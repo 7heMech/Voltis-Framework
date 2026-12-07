@@ -68,7 +68,7 @@ The file is required in every environment — deploy it beside the rest of `conf
 
 ## The shipped file
 
-The `create-voltis` template and the example app carry the same `config/pagination.ts`, byte for byte; a new app starts from the template above and changes what it needs. The framework registers no fallback for any key — a stand-in page size or cursor protection would let an app boot on values nobody chose.
+A new app starts from the `create-voltis` template's `config/pagination.ts`, shown above, and changes what it needs. The framework registers no fallback for any key — a stand-in page size or cursor protection would let an app boot on values nobody chose.
 
 ---
 

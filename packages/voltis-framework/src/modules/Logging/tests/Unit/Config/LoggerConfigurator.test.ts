@@ -16,6 +16,7 @@ import { MemoryProcessor } from "@voltis/modules/Logging/Processors/MemoryProces
 import { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";
 import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
+import { UserIdProcessor } from "@voltis/modules/Logging/Processors/UserIdProcessor";
 import {
     resetGlobalLogger,
 } from "@voltis/modules/Logging/GlobalLoggerAccessor";
@@ -841,7 +842,7 @@ describe("LoggerConfigurator", () => {
     });
 
     describe("apply — processors", () => {
-        test("default processor set is [EnvProcessor, RequestIdProcessor] (env on, requestId on)", () => {
+        test("default processor set is [EnvProcessor, RequestIdProcessor, UserIdProcessor] (env on, requestId on, userId on)", () => {
             const logger = buildLogger();
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
@@ -849,12 +850,13 @@ describe("LoggerConfigurator", () => {
 
             const processors = (logger as unknown as { processors: ReadonlyArray<unknown> }).processors;
 
-            expect(processors).toHaveLength(2);
+            expect(processors).toHaveLength(3);
             expect(processors[0]).toBeInstanceOf(EnvProcessor);
             expect(processors[1]).toBeInstanceOf(RequestIdProcessor);
+            expect(processors[2]).toBeInstanceOf(UserIdProcessor);
         });
 
-        test("registers processors in the documented order: timestamp, env, memory, requestId, introspection", () => {
+        test("registers processors in the documented order: timestamp, env, memory, requestId, userId, introspection", () => {
             const logger = buildLogger();
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
@@ -864,6 +866,7 @@ describe("LoggerConfigurator", () => {
                     env: true,
                     memory: true,
                     requestId: true,
+                    userId: true,
                     introspection: true,
                 },
             }));
@@ -874,7 +877,8 @@ describe("LoggerConfigurator", () => {
             expect(processors[1]).toBeInstanceOf(EnvProcessor);
             expect(processors[2]).toBeInstanceOf(MemoryProcessor);
             expect(processors[3]).toBeInstanceOf(RequestIdProcessor);
-            expect(processors[4]).toBeInstanceOf(IntrospectionProcessor);
+            expect(processors[4]).toBeInstanceOf(UserIdProcessor);
+            expect(processors[5]).toBeInstanceOf(IntrospectionProcessor);
         });
 
         test("env: false disables EnvProcessor entirely", () => {
@@ -882,7 +886,7 @@ describe("LoggerConfigurator", () => {
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
             configurator.apply(logger, makeMinimalConfig({
-                processors: { env: false, requestId: false },
+                processors: { env: false, requestId: false, userId: false },
             }));
 
             const processors = (logger as unknown as { processors: ReadonlyArray<unknown> }).processors;

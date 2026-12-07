@@ -266,7 +266,14 @@ export class MailLiveApp
         return MailLiveApp.outcomesIn(outcomesFile);
     }
 
-    private static mailConfigSource(defaultMailer: string, options: MailLiveAppOptions): string
+    /**
+     * The source of a `config/mail.ts` with the case's mailers, the sender
+     * every live fixture uses, `mail.queue` and `mail.history`, for a live
+     * app of another module that sends its mail through the local server
+     * too. Refuses a value that is not plain data, since it is written out
+     * as JSON.
+     */
+    public static mailConfigSource(defaultMailer: string, options: MailLiveAppOptions): string
     {
         const mailConfig = {
             default: defaultMailer,

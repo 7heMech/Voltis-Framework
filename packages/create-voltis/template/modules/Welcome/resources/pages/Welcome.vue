@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import type { WelcomeJson } from '@modules/Welcome/Interface/Resources/WelcomeJson';
+import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
 import logoUrl from '@modules/Welcome/resources/assets/voltis-logo.png';
+import { auth } from '@shared/resources/auth';
 import { client } from '@shared/resources/client';
+
+/**
+ * TODO (before launch): this is the starter's front page. Replace it with
+ * your app's own home page.
+ */
 
 // What the server says about the application, read once the page is shown.
 const welcome = ref<WelcomeJson | null>(null);
@@ -69,6 +76,16 @@ onMounted(async () =>
                 </p>
                 <p v-else class="hero-lead">
                     Asking the server about the application…
+                </p>
+
+                <!-- The users module's pages: signing up, in and out. -->
+                <p v-if="auth.user" class="hero-links">
+                    Signed in as {{ auth.user.email }} ·
+                    <RouterLink :to="usersPages.profile">Your profile</RouterLink>
+                </p>
+                <p v-else class="hero-links">
+                    <RouterLink :to="usersPages.signIn">Sign in</RouterLink> ·
+                    <RouterLink :to="usersPages.signUp">Create an account</RouterLink>
                 </p>
             </section>
 
@@ -241,6 +258,17 @@ onMounted(async () =>
 .hero-lead strong {
     font-weight: 600;
     color: var(--welcome-text);
+}
+
+.hero-links {
+    margin: 1rem 0 0;
+    font-size: 1rem;
+    color: var(--welcome-muted);
+}
+
+.hero-links a {
+    font-weight: 600;
+    color: var(--welcome-primary);
 }
 
 .hero-environment {

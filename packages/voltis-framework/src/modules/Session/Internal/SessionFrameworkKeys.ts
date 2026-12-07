@@ -22,8 +22,41 @@ export class SessionFrameworkKeys
 
     public static readonly CSRF_TOKEN: string = "$csrf_token";
 
+    /**
+     * The sessions-invalidated stamp the session's user had when the
+     * session was established. The Auth module keeps it here, through
+     * `FrameworkSessionValues`, and a session stops working once its
+     * user has been given another stamp.
+     */
+    public static readonly AUTH_SESSIONS_INVALIDATED_STAMP: string = "$auth_sessions_invalidated_stamp";
+
+    /**
+     * The record that the session's user is signed in as another user:
+     * who they are acting as, since when, for how long and whether they
+     * can only look. The Auth module keeps it here, through
+     * `FrameworkSessionValues`. The session stays its own user's
+     * throughout.
+     */
+    public static readonly AUTH_IMPERSONATION: string = "$auth_impersonation";
+
+    /** The keys another framework module keeps a value under. */
+    private static readonly KEYS_OF_OTHER_MODULES: ReadonlySet<string> = new Set([
+        SessionFrameworkKeys.AUTH_SESSIONS_INVALIDATED_STAMP,
+        SessionFrameworkKeys.AUTH_IMPERSONATION,
+    ]);
+
     public static isFrameworkKey(storedKey: string): boolean
     {
         return storedKey.startsWith(SessionFrameworkKeys.PREFIX);
+    }
+
+    /**
+     * Whether `storedKey` is one another framework module keeps a value
+     * under, and so one `FrameworkSessionValues` reads and writes. The
+     * session's own keys, such as its CSRF token, are not.
+     */
+    public static isKeptForAnotherModule(storedKey: string): boolean
+    {
+        return SessionFrameworkKeys.KEYS_OF_OTHER_MODULES.has(storedKey);
     }
 }

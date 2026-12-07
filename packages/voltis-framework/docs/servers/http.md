@@ -45,6 +45,15 @@ const port = config<number>('app.port');
 
 You will rarely need to read these directly — the framework picks them up during `app.boot()` to wire the listener, and userland code should not need to touch them again at runtime.
 
+## What the server checks as it starts
+
+Before it accepts a request, the server checks its routes against the session and auth, as they will be served:
+
+- **A route that keeps a session and can change something without the CSRF check** is named in a warning on the `Session` channel ([CSRF protection](../session/csrf.md#where-it-runs)).
+- **A route that loads the signed-in user, in an app that never called `Auth.configure()`,** stops the server with `AuthNotConfiguredError`, as does an auth mail class the container cannot build, or an empty `app.url` in an app whose auth mail carries links ([Setting up authentication](../auth/setting-up.md)).
+
+[Application boot — During `run()`](../system/application-boot.md#during-run) lists every step.
+
 ## Reading the bound address
 
 After `app.run()` binds the listener, the address it bound to is available on the `Application`:
@@ -68,7 +77,7 @@ The ceiling is computed once at start and forwarded to Bun's `maxRequestBodySize
 
 Streamed responses — [`response.stream()`](../core-concepts/http/streaming.md) and [server-sent events](../core-concepts/http/server-sent-events.md) — hold their connection open far longer than a buffered request/response cycle, which touches two timeout layers:
 
-- **Bun's idle timeout.** The runtime closes idle connections after 10 seconds by default. The framework disables that timeout *per request* for responses that stream, so a quiet stream is never killed by the runtime; buffered requests keep the normal timeout. For **inbound** streaming — a route consuming [`request.bodyStream()`](../core-concepts/http/request-body-streaming.md) — the timeout deliberately stays **on**: it resets on every byte received, so slow-but-live uploads are safe while a sender that goes completely silent mid-body is closed instead of holding the connection open indefinitely.
+- **The idle timeout.** The server closes a connection that has carried no data for about 35 seconds (the runtime counts in four-second steps, so between 33 and 36): between requests, while a request is arriving, and while a handler has not started its answer. The framework disables that timeout *per request* for responses that stream, so a quiet stream is never killed by the runtime; buffered requests keep the normal timeout, so work that takes longer than that belongs in a stream or a queued job. For **inbound** streaming — a route consuming [`request.bodyStream()`](../core-concepts/http/request-body-streaming.md) — the timeout deliberately stays **on**: it resets on every byte received, so slow-but-live uploads are safe while a sender that goes completely silent mid-body is closed instead of holding the connection open indefinitely.
 - **Your reverse proxy's read timeout.** A proxy in front (Nginx defaults `proxy_read_timeout` to 60 seconds) closes upstream connections that stay quiet too long. Event streams handle this with [heartbeat comment frames](../core-concepts/http/server-sent-events.md#heartbeats) — keep `HTTP_SSE_HEARTBEAT_MS` below your proxy's read timeout (the 15-second default clears Nginx's default comfortably). A quiet *raw* stream has no heartbeat: either write periodically or raise the proxy's timeout for that location.
 
 Proxy buffering is handled for you: event streams send `X-Accel-Buffering: no`, which turns off Nginx's per-response buffering without any `nginx.conf` changes. A typical Nginx location for an SSE endpoint therefore needs nothing special — though being explicit documents intent:

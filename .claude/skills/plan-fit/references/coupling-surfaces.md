@@ -27,7 +27,7 @@ Read this section for every plan.
 
 ### Reserved logging channels + the coverage scanners
 
-`Logging/FrameworkChannels.ts` holds the reserved set. Adding a channel touches: `FrameworkChannels.test.ts` (a size assertion AND a "returns false for userland names" list that may use your new name as a negative example — invert/replace, don't delete), `FrameworkChannelCoverage.test.ts` (a sentinel list of channels that must be *actually emitted on* — add yours only alongside real emissions), and `docs/logging/index.md` (inline list, reserved table, and example snippets that may use your name as a userland example). Two scanner rules bind all new module code: every log call is literal `.channel("Name")` form, and bare `log().warn(...)` in framework source fails the suite. Reserving a name makes it a **userland boot error** — a breaking change to note.
+`Logging/FrameworkChannels.ts` holds the reserved set. Adding a channel touches: `FrameworkChannels.test.ts` (a size assertion AND a "returns false for userland names" list that may use your new name as a negative example — invert/replace, don't delete), `FrameworkChannelCoverage.test.ts` (a sentinel list of channels that must be *actually emitted on* — add yours only alongside real emissions), and `docs/logging/index.md` (inline list, reserved table, and example snippets that may use your name as a userland example). `docs/logging/transports.md` has such a snippet too. Two scanner rules bind all new module code: every log call is literal `.channel("Name")` form, and bare `log().warn(...)` in framework source fails the suite. Reserving a name makes it a **userland boot error** — a breaking change to note.
 
 ### Required-config blast radius
 
@@ -83,7 +83,7 @@ In dev the dependency map indexes every top-level named class, exported or not (
 
 ### Shipped config files import heavy entry points as types only
 
-A `config/*.ts` file is loaded before the modules it configures, and the shipped-config parity tests pin that it imports a module's entry point as a type only (`ShippedQueueConfigParity`). Check: a new config file writes its choices as string literals, or takes a value import only from a light entry point whose loading is already pinned (`Duration` from `voltis/datetime`). Why it bites: a value import of `voltis/http` or `voltis/queue` in a config file loads much of the framework while config is still loading.
+A `config/*.ts` file is loaded before the modules it configures, and the shipped-config tests pin that it imports a module's entry point as a type only, in both shipped apps (`ShippedQueueConfig`, `ShippedMailConfig`). Check: a new config file writes its choices as string literals, or takes a value import only from a light entry point whose loading is already pinned (`Duration` from `voltis/datetime`). Why it bites: a value import of `voltis/http` or `voltis/queue` in a config file loads much of the framework while config is still loading.
 
 ### `SystemKernel.boot()` builds the whole HTTP stack on every channel
 
@@ -133,7 +133,7 @@ By default `bun test` runs every file of one invocation in one process, sharing 
 
 ### Allow-list scans do not auto-enrol
 
-`Database/tests/Unit/ClassNameReadContainment.test.ts` (`SCANNED_DIRECTORIES`) and `Events/tests/Unit/EventsModuleBoundary.test.ts` (`MODULES_ABOVE`) list their modules by name, unlike the walkers in *Framework-wide source scans auto-enrol new modules*. Check: a new module joins each list, and any reach assertion beside it, by hand. Why it bites: the module's `.name` reads, or an import crossing the boundary, go unguarded while the test stays green and reads as coverage.
+`Database/tests/Unit/ClassNameReadContainment.test.ts` (`SCANNED_DIRECTORIES`), `Events/tests/Unit/EventsModuleBoundary.test.ts` (`MODULES_ABOVE`) and `View/tests/Unit/ViewModuleBoundary.test.ts` (`BOUNDARY_SPECIFIER_PREFIXES`, `BOUNDARY_ENTRY_POINTS`) list their modules by name, unlike the walkers in *Framework-wide source scans auto-enrol new modules*. Check: a new module joins each list, and any reach assertion beside it, by hand. Why it bites: the module's `.name` reads, or an import crossing the boundary, go unguarded while the test stays green and reads as coverage.
 
 ### The PR template requires the session live tier for kernel finalise changes
 
@@ -151,7 +151,7 @@ By default `bun test` runs every file of one invocation in one process, sharing 
 
 ### Template ↔ example-app ↔ env sync
 
-`packages/create-voltis/template/` is the canonical userland blueprint; the example-app mirrors it. A feature adding config or env surface touches, in lockstep: both `config/*.ts` files, both `env.schema.ts` files (module-specific vars `optional: true`), both `.env.example` blocks, and — for showcase-worthy features — an example-app demo per the example-app policy. Check for pre-wired stubs before creating files: export-map entries, empty `main.ts` barrels, and TODO-marked config stubs often already exist. The template is the structural blueprint, not a content lock: shared *bases* stay byte-identical across the two trees, while app wiring (`shared/Interface/Middleware/*`, `SharedModule.ts`) may differ. A template folder survives only through a file — git keeps no empty folders, and the `create-voltis` scaffolder copies `.gitkeep` and `.md` files as text — so a placeholder folder carries a `.gitkeep` or a one-line `README.md`.
+`packages/create-voltis/template/` is the canonical userland blueprint; the example-app mirrors it. A feature adding config or env surface touches, in lockstep: both `config/*.ts` files, both `env.schema.ts` files (module-specific vars `optional: true`), both `.env.example` blocks, and — for showcase-worthy features — an example-app demo per the example-app policy. Check for pre-wired stubs before creating files: export-map entries, empty `main.ts` barrels, and TODO-marked config stubs often already exist. The template is the structural blueprint, not a content lock: shared *bases* stay byte-identical across the two trees, while app wiring (`shared/Interface/Middleware/*`, `SharedModule.ts`) may differ, and so may a config file's values: the template's file is pinned to the framework's defaults by its module's `Shipped<Module>Config` test, and the example-app's file must name every setting the template's names (`System/tests/Unit/ShippedConfigSettings.test.ts`), with values of its own. A template folder survives only through a file — git keeps no empty folders, and the `create-voltis` scaffolder copies `.gitkeep` and `.md` files as text — so a placeholder folder carries a `.gitkeep` or a one-line `README.md`.
 
 ### Public entry points enumerated outside code
 
@@ -185,7 +185,7 @@ A new docs page or cluster is reachable only through the indexes that enumerate 
 
 ### Vocabulary copied outside its declaration
 
-`ScopeFailureReason` is repeated in `RequestScopedInstanceStore.types.test.ts`, `ScopeOutcomeRecorder.test.ts` and `docs/architecture/request-lifecycle.md`. The statement annotator's origin keys (`route`, `command`) are repeated in `docs/database/monitoring.md`, `docs/database/index.md`, the Database `CLAUDE.md` and the `config/database.ts` comment, which `ShippedConfigParity` pins byte-identical in the template and the example-app. Check: a new reason, channel or key updates each copy, the two config files in step. Why it bites: types and tests stay green while a quoted union and a shipped comment go false.
+`ScopeFailureReason` is repeated in `RequestScopedInstanceStore.types.test.ts`, `ScopeOutcomeRecorder.test.ts` and `docs/architecture/request-lifecycle.md`. `Database/tests/Unit/Orm/UnitOfWork/ScopeEndReporter.test.ts` holds a record keyed by every reason, which stops compiling until it gains a new one, and `RequestAbortClassifier.abortFailureReason()` answers one of two reasons, so a third kind of abort reads as a disconnect until it is taught. The statement annotator's origin keys (`route`, `command`) are repeated in `docs/database/monitoring.md`, `docs/database/index.md`, the Database `CLAUDE.md` and the `config/database.ts` comment of each shipped app, which no test compares. Check: a new reason, channel or key updates each copy, both config files' comments among them. Why it bites: types and tests stay green while a quoted union and a shipped comment go false.
 
 ### "HTTP request or console command" is built into messages and quoted
 

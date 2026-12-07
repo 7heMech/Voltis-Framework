@@ -18,7 +18,7 @@ The worker runs in the foreground, with its log lines on the terminal, until it 
 |---|---|
 | `--connection=<name>` | The queue connection to take jobs from. Defaults to `queue.default`, which a new app reads from `QUEUE_CONNECTION` |
 | `--queue=<names>` | The queues to take jobs from, as a comma list in priority order. Defaults to every queue |
-| `--max-jobs=<n>` | Exits once it has taken this many jobs, so whatever runs it can start a fresh worker. The framework's own jobs count, as an app's do ([The `voltis` queue](#the-voltis-queue)). A whole number of at least 1 |
+| `--max-jobs=<n>` | Exits once it has taken this many jobs from its queues, so whatever runs it can start a fresh worker. A job on the framework's own queue is not counted ([The `voltis` queue](#the-voltis-queue)). A whole number of at least 1 |
 | `--max-seconds=<n>` | Exits once it has run this many seconds, after its running job has finished. A whole number from 1 to 2147483 (about 24 days) |
 | `--check` | Checks that a worker could start, then exits without taking a job ([Checking a worker can start](#checking-a-worker-can-start)) |
 
@@ -82,7 +82,7 @@ In practice, a busy high-priority queue can keep a worker from ever reaching a l
 
 No application may name it ([Queueing — The `voltis` queue](./queueing.md#the-voltis-queue)), so `--queue=voltis` is refused, with exit code `2`.
 
-**A job on the `voltis` queue counts towards `--max-jobs`,** as an app's job does. Under the supervisor nothing is lost, since the worker that replaces one takes the app's next job. A worker run by hand with `--max-jobs=1` to work one job can take a framework job instead, most likely as an hour begins, when the hourly prunes come due.
+**A job on the `voltis` queue does not count towards `--max-jobs`.** The worker runs it beside the jobs it was started for, so a worker run by hand with `--max-jobs=1` to work one job still works that job, even as an hour begins, when the hourly prunes come due. A framework job the app asked for, such as a queued mail, is on the app's queue, and counts.
 
 **A queued mail is not on the `voltis` queue.** The mail was asked for by the app, so it goes on the app's own queue: the app's default queue unless the call, the mail class or `mail.queue.queue` names another ([Mail — Queueing mail](../mail/queueing-mail.md)). A worker started with `--queue` sends mail only when it serves the mail's queue: `--queue=documents` alone leaves mail on `default` waiting.
 
@@ -163,17 +163,19 @@ Nothing in a process can stop code that is running on its main thread. A job who
 
 - The worker settles the job as the exception chain decided, then waits up to **10 seconds** for that code to stop.
 - If it is still running then, the worker logs a warning and exits with code `0`, to be replaced, rather than let the old code run beside its next job: `Job '<name>' kept running 10000ms after its attempt ended, so the worker exits for recycling.`
-- As that worker exits, its lease thread watches it: if the main thread stops answering for 30 seconds, because the job's code blocks it, the lease thread kills the process, which would otherwise never exit.
+- As that worker exits, its lease thread watches it: if the main thread stops answering for `worker.blockedThreadGrace` (30 seconds by default), because the job's code blocks it, the lease thread kills the process, which would otherwise never exit.
 
 ### When a job blocks its thread
 
-A job whose code never awaits, such as a long loop of CPU work, blocks the worker's main thread, so even its own timeout cannot fire. The lease thread enforces a deadline instead: **30 seconds past the job's timeout**, it takes the main thread to be blocked, writes one line to stderr, and kills the worker process with SIGKILL:
+A job whose code never awaits, such as a long loop of CPU work, blocks the worker's main thread, so even its own timeout cannot fire. The lease thread enforces a deadline instead: **`worker.blockedThreadGrace` past the job's timeout**, 30 seconds by default, it takes the main thread to be blocked, writes one line to stderr, and kills the worker process with SIGKILL:
 
 ```
 [Voltis][Queue] Job '<name>' (<job id>) is still running 30000ms past its timeout, and the worker's main thread is not responding, so the worker process is being killed. The job's lease will lapse, and another worker will reclaim it.
 ```
 
 The job's lease then lapses, and another worker reclaims it, as for any worker that died ([Failures and retries](./failures-and-retries.md#when-a-worker-is-lost)). A worker under a process manager or a supervisor is started again. The same kind of deadline covers a job's `failed()` hook, and the statements that settle a job, so a worker whose main thread stops answering while it holds a job is killed rather than left holding it, except during the attempt of a job with no timeout.
+
+A shorter `worker.blockedThreadGrace` frees a blocked job for another worker sooner. A longer one gives a main thread that is slow, rather than blocked, more time before it is killed, such as one on a heavily loaded host. It is at least 2 seconds, since the lease thread asks a stopping worker's main thread to answer once a second.
 
 ### Lines lost on a deadline kill
 
@@ -261,7 +263,7 @@ A worker that ends for any reason but a failure exits with code `0`, recycles in
 | An option outside its domain | — | `2` |
 | Its lease thread killed it, past a deadline | — | none: SIGKILL |
 
-Each recycle and stop is logged on the `Queue` channel, with how many jobs the worker took and how long it ran. `--max-jobs` and `--max-seconds` are for recycling a worker on purpose, such as one whose memory grows over many jobs: each is counted per worker, never across workers.
+Each recycle and stop is logged on the `Queue` channel, with how many jobs the worker took from its queues (`jobsTaken`), how many it took from the framework's own (`frameworkJobsTaken`), and how long it ran. `--max-jobs` and `--max-seconds` are for recycling a worker on purpose, such as one whose memory grows over many jobs: each is counted per worker, never across workers.
 
 ---
 

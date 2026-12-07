@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ViewError } from "@voltis/modules/View/Errors/ViewError";
@@ -13,7 +16,10 @@ import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors
  * and nothing else, and it may import none of Bun's or Node's own
  * modules, since no browser has them. Imports made by a package, by a
  * module Vite made up, or from outside the application are not the
- * application's, and pass.
+ * application's, and pass. Once Vite has resolved an import, the file
+ * it reached is checked too: the app's configuration, its environment
+ * and the files that start it can hold secrets, so the browser's code
+ * may reach none of them, however the import was written.
  */
 
 const ROOT = "/app";
@@ -26,6 +32,31 @@ const SERVER_FILE_RULE = "A server file the browser's code imports, such as a pa
 function refusalOf(importedPath: string, importerFile: string): ServerImportInBrowserCodeError
 {
     return FailureCapture.thrown(() => BrowserImportGuard.check(importedPath, importerFile, ROOT), ServerImportInBrowserCodeError);
+}
+
+const SERVER_ONLY_FILE_RULE = "The app's configuration, its environment and the files that start it are read by the server alone, " +
+    "and are never part of the browser's code, since they can hold secrets.";
+
+/** The refusal of an import that `importedPath` wrote and Vite resolved to `resolvedFile`. */
+function refusalOfResolved(importedPath: string, resolvedFile: string, importerFile: string, applicationRoot: string = ROOT): ServerImportInBrowserCodeError
+{
+    return FailureCapture.thrown(
+        () => BrowserImportGuard.checkResolvedFile(importedPath, resolvedFile, importerFile, applicationRoot),
+        ServerImportInBrowserCodeError
+    );
+}
+
+/** Temp dirs a case made on disk, removed after each case. */
+const madeDirectories: string[] = [];
+
+function writeFileUnder(root: string, relativePath: string, content: string): string
+{
+    const file = joinPath(root, relativePath);
+
+    mkdirSync(joinPath(file, ".."), { recursive: true });
+    writeFileSync(file, content, "utf-8");
+
+    return file;
 }
 
 describe("BrowserImportGuard", () =>
@@ -117,6 +148,132 @@ describe("BrowserImportGuard", () =>
             // folder, so with that folder as the root, the made-up id is
             // one the outside-the-root check would let through.
             expect(() => BrowserImportGuard.check("node:fs", "\u0000virtual:voltis", process.cwd())).not.toThrow();
+        });
+    });
+
+    describe("an import that reaches a file only the server reads", () =>
+    {
+        afterEach(() =>
+        {
+            for (const directory of madeDirectories.splice(0))
+            {
+                rmSync(directory, { recursive: true, force: true });
+            }
+        });
+
+        test.each([
+            ["the app's configuration", "/app/config/auth.ts", "the app's configuration file \"config/auth.ts\""],
+            ["a file in a folder of the app's configuration", "/app/config/mail/templates.ts", "the app's configuration file \"config/mail/templates.ts\""],
+            ["a module's configuration", "/app/modules/Calendar/config/calendar.ts", "a module's configuration file \"modules/Calendar/config/calendar.ts\""],
+            ["the environment schema", "/app/env.schema.ts", "the app's environment schema \"env.schema.ts\""],
+            ["the environment file", "/app/.env", "the app's environment file \".env\", which holds its secrets"],
+            ["an environment file of one environment", "/app/.env.production", "the app's environment file \".env.production\", which holds its secrets"],
+            ["a file that starts the app", "/app/bootstrap/App.ts", "\"bootstrap/App.ts\", which starts the app on the server"],
+            ["the server's entry", "/app/main.ts", "\"main.ts\", the entry the server starts the app from"],
+        ])("of %s is refused from a browser file, naming the import as written and the file it reached", (_label, resolvedFile, description) =>
+        {
+            const refusal = refusalOfResolved("@app/somewhere", resolvedFile, BROWSER_FILE);
+
+            expect(refusal.message).toBe(`"shared/resources/main.ts" imports "@app/somewhere", ${description}. ${SERVER_ONLY_FILE_RULE}`);
+            expect(refusal.importerPath).toBe("shared/resources/main.ts");
+            expect(refusal.importedPath).toBe("@app/somewhere");
+        });
+
+        test("a query on the resolved file, such as ?raw, which would bring the file's text in, is refused by the file", () =>
+        {
+            const refusal = refusalOfResolved("../../.env?raw", "/app/.env?raw", BROWSER_FILE);
+
+            expect(refusal.message).toStartWith("\"shared/resources/main.ts\" imports \"../../.env?raw\", the app's environment file \".env\"");
+        });
+
+        test.each([
+            ["a folder", "/app/Config/auth.ts"],
+            ["a file", "/app/ENV.SCHEMA.TS"],
+            ["an environment file", "/app/.Env.Local"],
+            ["a module's folder", "/app/modules/Calendar/CONFIG/calendar.ts"],
+        ])("a name in another case is refused, as a file system that ignores case finds it: %s", (_label, resolvedFile) =>
+        {
+            expect(refusalOfResolved("./x", resolvedFile, BROWSER_FILE).message).toContain(SERVER_ONLY_FILE_RULE);
+        });
+
+        test("an alias Vite already turned into a full path is named from the application's root, with its query", () =>
+        {
+            const refusal = refusalOfResolved("/app/modules/Calendar/config/calendar?raw", "/app/modules/Calendar/config/calendar.ts?raw", BROWSER_FILE);
+
+            expect(refusal.importedPath).toBe("modules/Calendar/config/calendar?raw");
+            expect(refusal.message).toStartWith("\"shared/resources/main.ts\" imports \"modules/Calendar/config/calendar?raw\", a module's configuration file");
+        });
+
+        test("a full path outside the application's root is named as it was written", () =>
+        {
+            const refusal = refusalOfResolved("/elsewhere/settings", "/app/config/auth.ts", BROWSER_FILE);
+
+            expect(refusal.importedPath).toBe("/elsewhere/settings");
+        });
+
+        test("a server file the browser's code imports is refused with the server file's rule and the server-only rule", () =>
+        {
+            expect(refusalOfResolved("@config/auth", "/app/config/auth.ts", SERVER_FILE).message).toBe(
+                "\"modules/Calendar/Interface/Routes/calendar.pages.ts\", which the browser's code imports, imports \"@config/auth\", " +
+                `the app's configuration file "config/auth.ts". ${SERVER_FILE_RULE} ${SERVER_ONLY_FILE_RULE}`
+            );
+        });
+
+        test.each([
+            ["a page-path file", "/app/modules/Calendar/Interface/Routes/calendar.pages.ts"],
+            ["a plain type file", "/app/modules/Users/Interface/Resources/UserJson.ts"],
+            ["a file whose name starts with config", "/app/shared/resources/configuration.ts"],
+            ["a folder named config inside a module's browser code", "/app/modules/Calendar/resources/config/colours.ts"],
+            ["a folder whose name only starts with config", "/app/configs/menu.ts"],
+            ["a file named main.ts that is not the server's entry", "/app/shared/resources/main.ts"],
+            ["a file whose name only starts with .env", "/app/.environment-notes.ts"],
+            ["a file named .env inside a folder", "/app/shared/resources/.env"],
+            ["a folder named bootstrap inside a module's browser code", "/app/modules/Calendar/resources/bootstrap/start.ts"],
+            ["a package's own config file", "/app/node_modules/some-package/config/index.js"],
+            ["a file outside the application's root", "/elsewhere/config/auth.ts"],
+            ["a module Vite made up", "\u0000virtual:config"],
+        ])("an import that reaches %s passes", (_label, resolvedFile) =>
+        {
+            expect(() => BrowserImportGuard.checkResolvedFile("./x", resolvedFile, BROWSER_FILE, ROOT)).not.toThrow();
+        });
+
+        test.each([
+            ["an entry, which has no importer", undefined],
+            ["a module Vite made up", "\u0000virtual:voltis"],
+            ["a package's own file", "/app/node_modules/some-package/index.js"],
+        ])("a file only the server reads, reached by %s, passes, as the import is not the application's", (_label, importerFile) =>
+        {
+            expect(() => BrowserImportGuard.checkResolvedFile("./x", "/app/config/auth.ts", importerFile, ROOT)).not.toThrow();
+        });
+
+        test("a root reached through a symbolic link is compared as the file system holds it, so its configuration is still refused", () =>
+        {
+            const realRoot = mkdtempSync(joinPath(tmpdir(), "voltis-browser-import-guard-"));
+            const linkFolder = mkdtempSync(joinPath(tmpdir(), "voltis-browser-import-guard-link-"));
+            const linkedRoot = joinPath(linkFolder, "app");
+
+            madeDirectories.push(realRoot, linkFolder);
+            symlinkSync(realRoot, linkedRoot);
+
+            const configFile = writeFileUnder(realRoot, "config/auth.ts", "export const authConfig = {};\n");
+            const browserFile = writeFileUnder(realRoot, "shared/resources/main.ts", "export {};\n");
+
+            expect(refusalOfResolved("../../config/auth", configFile, browserFile, linkedRoot).message).toContain("the app's configuration file \"config/auth.ts\"");
+        });
+
+        test("a browser file that is a symbolic link to the configuration is refused by the file it reaches", () =>
+        {
+            const root = mkdtempSync(joinPath(tmpdir(), "voltis-browser-import-guard-"));
+
+            madeDirectories.push(root);
+
+            writeFileUnder(root, "config/auth.ts", "export const authConfig = {};\n");
+            mkdirSync(joinPath(root, "shared/resources"), { recursive: true });
+            symlinkSync(joinPath(root, "config/auth.ts"), joinPath(root, "shared/resources/settings.ts"));
+            const browserFile = writeFileUnder(root, "shared/resources/main.ts", "export {};\n");
+
+            expect(refusalOfResolved("./settings", joinPath(root, "shared/resources/settings.ts"), browserFile, root).message)
+                .toContain("the app's configuration file \"config/auth.ts\"");
         });
     });
 

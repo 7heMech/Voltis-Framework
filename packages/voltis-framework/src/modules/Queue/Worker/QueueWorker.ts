@@ -228,7 +228,17 @@ export class QueueWorker
     private runningAttempt: RunningAttempt | null = null;
     private endPause: (() => void) | null = null;
     private consecutiveOutages: number = 0;
+
+    /**
+     * The jobs taken from the application's queues, and the rows taken that
+     * could not run, which `--max-jobs` counts. A job on the framework's own
+     * queue is counted apart, in {@link frameworkJobsTaken}, since the worker
+     * runs those beside the jobs it was started for.
+     */
     private jobsTaken: number = 0;
+
+    /** The jobs taken from the framework's own queue, such as the hourly prunes, which `--max-jobs` does not count. */
+    private frameworkJobsTaken: number = 0;
     private startedAtMs: number | null = null;
 
     public constructor(
@@ -243,6 +253,7 @@ export class QueueWorker
             connectionName: options.connectionName,
             plan: dependencies.driver.leaseRenewalPlan(dependencies.workerId),
             leaseMs: dependencies.settings.leaseMs,
+            blockedThreadGraceMs: dependencies.settings.blockedThreadGraceMs,
             renewOnMainThread: async (lease) => await this.renewLease(lease),
             startThread: dependencies.startLeaseThread,
             events: {
@@ -473,23 +484,27 @@ export class QueueWorker
 
     /**
      * Logs that the worker stopped, why, and what it did meanwhile, and
-     * hands the ending back.
+     * hands the ending back. The run time is read once, so the message
+     * and the record's `runtimeMs` give the same number.
      */
     private reportEnding(ending: QueueWorkerEnding): QueueWorkerEnding
     {
-        this.channel().info(`The queue worker stopped: ${this.describeEnding(ending)}`, {
+        const runtimeMs = Math.round(this.elapsedMs());
+
+        this.channel().info(`The queue worker stopped: ${this.describeEnding(ending, runtimeMs)}`, {
             worker: this.dependencies.workerId,
             connection: this.options.connectionName,
             reason: ending.reason,
             jobsTaken: this.jobsTaken,
-            runtimeMs: Math.round(this.elapsedMs()),
+            frameworkJobsTaken: this.frameworkJobsTaken,
+            runtimeMs: runtimeMs,
             ...(ending.reason === "job-outlived-timeout" ? { job: ending.jobName, jobId: ending.jobId } : {}),
         });
 
         return ending;
     }
 
-    private describeEnding(ending: QueueWorkerEnding): string
+    private describeEnding(ending: QueueWorkerEnding, runtimeMs: number): string
     {
         const jobsTaken = `${this.jobsTaken} ${this.jobsTaken === 1 ? "job" : "jobs"}`;
         const freshWorker = "so whatever runs it can start a fresh worker.";
@@ -501,7 +516,7 @@ export class QueueWorker
             case "max-jobs":
                 return `it took ${jobsTaken}, the most it was started to take (--max-jobs), ${freshWorker}`;
             case "max-runtime":
-                return `it ran for ${Math.round(this.elapsedMs())} ms, reaching the longest it was started to run ` +
+                return `it ran for ${runtimeMs} ms, reaching the longest it was started to run ` +
                     `(--max-seconds), ${freshWorker}`;
             case "lease-thread-lost":
                 return `its lease thread died, and it takes no job without one, ${freshWorker}`;
@@ -584,7 +599,7 @@ export class QueueWorker
                     continue;
                 case "reserved":
                 {
-                    this.jobsTaken += 1;
+                    this.countTakenJob(reservation.reservation);
 
                     const nextStep = await this.handleReservation(reservation.reservation);
 
@@ -597,6 +612,24 @@ export class QueueWorker
                 }
             }
         }
+    }
+
+    /**
+     * Counts a job the worker took: on the framework's own queue apart from
+     * the rest, so `--max-jobs` counts only the jobs of the queues the worker
+     * was started for, and a framework job queued on an application's queue,
+     * such as a queued mail, counts as that queue's.
+     */
+    private countTakenJob(reservation: JobReservation): void
+    {
+        if (reservation.envelope.queue === QueueValueDomain.INTERNAL_QUEUE_NAME)
+        {
+            this.frameworkJobsTaken += 1;
+
+            return;
+        }
+
+        this.jobsTaken += 1;
     }
 
     private recycleDue(): QueueWorkerEnding | null

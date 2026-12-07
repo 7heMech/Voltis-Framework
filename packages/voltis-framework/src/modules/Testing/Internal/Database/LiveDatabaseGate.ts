@@ -14,13 +14,13 @@
  *     bun run test:queue:live            # the Queue module's tier, the same gate
  *
  * `keepLiveDatabaseState()` reads the keep flag: when true, the
- * harness skips its end-of-run cleanup so the schema each file used
+ * harness skips its end-of-run cleanup so the schema each test file used
  * stays inspectable in `voltis_test`. The NEXT gated run self-heals
- * regardless — every harness start clears its own file's schemas
+ * regardless — every harness start clears its own test file's schemas
  * before touching them — so keeping state can never fail a later run.
  *
  * Pattern of use inside a live test file (BOTH layers are required —
- * Bun runs a file's hooks even when every case in it is skip-marked):
+ * Bun runs a test file's hooks even when every case in it is skip-marked):
  *
  * ```ts
  * const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);

@@ -8,9 +8,17 @@ import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServe
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { db } from "@voltis/modules/Database/Helpers/db";
+import { now } from "@voltis/modules/Database/Query/Helpers/now";
+import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
+import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Duration } from "@voltis/modules/DateTime/Duration";
+import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -26,13 +34,15 @@ import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Da
  * test from the rows such a select finds, an
  * INSERT … RETURNING with the row it sent and the key it gave it, and a
  * failed fragment with the error the test chose — so a suite's
- * assertions rest on answers shaped like the database's.
+ * assertions rest on answers shaped like the database's. It also pins
+ * the readers and the changes to held rows a suite scripts with.
  */
 
 const orders = table("orders", { id: idPrimaryKey(), reference: text() });
 const tags = table("tags", { id: uuid().primaryKey(), label: text() });
 const labelled = table("labelled", { id: idPrimaryKey(), labels: text().array() });
 const notes = table("notes", { id: idPrimaryKey(), body: text().encrypted() });
+const expiring = table("expiring", { id: idPrimaryKey(), token: text(), expiresAt: timestamptz(3) });
 
 const boundDatabases: FakeOrmDatabase[] = [];
 
@@ -137,6 +147,44 @@ describe("FakeOrmDatabase", () => {
         // nothing, so a suite pins ordering by the statement text.
         expect(byList.map((row) => row.id)).toEqual([1, 2]);
         expect(unconditioned).toHaveLength(2);
+    });
+
+    test("an INSERT value written now() + an interval is held and returned as the clock's time plus that interval", async () => {
+        const insertedAt = Instant.fromIso("2026-11-16T12:00:00.000Z");
+        const database = bindDatabase();
+
+        Clock.bind(new FrozenClock(insertedAt));
+
+        try
+        {
+            const returned = await db().insert(expiring)
+                .values({ token: "t-1", expiresAt: now().plus(Duration.ofHours(1)) })
+                .returning(expiring.id, expiring.expiresAt)
+                .firstOrFail();
+
+            expect(returned.expiresAt).toEqual(insertedAt.plus(Duration.ofHours(1)));
+            expect(database.insertedRowsSoFar()[0]?.cells.get("expires_at")).toEqual(insertedAt.plus(Duration.ofHours(1)));
+        }
+        finally
+        {
+            resetBoundClock();
+        }
+    });
+
+    test("a column projected with is null or is not null answers that test of its cell, under its alias", async () => {
+        bindDatabase().hold("labelled", [{ id: 1, labels: null }]);
+
+        const [projected] = await db().from(orders)
+            .select(orders.id, sql<boolean>`${orders.reference} is not null`.as("hasReference"), sql<boolean>`${orders.reference} is null`.as("lacksReference"))
+            .where(orders.id.eq(1))
+            .get();
+        const [unlabelled] = await db().from(labelled)
+            .select(sql<boolean>`${labelled.labels} is not null`.as("hasLabels"))
+            .where(labelled.id.eq(1))
+            .get();
+
+        expect(projected).toEqual({ id: 1, hasReference: true, lacksReference: false });
+        expect(unlabelled).toEqual({ hasLabels: false });
     });
 
     test("an array held with explicit bounds is found by the server's text for it alone, as Postgres compares the bounds too", async () => {
@@ -391,6 +439,103 @@ describe("FakeOrmDatabase", () => {
         // Allowed a few milliseconds under the latency, since a timer may fire early.
         expect(performance.now() - startedAt).toBeGreaterThanOrEqual(25);
         expect(rows).toEqual([{ id: 1, reference: "R-1" }]);
+    });
+
+    test("replaceHeldRows() replaces what a table holds, so a later select finds a row changed or gone, and other tables keep theirs", async () => {
+        const database = bindDatabase().hold("tags", [{ id: "a", label: "kept" }]);
+
+        database.replaceHeldRows("orders", [{ id: 2, reference: "R-2b" }]);
+
+        expect(await db().from(orders).get()).toEqual([{ id: 2, reference: "R-2b" }]);
+        expect(await db().from(tags).get()).toEqual([{ id: "a", label: "kept" }]);
+
+        database.replaceHeldRows("orders", []);
+
+        expect(await db().from(orders).get()).toEqual([]);
+    });
+
+    test("statementsContaining() lists the statements whose text holds the fragment, in the order they ran, and none when no text does", async () => {
+        const database = bindDatabase();
+
+        await db().from(orders).where(orders.id.eq(1)).get();
+        await db().from(tags).get();
+        await db().from(orders).where(orders.id.eq(2)).get();
+
+        expect(database.statementsContaining('from "orders"').map((statement) => statement.parameters)).toEqual([[1], [2]]);
+        expect(database.statementsContaining('from "tags"')).toHaveLength(1);
+        expect(database.statementsContaining("no statement holds this")).toEqual([]);
+    });
+
+    test("statementsSentDuring() hands back what the work returned and only the statements sent while it ran, and statementTexts() every text sent", async () => {
+        const database = bindDatabase();
+
+        await db().from(tags).get();
+
+        const { result, statements } = await database.statementsSentDuring(async () => await db().from(orders).where(orders.id.eq(2)).get());
+
+        expect(result).toEqual([{ id: 2, reference: "R-2" }]);
+        expect(statements.map((statement) => statement.parameters)).toEqual([[2]]);
+        expect(database.statementTexts()).toHaveLength(2);
+        expect(database.statementTexts()[0]).toContain('from "tags"');
+    });
+
+    test("onlyStatementContaining() hands back the one statement holding the fragment, and fails naming how many did when none or two do", async () => {
+        const database = bindDatabase();
+
+        await db().from(orders).where(orders.id.eq(1)).get();
+        await db().from(orders).where(orders.id.eq(2)).get();
+        await db().from(tags).get();
+
+        const statements = database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementContaining(statements, 'from "tags"').text).toContain('from "tags"');
+        expect(() => FakeOrmDatabase.onlyStatementContaining(statements, 'from "orders"')).toThrow('Expected one statement containing from "orders", and 2 did.');
+        expect(() => FakeOrmDatabase.onlyStatementContaining(statements, "nothing holds this")).toThrow("and 0 did.");
+    });
+
+    test("onlyStatementBeginning() hands back the one statement whose text begins with the text given, never one that only holds it further on, and fails naming how many did when none or two do", async () => {
+        const database = bindDatabase();
+
+        await db().statement('update "orders" set "reference" = $1 where "orders"."id" = $2', ["R-1b", 1]);
+        await db().statement('delete from "orders" where "orders"."id" = $1', [2]);
+        await db().statement('delete from "tags" where "tags"."id" = $1', ["tag-1"]);
+
+        const statements = database.statements();
+
+        expect(FakeOrmDatabase.onlyStatementBeginning(statements, 'delete from "orders"').parameters).toEqual([2]);
+        expect(() => FakeOrmDatabase.onlyStatementBeginning(statements, '"orders"')).toThrow('Expected one statement beginning "orders", and 0 did.');
+        expect(() => FakeOrmDatabase.onlyStatementBeginning(statements, "delete from")).toThrow("Expected one statement beginning delete from, and 2 did.");
+    });
+
+    test("boundValueAfter() hands back the value bound to the placeholder after the first condition given, and fails loud when there is no such condition or its placeholder binds nothing", async () => {
+        const database = bindDatabase();
+
+        await db().statement('update "orders" set "reference" = $1 where "orders"."id" = $2', ["R-1b", 1]);
+
+        const [update] = database.statements();
+
+        if (update === undefined)
+        {
+            throw new Error("The UPDATE the case sent was not recorded.");
+        }
+
+        const placeholderPastTheValues = { ...update, text: 'update "orders" set "reference" = $1 where "orders"."id" = $3' };
+
+        expect(FakeOrmDatabase.boundValueAfter(update, '"orders"."id" =')).toBe(1);
+        expect(FakeOrmDatabase.boundValueAfter(update, '"reference" =')).toBe("R-1b");
+        expect(() => FakeOrmDatabase.boundValueAfter(update, '"orders"."reference" =')).toThrow("holds no condition '\"orders\".\"reference\" = $n'");
+        expect(() => FakeOrmDatabase.boundValueAfter(placeholderPastTheValues, '"orders"."id" =')).toThrow("names no value the statement binds");
+    });
+
+    test("writeTextsAmong() keeps the INSERT, UPDATE and DELETE texts, in order, and leaves out every read", async () => {
+        const database = bindDatabase();
+
+        await db().from(orders).get();
+        await db().statement('insert into "orders" ("reference") values ($1)', ["R-3"]);
+        await db().statement('update "orders" set "reference" = $1 where "orders"."id" = $2', ["R-1b", 1]);
+        await db().statement('delete from "orders" where "orders"."id" = $1', [2]);
+
+        expect(FakeOrmDatabase.writeTextsAmong(database.statements()).map((statementText) => statementText.split(" ")[0])).toEqual(["insert", "update", "delete"]);
     });
 
     test("statementsOn() lists the statements one named connection ran, in the order it ran them, and none of another's", async () => {

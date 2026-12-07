@@ -1,6 +1,11 @@
+import type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
+import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
+import { AuthUnavailableError } from "@voltis/modules/Http/Auth/Errors/AuthUnavailableError";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
@@ -23,7 +28,8 @@ import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
  * once and threads in so the per-request {@link Redirector} (`context.redirect`)
  * can build URLs synchronously, the resolved streaming settings the response's
  * `eventStream()` helper reads its heartbeat default from, the session
- * binding `context.session` reads the request's session through, the view
+ * binding `context.session` reads the request's session through, the auth
+ * binding `context.auth` and `context.user` read through, the view
  * renderer the response's `view()` renders through, and whether the
  * configured content security policy uses a nonce, which decides whether a
  * rendered view's tags carry the request's, and what the application's own
@@ -34,6 +40,7 @@ export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    readonly authBinding?: RequestAuthBinding | undefined;
     readonly viewRenderer?: ViewRenderer | undefined;
     readonly contentSecurityPolicyUsesNonce?: boolean | undefined;
     readonly referringPagePolicy?: ReferringPagePolicy | undefined;
@@ -72,6 +79,7 @@ export class Context
     private readonly stateMap: Map<string, unknown>;
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly authBinding: RequestAuthBinding | undefined;
     private readonly contentSecurityPolicyNonce: ContentSecurityPolicyNonce;
     private readonly referringPagePolicy: ReferringPagePolicy | undefined;
     private redirectorInstance: Redirector | null = null;
@@ -79,12 +87,16 @@ export class Context
     // Flipped by the kernel as it finalises the response, after which no
     // listener can be registered.
     private responseFinalised: boolean = false;
+    // Set once by the kernel, before any middleware runs: what lists the
+    // middleware that run for this request's route.
+    private matchedRouteMiddlewareSource: (() => readonly MiddlewareIdentity[]) | null = null;
 
     private constructor(
         request: HttpRequest,
         response: HttpResponse,
         urlGenerator: UrlGenerator | undefined,
         sessionBinding: RequestSessionBinding | undefined,
+        authBinding: RequestAuthBinding | undefined,
         contentSecurityPolicyNonce: ContentSecurityPolicyNonce,
         referringPagePolicy: ReferringPagePolicy | undefined
     )
@@ -94,6 +106,7 @@ export class Context
         this.stateMap = new Map<string, unknown>();
         this.urlGenerator = urlGenerator;
         this.sessionBinding = sessionBinding;
+        this.authBinding = authBinding;
         this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
         this.referringPagePolicy = referringPagePolicy;
     }
@@ -128,6 +141,7 @@ export class Context
             response,
             options.urlGenerator,
             options.sessionBinding,
+            options.authBinding,
             contentSecurityPolicyNonce,
             options.referringPagePolicy
         );
@@ -250,6 +264,60 @@ export class Context
     }
 
     /**
+     * This request's sign-in: who is signed in, and the calls that sign
+     * a user in and out. `context.auth.userOrFail()` is the signed-in
+     * user or a `401`, and `context.auth.authenticate()` checks an
+     * address and password and establishes the session.
+     *
+     * It is one request's sign-in state, not the user store: `Auth`
+     * creates, deletes and finds any user, with no request.
+     *
+     * It is there on a route in the web group, whose middleware loads
+     * the signed-in user. On any other route it throws
+     * `AuthNotStartedError`, and on a Context built with no auth
+     * system, `AuthUnavailableError`.
+     */
+    public get auth(): RequestAuth
+    {
+        if (this.authBinding === undefined)
+        {
+            throw new AuthUnavailableError("context.auth");
+        }
+
+        return this.authBinding.authFor(this);
+    }
+
+    /**
+     * The user this request acts as, or `null` for a guest: the
+     * app's own users row, read-only, without the password hash and the
+     * sessions-invalidated stamp. While the signed-in user is signed in
+     * as another user, it is that other user. It is read once, by the
+     * web group's middleware, as the request arrives.
+     *
+     * It throws where `auth` throws: on a route outside the web group,
+     * and on a Context built with no auth system.
+     */
+    public get user(): AuthUser | null
+    {
+        if (this.authBinding === undefined)
+        {
+            throw new AuthUnavailableError("context.user");
+        }
+
+        return this.authBinding.userFor(this);
+    }
+
+    /**
+     * Whether `auth` and `user` can be read: true on a route in the web
+     * group, once its middleware has loaded the signed-in user. It
+     * reads nothing.
+     */
+    public hasAuth(): boolean
+    {
+        return this.authBinding !== undefined && this.authBinding.hasAuth(this);
+    }
+
+    /**
      * This request's content security policy nonce: a random value, made
      * the first time it is read and the same for the rest of the request.
      *
@@ -312,6 +380,32 @@ export class Context
         this.responseFinalised = true;
 
         return this.responseFinalisedListeners.splice(0);
+    }
+
+    /**
+     * Framework wiring for the kernel, which calls it once, before any
+     * middleware runs: records what lists the middleware that run for
+     * the route this request matched, the global ones and the route's
+     * own built stack together. It is given as a function so the list
+     * is built only for a request that asks for it.
+     *
+     * The first record stands. A later call changes nothing, so no code
+     * that runs for the request can alter what a framework check reads.
+     */
+    public recordMatchedRouteMiddleware(listMiddleware: () => readonly MiddlewareIdentity[]): void
+    {
+        this.matchedRouteMiddlewareSource ??= listMiddleware;
+    }
+
+    /**
+     * Framework wiring: what identifies each middleware that runs for
+     * the route this request matched, a class, or the instance itself
+     * for one registered as an object. Empty for a request that matched
+     * no route, and on a context the kernel did not handle.
+     */
+    public matchedRouteMiddleware(): readonly MiddlewareIdentity[]
+    {
+        return this.matchedRouteMiddlewareSource === null ? [] : this.matchedRouteMiddlewareSource();
     }
 
     /**

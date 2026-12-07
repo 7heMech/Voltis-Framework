@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
@@ -10,17 +12,20 @@ import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/L
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionPlacedWork } from "@voltis/modules/Database/Types/TransactionPlacedWork";
 import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
 
 /**
  * `DatabaseManager.transactionPlacementFor()` tells work that must stand
- * or fall with the transactions around it, a queue push, where it can go
+ * or fall with the transactions around it, a queue push, or a write
+ * another framework module makes and what follows it, where it can go
  * right now, every answer named. The connection asked about is the one
  * the work can write through, or `null` when it can join no transaction.
  *
  * - `joinable` only when that connection holds the ONLY live transaction,
  *   read-write, with no open stream, so a write there stands or falls
- *   with everything around the call.
+ *   with everything around the call, and what must follow the write,
+ *   queued through the answer's hook, runs only once the COMMIT stands.
  * - `after-commit` for any other live transaction, and for the connection's
  *   own when it is read-only or a stream holds it: the work waits behind
  *   the innermost COMMIT, its hook queued on that session, so a rollback
@@ -82,6 +87,31 @@ function buildHarness(): PlacementHarness
     };
 }
 
+/**
+ * A `joinable` answer in full: the outcome, and the hook that queues what
+ * must follow the joined write on the same transaction.
+ */
+const JOINABLE_ANSWER: TransactionPlacementOutcome = {
+    outcome: "joinable",
+    queueHook: expect.any(Function) as (hook: TransactionHook, heldWork: TransactionPlacedWork) => void,
+};
+
+/**
+ * The `queueHook` of a `joinable` answer, holding what follows a write
+ * that joined the transaction; fails naming the answer given otherwise.
+ */
+function heldWorkHookOf(placement: TransactionPlacementOutcome): (hook: TransactionHook) => void
+{
+    if (placement.outcome !== "joinable")
+    {
+        throw new Error(`expected the placement to be 'joinable', but it was '${placement.outcome}'`);
+    }
+
+    const queueHook = placement.queueHook;
+
+    return (hook: TransactionHook) => queueHook(hook, "after-commit work");
+}
+
 /** The `queueHook` of an `after-commit` answer; fails naming the answer given otherwise. */
 function queueHookOf(placement: TransactionPlacementOutcome): (hook: TransactionHook) => void
 {
@@ -90,7 +120,9 @@ function queueHookOf(placement: TransactionPlacementOutcome): (hook: Transaction
         throw new Error(`expected the placement to be 'after-commit', but it was '${placement.outcome}'`);
     }
 
-    return placement.queueHook;
+    const queueHook = placement.queueHook;
+
+    return (hook: TransactionHook) => queueHook(hook, "queue push");
 }
 
 /** The text of every statement the fake ran on one connection, in order. */
@@ -210,7 +242,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
             await harness.primary.transaction(async () => await harness.placementFor("primary"))
         );
 
-        expect(placement).toEqual({ outcome: "joinable" });
+        expect(placement).toEqual(JOINABLE_ANSWER);
     });
 
     test("an explicit readOnly: false is a read-write transaction, and joinable", async () =>
@@ -219,7 +251,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
 
         const placement = await harness.primary.transaction(async () => await harness.placementFor("primary"), { readOnly: false });
 
-        expect(placement).toEqual({ outcome: "joinable" });
+        expect(placement).toEqual(JOINABLE_ANSWER);
     });
 
     test("inside a savepoint scope, or a nested transaction() on the same connection, which are scopes of the one transaction, so still joinable", async () =>
@@ -240,7 +272,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
             });
         });
 
-        expect(placements).toEqual([{ outcome: "joinable" }, { outcome: "joinable" }]);
+        expect(placements).toEqual([JOINABLE_ANSWER, JOINABLE_ANSWER]);
         expect(textsOn(harness, "primary").filter((text) => text.startsWith("savepoint "))).toHaveLength(2);
     });
 
@@ -255,7 +287,7 @@ describe("joinable: the connection asked about holds the only live transaction, 
             return await harness.placementFor("primary");
         });
 
-        expect(placement).toEqual({ outcome: "joinable" });
+        expect(placement).toEqual(JOINABLE_ANSWER);
     });
 
     test("closing an open stream frees the slot, so the transaction is joinable again", async () =>
@@ -679,6 +711,186 @@ describe("settled: a transaction the calling code was left running by has settle
         expect(refusal).toMatchObject({ connectionName: "primary", settledOutcome: "committed", work: "queue push" });
         expect(refusal.message).toContain("A job was queued by work the transaction on connection 'primary' started and did not await");
         expect(hookRuns).toEqual([]);
+    });
+});
+
+describe("joinable: what follows a write that joined the transaction is held for its COMMIT", () =>
+{
+    test("the held work runs once the COMMIT stands, after the write that joined, and before the transaction call returns", async () =>
+    {
+        const harness = buildHarness();
+        const observed: string[] = [];
+
+        await harness.primary.transaction(async (transaction) =>
+        {
+            const holdUntilCommit = heldWorkHookOf(await harness.placementFor("primary"));
+
+            await transaction.insert("insert into users default values");
+            holdUntilCommit(() =>
+            {
+                observed.push(`held work ran after: ${textsOn(harness, "primary").at(-1)}`);
+            });
+            observed.push("callback returned");
+        });
+
+        observed.push("transaction returned");
+
+        expect(observed).toEqual(["callback returned", "held work ran after: commit", "transaction returned"]);
+        expect(textsOn(harness, "primary")).toEqual(["begin", "insert into users default values", "commit"]);
+    });
+
+    test("a rollback drops the held work with the write that joined", async () =>
+    {
+        const harness = buildHarness();
+        const heldWorkRuns: string[] = [];
+
+        await FailureCapture.rejection(async () => await harness.primary.transaction(async (transaction) =>
+        {
+            const holdUntilCommit = heldWorkHookOf(await harness.placementFor("primary"));
+
+            await transaction.insert("insert into users default values");
+            holdUntilCommit(() =>
+            {
+                heldWorkRuns.push("event for the inserted user");
+            });
+
+            throw new Error("the caller's later work failed");
+        }));
+
+        expect(heldWorkRuns).toEqual([]);
+        expect(textsOn(harness, "primary").at(-1)).toBe("rollback");
+    });
+
+    test("a savepoint scope's rollback drops work held inside it, and keeps work held beside it for the COMMIT", async () =>
+    {
+        const harness = buildHarness();
+        const heldWorkRuns: string[] = [];
+
+        await harness.primary.transaction(async (transaction) =>
+        {
+            heldWorkHookOf(await harness.placementFor("primary"))(() =>
+            {
+                heldWorkRuns.push("held beside the scope");
+            });
+
+            await FailureCapture.rejection(async () => await transaction.savepoint(async () =>
+            {
+                heldWorkHookOf(await harness.placementFor("primary"))(() =>
+                {
+                    heldWorkRuns.push("held inside the scope");
+                });
+
+                throw new Error("the scope's work failed");
+            }));
+        });
+
+        expect(heldWorkRuns).toEqual(["held beside the scope"]);
+    });
+
+    test("a retried attempt's rollback drops the work it held, so only the attempt that commits runs its own", async () =>
+    {
+        const harness = buildHarness();
+        const heldWorkRuns: string[] = [];
+        let attemptNumber = 0;
+
+        await harness.primary.transaction(async () =>
+        {
+            attemptNumber += 1;
+
+            const attemptLabel = `attempt ${attemptNumber}`;
+
+            heldWorkHookOf(await harness.placementFor("primary"))(() =>
+            {
+                heldWorkRuns.push(attemptLabel);
+            });
+
+            if (attemptNumber === 1)
+            {
+                throw serialisationFailure();
+            }
+        }, { retries: 1 });
+
+        expect(heldWorkRuns).toEqual(["attempt 2"]);
+    });
+});
+
+describe("the refusals of work held too late, each worded for the work it was holding", () =>
+{
+    test.each(["committed", "rolled back"] as const)("work held through a joinable answer kept until its transaction %s is refused as after-commit work, in that work's own words", async (settledOutcome) =>
+    {
+        const harness = buildHarness();
+        const keptHooks: ((hook: TransactionHook) => void)[] = [];
+        const heldWorkRuns: string[] = [];
+
+        await Promise.allSettled([harness.primary.transaction(async () =>
+        {
+            keptHooks.push(heldWorkHookOf(await harness.placementFor("primary")));
+
+            if (settledOutcome === "rolled back")
+            {
+                throw new Error("the transaction's work failed");
+            }
+        })]);
+
+        const refusal = FailureCapture.thrown(() => keptHooks[0]?.(() =>
+        {
+            heldWorkRuns.push("held work");
+        }), TransactionSettledError);
+
+        expect(refusal).toMatchObject({ code: "database-transaction-settled", connectionName: "primary", settledOutcome: settledOutcome, work: "after-commit work" });
+        expect(refusal.message).toBe(
+            `Work that waits for a COMMIT was handed to the transaction on connection 'primary' by work that transaction started and did not await, after it had settled — it ${settledOutcome}. `
+            + "What follows a write made inside a transaction, such as the event for a row it inserted, runs only if that transaction commits, "
+            + "and this one was over before the work could wait for it. Await everything the transaction's work starts before the work returns."
+        );
+        expect(heldWorkRuns).toEqual([]);
+    });
+
+    test.each([
+        ["after-commit work", "Work that waits for the transaction's COMMIT was handed to it on connection 'primary'"],
+        ["queue push", "A job, or a delivery to a queued listener, was queued inside the transaction on connection 'primary'"],
+    ] as const)("%s handed over by work a savepoint scope started and did not await, after the scope rolled back, is refused naming that work and the scope", async (heldWork, expectedOpening) =>
+    {
+        const harness = buildHarness();
+        const lateHandOvers: Promise<unknown>[] = [];
+        const heldWorkRuns: string[] = [];
+        const scopeRolledBack = Promise.withResolvers<void>();
+
+        await harness.primary.transaction(async (transaction) =>
+        {
+            const placement = await harness.placementFor("primary");
+
+            if (placement.outcome !== "joinable")
+            {
+                throw new Error(`expected the placement to be 'joinable', but it was '${placement.outcome}'`);
+            }
+
+            await FailureCapture.rejection(async () => await transaction.savepoint(async () =>
+            {
+                // Started inside the scope and never awaited by it: it
+                // hands its work over only once the scope has rolled back.
+                lateHandOvers.push(FailureCapture.rejection(async () =>
+                {
+                    await scopeRolledBack.promise;
+                    placement.queueHook(() =>
+                    {
+                        heldWorkRuns.push(heldWork);
+                    }, heldWork);
+                }, SavepointScopeConflictError));
+
+                throw new Error("the scope's work failed");
+            }));
+
+            scopeRolledBack.resolve();
+
+            const refusal = await lateHandOvers[0];
+
+            expect(refusal).toBeInstanceOf(SavepointScopeConflictError);
+            expect((refusal as SavepointScopeConflictError).conflict).toBe(SavepointScopeConflict.ScopeEnded);
+            expect((refusal as SavepointScopeConflictError).message).toStartWith(`${expectedOpening} from savepoint 'voltis_savepoint_1', which has already rolled back.`);
+        });
+
+        expect(heldWorkRuns).toEqual([]);
     });
 });
 

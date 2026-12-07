@@ -1,0 +1,64 @@
+# Your Voltis app
+
+A new Voltis application: a TypeScript server on Bun, with a Vue front end built by Vite, and a starter kit for signing people in.
+
+<!-- TODO: link each page named below once the documentation site exists. -->
+
+## What it holds
+
+- **`modules/Welcome/`** — the front page, a Vue page that reads its data from the server.
+- **`modules/Users/`** — the starter kit: the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address.
+- **`shared/`** — what every module shares: the base classes, the middleware groups, the Vue application's shell, its router and its client.
+- **`config/`** — every setting, one file per area, each written out with its default.
+
+## Running it
+
+```bash
+bun install
+cp .env.example .env
+bun voltis key:generate
+bun run dev
+```
+
+`bun run dev` starts the server and Vite's development server together, restarts the server when you change its code, and reloads the page. Open the address it prints to see the welcome page.
+
+Signing in needs a Postgres database. Point `.env` at one, with `DB_URL` or the `DB_*` settings, then install the tables:
+
+```bash
+bun voltis session:install-table
+bun voltis users:install
+```
+
+Until they are installed, the sign-in page lists what is left to set up, in development.
+
+| Script | What it does |
+| --- | --- |
+| `bun run dev` | The server and the front end, for development |
+| `bun run build` | A production build: the front end into `public/build/`, and the server into `dist/` |
+| `bun run start:prod` | The production build |
+| `bun run typecheck:resources` | Checks the front end's types, which a build does not |
+
+## Where to read next
+
+In the Voltis documentation:
+
+- **Getting started — Quick start** and **Project structure**, for the app as a whole.
+- **Authentication — Quick start**, for signing people in, and **The starter kit**, for what `modules/Users/` holds and how to make it your own.
+- **The front end — Building with Vue**, for how the pages are built.
+- **Deployment — Config and env in production**, the checklist for running the app in production.
+- **Security — Staying secure**, quick tips for keeping the app secure.
+
+## Before you launch
+
+Every place below is marked in the code with `TODO (before launch)`. Search the app for it, and work through each:
+
+- [ ] **Replace the welcome page** (`modules/Welcome/resources/pages/Welcome.vue`) with your own front page.
+- [ ] **Set the environment where the app runs:** `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` to the app's `https` address, and `APP_HASH_PEPPER` to a long random value, kept as a secret, before the first password is stored.
+- [ ] **Name the session cookie `__Host-user_session`** in production (`config/session.ts`), so no other subdomain can plant one.
+- [ ] **Set a real mailer:** `MAIL_MAILER`, the mail server's settings, and `MAIL_FROM_ADDRESS` on your own domain (`config/mail.ts`). A new app's mailer writes each email to the log and sends nothing.
+- [ ] **List your app's address** in `config/cors.ts`, and its hosts in `TRUSTED_HOSTS` (`config/http.ts`).
+- [ ] **Use `bootCheck: 'require'`** in production (`config/database.ts`), so a server that cannot reach its database does not start.
+- [ ] **Reword the starter kit's pages and emails** for your app (`modules/Users/resources/pages/` and `modules/Users/Application/Mail/`).
+- [ ] **Delete the set-up guide** once sign-in is set up. A production build holds none of it, and its route is registered outside production only, so nothing of it reaches a visitor, but the code that shows it is no longer needed. `modules/Users/resources/pages/AuthSetupGuide.vue` lists every piece.
+
+The deployment checklist in the documentation lists every other setting a production server needs.

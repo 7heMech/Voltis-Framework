@@ -233,7 +233,7 @@ For the date-oriented header helpers — `lastModified()`, `expires()`, and `dat
 `redirect(url, status?)` sets the `Location` header and a redirect status (default `302 Found`):
 
 ```typescript
-return context.response.redirect("/login");              // 302
+return context.response.redirect("/sign-in");              // 302
 return context.response.redirect("/articles/1", 301);    // 301 Moved Permanently
 ```
 
@@ -259,7 +259,7 @@ if (context.response.isNotModified(context.request))
 return context.response.json(asset).cacheControl(CacheControl.public().maxAge(3600));
 ```
 
-A response stays public only while it sets no cookie and its request used no session: one that does is narrowed to private as it is finalised, whatever your code declared ([A response for one visitor is never shared](./caching.md#a-response-for-one-visitor-is-never-shared)).
+A response stays public only while it is not built for one visitor: one that sets a cookie, read or wrote the session, carries the session's CSRF token, loaded the signed-in user or was marked with `forbidSharedCaching()` is narrowed to private as it is finalised, whatever your code declared ([A response for one visitor is never shared](./caching.md#a-response-for-one-visitor-is-never-shared)).
 
 See [Caching and conditional requests](./caching.md) for ETags, the conditional-request semantics, the full `CacheControl` directive set, and caching pages at a CDN.
 

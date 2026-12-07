@@ -14,7 +14,8 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  *   proxy).
  * - **A response for one visitor stays private.** A response that sets
  *   a cookie, or that was marked with `forbidSharedCaching()` (reading
- *   the session marks it), can never be stored by a shared cache,
+ *   the session, sending the session's CSRF token and loading the
+ *   signed-in user each mark it), can never be stored by a shared cache,
  *   whatever cache headers it carries: a shared cache that stored it
  *   would hand one visitor's cookie or data to the next. Its
  *   `Cache-Control` is narrowed to a private one, and every header a CDN
@@ -196,10 +197,12 @@ export class CacheHeaderGuard
         this.warnedRouteLabels.add(routeLabel);
 
         log().channel("HTTP").warn(
-            "A response declared cacheable by shared caches also set a cookie or used the session, so its cache " +
-            "headers were narrowed to private: a shared cache that stored it would hand one visitor's cookie or data " +
-            "to the next. Declare the response public only on routes that set no cookie and read no session. " +
-            "This route is reported once.",
+            "A response declared cacheable by shared caches was built for one visitor, so its cache headers were " +
+            "narrowed to private: it set a cookie, read the session, carried the session's CSRF token, loaded the " +
+            "signed-in user, or was marked with forbidSharedCaching(). A shared cache that stored it would hand one " +
+            "visitor's cookie or data to the next. Declare a response public only on a route that runs neither the " +
+            "session middleware nor the middleware that loads the signed-in user, and that sets no cookie. This route " +
+            "is reported once.",
             {
                 route: routeLabel,
                 path: context.request.path,

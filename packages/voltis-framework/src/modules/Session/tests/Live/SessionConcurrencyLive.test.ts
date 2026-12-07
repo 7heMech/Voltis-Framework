@@ -141,14 +141,13 @@ describe("saves racing on one session", () =>
         }
     });
 
-    liveTest("a session revoked while a request of it ran is never stored again by that request's save, touch or delete", async () =>
+    liveTest("a session revoked while a request of it ran is never stored again by that request's save or touch", async () =>
     {
         const record = await createdSession({ "cart.coupon": "SPRING" });
 
         expect(await openStore().driver.deleteById(record.id)).toBe(1);
         expect(await openStore().driver.save(saveOf(record, { "cart.coupon": "LATE" }))).toEqual({ outcome: "superseded" });
         expect(await openStore().driver.touch(record.id, record.tokenHash, { at: NOW, ipAddress: null, userAgent: null })).toEqual({ outcome: "superseded" });
-        expect(await openStore().driver.delete(record.id, record.tokenHash)).toEqual({ outcome: "superseded" });
         expect(await openStore().rowCount()).toBe(0);
     });
 

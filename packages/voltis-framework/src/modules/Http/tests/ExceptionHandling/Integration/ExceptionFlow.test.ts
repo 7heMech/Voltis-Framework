@@ -18,7 +18,7 @@ import { Instant } from "voltis/datetime";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createJsonRequestContext, createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import {
     installCapturingLogger,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -351,6 +351,73 @@ describe("Exception flow through HttpKernel (integration)", () => {
                 expect(record?.context.url).toBe("/logged-crash");
                 expect(record?.context.statusCode).toBe(500);
                 expect(record?.context.error).toBe("Logged failure.");
+            }
+            finally
+            {
+                restore();
+            }
+        });
+    });
+
+    describe("what a crash tells the client", () => {
+        test("a crash answers JSON and browser clients with no message, cause, class or stack trace of the error, which the server's log keeps", async () => {
+            /**
+             * Every part of this error describes the server: its class, its
+             * message, its cause and its stack trace, whose frames name
+             * this file. None of it may reach either kind of client.
+             */
+            class LedgerReconciliationCrash extends Error {}
+
+            const crash = new LedgerReconciliationCrash("Ledger 7 row lock held by pid 4242 on db-primary.internal", {
+                cause: new Error("connection to 10.0.0.5:5432 reset by peer"),
+            });
+            const stackFrames = (crash.stack ?? "")
+                .split("\n")
+                .map((line) => line.trim())
+                .filter((line) => line.startsWith("at "));
+            const serverDetails = [
+                "LedgerReconciliationCrash",
+                "Ledger 7",
+                "db-primary.internal",
+                "10.0.0.5",
+                "ExceptionFlow.test.ts",
+                ...stackFrames,
+            ];
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const { transport, restore } = installCapturingLogger();
+
+            router.get("/reconcile", () => { throw crash; });
+            router.compile(createTestServiceContainer());
+
+            try
+            {
+                const jsonResponse = await httpKernel.handle(createJsonRequestContext("/reconcile"));
+                const htmlResponse = await httpKernel.handle(
+                    createRequestContext("/reconcile", { headers: { Accept: "text/html" } })
+                );
+                const jsonBody = await jsonResponse.text();
+                const htmlBody = await htmlResponse.text();
+                await log().flush();
+
+                expect(stackFrames.length).toBeGreaterThan(0);
+                expect(jsonResponse.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(htmlResponse.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(JSON.parse(jsonBody)).toMatchObject({ code: "internal_server_error", message: "500 Internal Server Error" });
+
+                for (const serverDetail of serverDetails)
+                {
+                    expect(jsonBody).not.toContain(serverDetail);
+                    expect(htmlBody).not.toContain(serverDetail);
+                }
+
+                // The detail is not lost: the server's own record keeps it.
+                const record = transport.records().find((candidate) =>
+                    candidate.level === LogLevel.ERROR && candidate.channel === "HTTP"
+                );
+
+                expect(record?.context.error).toBe("Ledger 7 row lock held by pid 4242 on db-primary.internal");
+                expect(String(record?.context.stack)).toContain("ExceptionFlow.test.ts");
             }
             finally
             {

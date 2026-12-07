@@ -72,7 +72,9 @@ exists until `boot()` has run.
    `app.shutdown` block is resolved here too — a malformed timeout throws
    `InvalidShutdownTimeoutError` (see [Graceful shutdown](./shutdown.md#configuration)).
    The logger is then reconfigured from `config/logging.ts`, and CORS from
-   `config/cors.ts`.
+   `config/cors.ts`. A production app (`app.environment` is `production`)
+   that boots with `app.debug` on is warned about on the `Application`
+   channel, in every process it boots in: debug mode is for development.
 3. **Run each kernel definition's `boot()`** — the post-config hook on the
    userland kernels, before the system kernel takes over.
 4. **Build and boot the system kernel**, which performs the module-and-container
@@ -122,7 +124,10 @@ This is the heart of boot. It runs in a fixed order:
    surfaces when that class is first resolved (see
    [Dependency injection](../architecture/dependency-injection.md#why-this-design)).
 12. **Register middleware groups and aliases** contributed by modules.
-13. **Userland modules' `boot()`** — where modules register their routes.
+13. **Userland modules' `boot()`** — where modules register their routes, and
+    where the module that declares the users table calls `Auth.configure()`.
+    Once every module has booted, `Auth.configure()` is closed: a call after
+    this throws `AuthConfiguredTooLateError` ([Setting up authentication](../auth/setting-up.md)).
 14. **Compile the routes** into the matcher structures the runtime uses.
 15. **Bind the server** — the server manager is constructed from `app.hostname`
     / `app.port` and prepared, but is **not yet listening**.
@@ -140,7 +145,20 @@ queue worker, which serves no request, never pays for them:
    that cannot be used stops the server with `AssetManifestInvalidError`
    before it answers a request ([Assets and Vite](../frontend/assets-and-vite.md)),
    and warn when `app.url` has a path and the app has a front end.
-4. **Start the bound listener** so the server begins accepting requests, and
+4. **Check the routes against the session and auth,** with the routes as they
+   will be served:
+   - a route that keeps a session and can change something without the CSRF
+     check is named in a warning on the `Session` channel
+     ([CSRF protection](../session/csrf.md#where-it-runs));
+   - a route that loads the signed-in user, in an app that never called
+     `Auth.configure()`, stops the server with `AuthNotConfiguredError`;
+   - in an app that called it, each auth mail class it named must be one the
+     container can build, and a mail that carries links needs `app.url` set,
+     or the server stops; in production, a mail sent inside the request, and
+     an `app.url` that is not `https` on an app that signs users in, are each
+     named in a warning on the `Auth` channel
+     ([Going to production](../auth/going-to-production.md)).
+5. **Start the bound listener** so the server begins accepting requests, and
    record the running instance under `storage/framework/`.
 
 It registers `SIGTERM` / `SIGINT` handlers for [graceful shutdown](./shutdown.md).
@@ -157,6 +175,7 @@ This table is the quick reference for "can I call X yet?":
 | `app()` | the constructor |
 | `config()` | after the config tree is loaded (early in `boot()`) |
 | `Hash.*` / `Lockbox.*` | framework-module `register()` (inside the system kernel) |
+| `Auth.*` / `Passwords.*` / `EmailVerification.*` / `MagicLinks.*` | framework-module `register()`; a call that needs the users table works once a module's `boot()` has called `Auth.configure()` |
 | `app.container` | after `boot()` completes |
 | `app.serverUrl` / `app.serverPort` | after `run()` |
 | `Clock.now()` | always (lazily self-binds; no boot step required) |

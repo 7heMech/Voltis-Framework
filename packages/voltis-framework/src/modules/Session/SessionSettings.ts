@@ -26,11 +26,18 @@ export class SessionSettings
 
     public static readonly DEFAULT_COOKIE_PATH: string = "/";
 
-    public static readonly DEFAULT_NEVER_FLASHED_INPUT_NAMES: readonly string[] = [
+    /**
+     * An input whose name contains one of these is not flashed for the
+     * next request: `newPassword` and `reset_token` as much as `password`
+     * and `token`.
+     */
+    public static readonly DEFAULT_NEVER_FLASHED_INPUT_NAME_PARTS: readonly string[] = [
         "password",
-        "password_confirmation",
-        "current_password",
+        "token",
     ];
+
+    /** No input is left out by its whole name until an application names one. */
+    public static readonly DEFAULT_NEVER_FLASHED_INPUT_NAMES: readonly string[] = [];
 
     public readonly isEnabled: boolean;
 
@@ -64,6 +71,10 @@ export class SessionSettings
 
     public readonly lockWaitMs: number;
 
+    /** `flashInput()` leaves out an input whose name contains one of these. */
+    public readonly neverFlashedInputNameParts: readonly string[];
+
+    /** `flashInput()` leaves out an input whose whole name is one of these. */
     public readonly neverFlashedInputNames: readonly string[];
 
     /** The queue connection the prune runs on, or `null` for the default one. */
@@ -90,6 +101,8 @@ export class SessionSettings
         this.cookieExpiresOnClose = sessionConfig.cookie.expireOnClose ?? false;
         this.lockLeaseMs = SessionSettings.millisecondsOf(sessionConfig.lock?.lease, SessionSettings.DEFAULT_LOCK_LEASE_MS);
         this.lockWaitMs = SessionSettings.millisecondsOf(sessionConfig.lock?.wait, SessionSettings.DEFAULT_LOCK_WAIT_MS);
+        this.neverFlashedInputNameParts = sessionConfig.input?.neverFlashContaining
+            ?? SessionSettings.DEFAULT_NEVER_FLASHED_INPUT_NAME_PARTS;
         this.neverFlashedInputNames = sessionConfig.input?.neverFlash ?? SessionSettings.DEFAULT_NEVER_FLASHED_INPUT_NAMES;
         this.pruneQueueConnectionName = sessionConfig.prune?.queueConnection ?? null;
     }

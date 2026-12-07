@@ -76,6 +76,23 @@ return context.response.view(AppShellView, { hasSession: context.hasSession() })
 
 ---
 
+## The signed-in user
+
+`context.auth` is the person signed in on this request, and what changes that: signing in and out, changing their password or their email address. `context.user` is the user the request acts as, a read-only copy of their row, or `null` for a visitor who is not signed in:
+
+```typescript
+// Illustrative — inside a controller action on a route in the web group
+const user = context.user;                        // AuthUser | null
+const signedInUser = context.auth.userOrFail();   // AuthUser, or a 401
+```
+
+- **They work on every route in the web group,** which loads the signed-in user. Anywhere else they throw `AuthNotStartedError`.
+- **`context.hasAuth()`** says whether `context.auth` can be read, without reading it.
+
+The [Authentication](../../auth/index.md) section covers both, starting with [Protecting routes](../../auth/protecting-routes.md#reading-the-signed-in-user).
+
+---
+
 ## The content security policy nonce
 
 `context.cspNonce` is this request's [content security policy nonce](./security-headers.md#content-security-policy): a random value, made the first time it is read and the same for the rest of the request. When the configured policy holds `'nonce-{csp-nonce}'`, the policy header carries it, and so does every `<script>`, `<style>` and stylesheet or module-preload `<link>` a [view](../../views/index.md) writes, so a view never needs it.
@@ -236,5 +253,6 @@ You never call `Context.create(...)` directly in application code — the framew
 - [Middleware Parameters](../middleware-params.md) — typed per-registration parameters and constructor injection, the other way middleware receives data alongside the `Context`.
 - [Headers](./headers.md) — reading request headers and the date-header parser, all accessed via `context.request`.
 - [Sessions](../../session/index.md) — `context.session`: the values a request keeps for the visitor's later requests.
+- [Protecting routes](../../auth/protecting-routes.md) — `context.auth`, `context.user`, and the groups that load and require them.
 - [Security headers — Content-Security-Policy](./security-headers.md#content-security-policy) — the policy whose `{csp-nonce}` placeholder `context.cspNonce` fills.
 - [Views](../../views/index.md) — HTML rendered on the server, whose tags carry the nonce with no code of yours.

@@ -44,11 +44,10 @@ const BUNDLE_WORKER_EXIT_TIMEOUT_MS: number = 30_000;
 const BUNDLE_WORKER_MAX_SECONDS: number = 15;
 
 /**
- * The time a case may take: the wait for the turn of the hour, the build
- * and the worker at their bounds, and room for the app's boot in this
- * process and the case's own reads.
+ * The time a case may take: the build and the worker at their bounds, and
+ * room for the app's boot in this process and the case's own reads.
  */
-const CASE_TIMEOUT_MS: number = QueueLiveApp.LONGEST_HOUR_TURN_WAIT_MS + BUILD_EXIT_TIMEOUT_MS + BUNDLE_WORKER_EXIT_TIMEOUT_MS + 15_000;
+const CASE_TIMEOUT_MS: number = BUILD_EXIT_TIMEOUT_MS + BUNDLE_WORKER_EXIT_TIMEOUT_MS + 15_000;
 
 /**
  * Boots the mail live app in this process from its source, with two
@@ -120,7 +119,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>
@@ -138,8 +137,6 @@ describe("queued mail sent by a worker run from the minified bundle", () =>
 
     liveTest("a mail the bundle's worker sends reaches the server, its class found again by the key this process queued it under", async () =>
     {
-        await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
         const server = await LocalSmtpServer.start();
         const { app, mail } = await bootAndBuildMinified(server, "voltis-live-mail-bundle-sent");
         const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
@@ -159,8 +156,6 @@ describe("queued mail sent by a worker run from the minified bundle", () =>
 
     liveTest("a job of the application's own, run by the bundle's worker, is built with the MailManager its constructor names by type, and the mail it sends, of a class with no displayName, is named in its event by its source name", async () =>
     {
-        await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
         const server = await LocalSmtpServer.start();
         const { app, queues } = await bootAndBuildMinified(server, "voltis-live-mail-bundle-injected");
 
@@ -178,8 +173,6 @@ describe("queued mail sent by a worker run from the minified bundle", () =>
 
     liveTest("a mail with the one attempt a queued mail gets by default, to a closed port, fails on that attempt, and the failed jobs table names the transport error by its readable class name", async () =>
     {
-        await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
         const server = await LocalSmtpServer.start();
         const { app, mail } = await bootAndBuildMinified(server, "voltis-live-mail-bundle-closed");
         const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
@@ -209,8 +202,6 @@ describe("queued mail sent by a worker run from the minified bundle", () =>
 
     liveTest("a mail with three attempts, to a closed port, is tried three times before it fails, and the bundle's worker writes one failed event for it", async () =>
     {
-        await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
         const server = await LocalSmtpServer.start();
         const { app, mail } = await bootAndBuildMinified(server, "voltis-live-mail-bundle-attempts");
         const RetryingProbeMail = await MailLiveApp.mailClass(app.composedRoot, "RetryingProbeMail");
@@ -236,8 +227,6 @@ describe("queued mail sent by a worker run from the minified bundle", () =>
 
     liveTest("a mail with three attempts the server refused permanently fails on its first attempt and is not tried again, the worker's log naming the delivery job by its readable name", async () =>
     {
-        await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
         const server = await LocalSmtpServer.start();
         const { app, mail } = await bootAndBuildMinified(server, "voltis-live-mail-bundle-refused");
         const RetryingProbeMail = await MailLiveApp.mailClass(app.composedRoot, "RetryingProbeMail");

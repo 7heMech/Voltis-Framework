@@ -97,11 +97,11 @@ describe("FixtureComposer", () => {
             expect(composedRoot).toBe(await realpath(composedRoot));
         });
 
-        test("a storage/ tree carried by the base is swept — a composed app starts from the clean slate a real app boots with", async () => {
-            // A committed base that other suites boot directly accumulates a
-            // storage/ tree (dependency-map cache, and after an interrupted
-            // run a stale server.pid, which the single-instance guard would
-            // read as a live foreign server).
+        test("a storage/ folder carried by the base is left out — a composed app starts with no storage, as a real app does", async () => {
+            // A committed base can carry a storage/ folder left by a run that
+            // booted it in place: a dependency map cache, and after an
+            // interrupted run a stale server.pid, which the single-instance
+            // guard would read as a live server.
             await writeFixtureFile(
                 joinPath(temporaryFixturesRootPath, "mini-base", "storage", "framework", "server.pid"),
                 "12345\n"
@@ -110,6 +110,24 @@ describe("FixtureComposer", () => {
             const composedRoot = await composer.compose("mini-base");
 
             expect(existsSync(joinPath(composedRoot, "storage"))).toBe(false);
+        });
+
+        test("a storage/ folder carried by the base is never read: a named pipe inside it, which a copy refuses, does not stop the composition", async () => {
+            // A copy that read the folder would fail on the pipe, so this
+            // pins that the folder is left out of the copy, not copied and
+            // then deleted. That is what keeps a composition safe while
+            // another test file, running at the same time, creates or
+            // deletes the base's storage/ folder.
+            const pipePath = joinPath(temporaryFixturesRootPath, "mini-base", "storage", "framework", "pipe");
+
+            await mkdir(dirnamePath(pipePath), { recursive: true });
+            expect(Bun.spawnSync(["mkfifo", pipePath]).exitCode).toBe(0);
+
+            const composedRoot = await composer.compose("mini-base");
+
+            expect(existsSync(joinPath(composedRoot, "storage"))).toBe(false);
+            expect(await readFile(joinPath(composedRoot, "config", "app.ts"), "utf-8"))
+                .toBe("export const appConfig = { port: 0 };\n");
         });
     });
 

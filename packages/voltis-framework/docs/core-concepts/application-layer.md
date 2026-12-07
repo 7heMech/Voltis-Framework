@@ -172,7 +172,7 @@ A plain class that needs the commit methods extends `Service`: the methods come 
 
 ## Constructors and dependencies
 
-None of the bases declares a constructor. The container reads a class's own constructor, so a subclass declares the dependencies it needs and calls `super()` with no arguments, as `PlaceOrderHandler` does above. The commit methods need no injected dependency: they reach the request's unit of work through the framework.
+None of the bases declares a constructor. The container reads a class's own constructor, so a subclass declares the dependencies it needs and calls `super()` with no arguments, as `PlaceOrderHandler` does above. A base class of your own that takes dependencies is different: its subclasses each declare a constructor that passes them on ([Service container — A base class of your own with dependencies](./service-container.md#a-base-class-of-your-own-with-dependencies)). The commit methods need no injected dependency: they reach the request's unit of work through the framework.
 
 A dependency typed by a contract, such as `OrderRepositoryInterface`, resolves through the binding in the module's service provider, which names the class that implements it ([Service providers](./service-providers.md)). A concrete class, such as a table repository, resolves with no binding at all.
 
@@ -355,7 +355,7 @@ The bases that carry the commit methods carry `dispatch()` too, as a `protected`
 
 ```typescript
 // Illustrative — inside a handler
-await this.dispatch(new PasswordChangedEvent(action.userId));
+await this.dispatch(new OrderShippedEvent(action.orderId, action.trackingNumber));
 ```
 
 An announcement that should be made only if its writes stand goes on the commit instead, and a domain event needs no call at all, since the commit that writes its aggregate releases it:

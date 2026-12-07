@@ -101,20 +101,21 @@ type ThreadClosing =
  * settling it one lease; and each wait for code that kept running after
  * its attempt ended a grace period of its own. A free main thread moves on
  * from each before its deadline, and gives the next stretch its own. Past a deadline plus
- * {@link DEADLINE_GRACE_MS}, the main thread is taken to be blocked (or
- * stuck on a statement that has hung): this thread then kills its own
- * process, and the job's lease lapses for another worker to reclaim. An
- * attempt with no timeout has no deadline.
+ * the grace period (`worker.blockedThreadGrace`, 30 seconds by default),
+ * the main thread is taken to be blocked (or stuck on a statement that
+ * has hung): this thread then kills its own process, and the job's lease
+ * lapses for another worker to reclaim. An attempt with no timeout has no
+ * deadline.
  *
  * A worker that stops while a job's code is still running closes the
  * thread with `close-watching-exit`. The thread then closes its connection
  * and pings the main thread every {@link EXIT_WATCH_PING_INTERVAL_MS}: a
- * main thread that has not answered for {@link DEADLINE_GRACE_MS} is
- * blocked, so the thread kills the process, which would otherwise never
- * exit. The watch lasts for at least the app's shutdown budget plus the
- * grace period, and then until the main thread next answers, so a main
- * thread that blocks late in the watch, or a shutdown budget shorter than
- * one ping interval, is still caught. A main thread that keeps answering,
+ * main thread that has not answered for the grace period is blocked, so
+ * the thread kills the process, which would otherwise never exit. The
+ * watch lasts for at least the app's shutdown budget plus the grace
+ * period, and then until the main thread next answers, so a main thread
+ * that blocks late in the watch, or a shutdown budget shorter than one
+ * ping interval, is still caught. A main thread that keeps answering,
  * such as one that runs the worker in-process and carries on, is left
  * alone, and the thread ends at its first answer once that time has passed.
  *
@@ -132,17 +133,6 @@ export class LeaseThread
 
     /** Marks a thread's `workerData` as a lease thread's. */
     public static readonly WORKER_DATA_KIND = "voltis.queue.lease-thread" as const;
-
-    /**
-     * How far past a deadline the thread waits before killing the process.
-     * A free main thread moves on from a stretch by its deadline: the
-     * attempt's timeout, the `failed()` hook's and the wait each end on a
-     * timer of the main thread's own, and a settlement gives up between its tries. So a main
-     * thread still in the stretch at the end of this is blocked, or waiting
-     * on a database statement that has hung, and either way the process is
-     * killed.
-     */
-    public static readonly DEADLINE_GRACE_MS: number = 30_000;
 
     /** How often a thread watching the process exit asks the main thread to answer. */
     public static readonly EXIT_WATCH_PING_INTERVAL_MS: number = 1_000;
@@ -218,6 +208,7 @@ export class LeaseThread
 
         const thread = new LeaseThread({
             leaseMs: start.leaseMs,
+            blockedThreadGraceMs: start.blockedThreadGraceMs,
             port: parentPort,
             renewer: LeaseThread.renewerFor(start),
             timers: LeaseThread.SYSTEM_TIMERS,
@@ -401,7 +392,7 @@ export class LeaseThread
         return {
             phase: deadline.phase,
             timer: this.dependencies.timers.once(
-                deadline.inMs + LeaseThread.DEADLINE_GRACE_MS,
+                deadline.inMs + this.dependencies.blockedThreadGraceMs,
                 () => this.killProcessPastDeadline(subject, deadline.phase)
             ),
         };
@@ -504,10 +495,10 @@ export class LeaseThread
      * What the main thread did not finish, for the line written before a
      * kill, and what becomes of the job.
      */
-    private static describeMissedDeadline(subject: DeadlineSubject, phase: DeadlinePhase): string
+    private describeMissedDeadline(subject: DeadlineSubject, phase: DeadlinePhase): string
     {
         const job = `Job '${ControlCharacterSanitiser.sanitise(subject.jobName)}' (${subject.jobId})`;
-        const grace = `${LeaseThread.DEADLINE_GRACE_MS}ms`;
+        const grace = `${this.dependencies.blockedThreadGraceMs}ms`;
         const lapse = "The job's lease will lapse, and another worker will reclaim it.";
 
         switch (phase)
@@ -542,7 +533,7 @@ export class LeaseThread
         try
         {
             this.dependencies.processControl.writeLastLine(
-                `[Voltis][Queue] ${LeaseThread.describeMissedDeadline(subject, phase)}\n`
+                `[Voltis][Queue] ${this.describeMissedDeadline(subject, phase)}\n`
             );
         }
         finally
@@ -599,13 +590,13 @@ export class LeaseThread
         this.lastAnswerAtMs = watchStartedAtMs;
         this.exitWatch = {
             pingTimer: timers.repeat(LeaseThread.EXIT_WATCH_PING_INTERVAL_MS, () => this.pingOrKillAtExit(subject)),
-            endsAtAnswerFromMs: watchStartedAtMs + exitBudgetMs + LeaseThread.DEADLINE_GRACE_MS,
+            endsAtAnswerFromMs: watchStartedAtMs + exitBudgetMs + this.dependencies.blockedThreadGraceMs,
         };
     }
 
     private pingOrKillAtExit(subject: DeadlineSubject): void
     {
-        if (this.dependencies.timers.now() - this.lastAnswerAtMs > LeaseThread.DEADLINE_GRACE_MS)
+        if (this.dependencies.timers.now() - this.lastAnswerAtMs > this.dependencies.blockedThreadGraceMs)
         {
             this.killProcessBlockedAtExit(subject);
 
@@ -652,7 +643,7 @@ export class LeaseThread
         try
         {
             this.dependencies.processControl.writeLastLine(
-                `[Voltis][Queue] The worker's main thread has not answered for ${LeaseThread.DEADLINE_GRACE_MS}ms ` +
+                `[Voltis][Queue] The worker's main thread has not answered for ${this.dependencies.blockedThreadGraceMs}ms ` +
                 `while the worker was exiting, after the code of ${job} kept running past its attempt, so the ` +
                 "worker process is being killed. The job itself was already settled.\n"
             );

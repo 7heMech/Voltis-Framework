@@ -8,14 +8,14 @@ The defence layer it adds: if your password column leaks, an attacker still cann
 
 ## How it works in Voltis
 
-The Hashing module applies the pepper via **HMAC-SHA512** at the manager boundary, before the driver receives the input:
+The Hashing module applies the pepper via **HMAC-SHA512** at the manager boundary, before the driver receives the input. The password is first normalised to Unicode NFKC, unless normalisation is turned off ([Passwords — A password is normalised before it is hashed](./passwords.md#a-password-is-normalised-before-it-is-hashed)), and the pepper is applied to that text:
 
 ```
-preparedInput = HMAC-SHA512(key = pepper, message = utf8(password))
+preparedInput = HMAC-SHA512(key = pepper, message = utf8(NFKC(password)))
 storedHash    = driver.make(preparedInput)
 ```
 
-A zero-length pepper disables the layer — the driver receives the UTF-8 bytes of the plaintext directly.
+A zero-length pepper disables the layer — the driver receives the UTF-8 bytes of the normalised password directly.
 
 ### Why HMAC at all (not concatenation)
 
@@ -31,10 +31,10 @@ HMAC normalises every password to a fixed-size buffer regardless of length, side
 
 The HMAC uses **SHA-512**, producing a 64-byte prepared-input buffer. The reasoning matches the framework's choice for `Hasher.generateToken` and is operational, not security-driven:
 
-- **Speed on 64-bit platforms.** SHA-512 operates on 64-bit words natively, so on Bun (64-bit) HMAC-SHA512 is typically ~1.3–1.6× faster than HMAC-SHA512 despite the larger output. The pepper HMAC runs once per `make` / `verify` call — sub-millisecond either way, but consistent with the rest of the module's choices.
+- **Speed on 64-bit platforms.** SHA-512 operates on 64-bit words natively, so on Bun (64-bit) HMAC-SHA512 is typically ~1.3–1.6× faster than HMAC-SHA256 despite the larger output. The pepper HMAC runs once per `make` / `verify` call — sub-millisecond either way, but consistent with the rest of the module's choices.
 - **Compliance optics.** Some audit frameworks mandate "largest available SHA-2 digest"; SHA-512 satisfies that prescription cleanly without requiring a separate HMAC primitive.
 
-**HMAC-SHA512 is not cryptographically stronger than HMAC-SHA512 for this use case.** HMAC-SHA512 with a properly-sized pepper already offers ~128-bit forgery resistance — well beyond any practical attack. The pepper's protection comes from the *secret value being unknown to the attacker*, not from the HMAC algorithm's output size. Either digest would be safe; SHA-512 is the marginally better technical default for our 64-bit runtime and audit posture.
+**HMAC-SHA512 is not cryptographically stronger than HMAC-SHA256 for this use case.** HMAC-SHA256 with a properly-sized pepper already offers ~128-bit forgery resistance — well beyond any practical attack. The pepper's protection comes from the *secret value being unknown to the attacker*, not from the HMAC algorithm's output size. Either digest would be safe; SHA-512 is the marginally better technical default for our 64-bit runtime and audit posture.
 
 The 64-byte HMAC output is still well under bcrypt's 72-byte truncation boundary (the original reason for normalising at all), so the security property the pepper layer was designed around — "no driver-side input handling quirk can corrupt the prepared input" — holds unchanged.
 
@@ -70,7 +70,7 @@ The flow into the framework: `env('APP_HASH_PEPPER')` inside `config/hashing.ts`
 
 ## Losing the pepper is catastrophic — back it up
 
-**If you lose your production pepper, every password hash in your database becomes unverifiable. Users cannot log in. There is no recovery short of forcing every user through password reset.**
+**If you lose your production pepper, every password hash in your database becomes unverifiable. Users cannot sign in. There is no recovery short of forcing every user through password reset.**
 
 This is the same destructive property that makes the pepper a real defence layer: the HMAC-SHA512 input to every stored hash depends on the pepper, and the algorithm is one-way by design. Knowing the password but not the pepper gives an attacker the same problem you'd have — a hash they cannot reproduce. That's the point. It also means the operational discipline around the pepper has to match.
 
@@ -100,8 +100,8 @@ Treat the pepper exactly like a long-lived signing key:
 There is no clever recovery. The hashes in your database are mathematically derived from the lost pepper and cannot be cracked back into something verifiable. The realistic recovery sequence is:
 
 1. **Generate a new pepper** (see [Generating a pepper](#generating-a-pepper) below) and deploy it.
-2. **Mark every user's password hash as invalid** at the DB or auth-layer level — typically by setting a "force-reset on next login" flag and clearing the password hash, or by switching the user state to a "pending reset" status.
-3. **Trigger your existing password-reset flow** for every user (email-based reset tokens, magic links, whatever your normal reset mechanism is).
+2. **Every stored hash now fails to verify,** so nobody can sign in with their password: a sign-in is answered as a wrong password is.
+3. **Have every user reset their password.** The forgotten-password page works as it always does, and your own code can send each user a reset link with `Passwords.sendResetLink()` ([Passwords](../auth/passwords.md)). The reset hashes the new password under the new pepper.
 4. **Communicate clearly with users** about why they need to reset. "Security maintenance" is the honest framing; pretending it's a routine action will erode trust if anyone notices.
 
 This is the **same operational sequence as a deliberate pepper rotation** (see [Rotation semantics](#rotation-semantics) below). The difference is rotation is planned; loss is forced. Either way, the user-facing flow is the same.
@@ -151,13 +151,13 @@ Most apps will never rotate their pepper. Treat it like a long-lived signing key
 
 ## What rotation actually looks like in the framework
 
-Today there's no built-in rotation path because the auth module doesn't exist yet. When it lands, the pattern will be:
+There is no rotation path that keeps existing passwords working. Rotating the pepper looks like this:
 
 1. Operator generates a new pepper, stores it as `APP_HASH_PEPPER` (replacing the old value).
 2. App boots with the new pepper.
 3. Every `Hash.verify()` call against an existing hash returns `false` — because the HMAC-input differs from what produced the stored hash.
-4. The auth layer surfaces "incorrect password" to the user, who then resets via the standard reset-token flow.
-5. The reset flow's final `Hash.make(newPassword)` writes a fresh hash under the new pepper.
+4. A sign-in is answered as a wrong password is, and the person resets their password through the reset flow ([Passwords](../auth/passwords.md)).
+5. `Passwords.reset()` writes a fresh hash under the new pepper.
 
 Some deployments will want a "dual-pepper" period where verify tries the new pepper first and falls back to the old. That isn't part of the framework today; if you need it, the path forward is a thin wrapper around `HashManager` that holds two pepper buffers. The primitives in this module don't preclude it.
 

@@ -29,7 +29,8 @@ export const sessionConfig: SessionConfigShape = {
         wait: Duration.ofSeconds(10),
     },
     input: {
-        neverFlash: ['password', 'password_confirmation', 'current_password'],
+        neverFlashContaining: ['password', 'token'],
+        neverFlash: [],
     },
     prune: {
         queueConnection: null,
@@ -73,7 +74,7 @@ Each is a `Duration` of a fixed length: never months or years, never negative, a
 | `cookie.path` | `'/'` | The path the browser sends the cookie for. Must start with `/` |
 | `cookie.domain` | `null` | `null` sends the cookie to the host that set it and no other. A domain sends it to that domain's every subdomain |
 | `cookie.secure` | `'auto'` | `'auto'` marks the cookie `Secure` in production and on any request that arrived over HTTPS. `true` marks it always, `false` never |
-| `cookie.sameSite` | `'lax'` | `'lax'` or `'strict'`. `'none'` is not offered until the CSRF middleware exists |
+| `cookie.sameSite` | `'lax'` | `'lax'` or `'strict'`. `'none'` is not offered: the CSRF check refuses another site's requests that would change something ([CSRF protection](./csrf.md#a-front-end-on-another-origin)) |
 | `cookie.expireOnClose` | `false` | `true` makes the cookie end when the browser closes. `false` keeps it until the session's own deadline |
 
 The cookie is checked against the cookie jar's own rules at boot, so a combination a browser would refuse fails the boot, not the first response:
@@ -102,9 +103,10 @@ Both arm timers, so neither may be longer than a timer can arm, about 24 days. T
 
 | Setting | Default | What it is |
 |---|---|---|
-| `input.neverFlash` | `['password', 'password_confirmation', 'current_password']` | Input names `flashInput()` and `withInput()` never keep, at any depth. Case does not matter: with `password` listed, a field named `Password` or `PASSWORD` is left out too |
+| `input.neverFlashContaining` | `['password', 'token']` | `flashInput()` and `withInput()` never keep a field whose name contains one of these. With `password` listed, `Password`, `newPassword` and `password_confirmation` are all left out |
+| `input.neverFlash` | `[]` | `flashInput()` and `withInput()` never keep a field whose whole name is one of these. With `pin` listed, `pin` and `PIN` are left out, and `shipping` is kept |
 
-Add the names of any other field that must never be written to the session table, such as a card number or a one-time code ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
+The two lists apply together: a field is left out when either one matches its name, at any depth, and case does not matter in either. Use `neverFlashContaining` for a word that marks a whole family of fields, and `neverFlash` for a name too short or too common to match by what it contains, such as `pin` or `code`, which `shipping` and `postcode` contain. Add what names any other field that must never be written to the session table, such as a card number or a one-time code. Take an entry off to have such fields flashed back to their form. A form's own `_token` field is never flashed, whatever the lists hold ([Flash data and redirects](./flash-data-and-redirects.md#errors-and-input-for-a-form)).
 
 ---
 
@@ -123,6 +125,8 @@ The prune is scheduled only on a connection with the `database` driver, where a 
 An app with no database, or one that keeps no state between requests, sets `enabled: false`. Then:
 
 - `SessionMiddleware` and `SessionLockMiddleware` pass every request through untouched, so routes in the web group work as before;
+- `VerifyCsrfTokenMiddleware` judges only where a request came from, since there is no session to hold a token, and the server does not warn about routes without it ([CSRF protection](./csrf.md#what-else-it-changes));
+- everyone is a guest: `context.user` is `null`, and signing in throws the session's own error ([Setting up authentication](../auth/setting-up.md));
 - `context.session` throws `SessionNotStartedError` with the reason `sessions-disabled`;
 - the prune is not scheduled;
 - `SessionManager` and the `session:*` commands still work, on a table that exists.

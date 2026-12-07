@@ -54,11 +54,13 @@ export const httpConfig: HttpConfigShape = {
     //
     //     <form method="post" action="/articles/1?_method=PUT">
     //
-    // Only a real POST is changed, and only to those three methods. Leave it
-    // off until every route that changes something checks a CSRF token: a
-    // form on another site can post here without the browser asking first,
-    // and with this on it reaches those routes too. The same in every
-    // environment, so it has no env var.
+    // Only a real POST is changed, and only to those three methods. It is
+    // safe for routes in the web group, whose CSRF check judges a request
+    // by the method it is handled as and refuses a form another site
+    // posts. A route outside that group has no such check: a form on
+    // another site can post to it without the browser asking first, and
+    // with this on it reaches that route's PUT, PATCH and DELETE too. The
+    // same in every environment, so it has no env var.
     allowMethodSpoofing: false,
 
     // Request ids. OPTIONAL — omit this whole block and these same defaults
@@ -98,10 +100,17 @@ export const httpConfig: HttpConfigShape = {
         // `encrypt: false` every cookie is written plain, those included.
         encrypt: true,
 
-        // Cookie names left UNencrypted (readable by client JS). The canonical
-        // case is a CSRF token a frontend reads from document.cookie and echoes
-        // back — request.cookie(name) returns these as-is.
-        except: ['XSRF-TOKEN'],
+        // Cookie names that are never encrypted. A cookie named here is
+        // written as plain text, and request.cookie(name) returns its value
+        // as it arrived. Name a cookie here when something other than this
+        // app's server writes it and the server reads it: a visitor's
+        // consent choice that a script in the page keeps in document.cookie,
+        // say. Every other cookie the server reads must be one it encrypted
+        // or signed itself.
+        //
+        // 'consent' is named for the cookie demo in calendar.routes.ts, which
+        // writes that cookie plain and reads its value back.
+        except: ['consent'],
 
         // Secure-by-default attributes for any cookie that doesn't set them
         // explicitly. Per-cookie builder calls (e.g. .sameSite('Strict')) win.

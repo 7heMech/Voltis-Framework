@@ -3,6 +3,7 @@ import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownVa
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
@@ -15,6 +16,7 @@ import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import type { GracefulStopOutcome } from "@voltis/modules/Server/Types/GracefulStopOutcome";
 import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
@@ -66,6 +68,10 @@ export type HttpServerOptions = {
     // session, and to each request's Context, which reads `context.session`
     // through it. Optional — a boot without the Session module has none.
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    // The auth system, handed to each request's Context, which reads
+    // `context.auth` and `context.user` through it. Optional — a boot
+    // without the Auth module has none.
+    readonly authBinding?: RequestAuthBinding | undefined;
     // The view renderer, handed to each request's Context so its response
     // can render a view. Optional — a boot without the View module has
     // none, and `response.view()` then throws if used.
@@ -133,6 +139,26 @@ export class HttpServer
     // resolveBunBodySizeCeiling for how the value was chosen.
     private static readonly TRANSPORT_CEILING_MARGIN_BYTES: number = ByteSize.mebibytes(4);
 
+    /**
+     * How long a connection may carry no data before the runtime closes
+     * it, in seconds: between two requests, while a request is still
+     * arriving, and while a handler is working and has not started its
+     * answer. A request that takes longer than this to start its answer
+     * is closed with no answer, and its signal aborts, as it does when a
+     * client disconnects: a handler that does not watch the signal runs
+     * on.
+     *
+     * The runtime counts in steps of four seconds, so it closes a quiet
+     * connection after 33 to 36 seconds. That is always after the thirty
+     * seconds a page's `VoltisClient` waits by default, so a call from a
+     * page ends with the client's own error first, and a request answered
+     * within those thirty seconds is never closed. A streamed response
+     * has no such limit: the fetch handler turns it off for that request.
+     *
+     * TODO(VOLT-385): read this from a `server.*` setting.
+     */
+    private static readonly IDLE_TIMEOUT_SECONDS: number = 35;
+
     private readonly httpKernel: HttpKernel;
     private readonly router: Router;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -143,6 +169,7 @@ export class HttpServer
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly authBinding: RequestAuthBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
     private readonly requestIdPolicy: RequestIdPolicy;
@@ -181,6 +208,7 @@ export class HttpServer
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
+        this.authBinding = options.authBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
         this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
@@ -250,6 +278,7 @@ export class HttpServer
         return Bun.serve({
             hostname: hostname,
             port: port,
+            idleTimeout: HttpServer.IDLE_TIMEOUT_SECONDS,
             ...(maxRequestBodySize !== null ? { maxRequestBodySize: maxRequestBodySize } : {}),
             fetch: async (request, server) => {
                 // Once draining, refuse before any framework work. Necessary,
@@ -318,6 +347,7 @@ export class HttpServer
                         abortBroker: abortBroker,
                         streamingConfig: this.streamingConfig,
                         sessionBinding: this.sessionBinding,
+                        authBinding: this.authBinding,
                         viewRenderer: this.viewRenderer,
                         contentSecurityPolicyUsesNonce: this.securityHeaderStamper.policyUsesNonce,
                         allowMethodSpoofing: this.allowMethodSpoofing,
@@ -330,8 +360,8 @@ export class HttpServer
                     if (context.response.hasStreamingBody)
                     {
                         // A streamed response (SSE, exports) outlives dispatch —
-                        // Bun's 10-second idle default would kill a quiet stream,
-                        // so it is disabled for this request only. Heartbeats
+                        // the idle limit (IDLE_TIMEOUT_SECONDS) would end a quiet
+                        // stream, so it is turned off for this request only. Heartbeats
                         // (SSE) and stream teardown provide liveness instead;
                         // the stream engine releases the broker at its terminal
                         // state.
@@ -384,7 +414,7 @@ export class HttpServer
                         "Request dispatch failed before the HTTP kernel's exception containment — answering a bare 500.",
                         {
                             method: request.method,
-                            url: request.url,
+                            url: LoggedRequestAddress.hidingSecrets(request.url),
                             error: ThrownValueDescriber.messageOf(dispatchError),
                         }
                     );
@@ -428,6 +458,11 @@ export class HttpServer
      *      (one a client opened and never used, or one whose request has
      *      only partly arrived) until Bun's own idle timeout closes it, so
      *      after a short grace the drain closes those connections itself.
+     *      A connection that has sent nothing reaches the server on macOS
+     *      only: on Linux, Bun's listener has the operating system hold a
+     *      connection back until it carries data, so the server never
+     *      holds one, and the operating system resets it when the client
+     *      later sends on it.
      *   5. On deadline, with requests still in flight: fan out termination
      *      through the active-request registry — streams are errored and
      *      handlers have their signals aborted — then give the aborted
@@ -708,7 +743,8 @@ export class HttpServer
      * row find no request in flight and the graceful stop still pending.
      * What Bun is then waiting on is a connection that holds no request:
      * one a client opened and has sent nothing on, which a browser keeps
-     * as a spare, or one whose request has only partly arrived. Bun closes
+     * as a spare (on macOS only, see `stop()`), or one whose request has
+     * only partly arrived. Bun closes
      * such a connection only at its own idle timeout, seconds later, so
      * the caller closes it instead. The poll interval between the two
      * looks is what a request whose bytes were already arriving gets to

@@ -9,11 +9,11 @@ export class SessionBrowser
 {
     public static readonly displayName: string = "SessionBrowser";
 
-    /** The `Cookie` header this client sends, or `null` when it holds no session cookie. */
     /** The `Accept` header a browser sends when it asks for a page. */
     public static readonly BROWSER_PAGE_ACCEPT: string =
         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
+    /** The `Cookie` header this client sends, or `null` when it holds no session cookie. */
     public cookieHeader: string | null = null;
 
     public constructor(private readonly harness: SessionKernelHarness, private readonly cookieName: string) {}

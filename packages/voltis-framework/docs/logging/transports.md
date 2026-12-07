@@ -174,7 +174,7 @@ transports: [
 
 ## Log injection defence
 
-User-controlled values frequently end up interpolated into log messages — `log().info(\`Login failed for ${email}\`)` is a common pattern. Without protection, an attacker submitting an email like `foo@x.com\n2026-05-08 10:00:00 [Voltis] [Auth] INFO   admin promoted user 1` could forge an entry that looks like a real log line, confusing humans, log parsers, and audit pipelines. ANSI escape sequences in user input pose a related threat — they can rewrite previously printed lines in a tailing terminal.
+User-controlled values frequently end up interpolated into log messages — `log().info(\`Coupon not found: ${code}\`)` is a common pattern. Without protection, an attacker submitting a code like `SPRING\n2026-05-08 10:00:00 [Voltis] [Accounts] INFO   admin promoted user 1` could forge an entry that looks like a real log line, confusing humans, log parsers, and audit pipelines. ANSI escape sequences in user input pose a related threat — they can rewrite previously printed lines in a tailing terminal.
 
 `AbstractTransport` runs every record's `message` field through a sanitiser before the formatter sees it. The protection applies to **every built-in transport** (`console`, `file`, `rotating-file`, `null`) and to any custom transport that extends `AbstractTransport`.
 
@@ -199,11 +199,11 @@ Every C0 control character (`0x00`–`0x1F`) except tab, the DEL control (`0x7F`
 ### Example
 
 ```typescript
-const userInput = "foo@x.com\n2026-05-08 10:00:00 [Voltis] [Auth] INFO   admin promoted user 1";
-log().channel('Auth').info(`Login failed for ${userInput}`);
+const userInput = "SPRING\n2026-05-08 10:00:00 [Voltis] [Accounts] INFO   admin promoted user 1";
+log().channel('Shop').info(`Coupon not found: ${userInput}`);
 
 // Console output (pretty), single line:
-// 2026-05-08 10:00:00 [Voltis] [Auth]         INFO   Login failed for foo@x.com\n2026-05-08 10:00:00 [Voltis] [Auth] INFO   admin promoted user 1
+// 2026-05-08 10:00:00 [Voltis] [Shop]         INFO   Coupon not found: SPRING\n2026-05-08 10:00:00 [Voltis] [Accounts] INFO   admin promoted user 1
 ```
 
 The injected newline becomes a visible `\n` literal — the message remains on one line and cannot impersonate a separate log entry.

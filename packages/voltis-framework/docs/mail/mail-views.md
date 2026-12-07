@@ -135,28 +135,28 @@ export class MailButton extends MailView<MailButtonProps>
 A mail's own view returns the layout built around its content, and places the button inside that content:
 
 ```typescript
-// modules/Accounts/Application/Mail/Views/VerifyAddressMailView.ts
+// modules/Shop/Application/Mail/Views/InvoiceReadyMailView.ts
 import { MailView } from 'voltis/mail';
 import { html } from 'voltis/view';
 import { MailButton } from '@shared/Application/Mail/Views/Components/MailButton';
 import { MailLayout } from '@shared/Application/Mail/Views/Layouts/MailLayout';
 
-type VerifyAddressMailViewProps = {
+type InvoiceReadyMailViewProps = {
     readonly name: string;
-    readonly verifyUrl: string;
+    readonly downloadUrl: string;
 };
 
-export class VerifyAddressMailView extends MailView<VerifyAddressMailViewProps>
+export class InvoiceReadyMailView extends MailView<InvoiceReadyMailViewProps>
 {
     public render(): MailLayout
     {
         return new MailLayout({
-            title: 'Welcome',
+            title: 'Your invoice',
             content: html`
-                <h1 style="margin: 16px 0; font-size: 22px;">Welcome, ${ this.props.name }</h1>
-                <p>Confirm your email address to finish setting up your account.</p>
-                ${ new MailButton({ label: 'Confirm my address', url: this.props.verifyUrl, colour: '#3b82f6' }) }
-                <p>You can change your details later in <a href="${ this.route('accounts.show') }">your account</a>.</p>
+                <h1 style="margin: 16px 0; font-size: 22px;">Your invoice is ready</h1>
+                <p>Hello ${ this.props.name }, your invoice is ready to download. The link works for seven days.</p>
+                ${ new MailButton({ label: 'Download the invoice', url: this.props.downloadUrl, colour: '#3b82f6' }) }
+                <p>Every invoice is also in <a href="${ this.route('invoices.index') }">your order history</a>.</p>
             `,
         });
     }
@@ -182,7 +182,7 @@ A mail differs from a page in these places, each covered below: a link must be a
 | `this.route(name, parameters?)` | A link to a named route, as a full URL on `app.url`. |
 | `this.url(path, query?)` | A link to a path within the app, as a full URL on `app.url`. |
 | `this.signedRoute(name, parameters?)` | A signed link to a named route, for an unsubscribe link. |
-| `this.temporarySignedRoute(name, expiresAt, parameters?)` | A signed link that also stops working at a time, for a link that confirms an address or resets a password. |
+| `this.temporarySignedRoute(name, expiresAt, parameters?)` | A signed link that also stops working at a time, such as a link to download an invoice for a week. |
 | `this.styles({ … })` | CSS declarations to write into a `style` attribute, each checked. |
 | `this.embed(path, options?)` | A file carried inside the email, such as a logo. |
 | `this.sanitise(html, policy?)` | HTML a visitor wrote, cleaned ([Sanitising HTML](../views/sanitising-html.md)). |

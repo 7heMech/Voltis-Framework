@@ -145,7 +145,8 @@ The scope settles **with the stream** — whichever comes first:
 - the producer completes (the stream auto-closes),
 - the producer calls `stream.close()` explicitly,
 - the client disconnects (consumer cancellation or a failed [heartbeat](./server-sent-events.md#heartbeats)),
-- the producer [fails mid-stream](#when-a-producer-fails-mid-stream), or
+- the producer [fails mid-stream](#when-a-producer-fails-mid-stream),
+- the stream's session ends, for a signed-in user's stream: a sign-out, a revocation, or anything else that would stop the session letting a request through ([Streams and signed-in users](../../auth/streams.md)), or
 - the server [drains for shutdown](#what-happens-on-server-shutdown).
 
 Each of these ends the request's scope as `completed` or as `failed` with a reason, the outcome its disposal listeners receive ([Request lifecycle — How a scope ends](../../architecture/request-lifecycle.md#how-a-scope-ends--scopeoutcome)). At that point the request is over: its store is disposed, and a request-scoped read from work that outlives the stream fails loud with `RequestScopeEndedError` — including reads after your own `close()` call, so do scoped work *before* closing. Observing "the client is gone" stays the job of [`stream.signal`](#the-client-disconnect-signal); normal completion just ends the scope quietly.
@@ -171,11 +172,22 @@ router.get('/notifications', (context) => {
 });
 ```
 
-A streamed response that read the session is still marked private as it is finalised, with `Vary: Cookie` ([Using the session](../../session/using-the-session.md#the-session-closes-as-the-response-is-finalised)).
+A streamed response that read the session is still marked private as it is finalised, with `Vary: Cookie` ([Using the session](../../session/using-the-session.md#the-session-closes-as-the-response-is-finalised)). A change to the session, such as signing someone out, is made in the handler before the stream is returned: in the producer it throws `SessionClosedError` ([Streams and signed-in users — Changing the session from a stream](../../auth/streams.md#changing-the-session-from-a-stream)).
+
+### A stream ended because its session ended
+
+A stream on a route in the web group belongs to its session, and is held to what a request is held to. When its user signs out, is signed out everywhere, is deleted, or has the session revoked, the stream is ended at once in the same server process, and at the next recheck of open streams for what another process did:
+
+- **an event stream is closed cleanly,** after a `: session ended` comment line;
+- **any other streamed response is cut off,** so its client sees the transfer fail;
+- **the request's signal aborts,** as for a client disconnect or a shutdown;
+- **the request's scope ends as `failed`,** with the reason `session-ended`.
+
+[Streams and signed-in users](../../auth/streams.md) covers the recheck and its setting, `auth.streams.recheckInterval`.
 
 ## Idle timeouts
 
-Bun closes idle connections after 10 seconds by default. The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
+The server closes a connection that has carried no data for about 35 seconds (the runtime counts in four-second steps, so between 33 and 36). The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout, so a handler that takes longer than that to start its answer has its connection closed with no answer. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
 
 ## What happens on server shutdown
 
@@ -215,3 +227,4 @@ All streaming errors extend the `HttpStreamingError` base (itself extending `Err
 - [Graceful shutdown](../../system/shutdown.md#draining-http-requests) — the drain window streams get on shutdown, and what termination at the deadline looks like.
 - [Caching and conditional requests](./caching.md) — `304 Not Modified` conversion, one of the discard paths that skips the producer entirely.
 - [Using the session](../../session/using-the-session.md#the-session-closes-as-the-response-is-finalised) — why a producer reads nothing from the session, and what to read before it starts.
+- [Streams and signed-in users](../../auth/streams.md) — a stream that ends with its session, and the recheck that finds what another process did.

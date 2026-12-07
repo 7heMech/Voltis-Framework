@@ -8,7 +8,7 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { LiveSessionStore } from "@voltis/modules/Testing/Internal/Session/LiveSessionStore";
 
 // LiveSessionStore, which the session's live suites run against: it must
-// install the table in the file's own schema, read and count rows through
+// install the table in the test file's own schema, read and count rows through
 // the admin connection, empty the table between cases, and hand out a
 // second driver over the same table.
 //
@@ -39,7 +39,7 @@ afterAll(async () =>
 
 describe("LiveSessionStore", () =>
 {
-    liveTest("it installs the named table in the file's schema, and what one driver writes the other driver, the row reads and the count all see", async () =>
+    liveTest("it installs the named table in the test file's schema, and what one driver writes the other driver, the row reads and the count all see", async () =>
     {
         const openStore = store as LiveSessionStore;
         const now = Instant.fromIso("2026-11-16T12:00:00.000Z");

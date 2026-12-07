@@ -74,8 +74,27 @@ export type SessionConfigShape = {
 
     readonly lock?: SessionLockConfig;
 
+    /**
+     * What `flashInput()` and `withInput()` leave out of the input they
+     * keep for the next request. The two lists apply together: an input
+     * is left out when either one matches its name, at any depth and
+     * whatever the name's case. The form's own `_token` field is never
+     * flashed, whatever they hold.
+     */
     readonly input?: {
-        /** Input names never flashed for the next request, at any depth, matched whatever their case. */
+        /**
+         * An input whose name contains one of these is never flashed:
+         * `password` leaves out `newPassword` and `password_confirmation`
+         * as well. `password` and `token` when omitted.
+         */
+        readonly neverFlashContaining?: readonly string[];
+
+        /**
+         * An input whose whole name is one of these is never flashed. It is
+         * for a name too short or too common to match by what it contains:
+         * `pin` here leaves out `pin`, and not `shipping`. Empty when
+         * omitted.
+         */
         readonly neverFlash?: readonly string[];
     };
 

@@ -3,23 +3,30 @@
 `queue()` takes what `send()` takes and hands the mail to the queue, so a queue worker builds and sends it and the request does not wait for the mail server. It is the call to use for most mail an app sends: a welcome, a receipt, a reminder.
 
 ```typescript
-// modules/Accounts/Application/Actions/RegisterAccount/RegisterAccountHandler.ts
+// modules/Accounts/Application/Listeners/SendWelcomeMail.ts
+import type { UserCreatedEvent } from 'voltis/auth';
 import { MailManager } from 'voltis/mail';
-import { Handler } from '@shared/Application/Handlers/Handler';
-import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
-import type { RegisterAccountAction } from './RegisterAccountAction';
 
-export class RegisterAccountHandler extends Handler
+import { Listener } from '@shared/Application/Listeners/Listener';
+import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
+import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
+
+export class SendWelcomeMail extends Listener
 {
-    public constructor(private readonly mail: MailManager)
+    public constructor(
+        private readonly contacts: UserContactReadModelInterface,
+        private readonly mail: MailManager
+    )
     {
         super();
     }
 
-    public async handle(action: RegisterAccountAction): Promise<void>
+    public async handle(event: UserCreatedEvent): Promise<void>
     {
+        const contact = await this.contacts.forUser(event.userId);
+
         // send() would wait for the mail server. queue() stores the mail, and a worker sends it.
-        await this.mail.to(action.email).queue(WelcomeMail, { name: action.name });
+        await this.mail.to(contact.email).queue(WelcomeMail, { name: contact.name });
     }
 }
 ```

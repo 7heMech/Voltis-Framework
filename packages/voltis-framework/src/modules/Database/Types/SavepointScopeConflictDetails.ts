@@ -7,6 +7,7 @@ export type SavepointScopeWork =
     | "savepoint scope"
     | "hook"
     | "queue push"
+    | "after-commit work"
     | "rollback listener"
     | "unit-of-work change";
 

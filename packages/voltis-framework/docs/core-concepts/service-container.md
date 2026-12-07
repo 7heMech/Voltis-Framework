@@ -693,6 +693,45 @@ TypeScript interfaces are erased at runtime. A file that contains only an interf
 
 ---
 
+## A base class of your own with dependencies
+
+Your classes may use inheritance, abstract classes, generics and interfaces as they like. The container's rules apply only to the classes it builds: it reads each one's own constructor, it needs the class exported from a scanned file, and it never reads `.name`.
+
+The first of those matters when a base class of your own takes dependencies. The container reads **only the class's own constructor**, so a subclass that declares no constructor is built with no arguments, and every dependency its parent's constructor names arrives `undefined`:
+
+```typescript
+// Illustrative — a base class of the app's own, and a subclass that forgot its constructor
+export abstract class ReportHandler extends Handler
+{
+    public constructor(protected readonly reports: ReportStoreInterface)
+    {
+        super();
+    }
+}
+
+export class MonthlyReportHandler extends ReportHandler
+{
+    // No constructor: the container passes nothing, so this.reports is undefined.
+}
+```
+
+The subclass declares a constructor naming the dependencies, and passes them to `super(...)`:
+
+```typescript
+// Illustrative
+export class MonthlyReportHandler extends ReportHandler
+{
+    public constructor(reports: ReportStoreInterface)
+    {
+        super(reports);
+    }
+}
+```
+
+The framework's own bases, such as `Handler`, `Controller` and `Listener`, declare no constructor, so a subclass of one names only its own dependencies and calls `super()` with no arguments ([The application layer](./application-layer.md)).
+
+---
+
 ## Full Example
 
 The Orders module registers its service provider, which binds its contracts (the `OrdersServiceProvider` shown in [Binding an Interface to a Concrete Class](#binding-an-interface-to-a-concrete-class)), and registers its routes once every module has registered:

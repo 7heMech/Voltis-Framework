@@ -13,8 +13,10 @@ type SubscribeViewProps = {
  * errors() and what was typed with old().
  *
  * csrfInputField() writes the hidden field that carries the session's
- * CSRF token. These three helpers read the session, so the form's routes
- * are in the web group.
+ * CSRF token, which the web group's middleware checks when the form is
+ * sent. A form sent after its session has ended comes back with a
+ * message under `_token`, shown beside it. These helpers read the
+ * session, so the form's routes are in the web group.
  */
 export class SubscribeView extends View<SubscribeViewProps>
 {
@@ -31,6 +33,7 @@ export class SubscribeView extends View<SubscribeViewProps>
                 </p>
                 <form method="post" action="${ this.route('calendar.subscribe') }">
                     ${ this.csrfInputField() }
+                    ${ this.errors('_token').map((message) => html`<p class="field-error">${ message }</p>`) }
                     <label class="field">
                         <span class="field-label">Name</span>
                         <input name="name" type="text" value="${ this.old('name') }" autocomplete="name">

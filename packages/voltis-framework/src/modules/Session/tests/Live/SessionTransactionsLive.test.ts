@@ -7,6 +7,7 @@ import { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/
 import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
@@ -85,7 +86,11 @@ beforeAll(async () =>
     await new SessionTableInstaller(manager.connection(), "sessions", SessionUserIdType.Bigint).install();
 
     databaseManager = manager;
-    sessions = new SessionManager(settings, new SessionDriverSource(container, settings), FrameworkEventDispatcher.withoutDispatcher());
+    sessions = new SessionManager(
+        settings,
+        new SessionDriverSource(container, settings),
+        new SessionRevocationReporter(FrameworkEventDispatcher.withoutDispatcher())
+    );
 });
 
 beforeEach(async () =>

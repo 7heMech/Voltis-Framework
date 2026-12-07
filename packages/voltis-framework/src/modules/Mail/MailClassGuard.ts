@@ -27,6 +27,31 @@ export class MailClassGuard
     /** `candidate` as a mail class the container can build, or the reason it is not one. */
     public static async requireSendable(serviceContainer: ServiceContainer, candidate: unknown): Promise<PlacedMailClass>
     {
+        const placedMailClass = MailClassGuard.requirePlaced(serviceContainer, candidate);
+
+        // In development the container places a class by its name, so a
+        // class it never scanned that shares its name with one scanned
+        // class is placed under that other class's key. Loading the key
+        // and comparing refuses it, as a build does.
+        const loadedConstructor: unknown = await serviceContainer.loadConstructorByClassKey(placedMailClass.classKey);
+
+        if (loadedConstructor !== placedMailClass.mailClass)
+        {
+            throw new InvalidMailClassError(readConstructorName(placedMailClass.mailClass), InvalidMailClassReason.Unscanned);
+        }
+
+        return placedMailClass;
+    }
+
+    /**
+     * The checks of `requireSendable()` that load nothing: the mail
+     * brand, a transient lifetime, and a place among the classes the
+     * container scanned. It is for a check that cannot wait, such as
+     * one made as the server starts. A class that passes it is still
+     * checked in full when it is sent.
+     */
+    public static requirePlaced(serviceContainer: ServiceContainer, candidate: unknown): PlacedMailClass
+    {
         const mailClass = MailClassGuard.requireMailClass(candidate);
         const lifetime = serviceContainer.findRegisteredLifetime(mailClass);
 
@@ -46,17 +71,6 @@ export class MailClassGuard
             throw new InvalidMailClassError(placement.metadata.className, InvalidMailClassReason.Unexported);
         }
         else if (placement.outcome === "unscanned")
-        {
-            throw new InvalidMailClassError(readConstructorName(mailClass), InvalidMailClassReason.Unscanned);
-        }
-
-        // In development the container places a class by its name, so a
-        // class it never scanned that shares its name with one scanned
-        // class is placed under that other class's key. Loading the key
-        // and comparing refuses it, as a build does.
-        const loadedConstructor: unknown = await serviceContainer.loadConstructorByClassKey(placement.metadata.classKey);
-
-        if (loadedConstructor !== mailClass)
         {
             throw new InvalidMailClassError(readConstructorName(mailClass), InvalidMailClassReason.Unscanned);
         }

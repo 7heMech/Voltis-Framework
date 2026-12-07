@@ -11,13 +11,17 @@ import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig"
 import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
 import { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
+import { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginCheck";
 import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/SessionConfigInvalidError";
 import { SessionConfigMissingError } from "@voltis/modules/Session/Errors/SessionConfigMissingError";
 import { PruneExpiredSessionsJob } from "@voltis/modules/Session/FrameworkJobs/PruneExpiredSessionsJob";
 import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
+import { StoredSessionReader } from "@voltis/modules/Session/Internal/StoredSessionReader";
 import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
 import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
+import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
@@ -40,11 +44,13 @@ const REQUIRED_SESSION_CONFIG_KEYS: readonly string[] = [
  *                   and registers the `SessionManager`, the
  *                   `SessionLifecycle` the HTTP kernel finalises each
  *                   request's session through, the `SessionMiddleware`
- *                   that starts one and the `SessionLockMiddleware`. It
- *                   takes the dispatcher the session's events go through
- *                   from the Events module, which registers before this
- *                   one. Nothing here reaches the database: the driver is
- *                   built the first time it is needed.
+ *                   that starts one, the `SessionLockMiddleware` and the
+ *                   `VerifyCsrfTokenMiddleware`. The CSRF check judges
+ *                   where a request came from against `app.url`, read
+ *                   here. It takes the dispatcher the session's events go
+ *                   through from the Events module, which registers
+ *                   before this one. Nothing here reaches the database:
+ *                   the driver is built the first time it is needed.
  *
  *   - `boot()`      with sessions on, checks what only the other modules
  *                   can answer: that the database connection the table is
@@ -88,12 +94,35 @@ export class SessionFrameworkModule extends FrameworkModule
             ? Events.current().connectFrameworkEvents()
             : FrameworkEventDispatcher.withoutDispatcher();
 
-        const manager = new SessionManager(settings, driverSource, frameworkEvents);
+        // `app.url` comes from `config/app.ts`, which is loaded before any
+        // module registers. The HTTP module's boot refuses one that is
+        // missing or malformed, and with the empty opt-out no `Origin`
+        // header can be matched.
+        const originCheck = new CsrfOriginCheck(config<string | null>("app.url", null));
+
+        const revocationReporter = new SessionRevocationReporter(frameworkEvents);
+        const manager = new SessionManager(settings, driverSource, revocationReporter);
         const lifecycle = new SessionLifecycle(
             settings,
             driverSource,
             new SessionCookie(settings, isProductionEnvironment),
-            frameworkEvents
+            frameworkEvents,
+            originCheck,
+            revocationReporter
+        );
+
+        // The two that follow are how another framework module reaches
+        // stored sessions outside a request: to be told of a revocation,
+        // and to read a stored session.
+        container.registerFrameworkSingleton(
+            SessionRevocationReporter as unknown as ServiceConstructor<SessionRevocationReporter>,
+            revocationReporter,
+            "SessionRevocationReporter"
+        );
+        container.registerFrameworkSingleton(
+            StoredSessionReader as unknown as ServiceConstructor<StoredSessionReader>,
+            new StoredSessionReader(settings, driverSource),
+            "StoredSessionReader"
         );
 
         container.registerFrameworkSingleton(
@@ -118,6 +147,12 @@ export class SessionFrameworkModule extends FrameworkModule
             SessionLockMiddleware as unknown as ServiceConstructor<SessionLockMiddleware>,
             new SessionLockMiddleware(lifecycle),
             "SessionLockMiddleware"
+        );
+
+        container.registerFrameworkSingleton(
+            VerifyCsrfTokenMiddleware as unknown as ServiceConstructor<VerifyCsrfTokenMiddleware>,
+            new VerifyCsrfTokenMiddleware(originCheck, settings),
+            "VerifyCsrfTokenMiddleware"
         );
     }
 

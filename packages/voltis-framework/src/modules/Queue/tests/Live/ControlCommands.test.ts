@@ -24,6 +24,7 @@ import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/Sub
 import { DetachedQueueReaper } from "@voltis/modules/Testing/Internal/Queue/DetachedQueueReaper";
 import { QueueInstanceFiles } from "@voltis/modules/Testing/Internal/Queue/QueueInstanceFiles";
 import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobRowTable } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQueueSnapshots";
 
 /**
@@ -394,12 +395,14 @@ function noteFileFor(caseName: string): string
     return joinPath(noteDirectory, `${caseName}.jsonl`);
 }
 
-/** How many rows of the file's schema's `tableName` there are, read on the harness's own connection. */
-async function rowCountOf(tableName: string): Promise<number>
+/**
+ * How many of the application's rows the test file's schema's `table`
+ * holds, read on the harness's own connection; the rows on the
+ * framework's own queue are left out (`QueueLiveApp.applicationRowCount()`).
+ */
+async function rowCountOf(table: JobRowTable): Promise<number>
 {
-    const result = await harness.adminExecute(`select count(*)::int as row_count from ${harness.schemaName}.${tableName}`);
-
-    return (result.rows[0] as { readonly row_count: number }).row_count;
+    return await QueueLiveApp.applicationRowCount(harness, table);
 }
 
 /**
@@ -489,7 +492,7 @@ describe("ControlCommands", () =>
             return;
         }
 
-        await harness.resetFileSchemas();
+        await harness.resetOwnSchemas();
     });
 
     describe("queue:start refusing before it spawns anything", () =>

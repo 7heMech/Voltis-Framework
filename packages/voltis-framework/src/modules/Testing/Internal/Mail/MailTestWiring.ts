@@ -2,8 +2,6 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
 import type { MailConfigShape } from "@voltis/modules/Mail/Config/MailConfig";
 import { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
 import { MailConfigValidator } from "@voltis/modules/Mail/Internal/MailConfigValidator";
@@ -11,13 +9,13 @@ import { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
 import { MailOutcomeReporter } from "@voltis/modules/Mail/Internal/MailOutcomeReporter";
 import { MailManager } from "@voltis/modules/Mail/MailManager";
 import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import type { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import type { EventRecorderOptions } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
 import { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
 import { MailEventRecording } from "@voltis/modules/Testing/Internal/Mail/MailEventRecording";
+import { RecordingFrameworkJobQueue } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
+import type { RecordedFrameworkPush } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
 import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
 
@@ -74,24 +72,6 @@ export type MailTestWiringOptions = {
     readonly recorderOptions?: EventRecorderOptions;
 };
 
-/** One job the Mail module handed the framework job queue. */
-export type RecordedFrameworkPush = {
-    /**
-     * Which of the queue's two routes the push took: `push()`, onto the
-     * framework's own `voltis` queue, or `pushToApplicationQueue()`, onto
-     * a queue of the application's.
-     */
-    readonly route: "framework-queue" | "application-queue";
-
-    /** The job's class name, read from its `displayName`. */
-    readonly jobName: string;
-
-    readonly payload: unknown;
-
-    /** The options the push was given, or `null` when it was given none. */
-    readonly options: QueueOptions | null;
-};
-
 /**
  * A Mail module wired as a booted app wires it: the config validated and
  * read into settings, the history, the outcome reporter and the
@@ -136,7 +116,7 @@ export class MailTestWiring
 
     private readonly inMemoryDrivers: Map<string, InMemoryMailDriver> = new Map<string, InMemoryMailDriver>();
 
-    private readonly recordedPushes: RecordedFrameworkPush[] = [];
+    private readonly recordingJobQueue: RecordingFrameworkJobQueue = new RecordingFrameworkJobQueue();
 
     private constructor(options: MailTestWiringOptions)
     {
@@ -156,7 +136,7 @@ export class MailTestWiring
 
         if (options.withQueue === true)
         {
-            this.registerRecordingJobQueue();
+            this.recordingJobQueue.registerOn(this.container);
         }
 
         const history = new MailHistory(this.container, this.settings);
@@ -211,7 +191,7 @@ export class MailTestWiring
     /** Every job the Mail module handed the framework job queue, in order. */
     public get pushes(): readonly RecordedFrameworkPush[]
     {
-        return [...this.recordedPushes];
+        return this.recordingJobQueue.pushes;
     }
 
     /**
@@ -277,35 +257,5 @@ export class MailTestWiring
             database.manager,
             "DatabaseManager"
         );
-    }
-
-    private registerRecordingJobQueue(): void
-    {
-        const frameworkJobQueue = new FrameworkJobQueue({
-            push: async (job, payload, options) =>
-            {
-                this.recordPush("framework-queue", job, payload, options);
-            },
-            pushToApplicationQueue: async (job, payload, options) =>
-            {
-                this.recordPush("application-queue", job, payload, options);
-            },
-            schedule: () =>
-            {
-                throw new Error("MailTestWiring's framework job queue records pushes only, and schedules nothing.");
-            },
-        });
-
-        this.container.registerFrameworkSingleton(FrameworkJobQueue, frameworkJobQueue, "FrameworkJobQueue");
-    }
-
-    private recordPush(
-        route: RecordedFrameworkPush["route"],
-        job: JobClass,
-        payload: unknown,
-        options: QueueOptions | undefined
-    ): void
-    {
-        this.recordedPushes.push({ route: route, jobName: readConstructorName(job), payload: payload, options: options ?? null });
     }
 }

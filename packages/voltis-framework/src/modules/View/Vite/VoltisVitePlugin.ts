@@ -42,9 +42,11 @@ import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/Vo
  *   every open page each time the file is written, so a page shows a
  *   backend change without a reload by hand.
  * - **The browser's code imports no server code.** Each import Vite
- *   resolves for a page is checked first by `BrowserImportGuard`, so a
- *   build, or the development server, fails on one that would bring
- *   server code into the browser's bundle, naming the file.
+ *   resolves for a page is checked by `BrowserImportGuard`, first as it
+ *   is written and then by the file it reaches, so a build, or the
+ *   development server, fails on one that would bring server code, or
+ *   the app's configuration, environment or start-up files, into the
+ *   browser's bundle, naming the file.
  *
  * Each of these is set over whatever the application's own config
  * holds for it, since the server reads the conventions and not the
@@ -112,16 +114,28 @@ export class VoltisVitePlugin
             // otherwise find the file and never call a later hook.
             resolveId: {
                 order: "pre",
-                handler: function (importedPath, importerFile)
+                handler: async function (importedPath, importerFile, resolveOptions)
                 {
                     const environmentConfig = this.environment.config;
 
-                    if (environmentConfig.consumer === "client")
+                    if (environmentConfig.consumer !== "client")
                     {
-                        BrowserImportGuard.check(importedPath, importerFile, environmentConfig.root);
+                        return null;
                     }
 
-                    return null;
+                    BrowserImportGuard.check(importedPath, importerFile, environmentConfig.root);
+
+                    // The rest of the resolving is run from here, so the file the
+                    // import reaches is checked however the import was written,
+                    // and that resolution is the one Vite uses.
+                    const resolution = await this.resolve(importedPath, importerFile, { ...resolveOptions, skipSelf: true });
+
+                    if (resolution !== null)
+                    {
+                        BrowserImportGuard.checkResolvedFile(importedPath, resolution.id, importerFile, environmentConfig.root);
+                    }
+
+                    return resolution;
                 },
             },
         };

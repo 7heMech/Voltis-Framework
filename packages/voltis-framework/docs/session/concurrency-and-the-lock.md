@@ -32,11 +32,11 @@ Routes that only read, or that set a value without reading it first, never need 
 router.post('/cart/items', CartController.add).middleware(SessionLockMiddleware);
 ```
 
-On a route outside a group that starts the session, name both, the session's first:
+On a route outside a group that starts the session, name the session's middleware first, then the CSRF check, then the lock, so a forged request is refused before it waits for the lock:
 
 ```typescript
 // Illustrative
-router.post('/cart/items', CartController.add).middleware(SessionMiddleware, SessionLockMiddleware);
+router.post('/cart/items', CartController.add).middleware(SessionMiddleware, VerifyCsrfTokenMiddleware, SessionLockMiddleware);
 ```
 
 On a request with no session started, such as a route where the lock runs before the session middleware, it throws `SessionNotStartedError`.

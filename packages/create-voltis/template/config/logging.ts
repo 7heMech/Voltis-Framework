@@ -102,6 +102,15 @@ export const loggingConfig: LoggingConfigShape = {
         // to clients, or a quoted id cannot be found in the logs.
         requestId: true,
 
+        // Attaches the id of the user a signed-in request acts as to every
+        // record made while the request is handled (extra.userId), and, while
+        // that user is signed in as another user, the id of the user behind
+        // them (extra.impersonatorId). Ids only, never an address or a name.
+        // A guest's records carry neither, and so do a job's and a console
+        // command's. An id ties a record to a person, which matters to how
+        // long logs are kept: set this to false to leave the ids out.
+        userId: true,
+
         // Attaches a high-resolution timestamp (performance.now()) to each
         // record in addition to the standard Date timestamp. Useful when you
         // need sub-millisecond ordering within a single process run.

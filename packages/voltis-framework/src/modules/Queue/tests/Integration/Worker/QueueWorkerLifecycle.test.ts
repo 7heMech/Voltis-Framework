@@ -22,6 +22,7 @@ import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/Sched
 import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
 import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
 import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
@@ -235,6 +236,17 @@ async function queueMessages(harness: InProcessQueueWorker, level: LogLevel | nu
 }
 
 /** The outage warnings the worker logged, oldest first. */
+/** The one line the worker logged as it stopped, which every ending writes. */
+async function stoppedLineOf(harness: InProcessQueueWorker): Promise<LogRecord>
+{
+    const stoppedLines = (await harness.queueRecords(LogLevel.INFO))
+        .filter((record) => record.message.startsWith("The queue worker stopped: "));
+
+    expect(stoppedLines).toHaveLength(1);
+
+    return stoppedLines[0] as LogRecord;
+}
+
 async function outageWarnings(harness: InProcessQueueWorker): Promise<readonly LogRecord[]>
 {
     return (await harness.queueRecords(LogLevel.WARN)).filter((record) => record.message.includes("takes no jobs until it can"));
@@ -749,17 +761,6 @@ describe("QueueWorker", () =>
 
     describe("the line the worker logs as it stops", () =>
     {
-        /** The one line the worker logged as it stopped, which every ending writes. */
-        async function stoppedLineOf(harness: InProcessQueueWorker): Promise<LogRecord>
-        {
-            const stoppedLines = (await harness.queueRecords(LogLevel.INFO))
-                .filter((record) => record.message.startsWith("The queue worker stopped: "));
-
-            expect(stoppedLines).toHaveLength(1);
-
-            return stoppedLines[0] as LogRecord;
-        }
-
         test("a worker stopped by a signal names itself, its connection, the reason, the jobs it took and how long it ran", async () =>
         {
             const harness = await InProcessQueueWorker.create();
@@ -781,6 +782,7 @@ describe("QueueWorker", () =>
                 connection: "database",
                 reason: "stopped",
                 jobsTaken: 0,
+                frameworkJobsTaken: 0,
                 runtimeMs: expect.any(Number),
             });
             expect(harness.worker.id).toBe(WORKER_ID);
@@ -800,7 +802,7 @@ describe("QueueWorker", () =>
                 "The queue worker stopped: it took 1 job, the most it was started to take (--max-jobs), so whatever runs " +
                 "it can start a fresh worker."
             );
-            expect(stoppedLine.context).toMatchObject({ reason: "max-jobs", jobsTaken: 1 });
+            expect(stoppedLine.context).toMatchObject({ reason: "max-jobs", jobsTaken: 1, frameworkJobsTaken: 0 });
         });
 
         test("a worker that reached its --max-seconds says how long it ran, in milliseconds", async () =>
@@ -853,6 +855,37 @@ describe("QueueWorker", () =>
             expect(harness.driver.finishedJobs().map((finished) => finished.envelope.id)).toEqual([valid.id]);
             expect(harness.driver.jobs().map((held) => held.envelope.id)).toEqual([untaken.id]);
             expect(harness.driver.callsOf("reserve")).toBe(2);
+        });
+
+        test("a job on the framework's own queue is not counted: a worker of max-jobs 1 takes it and the application's job, then stops, logging one of each", async () =>
+        {
+            // An hourly prune lands on the framework's own queue as an hour
+            // begins. A worker run with --max-jobs=1 to work one of the
+            // application's jobs must still work that job. What decides is
+            // the queue, so the job here is a fixture job placed on it.
+            const harness = await InProcessQueueWorker.create({ maxJobs: 1 });
+            const housekeeping = await harness.push("NoteJob", "housekeeping", { label: "housekeeping" }, { queue: QueueValueDomain.INTERNAL_QUEUE_NAME });
+            const application = await harness.push("NoteJob", "application", { label: "application" });
+
+            expect(await harness.run()).toEqual({ reason: "max-jobs" });
+            expect(harness.driver.finishedJobs().map((finished) => finished.envelope.id)).toEqual([housekeeping.id, application.id]);
+            expect((await stoppedLineOf(harness)).context).toMatchObject({ reason: "max-jobs", jobsTaken: 1, frameworkJobsTaken: 1 });
+        });
+
+        test("a framework job on one of the application's queues counts, as a queued mail does, since the application asked for it", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ maxJobs: 1 });
+            const asked = await harness.push("NoteJob", "asked", { label: "asked" }, { kind: "framework", job: "voltis#NotRegisteredHereJob" });
+            const untaken = await harness.push("NoteJob", "untaken", { label: "untaken" });
+
+            // The framework job is one this harness has not registered, so
+            // its attempt fails and it waits to be tried again: what counts
+            // is that the worker took it, and stopped before the next.
+            expect(await harness.run()).toEqual({ reason: "max-jobs" });
+            expect(harness.driver.jobs().find((held) => held.envelope.id === asked.id)?.envelope.attempts).toBe(1);
+            expect(harness.driver.jobs().find((held) => held.envelope.id === untaken.id)?.envelope.attempts).toBe(0);
+            expect(harness.notes("untaken")).toEqual([]);
+            expect((await stoppedLineOf(harness)).context).toMatchObject({ jobsTaken: 1, frameworkJobsTaken: 0 });
         });
 
         test("a job retried counts once each time it is taken, not once for the job", async () =>

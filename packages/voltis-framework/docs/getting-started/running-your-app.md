@@ -214,12 +214,13 @@ No Vite config file (vite.config.ts) in the application's root, so there is no f
 Every new app is a Vue app, so remove the front end by hand:
 
 - `vite.config.ts` and `tsconfig.resources.json`, and the line in `tsconfig.json` that names `tsconfig.resources.json`;
-- the `resources/` folders, `modules/Welcome/resources/` and `shared/resources/`;
-- the shell: `shared/Interface/Views/AppShellView.ts`, `shared/Interface/Controllers/AppShellController.ts` and `shared/Interface/Routes/shell.routes.ts`, with its `registerShellRoutes()` call in `shared/SharedModule.ts` and the shell's route in `modules/Welcome/Interface/Routes/welcome.routes.ts`;
+- the `resources/` folders, `modules/Welcome/resources/`, `modules/Users/resources/` and `shared/resources/`;
+- the shell: `shared/Interface/Views/AppShellView.ts`, `shared/Interface/Controllers/AppShellController.ts` and `shared/Interface/Routes/shell.routes.ts`, with its `registerShellRoutes()` call in `shared/SharedModule.ts`, the shell's route in `modules/Welcome/Interface/Routes/welcome.routes.ts`, and the Users module's page routes, `registerPageRoutes()` in `modules/Users/Interface/Routes/users.routes.ts`;
+- the route the browser's client asks for a CSRF token: `shared/Interface/Routes/csrf.routes.ts`, with its `registerCsrfTokenRoutes()` call in `shared/SharedModule.ts`. A server-rendered form carries its token in a hidden field instead ([Views — Forms](../views/forms.md#the-csrf-token));
 - the front end's dependencies in `package.json` (`vue`, `vue-router`, `vite`, `@vitejs/plugin-vue`, `vue-tsc`) and its `typecheck:resources` script;
 - then answer `/` some other way, with a route of your own.
 
-A server-rendered app keeps its views in `Interface/Views/` and can still load a script or a stylesheet with `assets()` later, by adding a `vite.config.ts` back.
+A server-rendered app keeps its views in `Interface/Views/` and can still load a script or a stylesheet with `assets()` later, by adding a `vite.config.ts` back. The starter kit's sign-in pages are Vue pages, so such an app signs people in from views of its own, over the same framework calls ([Server-rendered sign-in pages](../auth/server-rendered-pages.md)).
 
 ---
 

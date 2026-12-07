@@ -16,6 +16,9 @@ export const databaseConfig: DatabaseConfigShape = {
      *   'off'     — no check
      *   'warn'    — check, report in the boot output, continue on failure   (default)
      *   'require' — check, fail the boot on failure (recommended in production)
+     *
+     * TODO (before launch): use 'require' in production, so a server that
+     * cannot reach its database does not start.
      */
     bootCheck: 'warn',
     bootCheckTimeoutMs: 3_000,

@@ -12,28 +12,41 @@ import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
+import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { ServedRoute } from "@voltis/modules/Http/Routing/Types/ServedRoute";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
 import type { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
+import type { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginCheck";
+import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
+import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
+import { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
+import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
 import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
 import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
 import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
 import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
 import { SessionUserAttachedEvent } from "@voltis/modules/Session/Events/SessionUserAttachedEvent";
 import { SessionUserDetachedEvent } from "@voltis/modules/Session/Events/SessionUserDetachedEvent";
 import { SessionClientReader } from "@voltis/modules/Session/Internal/SessionClientReader";
+import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import type { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
 import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
+import type { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
+import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
+import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
 import { StartedSession } from "@voltis/modules/Session/Internal/StartedSession";
 import { RequestSession } from "@voltis/modules/Session/RequestSession";
 import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
-import type { SessionCookieChange } from "@voltis/modules/Session/Types/SessionFinalisation";
+import type { SessionCookieChange, SessionStoredState } from "@voltis/modules/Session/Types/SessionFinalisation";
+import type { SessionFinaliseListener } from "@voltis/modules/Session/Types/SessionFinaliseListener";
 import type { SessionAbsenceReason, SessionLoading } from "@voltis/modules/Session/Types/SessionLoading";
 import type { SessionLockOutcome } from "@voltis/modules/Session/Types/SessionLockOutcome";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
+import type { SessionSaveOutcome } from "@voltis/modules/Session/Types/SessionSaveOutcome";
 import type { SessionSaveResult } from "@voltis/modules/Session/Types/SessionSaveResult";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
 
@@ -60,9 +73,19 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   a new ID and a change of user among them, go in one statement, which
  *   applies only while the row still holds the ID the request loaded it
  *   by. A write that finds otherwise writes nothing, and nothing more is
- *   written or sent for the request. An invalidation deletes the row
- *   under the same condition; what the request wrote afterwards is then
- *   stored as a new session, in a second statement.
+ *   written or sent for the request. An invalidation deletes the row by
+ *   its own id, whatever ID it holds by then, so a sign-out ends the
+ *   session even when another request gave it a new ID meanwhile; what
+ *   the request wrote afterwards is then stored as a new session, in a
+ *   second statement.
+ * - **A session ended over what a request read is deleted only as that
+ *   request loaded it.** `invalidateUnlessReplacedOrLocked()` is how
+ *   another framework module ends a session it judged out of date.
+ *   Its deletion applies only while the row still holds the ID the
+ *   request loaded it by and no other request holds its lock, since
+ *   such a request may be changing the very thing that was judged. A
+ *   deletion that finds otherwise deletes nothing, and nothing more
+ *   is written or sent for the request.
  * - **The ID changes whenever the user does.** A user attached or
  *   detached is saved with a new ID in the same statement, so the ID a
  *   visitor held before signing in never names the signed-in session.
@@ -72,6 +95,11 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *   for the same request saves nothing.
  * - **Events report what stands.** Each is dispatched after the save it
  *   reports, and a listener that fails changes nothing.
+ * - **A response carries the session's CSRF token only to the
+ *   application's own pages.** When the stored session holds a token,
+ *   the response has it in the `X-CSRF-Token` header, in a new disguise,
+ *   unless another site sent the request. No token is ever made for the
+ *   header.
  *
  * Each request's session is kept here, keyed by its `Context`, so nothing
  * application code can reach holds the hash of the request's ID.
@@ -91,11 +119,15 @@ export class SessionLifecycle implements RequestSessionBinding
 
     private readonly startedSessions: WeakMap<Context, StartedSession> = new WeakMap();
 
+    private readonly finaliseListeners: SessionFinaliseListener[] = [];
+
     public constructor(
         private readonly settings: SessionSettings,
         private readonly driverSource: SessionDriverSource,
         private readonly cookie: SessionCookie,
-        private readonly frameworkEvents: FrameworkEventDispatcher
+        private readonly frameworkEvents: FrameworkEventDispatcher,
+        private readonly originCheck: CsrfOriginCheck,
+        private readonly revocationReporter: SessionRevocationReporter
     ) {}
 
     /**
@@ -120,6 +152,7 @@ export class SessionLifecycle implements RequestSessionBinding
         );
         const identity = new SessionIdentity(loadedRecord);
         const session = new RequestSession(state, identity, {
+            neverFlashedInputNameParts: this.settings.neverFlashedInputNameParts,
             neverFlashedInputNames: this.settings.neverFlashedInputNames,
             userIdType: this.settings.userIdType,
             userAgent: client.userAgent,
@@ -148,6 +181,54 @@ export class SessionLifecycle implements RequestSessionBinding
         return this.startedSessions.has(context);
     }
 
+    /**
+     * Warns, as the server starts, of each route that keeps a session
+     * and checks no CSRF token on a method that can change something:
+     * a page on another site could then make a visitor's browser send
+     * that request with the visitor's own session. The web group runs
+     * both middleware, so a route in it is never named. With sessions
+     * turned off there is no session to protect, and nothing is said.
+     */
+    public checkBeforeServing(servedRoutes: readonly ServedRoute[]): void
+    {
+        if (this.settings.isEnabled === false)
+        {
+            return;
+        }
+
+        // The container only uses these classes as lookup tokens; the
+        // casts bridge the strict variance on the constructor signatures.
+        const sessionIdentity = SessionMiddleware as unknown as MiddlewareIdentity;
+        const csrfCheckIdentity = VerifyCsrfTokenMiddleware as unknown as MiddlewareIdentity;
+        const unprotectedRoutes = servedRoutes.filter((servedRoute) => VerifyCsrfTokenMiddleware.checksMethod(servedRoute.method)
+            && servedRoute.middleware.includes(sessionIdentity)
+            && servedRoute.middleware.includes(csrfCheckIdentity) === false);
+
+        if (unprotectedRoutes.length === 0)
+        {
+            return;
+        }
+
+        log().channel("Session").warn(
+            "These routes keep a session and can change something, and no CSRF token is checked on them, so a page on " +
+            "another site could send them with a visitor's session. Add VerifyCsrfTokenMiddleware after SessionMiddleware, " +
+            "as the web group has it, or take SessionMiddleware off a route that needs no session.",
+            { routes: unprotectedRoutes.map((servedRoute) => `${servedRoute.method} ${servedRoute.path}`) }
+        );
+    }
+
+    /**
+     * Registers a listener that is told how each request's session was
+     * saved, for another framework module: who the session belonged to
+     * when the request began, who it belongs to now, and what the save
+     * did. It is told once per request, after the session's own events,
+     * and never for an aborted request, whose session is not saved.
+     */
+    public addFinaliseListener(listener: SessionFinaliseListener): void
+    {
+        this.finaliseListeners.push(listener);
+    }
+
     public async finalise(context: Context, requestEnding: RequestEnding): Promise<void>
     {
         const startedSession = this.startedSessions.get(context);
@@ -162,7 +243,7 @@ export class SessionLifecycle implements RequestSessionBinding
         // nothing is saved again.
         if (startedSession.finalisation.stage !== "pending")
         {
-            SessionLifecycle.applyToResponse(context.response, startedSession);
+            this.applyToResponse(context, startedSession);
 
             return;
         }
@@ -174,11 +255,56 @@ export class SessionLifecycle implements RequestSessionBinding
         const saved = await this.saveAndReleaseLock(context, startedSession, requestEnding);
 
         startedSession.state.clearTrackedChanges();
-        SessionLifecycle.applyToResponse(context.response, startedSession);
+        this.applyToResponse(context, startedSession);
 
         for (const event of saved.events)
         {
             await this.frameworkEvents.dispatch(event);
+        }
+
+        if (requestEnding !== "aborted")
+        {
+            await this.tellFinaliseListeners(context, startedSession, saved);
+        }
+    }
+
+    /**
+     * Tells each finalise listener how the request's session was saved,
+     * one after another. The save has already stood or been refused by
+     * the time they run, so a listener that throws is logged here and
+     * changes nothing: it must never read as a save that failed.
+     */
+    private async tellFinaliseListeners(context: Context, startedSession: StartedSession, saved: SessionSaveResult): Promise<void>
+    {
+        const loadedRecord = startedSession.identity.loadedRecord;
+
+        for (const tellListener of this.finaliseListeners)
+        {
+            try
+            {
+                await tellListener({
+                    context: context,
+                    loadedSessionId: loadedRecord === null ? null : loadedRecord.id,
+                    storedSessionId: saved.storedSessionId,
+                    userIdAtStart: loadedRecord === null ? null : loadedRecord.userId,
+                    userIdNow: startedSession.identity.userId,
+                    save: saved.outcome,
+                    endedSessionId: saved.endedSessionId,
+                });
+            }
+            catch (listenerFailure)
+            {
+                log().channel("Session").error(
+                    "A framework module's listener failed after a request's session was saved. The session was saved as the " +
+                    "request left it, and the request goes on.",
+                    {
+                        method: context.request.method,
+                        path: context.request.path,
+                        error: ThrownValueDescriber.messageOf(listenerFailure),
+                        stack: ThrownValueDescriber.stackOf(listenerFailure),
+                    }
+                );
+            }
         }
     }
 
@@ -193,6 +319,11 @@ export class SessionLifecycle implements RequestSessionBinding
      * `session.lock.wait` has passed or the request is aborted, and then
      * refuses the request with a 503 and `Retry-After`. The lease lasts
      * `session.lock.lease` and is not renewed.
+     *
+     * Once the request's session has closed (its save is done, as it is
+     * for a stream's producer) it throws `SessionClosedError` and takes no
+     * lease, so a call that changes the session and takes the lock first,
+     * such as a change of password, is refused before it writes anything.
      */
     public async lock(context: Context): Promise<void>
     {
@@ -206,6 +337,11 @@ export class SessionLifecycle implements RequestSessionBinding
         if (startedSession === undefined)
         {
             throw new SessionNotStartedError("no-session-middleware");
+        }
+
+        if (startedSession.state.isClosed)
+        {
+            throw new SessionClosedError("lock()");
         }
 
         const loadedRecord = startedSession.identity.loadedRecord;
@@ -251,6 +387,51 @@ export class SessionLifecycle implements RequestSessionBinding
         startedSession.state.reload(request.lockOutcome.record.values);
     }
 
+    /**
+     * Invalidates the request's session over what the request read with
+     * it, for another framework module: the Auth module calls it for a
+     * session that was made before its user was last signed out
+     * everywhere.
+     *
+     * For the request it is `session.invalidate()`: the values are
+     * removed now, and the session reads as having no id and no user.
+     * The difference is at the save. The stored row is deleted only
+     * while it still holds the ID this request loaded it by and no
+     * other request holds its lock. Another request of the same session
+     * that holds the lock, or has given the session a new ID, may have
+     * changed what this request judged it by, so its row is left, the
+     * browser's cookie is left, and nothing this request wrote to the
+     * session afterwards is stored.
+     *
+     * With sessions turned off it does nothing. With sessions on, it
+     * throws `SessionNotStartedError` on a request the session
+     * middleware did not run on, and `SessionClosedError` once the
+     * request's session has been saved.
+     */
+    public invalidateUnlessReplacedOrLocked(context: Context): void
+    {
+        if (this.settings.isEnabled === false)
+        {
+            return;
+        }
+
+        const startedSession = this.startedSessions.get(context);
+
+        if (startedSession === undefined)
+        {
+            throw new SessionNotStartedError("no-session-middleware");
+        }
+
+        if (startedSession.state.isClosed)
+        {
+            throw new SessionClosedError("invalidateUnlessReplacedOrLocked()");
+        }
+
+        startedSession.state.noteUse();
+        startedSession.state.clear();
+        startedSession.identity.invalidateUnlessReplacedOrLocked();
+    }
+
     /** One ask for the lock, with the instant the lease it asked for runs out. */
     private async requestLock(
         driver: SessionDriver,
@@ -268,9 +449,46 @@ export class SessionLifecycle implements RequestSessionBinding
     }
 
     /**
+     * Gives the request's session a new ID and a new CSRF token, and
+     * keeps its user and its values, for another framework module: the
+     * Auth module calls it when the session's user starts or stops
+     * being signed in as another user. It is what a change of the
+     * session's user does to the ID and the token, without the change
+     * of user.
+     *
+     * With sessions turned off it does nothing. With sessions on, it
+     * throws `SessionNotStartedError` on a request the session
+     * middleware did not run on, and `SessionClosedError` once the
+     * request's session has been saved.
+     */
+    public replaceIdAndCsrfToken(context: Context): void
+    {
+        if (this.settings.isEnabled === false)
+        {
+            return;
+        }
+
+        const startedSession = this.startedSessions.get(context);
+
+        if (startedSession === undefined)
+        {
+            throw new SessionNotStartedError("no-session-middleware");
+        }
+
+        if (startedSession.state.isClosed)
+        {
+            throw new SessionClosedError("replaceIdAndCsrfToken()");
+        }
+
+        startedSession.state.noteUse();
+        startedSession.identity.requestRotation();
+        startedSession.state.write(SessionFrameworkKeys.CSRF_TOKEN, CsrfToken.generate());
+    }
+
+    /**
      * Deletes a user's sessions now, sparing the one named, for
-     * `session.revokeOthers()`, and dispatches the event that reports it
-     * when it deleted at least one.
+     * `session.revokeOthers()`, and reports the revocation, which
+     * dispatches its event when it deleted at least one.
      */
     private async revokeOtherSessions(userId: SessionUserId, sparedSessionId: string | null): Promise<number>
     {
@@ -278,12 +496,7 @@ export class SessionLifecycle implements RequestSessionBinding
 
         const revokedCount = await (await this.driverSource.driver()).deleteForUser(userId, sparedSessionId);
 
-        if (revokedCount > 0)
-        {
-            await this.frameworkEvents.dispatch(
-                new SessionsRevokedEvent({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount)
-            );
-        }
+        await this.revocationReporter.report({ kind: "user", userId: userId, sparedSessionId: sparedSessionId }, revokedCount);
 
         return revokedCount;
     }
@@ -303,9 +516,9 @@ export class SessionLifecycle implements RequestSessionBinding
         {
             if (requestEnding === "aborted")
             {
-                startedSession.recordFinalised({ change: "unchanged" });
+                startedSession.recordFinalised({ change: "unchanged" }, "not-saved");
 
-                return SessionLifecycle.nothingToCarry();
+                return SessionLifecycle.nothingToCarry("not-saved", "unchanged", null);
             }
 
             startedSession.state.ageFlashedValues();
@@ -314,7 +527,7 @@ export class SessionLifecycle implements RequestSessionBinding
 
             // Recorded as soon as the store has answered, before anything
             // else can throw: a later failure must not lead to a second save.
-            startedSession.recordFinalised(saved.cookie);
+            startedSession.recordFinalised(saved.cookie, saved.storedState);
 
             return saved;
         }
@@ -429,6 +642,9 @@ export class SessionLifecycle implements RequestSessionBinding
      *   it or attached a user;
      * - a stored session the request invalidated: its row is deleted, and
      *   what the request wrote afterwards is stored as a new session;
+     * - a stored session invalidated over what the request read: the same,
+     *   unless another request gave the session a new ID or holds its
+     *   lock, in which case nothing is deleted or stored;
      * - any other stored session: its changes are saved, or its activity
      *   written, when either is due.
      */
@@ -438,21 +654,37 @@ export class SessionLifecycle implements RequestSessionBinding
 
         if (loadedRecord === null)
         {
-            return await this.createIfThereIsSomethingToStore(startedSession, now, [], { change: "unchanged" });
+            return await this.createIfThereIsSomethingToStore(startedSession, now, [], { change: "unchanged" }, "unchanged", null);
         }
 
-        if (startedSession.identity.wasInvalidated === false)
+        const invalidation = startedSession.identity.invalidation;
+
+        if (invalidation === "not-requested")
         {
             return await this.saveStoredSession(context, startedSession, loadedRecord, now);
         }
 
-        const deletion = await (await this.driverSource.driver()).delete(loadedRecord.id, loadedRecord.tokenHash);
+        const driver = await this.driverSource.driver();
+        const heldLock = startedSession.lock;
 
-        if (deletion.outcome === "superseded")
+        // A sign-out deletes by the row's id alone, never the ID the
+        // request loaded it by: it must end the session even when
+        // another request gave it a new ID meanwhile. A row another
+        // request already deleted leaves nothing to report.
+        const deletedCount = invalidation === "unconditional"
+            ? await driver.deleteById(loadedRecord.id)
+            : await driver.deleteUnlessReplacedOrLocked(
+                loadedRecord.id,
+                loadedRecord.tokenHash,
+                heldLock.state === "held" ? heldLock.owner : null,
+                now
+            );
+
+        if (invalidation === "unless-replaced-or-locked" && deletedCount === 0)
         {
-            SessionLifecycle.reportSuperseded(context);
+            SessionLifecycle.reportLeftToAnotherRequest(context);
 
-            return SessionLifecycle.nothingToCarry();
+            return SessionLifecycle.nothingToCarry("superseded", "superseded", null);
         }
 
         const client = startedSession.client;
@@ -460,23 +692,31 @@ export class SessionLifecycle implements RequestSessionBinding
         return await this.createIfThereIsSomethingToStore(
             startedSession,
             now,
-            [new SessionInvalidatedEvent(loadedRecord.id, loadedRecord.userId, client.ipAddress, client.userAgent)],
-            { change: "expired", cookie: this.cookie.expiring(client.isSecureRequest) }
+            deletedCount === 0
+                ? []
+                : [new SessionInvalidatedEvent(loadedRecord.id, loadedRecord.userId, client.ipAddress, client.userAgent)],
+            { change: "expired", cookie: this.cookie.expiring(client.isSecureRequest) },
+            "ended",
+            loadedRecord.id
         );
     }
 
     /**
      * Stores a new session, under a new row id and a new ID, when the
      * request left a value in it or attached a user. Otherwise nothing is
-     * stored, and the response carries `cookieWhenNothingIsStored`.
-     * `earlierEvents` are the events of what was already written for this
-     * request, dispatched before the new session's own.
+     * stored, the response carries `cookieWhenNothingIsStored`, and the
+     * save is reported as `outcomeWhenNothingIsStored`. `earlierEvents`
+     * are the events of what was already written for this request,
+     * dispatched before the new session's own, and `endedSessionId` is
+     * the session the request loaded when it has just ended it.
      */
     private async createIfThereIsSomethingToStore(
         startedSession: StartedSession,
         now: Instant,
         earlierEvents: readonly FrameworkEvent[],
-        cookieWhenNothingIsStored: SessionCookieChange
+        cookieWhenNothingIsStored: SessionCookieChange,
+        outcomeWhenNothingIsStored: "unchanged" | "ended",
+        endedSessionId: string | null
     ): Promise<SessionSaveResult>
     {
         const { state, identity, client } = startedSession;
@@ -485,7 +725,14 @@ export class SessionLifecycle implements RequestSessionBinding
 
         if (state.holdsValues === false && userId === null)
         {
-            return { cookie: cookieWhenNothingIsStored, events: earlierEvents };
+            return {
+                cookie: cookieWhenNothingIsStored,
+                storedState: "in-step",
+                outcome: outcomeWhenNothingIsStored,
+                storedSessionId: null,
+                endedSessionId: endedSessionId,
+                events: earlierEvents,
+            };
         }
 
         const issuedId = SessionToken.issue();
@@ -508,6 +755,10 @@ export class SessionLifecycle implements RequestSessionBinding
 
         return {
             cookie: { change: "issued", cookie: this.cookie.carrying(issuedId.id, expiresAt, now, client.isSecureRequest) },
+            storedState: "in-step",
+            outcome: "saved",
+            storedSessionId: sessionId,
+            endedSessionId: endedSessionId,
             events: userId === null
                 ? [...earlierEvents, startedEvent]
                 : [
@@ -536,9 +787,11 @@ export class SessionLifecycle implements RequestSessionBinding
 
         if (state.hasChanges === false && identity.isRotationRequested === false && requestedUser.change === "unchanged")
         {
-            await this.writeActivityWhenDue(context, loadedRecord, client, now);
+            const storedStateAfterActivityWrite = await this.writeActivityWhenDue(context, loadedRecord, client, now);
 
-            return SessionLifecycle.nothingToCarry();
+            return storedStateAfterActivityWrite === "superseded"
+                ? SessionLifecycle.nothingToCarry("superseded", "superseded", null)
+                : SessionLifecycle.nothingToCarry("in-step", "unchanged", loadedRecord.id);
         }
 
         // A user attached starts the absolute timeout again: the session
@@ -565,13 +818,17 @@ export class SessionLifecycle implements RequestSessionBinding
         {
             SessionLifecycle.reportSuperseded(context);
 
-            return SessionLifecycle.nothingToCarry();
+            return SessionLifecycle.nothingToCarry("superseded", "superseded", null);
         }
 
         return {
             cookie: rotation.change === "rotated"
                 ? { change: "issued", cookie: this.cookie.carrying(rotation.id, expiresAt, now, client.isSecureRequest) }
                 : { change: "unchanged" },
+            storedState: "in-step",
+            outcome: "saved",
+            storedSessionId: loadedRecord.id,
+            endedSessionId: null,
             events: SessionLifecycle.eventsOfSavedSession(startedSession, loadedRecord),
         };
     }
@@ -611,20 +868,23 @@ export class SessionLifecycle implements RequestSessionBinding
     /**
      * Writes that the session was used, when its stored last activity is
      * older than `session.activityRenewalInterval`: the one write a request
-     * that changed nothing makes.
+     * that changed nothing makes. It answers how the stored session stands
+     * afterwards: `superseded` when the write found the session's ID
+     * rotated or the session revoked, and `in-step` otherwise, a write
+     * that was not due included.
      */
     private async writeActivityWhenDue(
         context: Context,
         loadedRecord: SessionRecord,
         client: StartedSession["client"],
         now: Instant
-    ): Promise<void>
+    ): Promise<"in-step" | "superseded">
     {
         const sinceLastActivityMs = now.toEpochMilliseconds() - loadedRecord.lastActivityAt.toEpochMilliseconds();
 
         if (sinceLastActivityMs < this.settings.activityRenewalIntervalMs)
         {
-            return;
+            return "in-step";
         }
 
         const touchOutcome = await (await this.driverSource.driver()).touch(
@@ -636,7 +896,11 @@ export class SessionLifecycle implements RequestSessionBinding
         if (touchOutcome.outcome === "superseded")
         {
             SessionLifecycle.reportSuperseded(context);
+
+            return "superseded";
         }
+
+        return "in-step";
     }
 
     /**
@@ -724,11 +988,17 @@ export class SessionLifecycle implements RequestSessionBinding
     /**
      * Puts on the response what the finalised session needs it to carry: a
      * newly issued ID's cookie, or the one that drops a deleted session's,
-     * on a response no cache may store, and `Vary: Cookie` when application
-     * code used the session, since the response then depends on the cookie.
+     * on a response no cache may store; `Vary: Cookie` when application
+     * code used the session, since the response then depends on the
+     * cookie; and the session's CSRF token.
+     *
+     * The kernel runs it a second time for one request after it has reset
+     * the response, which puts each of these back. The token is then
+     * written in another disguise, which checks as the first does.
      */
-    private static applyToResponse(response: HttpResponse, startedSession: StartedSession): void
+    private applyToResponse(context: Context, startedSession: StartedSession): void
     {
+        const response = context.response;
         const finalisation = startedSession.finalisation;
 
         if (finalisation.stage === "finalised" && finalisation.cookie.change !== "unchanged")
@@ -741,6 +1011,43 @@ export class SessionLifecycle implements RequestSessionBinding
         {
             response.vary("Cookie");
         }
+
+        this.writeCsrfTokenHeader(context.request, response, startedSession);
+    }
+
+    /**
+     * Writes the session's CSRF token on the response, in a new disguise,
+     * so the page that made the request holds the current one. It is
+     * written only when all of these hold:
+     *
+     * - the stored session holds a token: none is made here, so a visitor
+     *   who only reads pages gets no session from it, and a token a save
+     *   did not store is never sent;
+     * - the request did not come from another site, so no other site's
+     *   request is ever answered with a token.
+     *
+     * A response that carries it is the visitor's own: it is marked as one
+     * no shared cache may store, and as varying on the cookie.
+     */
+    private writeCsrfTokenHeader(request: HttpRequest, response: HttpResponse, startedSession: StartedSession): void
+    {
+        const finalisation = startedSession.finalisation;
+
+        if (finalisation.stage !== "finalised" || finalisation.storedState !== "in-step")
+        {
+            return;
+        }
+
+        const storedToken = startedSession.state.csrfToken();
+
+        if (storedToken === null || this.originCheck.judge(request).origin === RequestOrigin.AnotherSite)
+        {
+            return;
+        }
+
+        response.setHeader(CsrfTokenNames.HEADER_NAME, CsrfTokenMask.disguise(storedToken));
+        response.forbidSharedCaching();
+        response.vary("Cookie");
     }
 
     /**
@@ -757,10 +1064,38 @@ export class SessionLifecycle implements RequestSessionBinding
         );
     }
 
-    /** A save that leaves the browser's cookie as it is and has nothing to report. */
-    private static nothingToCarry(): SessionSaveResult
+    /**
+     * Records a session that was to be ended over what the request read
+     * with it, and was left as it is: another request gave it a new ID,
+     * holds its lock, or had already deleted it. It is ordinary for a
+     * request that overlaps a change of password made on the same
+     * session, so it is recorded at debug level.
+     */
+    private static reportLeftToAnotherRequest(context: Context): void
     {
-        return { cookie: { change: "unchanged" }, events: [] };
+        log().channel("Session").debug(
+            "A request's session was judged out of date and was not deleted: another request gave the session a new ID, " +
+            "holds its lock, or had already deleted it while the request ran. Nothing of this request's session was stored, " +
+            "and its cookie was left as it is.",
+            { method: context.request.method, path: context.request.path }
+        );
+    }
+
+    /** A save that leaves the browser's cookie as it is and has no event to dispatch. */
+    private static nothingToCarry(
+        storedState: SessionStoredState,
+        outcome: SessionSaveOutcome,
+        storedSessionId: string | null
+    ): SessionSaveResult
+    {
+        return {
+            cookie: { change: "unchanged" },
+            storedState: storedState,
+            outcome: outcome,
+            storedSessionId: storedSessionId,
+            endedSessionId: null,
+            events: [],
+        };
     }
 
     private static absent(reason: SessionAbsenceReason): SessionLoading

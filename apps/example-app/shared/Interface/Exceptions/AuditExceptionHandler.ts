@@ -28,7 +28,10 @@ export class AuditExceptionHandler extends HttpExceptionHandler
             {
                 error: error instanceof Error ? error.message : String(error),
                 method: context.request.method,
-                path: context.request.pathWithQueryString,
+                // The path alone: a query string can carry a link's one-time
+                // token, which must not be written to a log. The framework
+                // adds the address itself, as `url`, with such values hidden.
+                path: context.request.path,
             }
         );
     }

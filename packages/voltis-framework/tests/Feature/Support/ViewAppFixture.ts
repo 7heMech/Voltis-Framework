@@ -82,10 +82,7 @@ export class ViewAppFixture
     public static overrides(): FixtureOverrides
     {
         return {
-            ...Object.fromEntries(ViewAppFixture.MODULE_FILES.map((relativePath) => [
-                relativePath,
-                { copyFrom: FeatureFixtureComposer.overridePath("view-app", relativePath) },
-            ])),
+            ...FeatureFixtureComposer.overridesAtTheirPaths("view-app", ViewAppFixture.MODULE_FILES),
             "config/http.ts": {
                 copyFrom: FeatureFixtureComposer.overridePath("view-app", "http-nonce-policy.ts"),
             },

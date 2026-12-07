@@ -79,6 +79,12 @@ export const queueConfig: QueueConfigShape = {
         // How long a stopping worker waits for its running job. An orchestrator's
         // grace period must exceed this plus app.shutdown.timeoutMs.
         drainTimeout: Duration.ofSeconds(30),
+
+        // How long a worker's main thread may stay blocked, past a job's timeout
+        // or while the worker exits, before the worker kills its own process so
+        // the job's lease lapses for another worker. A job whose code never
+        // awaits blocks the main thread. At least 2 seconds.
+        blockedThreadGrace: Duration.ofSeconds(30),
     },
 
     /**
@@ -111,6 +117,7 @@ export const queueConfig: QueueConfigShape = {
 | `worker.lease` | 60 seconds | A `Duration` of a fixed length, longer than zero and no longer than about 24 days |
 | `worker.pollInterval` | 1 second | A `Duration` of a fixed length, longer than zero and no longer than about 24 days |
 | `worker.drainTimeout` | 30 seconds | A `Duration` of a fixed length, from zero to about 24 days |
+| `worker.blockedThreadGrace` | 30 seconds | A `Duration` of a fixed length, from 2 seconds to about 285,000 years |
 | `finishedJobs.enabled` | `true` | `true` or `false` |
 | `finishedJobs.retention` | 7 days | A `Duration` of a fixed length, not negative |
 
@@ -208,7 +215,7 @@ Already on queue connection '<name>': <table names>
 - **It is safe to run again.** Every statement is `create … if not exists`, and the statements run as one, so a failure leaves nothing half made. A table already installed in a later schema on the search path is left alone, and no statement for it runs: a new, empty table in the first schema would be found ahead of it.
 - **It refuses a table of the same name that is not the queue's.** A table name that reaches, on the search path, a table lacking a column the queue needs, or a view or other relation that is not a table, is refused with `QueueTableMismatchError`, naming it with its schema, what is wrong with it and the setting that renames the queue's table, and nothing is changed. `create table if not exists` would otherwise keep the other table silently, and a queue table created in another schema would hide it from every statement that names it without a schema. A table may hold more columns than the queue needs.
 
-The framework creates two other tables itself: the session's, with `bun voltis session:install-table` ([Sessions — Commands and pruning](../session/commands-and-pruning.md#sessioninstall-table)), and the mail history's, with `bun voltis mail:install-table` ([Mail — The mail history](../mail/mail-history.md)). Every other table an app uses is created by hand until migrations exist ([Declaring tables](../database/schema/declaring-tables.md)).
+The framework creates these other tables itself: the session's, with `bun voltis session:install-table` ([Sessions — Commands and pruning](../session/commands-and-pruning.md#sessioninstall-table)), the mail history's, with `bun voltis mail:install-table` ([Mail — The mail history](../mail/mail-history.md)), and auth's, with `bun voltis auth:install-tables`: the users table an app gives `Auth.configure()`, where it leaves the columns the app added to its declaration for the app to add, and the tables auth keeps its reset links, magic links and verification codes in. Every other table an app uses is created by hand until migrations exist ([Declaring tables](../database/schema/declaring-tables.md)).
 
 ### The tables' SQL
 

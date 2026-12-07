@@ -20,7 +20,7 @@ They carry application events. A domain event needs no declaring: the commit tha
 // Illustrative — inside a handler
 await this.commit({ events: [new ImportFinishedEvent(importId)] });
 
-await this.commit({ events: () => [new UserRegisteredEvent(user.getId())] });
+await this.commit({ events: () => [new InvoiceIssuedEvent(invoice.getId())] });
 ```
 
 **An array** is checked when `commit()` is called, and copied as the commit is planned:
@@ -30,7 +30,7 @@ await this.commit({ events: () => [new UserRegisteredEvent(user.getId())] });
 
 **A function** is called once, when the commit's writes stand, in the committing code's frame:
 
-- **An id the database assigned is readable,** which is what it is for: `user.getId()` above would throw before the INSERT.
+- **An id the database assigned is readable,** which is what it is for: `invoice.getId()` above would throw before the INSERT.
 - **Inside a transaction it is called at the flush,** so it runs before the COMMIT, and its events wait for the COMMIT. A later rollback drops them.
 - **A commit that fails, or whose own outcome is unknown, never calls it.** Inside a transaction it has already been called at the flush, and a lost COMMIT of that transaction drops its events all the same.
 - **What it returns is checked as each event is delivered,** since it cannot be checked before the writes. Its failure, or a domain event in its list, is a failed delivery at that position: the commit has stood, so neither can fail it. See [When a delivery fails](#when-a-delivery-fails).

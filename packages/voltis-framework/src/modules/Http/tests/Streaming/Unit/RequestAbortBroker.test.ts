@@ -15,9 +15,11 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 /**
  * Unit coverage for the RequestAbortBroker in isolation — the per-request
- * composite abort authority behind `context.request.signal`. Native requests
- * are simulated with `new Request(...)` plus an `AbortController` standing in
- * for the client connection; no sockets are involved.
+ * composite abort authority behind `context.request.signal`, and the
+ * request identity it hands log records, whose address hides secret query
+ * values. Native requests are simulated with `new Request(...)` plus an
+ * `AbortController` standing in for the client connection; no sockets are
+ * involved.
  */
 
 /** Count `abort` events observed on a signal, for exactly-once assertions. */
@@ -139,6 +141,19 @@ describe("RequestAbortBroker.fromNativeRequest — native disconnect wiring", ()
         expect(broker.describeRequest()).toEqual({
             method: "POST",
             url: "https://voltis.test/stream/export",
+        });
+    });
+
+    test("describeRequest() hides the value of each query parameter that may carry a secret, as every logged address does, and keeps the rest of the address as it was sent", () =>
+    {
+        // A stream opened from a mailed link: its token would otherwise
+        // reach the log through any record of the stream's teardown.
+        const { request } = nativeRequest("https://voltis.test/stream/export?reset_token=abc123&page=2&Signature=xyz");
+        const broker = RequestAbortBroker.fromNativeRequest(request);
+
+        expect(broker.describeRequest()).toEqual({
+            method: "GET",
+            url: "https://voltis.test/stream/export?reset_token=[hidden]&page=2&Signature=[hidden]",
         });
     });
 });

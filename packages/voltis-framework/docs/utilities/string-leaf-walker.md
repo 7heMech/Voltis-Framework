@@ -18,11 +18,11 @@ It exists because walking a parsed body to normalise its strings is fiddly to ge
 A single static method:
 
 ```typescript
-StringLeafWalker.walk(value: unknown, transformLeaf: (leaf: string) => unknown): unknown
+StringLeafWalker.walk(value: unknown, transformLeaf: (leaf: string, key: string | null, path: readonly string[]) => unknown): unknown
 ```
 
 - **`value`** — any parsed value: an object, an array, a scalar, or `null`. Nested objects and arrays are recursed into to any depth.
-- **`transformLeaf`** — called once for every string leaf reached. Its return value replaces that leaf. It may return a non-string (`ConvertEmptyStringsToNull` returns `null` for `""`), so the leaf type can change.
+- **`transformLeaf`** — called once for every string leaf reached, with the string and its key. Its return value replaces that leaf. It may return a non-string (`ConvertEmptyStringsToNull` returns `null` for `""`), so the leaf type can change. The key is the name of the object property the string is the value of. A string inside an array has the key of the property that holds the array, so every element of `tags: ["a", "b"]` has the key `tags`. A string that is the root value, or that sits in an array no property holds, has the key `null`. The third argument is the string's path: the names of the properties from the root down to it, the last of which is its key. An array's positions are not names, so the string in `{ user: { roles: ["admin"] } }` has the path `["user", "roles"]`, and a root string has an empty path. `TrimStrings` reads the path to leave a password field, and everything nested under one, untrimmed. The function's type is exported as `StringLeafTransform`.
 - **Returns** the root, transformed. For a container (object / array) that is the **same reference** you passed in, now mutated; for a bare string root it is the new value (strings are immutable, so there is nothing to mutate in place).
 
 ```typescript
@@ -48,7 +48,7 @@ export class UppercaseStrings implements InputTransform
 }
 ```
 
-Add the class to your kernel's `inputTransforms` list and it runs over every request body, before your handler. Reach for the walker whenever a transform is genuinely "do X to every string"; guard and reshape by hand only when the transform cares about *specific* keys (see [Writing your own transform](../core-concepts/http/input-transforms.md#writing-your-own-transform)).
+Add the class to your kernel's `inputTransforms` list and it runs over every request body, before your handler. Reach for the walker whenever a transform is "do X to every string", one that leaves some fields alone included: the key and the path it passes say where each string sits, as `TrimStrings` uses them to leave a password field as it was typed. Reshape by hand only when the transform changes the structure itself (see [Writing your own transform](../core-concepts/http/input-transforms.md#writing-your-own-transform)).
 
 ## The safety contract
 

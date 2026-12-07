@@ -8,6 +8,7 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { Router } from "@voltis/modules/Http/main";
@@ -52,6 +53,10 @@ export type ServerManagerOptions = {
     // The session system, threaded through to the kernel and each request's
     // Context. Optional — a boot without the Session module has none.
     readonly sessionBinding?: RequestSessionBinding | undefined;
+    // The auth system, threaded through to each request's Context, and
+    // asked to check itself against the routes as the server starts.
+    // Optional — a boot without the Auth module has none.
+    readonly authBinding?: RequestAuthBinding | undefined;
     // The view renderer, threaded through to each request's Context so its
     // response can render a view. Optional — a boot without the View
     // module has none, and `response.view()` then throws if used.
@@ -97,6 +102,7 @@ export class ServerManager
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
+    private readonly authBinding: RequestAuthBinding | undefined;
     private readonly viewRenderer: ViewRenderer | undefined;
     private readonly allowMethodSpoofing: boolean;
     private readonly requestIdPolicy: RequestIdPolicy;
@@ -122,6 +128,7 @@ export class ServerManager
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
+        this.authBinding = options.authBinding;
         this.viewRenderer = options.viewRenderer;
         this.allowMethodSpoofing = options.allowMethodSpoofing ?? FormMethodOverride.ALLOWED_BY_DEFAULT;
         this.requestIdPolicy = options.requestIdPolicy ?? RequestIdPolicy.standard();
@@ -148,6 +155,7 @@ export class ServerManager
             inputExpander: this.inputExpander,
             streamingConfig: this.streamingConfig,
             sessionBinding: this.sessionBinding,
+            authBinding: this.authBinding,
             viewRenderer: this.viewRenderer,
             allowMethodSpoofing: this.allowMethodSpoofing,
             requestIdPolicy: this.requestIdPolicy,
@@ -174,6 +182,13 @@ export class ServerManager
         this.viewRenderer?.loadAssetManifest();
         this.warnOfFrontEndBelowApplicationPath();
 
+        // Asked here for the same reason again: only a server answers
+        // routes. The session system warns of a route that keeps a
+        // session and checks no CSRF token, and the auth system stops
+        // the server when a route loads the signed-in user in an app
+        // that never said which table its users are in.
+        this.checkBindingsAgainstRoutes();
+
         this.httpServer.start(this.hostname, this.port);
 
         this.instanceRecorder?.recordStarted(
@@ -187,6 +202,19 @@ export class ServerManager
                 activeRequests: this.httpServer.activeRequestCount,
             })
         );
+    }
+
+    private checkBindingsAgainstRoutes(): void
+    {
+        if (this.sessionBinding === undefined && this.authBinding === undefined)
+        {
+            return;
+        }
+
+        const servedRoutes = this.router.servedRoutes(this.middlewareGlobalRegistry);
+
+        this.sessionBinding?.checkBeforeServing(servedRoutes);
+        this.authBinding?.checkBeforeServing(servedRoutes);
     }
 
     /**

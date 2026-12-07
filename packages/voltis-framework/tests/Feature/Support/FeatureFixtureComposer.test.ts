@@ -72,6 +72,17 @@ describe("FeatureFixtureComposer", () => {
         expect(existsSync(resolvedOverridePath)).toBe(true);
     });
 
+    test("overridesAtTheirPaths copies each committed override to the same path in the composed app, and names nothing else", () => {
+        const relativePaths = ["modules/Accounts/AccountsModule.ts", "modules/Users/UsersModule.ts"];
+        const overrides = FeatureFixtureComposer.overridesAtTheirPaths("auth-web-group", relativePaths);
+
+        expect(overrides).toEqual({
+            "modules/Accounts/AccountsModule.ts": { copyFrom: committedFixtureFilePath("auth-web-group/overrides/modules/Accounts/AccountsModule.ts") },
+            "modules/Users/UsersModule.ts": { copyFrom: committedFixtureFilePath("auth-web-group/overrides/modules/Users/UsersModule.ts") },
+        });
+        expect(FeatureFixtureComposer.overridesAtTheirPaths("auth-web-group", [])).toEqual({});
+    });
+
     test("committed fixture names resolve against tests/Feature/fixtures — a missing name fails naming that root", async () => {
         await expect(FeatureFixtureComposer.compose("no-such-feature-fixture")).rejects.toThrow(
             joinPath("tests", "Feature", "fixtures", "no-such-feature-fixture")

@@ -1,4 +1,4 @@
-import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
+import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
 import { SessionManager } from 'voltis/session';
 
 import { DemoSession } from '@modules/Security/Interface/Session/DemoSession';
@@ -11,15 +11,24 @@ import { NoticeSession } from '@shared/Interface/Session/NoticeSession';
  * (`bun voltis session:install-table`), and a client that keeps cookies:
  * `curl -c jar -b jar ...`.
  *
- * Signing in here attaches a fixed demo user with no password, to show
- * what attaching a user does to a session. A real app attaches the user
- * its own sign-in checked.
+ * The routes are in the web group, so each `POST` must carry the
+ * session's CSRF token. A page gets it from csrfInputField() or
+ * csrfMetaTag(). With `curl`, read `csrfToken` from the `GET` and send
+ * it back in a header:
+ *
+ *     curl -c jar -b jar http://127.0.0.1:8080/security/session
+ *     curl -c jar -b jar -X POST -H "X-CSRF-Token: <csrfToken>" http://127.0.0.1:8080/security/session/notice
+ *
+ * Every answer also carries the current token in its own
+ * `X-CSRF-Token` header.
+ *
+ * A user signs in and out through the Users module's routes
+ * (`POST /action/users/sign-in`). The device routes here are behind the
+ * auth group, so they answer a signed-in user only.
  */
 export class SessionDemoControllerDefinition extends Controller
 {
     public static readonly displayName: string = 'SessionDemoController';
-
-    private static readonly DEMO_USER_ID: number = 1;
 
     public constructor(private readonly sessions: SessionManager)
     {
@@ -28,7 +37,9 @@ export class SessionDemoControllerDefinition extends Controller
 
     /**
      * Counts the visitor's page views, which stores the session on the
-     * first one, and shows the notice the last redirect flashed.
+     * first one, and shows the notice the last redirect flashed. It also
+     * answers the session's CSRF token, for a client with no page to
+     * read it from.
      */
     public async show(context: Context): Promise<HttpResponse>
     {
@@ -43,6 +54,7 @@ export class SessionDemoControllerDefinition extends Controller
             sessionId: session.id,
             userId: session.userId,
             device: session.device,
+            csrfToken: session.csrfToken(),
         });
     }
 
@@ -54,34 +66,10 @@ export class SessionDemoControllerDefinition extends Controller
             .back({ fallback: '/security/session' });
     }
 
-    /** Attaches the demo user, which gives the session a new ID. */
-    public async signIn(context: Context): Promise<HttpResponse>
-    {
-        context.session.attachUser(SessionDemoControllerDefinition.DEMO_USER_ID);
-
-        return context.redirect.with(NoticeSession.status, 'Signed in as the demo user.').route('security.session');
-    }
-
-    /**
-     * Signs out by invalidating the session. The notice flashed after it
-     * starts a new session, with no user.
-     */
-    public async signOut(context: Context): Promise<HttpResponse>
-    {
-        context.session.invalidate();
-
-        return context.redirect.with(NoticeSession.status, 'Signed out.').route('security.session');
-    }
-
     /** The signed-in user's devices: one session per browser they signed in on. */
     public async devices(context: Context): Promise<HttpResponse>
     {
-        const userId = context.session.userId;
-
-        if (userId === null)
-        {
-            return context.response.json({ error: 'Sign in first.' }, HttpStatus.UNAUTHORIZED);
-        }
+        const userId = context.auth.userOrFail().id;
 
         return context.response.json({
             currentSessionId: context.session.id,
@@ -95,13 +83,7 @@ export class SessionDemoControllerDefinition extends Controller
      */
     public async revokeDevice(context: Context): Promise<HttpResponse>
     {
-        const userId = context.session.userId;
-
-        if (userId === null)
-        {
-            return context.response.json({ error: 'Sign in first.' }, HttpStatus.UNAUTHORIZED);
-        }
-
+        const userId = context.auth.userOrFail().id;
         const revocation = await this.sessions.revokeForUser(userId, context.request.param('session') ?? '');
 
         return context.response.json({ outcome: revocation.outcome });
@@ -110,11 +92,6 @@ export class SessionDemoControllerDefinition extends Controller
     /** Signs every other device out, keeping this one. */
     public async revokeOtherDevices(context: Context): Promise<HttpResponse>
     {
-        if (context.session.userId === null)
-        {
-            return context.response.json({ error: 'Sign in first.' }, HttpStatus.UNAUTHORIZED);
-        }
-
         return context.response.json({ revokedCount: await context.session.revokeOthers() });
     }
 }

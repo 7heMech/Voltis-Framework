@@ -15,7 +15,7 @@ export class RequestFailedError extends ClientError
 {
     public static override readonly displayName: string = "RequestFailedError";
 
-    public readonly code = "client-request-failed" as const;
+    public readonly code: string = "client-request-failed";
     public readonly status: number;
     public readonly body: unknown;
 

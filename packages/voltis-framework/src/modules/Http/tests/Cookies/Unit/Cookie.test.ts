@@ -65,9 +65,9 @@ describe("Cookie", () =>
             expect(Cookie.create(tokenName, "v").name).toBe(tokenName);
         });
 
-        test("a conventional name such as XSRF-TOKEN is accepted", () =>
+        test("a name with capitals and a hyphen, such as Cookie-Consent, is accepted", () =>
         {
-            expect(() => Cookie.create("XSRF-TOKEN", "csrf")).not.toThrow();
+            expect(() => Cookie.create("Cookie-Consent", "accepted")).not.toThrow();
         });
 
         test("an empty name is rejected as InvalidCookieNameError naming the RFC token requirement", () =>

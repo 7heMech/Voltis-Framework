@@ -20,7 +20,9 @@ import type { TransactionSettledWork } from "@voltis/modules/Database/Types/Tran
  * would be handed out and written back. Or as a job queued (`queue push`)
  * by work the transaction started and did not await, even inside a
  * transaction that work opened itself: the push came too late to stand
- * or fall with the transaction.
+ * or fall with the transaction. Or as what a framework module does once
+ * a write it made stands (`after-commit work`), held for the COMMIT by
+ * work the transaction started and did not await.
  *
  * Thrown by the handle or the unit of work, never translated from the
  * server.
@@ -86,6 +88,12 @@ export class TransactionSettledError extends DatabaseError
                     `not await, after that transaction had settled — it ${settledOutcome}. A job exists only if ` +
                     `every transaction around the call stands, and this one was over before the job could stand or ` +
                     `fall with it, so that work cannot queue one, even inside a transaction it opens itself. Await ` +
+                    `everything the transaction's work starts before the work returns.`;
+            case "after-commit work":
+                return `Work that waits for a COMMIT was handed to the transaction on connection '${connectionName}' by ` +
+                    `work that transaction started and did not await, after it had settled — it ${settledOutcome}. ` +
+                    `What follows a write made inside a transaction, such as the event for a row it inserted, runs only ` +
+                    `if that transaction commits, and this one was over before the work could wait for it. Await ` +
                     `everything the transaction's work starts before the work returns.`;
             default:
                 return TransactionSettledError.unknownWork(work);

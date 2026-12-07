@@ -35,7 +35,7 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FRAMEWORK_TSCONFIG = fileURLToPath(new URL("../../../../../tsconfig.json", import.meta.url));
 
-const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue", "Session", "View", "Http/View", "Mail"];
+const SCANNED_DIRECTORIES: readonly string[] = ["Database/Orm", "Domain", "Application", "Http/Resources", "Events", "Job", "Queue", "Session", "View", "Http/View", "Mail", "Auth"];
 const SCANNED_FILES: readonly string[] = ["Http/Controllers/Controller.ts", "Http/Middleware/Middleware.ts", "Console/Command.ts"];
 
 function collectSourceFiles(directory: string): readonly string[]
@@ -102,9 +102,11 @@ describe("the ORM reads no class's or function's name", () => {
         expect(scanned.some((filePath) => filePath.includes("/tests/"))).toBe(false);
     });
 
+    // The scan takes about three seconds on an idle machine, close to the
+    // runner's default limit of five, so it has a limit of its own.
     slowTest("no file in it reads a class's or a function's name, through constructor or otherwise", () => {
         const reads = new ClassNameReadScanner(FRAMEWORK_TSCONFIG).scan(scannedSourceFiles());
 
         expect(reads.map((read) => `${readablePath(read.filePath)}:${read.line} ${read.expression}`)).toEqual([]);
-    });
+    }, 30_000);
 });

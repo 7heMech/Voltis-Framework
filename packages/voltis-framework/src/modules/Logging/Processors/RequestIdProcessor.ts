@@ -1,39 +1,27 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
+import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
-type RequestStoreFrame = {
-    readonly requestId: string;
-};
-
 /**
- * Carries a per-request id through async work using
- * `AsyncLocalStorage<RequestStoreFrame>`. The HTTP kernel enters a new
- * frame around every request that has an id, and the job kernel around
- * every attempt at a job, and any log call made anywhere downstream — across
- * awaits, `setTimeout`, microtasks — automatically picks the id up via this
- * processor.
+ * Adds the id of the request, or the job attempt, to every record
+ * logged while it runs, as `extra.requestId`. The id is read from the
+ * logger's request frame, which the HTTP kernel enters around every
+ * request and the job kernel around every attempt at a job, so any log
+ * call made anywhere downstream, across awaits, timers and microtasks,
+ * picks it up.
  *
  * Userland code may also call {@link runWithRequestId} directly to share an
  * id across out-of-band async work (queue jobs, scheduled tasks).
  */
 export class RequestIdProcessor implements ProcessorContract
 {
-    private readonly storage: AsyncLocalStorage<RequestStoreFrame>;
-
-    public constructor()
-    {
-        this.storage = new AsyncLocalStorage<RequestStoreFrame>();
-    }
-
     public process(record: LogRecord): LogRecord
     {
-        const currentFrame = this.storage.getStore();
+        const requestId = RequestLogFrame.currentRequestId();
 
-        if (currentFrame !== undefined)
+        if (requestId !== null)
         {
-            record.extra.requestId = currentFrame.requestId;
+            record.extra.requestId = requestId;
         }
 
         return record;
@@ -41,12 +29,11 @@ export class RequestIdProcessor implements ProcessorContract
 
     public runWithRequestId<CallbackReturn>(requestId: string, callback: () => CallbackReturn): CallbackReturn
     {
-        return this.storage.run({ requestId: requestId }, callback);
+        return RequestLogFrame.run(requestId, callback);
     }
 
     public currentRequestId(): string | null
     {
-        const currentFrame = this.storage.getStore();
-        return currentFrame !== undefined ? currentFrame.requestId : null;
+        return RequestLogFrame.currentRequestId();
     }
 }

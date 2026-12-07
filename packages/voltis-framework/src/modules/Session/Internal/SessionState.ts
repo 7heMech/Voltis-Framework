@@ -1,4 +1,5 @@
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
 import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import { SessionValueCodec } from "@voltis/modules/Session/Payload/SessionValueCodec";
 import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
@@ -121,6 +122,19 @@ export class SessionState
         this.decodedValues.set(storedKey, decoding.value);
 
         return decoding.value;
+    }
+
+    /**
+     * The session's CSRF token as it is stored, or `null` when the session
+     * holds none. A stored value that is not shaped like a token reads as
+     * none, so the session is given a new one the next time one is asked
+     * for.
+     */
+    public csrfToken(): string | null
+    {
+        const storedToken = this.read(SessionFrameworkKeys.CSRF_TOKEN);
+
+        return CsrfToken.isWellFormed(storedToken) ? storedToken : null;
     }
 
     /** Stores `value` under `storedKey`, or throws `SessionValueError`. The value is no longer flashed. */

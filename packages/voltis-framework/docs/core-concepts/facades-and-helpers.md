@@ -21,9 +21,15 @@ This page covers what ships built in, when to reach for one instead of construct
 | `events()` / `Events` | `voltis/events` | The `EventDispatcher` — `Events.dispatch`, `Events.hasListeners` ([Dispatching](../events/dispatching.md)). |
 | `queue()` / `Queue` | `voltis/queue` | The `QueueManager` — `Queue.push(Job, payload, options)` queues a job ([Queueing](../queue/queueing.md)). |
 | `mail()` / `Mail` | `voltis/mail` | The `MailManager` — `Mail.to(address).send(WelcomeMail, props)`, `.queue(...)`, `.preview(...)`, and `Mail.mailer(name)` for a mailer other than the default ([Sending mail](../mail/sending-mail.md)). |
+| `auth()` / `Auth` | `voltis/auth` | The `AuthManager` — any user, anywhere: `Auth.createUser`, `Auth.deleteUser`, `Auth.findUser`, `Auth.changeEmail`, … ([Creating and deleting users](../auth/creating-and-deleting-users.md)). |
+| `passwords()` / `Passwords` | `voltis/auth` | The `PasswordManager` — `Passwords.sendResetLink`, `Passwords.reset`, `Passwords.set`, `Passwords.verify`, … ([Passwords](../auth/passwords.md)). |
+| `emailVerification()` / `EmailVerification` | `voltis/auth` | The `EmailVerifier` — `EmailVerification.send`, `EmailVerification.verify`, `EmailVerification.codeStatus` ([Email verification](../auth/email-verification.md)). |
+| `magicLinks()` / `MagicLinks` | `voltis/auth` | The `MagicLinkManager` — `MagicLinks.send` ([Magic links](../auth/magic-links.md)). |
 | `v` | `voltis/validation` | The schema-building namespace — `v.string()`, `v.schema({ ... })`, … |
 
-A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`, `Events` ↔ `events()`, `Queue` ↔ `queue()`, `Mail` ↔ `mail()`).
+A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`, `Events` ↔ `events()`, `Queue` ↔ `queue()`, `Mail` ↔ `mail()`, `Auth` ↔ `auth()`, `Passwords` ↔ `passwords()`, `EmailVerification` ↔ `emailVerification()`, `MagicLinks` ↔ `magicLinks()`).
+
+The signed-in user is not a facade. It belongs to one request, so it is `context.auth` and `context.user`, which a controller reads from its context ([Protecting routes](../auth/protecting-routes.md#reading-the-signed-in-user)). `Auth` is any user, anywhere: a command or a job, which have no request, use it.
 
 ## When to use one
 
@@ -36,9 +42,9 @@ Constructor injection stays the first-class way to depend on a service — a con
 ```ts
 // Illustrative — a plain-function route handler has no constructor,
 // so the facade is the natural access path.
-router.post('/login', async (context) => {
-    const { password } = await context.request.json<{ password: string }>();
-    const valid = await Hash.verify(password, storedHash);
+router.post('/vault/unlock', async (context) => {
+    const { pin } = await context.request.json<{ pin: string }>();
+    const valid = await Hash.verify(pin, storedPinHash);
 
     return context.response.json({ valid: valid });
 });
@@ -186,14 +192,14 @@ The leak begins the moment *per-user or per-request* context lands in a singleto
 
 Beside the rule sit these concerns:
 
-- **The session and the current user** are per-request state. `context.session` hands each request its own [session](../session/index.md), with the id of the user attached to it (`session.userId`), and nothing of it belongs in a singleton's fields: it reaches a singleton as a method argument read from `Context`, or lives on a request-scoped service behind a request-scoped facade. Authentication itself is *Not yet implemented*.
+- **The session and the current user** are per-request state. `context.session` hands each request its own [session](../session/index.md), with the id of the user attached to it (`session.userId`), and nothing of it belongs in a singleton's fields: it reaches a singleton as a method argument read from `Context`, or lives on a request-scoped service behind a request-scoped facade. The signed-in user is `context.user`, which the web group loads for each request ([Protecting routes](../auth/protecting-routes.md)).
 - **Concurrent writes to shared data** (two requests changing the same rows) are the database layer's to arbitrate rather than a facade's: [transactions](../database/transactions.md) and row locks, and a table's `versionColumn`, whose stale save is refused with `StaleEntityError` ([Optimistic locking](../database/orm/optimistic-locking.md)).
 
 The database applies the rule to its own objects. Every row or entity the ORM hands out belongs to the request that loaded or made it: kept in a singleton's field or a cache and read by another request, it is refused with [`RequestOwnedObjectError`](../database/errors.md#requestownedobjecterror) before any value leaves it, so a shared cache never hands one request's row to the next. To hand data on, copy a row with `copyOf()` (from `voltis/database`) while the request runs, or map an entity to a DTO or a [resource](./http/resources.md). [Where state lives](../database/orm/where-state-lives.md) sets out the guarantee and its known limits.
 
 ## Request-scoped facades
 
-Some services are honestly **per-request**: the current visit, and the signed-in user once authentication lands (*Not yet implemented*). Sharing one instance across concurrent requests would leak state between them — so these get the second facade family:
+Some services are honestly **per-request**, such as the current visit. Sharing one instance across concurrent requests would leak state between them — so these get the second facade family:
 
 ```bash
 bun voltis create:facade Visit -m Calendar --request-scoped --helper

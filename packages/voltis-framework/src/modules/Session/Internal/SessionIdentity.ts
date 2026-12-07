@@ -1,4 +1,5 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { SessionInvalidationRequest } from "@voltis/modules/Session/Types/SessionInvalidationRequest";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import type { SessionUserChange } from "@voltis/modules/Session/Types/SessionUserChange";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
@@ -19,7 +20,7 @@ export class SessionIdentity
 
     private rotationRequested: boolean = false;
 
-    private invalidated: boolean = false;
+    private invalidationRequest: SessionInvalidationRequest = "not-requested";
 
     private userChange: SessionUserChange = { change: "unchanged" };
 
@@ -83,7 +84,29 @@ export class SessionIdentity
      */
     public invalidate(): void
     {
-        this.invalidated = this.storedRecord !== null;
+        if (this.storedRecord !== null)
+        {
+            this.invalidationRequest = "unconditional";
+        }
+
+        this.userChange = { change: "unchanged" };
+        this.rotationRequested = false;
+    }
+
+    /**
+     * Discards the stored session as `invalidate()` does, except that
+     * the save deletes its row only while the row still holds the ID
+     * the request loaded it by and no other request holds its lock. A
+     * session the request already invalidated stays invalidated without
+     * that condition.
+     */
+    public invalidateUnlessReplacedOrLocked(): void
+    {
+        if (this.storedRecord !== null && this.invalidationRequest === "not-requested")
+        {
+            this.invalidationRequest = "unless-replaced-or-locked";
+        }
+
         this.userChange = { change: "unchanged" };
         this.rotationRequested = false;
     }
@@ -94,10 +117,16 @@ export class SessionIdentity
         return this.storedRecord;
     }
 
-    /** Whether the request invalidated the stored session it loaded. */
+    /** Whether the request invalidated the stored session it loaded, on either condition. */
     public get wasInvalidated(): boolean
     {
-        return this.invalidated;
+        return this.invalidationRequest !== "not-requested";
+    }
+
+    /** Whether the request asked for the stored session to be deleted, and on what condition. */
+    public get invalidation(): SessionInvalidationRequest
+    {
+        return this.invalidationRequest;
     }
 
     public get isRotationRequested(): boolean
@@ -119,6 +148,6 @@ export class SessionIdentity
 
     private liveRecord(): SessionRecord | null
     {
-        return this.invalidated ? null : this.storedRecord;
+        return this.wasInvalidated ? null : this.storedRecord;
     }
 }

@@ -42,7 +42,7 @@ export class QueueRestartCommand extends QueueLaunchCommand
         .option("workers", { description: "How many queue workers to keep running (default: as before, else 1)" })
         .option("connection", { description: "The queue connection the workers take jobs from (default: as before)" })
         .option("queue", { description: "The queues the workers take jobs from, as a comma list in priority order (default: as before)" })
-        .option("max-jobs", { description: "Recycle each worker once it has taken this many jobs (default: as before)" })
+        .option("max-jobs", { description: "Recycle each worker once it has taken this many jobs from its queues (default: as before)" })
         .option("max-seconds", { description: "Recycle each worker once it has run this many seconds (default: as before)" })
         .option("entry", { description: "Entry file to run, relative to the app root (default: as before, else main.ts)." })
         .flag("dist", { description: "Run the compiled bundle at dist/main.compiled.js instead of main.ts." })

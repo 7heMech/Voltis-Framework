@@ -3,45 +3,48 @@
 A subscriber is one class that handles several events and shares the dependencies its constructor declares. Where a module would otherwise write several listener classes injecting the same services, one subscriber says it in one place.
 
 ```typescript
-// modules/Accounts/Application/Listeners/AccountEmails.ts
+// modules/Orders/Application/Listeners/OrderEmails.ts
 import type { SubscriptionRegistrar } from 'voltis/events';
 import { MailManager } from 'voltis/mail';
 
 import { Subscriber } from '@shared/Application/Listeners/Subscriber';
-import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
-import { PasswordChangedEvent } from '@modules/Accounts/Application/Events/PasswordChangedEvent';
-import { UserRegisteredEvent } from '@modules/Accounts/Application/Events/UserRegisteredEvent';
-import { SecurityNoticeMail } from '@modules/Accounts/Application/Mail/SecurityNoticeMail';
-import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
+import type { CustomerContactReadModelInterface } from '@modules/Orders/Application/Contracts/CustomerContactReadModelInterface';
+import { OrderPlacedEvent } from '@modules/Orders/Application/Events/OrderPlacedEvent';
+import { OrderShippedEvent } from '@modules/Orders/Application/Events/OrderShippedEvent';
+import { ReceiptMail } from '@modules/Orders/Application/Mail/ReceiptMail';
+import { ShippingNoticeMail } from '@modules/Orders/Application/Mail/ShippingNoticeMail';
 
-export class AccountEmails extends Subscriber
+export class OrderEmails extends Subscriber
 {
     public constructor(
-        private readonly contacts: UserContactReadModelInterface,
+        private readonly contacts: CustomerContactReadModelInterface,
         private readonly mail: MailManager
     )
     {
         super();
     }
 
-    public static subscribe(events: SubscriptionRegistrar<AccountEmails>): void
+    public static subscribe(events: SubscriptionRegistrar<OrderEmails>): void
     {
-        events.on(UserRegisteredEvent, (emails, event) => emails.sendWelcome(event));
-        events.on(PasswordChangedEvent, (emails, event) => emails.sendSecurityNotice(event));
+        events.on(OrderPlacedEvent, (emails, event) => emails.sendReceipt(event));
+        events.on(OrderShippedEvent, (emails, event) => emails.sendShippingNotice(event));
     }
 
-    public async sendWelcome(event: UserRegisteredEvent): Promise<void>
+    public async sendReceipt(event: OrderPlacedEvent): Promise<void>
     {
-        const contact = await this.contacts.forUser(event.userId);
+        const contact = await this.contacts.forOrder(event.orderId);
 
-        await this.mail.to(contact.email).queue(WelcomeMail, { name: contact.name });
+        await this.mail.to(contact.email).queue(ReceiptMail, { name: contact.name, orderId: event.orderId });
     }
 
-    public async sendSecurityNotice(event: PasswordChangedEvent): Promise<void>
+    public async sendShippingNotice(event: OrderShippedEvent): Promise<void>
     {
-        const contact = await this.contacts.forUser(event.userId);
+        const contact = await this.contacts.forOrder(event.orderId);
 
-        await this.mail.to(contact.email).queue(SecurityNoticeMail, { name: contact.name });
+        await this.mail.to(contact.email).queue(ShippingNoticeMail, {
+            name: contact.name,
+            trackingNumber: event.trackingNumber,
+        });
     }
 }
 ```
@@ -50,7 +53,7 @@ A module registers it in its `events()` hook, in one line:
 
 ```typescript
 // Illustrative — in a module's events() hook
-events.subscribe(AccountEmails);
+events.subscribe(OrderEmails);
 ```
 
 ---
@@ -72,7 +75,7 @@ A subscriber's handlers are ordinary registrations:
 - **They take their place in the event's list of listeners** at the point `subscribe()` was called ([The order listeners run in](./events-and-listeners.md#the-order-listeners-run-in)).
 - **Its class is checked at boot** as a listener class is: dependencies bound in `register()`, and the class exported ([Registering](./registering.md#what-the-boot-checks)).
 - **It can handle a base class,** and hears every event that extends it. Inside its own module it can handle a domain event, whose listeners run once its commit stands.
-- **A failure behaves as a listener's does** ([What a listener's failure does](./events-and-listeners.md#what-a-listeners-failure-does)). A failure after a commit names it by its handler: `AccountEmails's handler for UserRegisteredEvent`.
+- **A failure behaves as a listener's does** ([What a listener's failure does](./events-and-listeners.md#what-a-listeners-failure-does)). A failure after a commit names it by its handler: `OrderEmails's handler for OrderPlacedEvent`.
 
 ---
 
@@ -95,7 +98,7 @@ Declaring two handlers for one event inside a subscriber is not refused: both ru
 | Reach for | When |
 |---|---|
 | A listener class | One reaction to one event, or reactions with different dependencies. Its name says what it does, and each can be tested and removed alone. |
-| A subscriber | Several events handled by one concern with shared dependencies, such as an audit trail or the emails a module sends. It is named for the concern: `AccountEmails`. |
+| A subscriber | Several events handled by one concern with shared dependencies, such as an audit trail or the emails a module sends. It is named for the concern: `OrderEmails`. |
 | A closure | A reaction of a line or two, with no dependencies. |
 
 ---

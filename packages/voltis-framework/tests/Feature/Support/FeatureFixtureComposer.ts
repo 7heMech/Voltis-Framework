@@ -52,6 +52,19 @@ export class FeatureFixtureComposer
         return joinPath(FeatureFixtureComposer.FIXTURES_ROOT_PATH, fixtureName, "overrides", relativePath);
     }
 
+    /**
+     * Overrides that copy each of `relativePaths`, committed under
+     * `fixtures/<fixtureName>/overrides/`, to the same path in the
+     * composed app: the shape of a module a scenario adds whole.
+     */
+    public static overridesAtTheirPaths(fixtureName: string, relativePaths: readonly string[]): FixtureOverrides
+    {
+        return Object.fromEntries(relativePaths.map((relativePath) => [
+            relativePath,
+            { copyFrom: FeatureFixtureComposer.overridePath(fixtureName, relativePath) },
+        ]));
+    }
+
     public static removeAll(): Promise<void>
     {
         return FixtureComposer.removeAll();

@@ -91,7 +91,7 @@ const IN_PROCESS_CASE_TIMEOUT_MS: number = 30_000;
  * Boots the mail live app in this process with two mailers, `local` on
  * `server` (the default) and `closed` on a port nothing listens on, and
  * the history as `history` says, on by default, with the queue's tables
- * and the history's installed in the file's schema, which each case
+ * and the history's installed in the test file's schema, which each case
  * starts from empty.
  */
 async function bootWithHistory(
@@ -108,6 +108,19 @@ async function bootWithHistory(
         },
         history: history,
     });
+}
+
+/**
+ * How many rows the finished jobs table holds, the framework's own jobs
+ * among them: in the prune's case, the prune is the one job a worker runs.
+ */
+async function finishedJobCount(): Promise<number>
+{
+    const result = await harness.adminExecute(
+        `select count(*)::int as row_count from ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`
+    );
+
+    return (result.rows[0] as { readonly row_count: number }).row_count;
 }
 
 /** The message id of every row of the history, oldest first. */
@@ -144,7 +157,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>
@@ -267,8 +280,6 @@ describe("the mail history — the row a queue worker writes", () =>
 
     liveTest("a queued mail a worker sent leaves a sent row with its subject and the configured sender, written by that worker", async () =>
     {
-        await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
         const server = await LocalSmtpServer.start();
         const { app, mail } = await bootWithHistory(server, "voltis-live-mail-history-queued");
         const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
@@ -464,17 +475,22 @@ describe("the mail history — pruning old rows", () =>
             [pruneEntries[0]?.taskKey ?? null, PRUNE_JOB_KEY]
         );
 
-        const worker = await QueueLiveApp.startWorker(app.composedRoot, ["--max-jobs=1"]);
+        const worker = await QueueLiveApp.startWorker(app.composedRoot);
 
-        expect(await worker.waitForExit(WORKER_EXIT_WAIT_MS)).toEqual({ exitCode: 0, signalCode: null });
+        expect(await QueueLiveApp.stopWorkerOnce(
+            worker,
+            async () => await finishedJobCount() === 1,
+            "the worker has run the prune",
+            WORKER_EXIT_WAIT_MS
+        )).toEqual({ exitCode: 0, signalCode: null });
         expect(QueueLiveApp.logLinesOf(worker)
             .filter((line) => line.message.includes(CAUGHT_UP_LOG_FRAGMENT))
             .map((line) => line.context["job"])).toEqual(["PruneMailHistoryJob"]);
         expect(await historyMessageIds()).toEqual(["<within-retention-1@example.test>", "<within-retention-2@example.test>"]);
 
-        const finishedFrameworkJobs = await harness.adminExecute(`select kind, queue, job, attempts from ${harness.qualifiedName("finished_jobs")}`);
+        const finishedFrameworkJobs = await harness.adminExecute(`select kind, queue, job, attempts from ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`);
 
         expect(finishedFrameworkJobs.rows).toEqual([{ kind: "framework", queue: QueueValueDomain.INTERNAL_QUEUE_NAME, job: PRUNE_JOB_KEY, attempts: 1 }]);
-        expect((await harness.adminExecute(`select count(*)::int as waiting from ${harness.qualifiedName("jobs")}`)).rows).toEqual([{ waiting: 0 }]);
+        expect((await harness.adminExecute(`select count(*)::int as waiting from ${QueueLiveApp.wholeTableOf(harness, "jobs")}`)).rows).toEqual([{ waiting: 0 }]);
     }, ONE_WORKER_CASE_TIMEOUT_MS);
 });

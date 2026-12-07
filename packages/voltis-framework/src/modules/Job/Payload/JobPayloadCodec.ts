@@ -76,7 +76,7 @@ export class JobPayloadCodec
      * An event's own fields, encoded as a plain object would be, the
      * event's class aside: the rules a payload follows apply to each
      * field. `rootPath`, the event's name, starts every path a refusal
-     * names, such as `UserRegisteredEvent.user`.
+     * names, such as `OrderShippedEvent.order`.
      */
     public static encodeOwnFields(event: object, rootPath: string): JobPayloadValue
     {

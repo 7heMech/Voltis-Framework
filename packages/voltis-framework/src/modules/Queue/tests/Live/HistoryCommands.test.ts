@@ -270,7 +270,7 @@ function expectNoControlCharacters(run: SubprocessRun): void
     expect(run.standardError).not.toMatch(CONTROL_CHARACTER_PATTERN);
 }
 
-/** A comma-separated list of table names, each named with the file's schema, as `queue:install-tables` reports them. */
+/** A comma-separated list of table names, each named with the test file's schema, as `queue:install-tables` reports them. */
 function inFileSchema(tableList: string): string
 {
     return tableList.split(", ").map((tableName) => `${harness.schemaName}.${tableName}`).join(", ");
@@ -482,7 +482,7 @@ async function recordUpToDate(entry: ScheduleEntry): Promise<void>
     await recordScheduledRun(entry, latestRunOf(entry, Clock.now()));
 }
 
-/** How many rows of the file's schema's `tableName` meet `condition`, read on the harness's own connection. */
+/** How many rows of the test file's schema's `tableName` meet `condition`, read on the harness's own connection. */
 async function rowCountOf(tableName: string, condition: string = "true", parameters: readonly DatabaseValue[] = []): Promise<number>
 {
     const result = await harness.adminExecute(
@@ -493,7 +493,7 @@ async function rowCountOf(tableName: string, condition: string = "true", paramet
     return (result.rows[0] as { readonly row_count: number }).row_count;
 }
 
-/** The tables in the file's schema, by name. */
+/** The tables in the test file's schema, by name. */
 async function tablesInSchema(): Promise<readonly string[]>
 {
     const result = await harness.adminExecute(
@@ -549,7 +549,7 @@ describe("HistoryCommands", () =>
             return;
         }
 
-        await harness.resetFileSchemas();
+        await harness.resetOwnSchemas();
     });
 
     describe("before it reads anything", () =>
@@ -784,7 +784,7 @@ describe("HistoryCommands", () =>
             }
 
             await harness.adminExecute(
-                `update ${harness.schemaName}.failed_jobs set failed_at = 'infinity'::timestamptz where id = $1`,
+                `update ${QueueLiveApp.wholeTableOf(harness, "failed_jobs")} set failed_at = 'infinity'::timestamptz where id = $1`,
                 [TestJobEnvelopes.idAt(2)]
             );
 
@@ -1523,7 +1523,7 @@ describe("HistoryCommands", () =>
         {
             const app = await bootApp({ installTables: true, queueConfigFile: "queue-finished-jobs-off.ts" });
 
-            await harness.adminExecuteRaw(`drop table ${harness.schemaName}.finished_jobs`);
+            await harness.adminExecuteRaw(`drop table ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`);
 
             const run = await runCommand(app.composedRoot, ["queue:stats", "--connection=database"]);
 
@@ -1708,7 +1708,7 @@ describe("HistoryCommands", () =>
         {
             const app = await bootApp({ installTables: true });
 
-            await harness.adminExecuteRaw(`drop table ${harness.schemaName}.failed_jobs`);
+            await harness.adminExecuteRaw(`drop table ${QueueLiveApp.wholeTableOf(harness, "failed_jobs")}`);
 
             const run = await runCommand(app.composedRoot, ["queue:install-tables", "--connection=database"]);
 

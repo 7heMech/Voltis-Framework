@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
+import { RequestTimedOutError } from "@voltis/modules/Client/Errors/RequestTimedOutError";
 import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
 import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
@@ -10,6 +11,7 @@ import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClie
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
@@ -17,7 +19,10 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
  * client's fetch is handed a real HTTP kernel, so what the default
  * exception handler sends is what the client reads. A change to the
  * validation answer's shape, or to the JSON error envelope, fails here
- * rather than in a page.
+ * rather than in a page. The client's time limit is held to a real
+ * `fetch()` over a socket on this machine too, since only a real
+ * request shows that the limit ends a wait for headers and a wait for
+ * a body alike, and that the server sees the request closed.
  */
 
 const ORIGIN = "https://app.example.com";
@@ -139,5 +144,86 @@ describe("the client reading the framework's own answers", () =>
         const failure = await FailureCapture.rejection(async () => await clientOver(harnessWithRoutes()).post("/action/moved", {}), RedirectedRequestError);
 
         expect([failure.method, failure.path]).toEqual(["POST", "/action/moved"]);
+    });
+});
+
+describe("the client's time limit over a real fetch", () =>
+{
+    /** The limit each case gives its client, short enough that a case waits no longer than it must. */
+    const TIME_LIMIT_MS = 50;
+
+    let server: ReturnType<typeof Bun.serve> | null = null;
+
+    afterEach(() =>
+    {
+        server?.stop(true);
+        server = null;
+    });
+
+    /** Serves `answer` on a free port of this machine's loopback address, and answers the origin it is reached at. */
+    function serveOnLoopback(answer: (request: Request) => Response | Promise<Response>): string
+    {
+        server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
+
+        return `http://127.0.0.1:${server.port}`;
+    }
+
+    /** A client on a page of `origin` that sends with the real `fetch()` and waits `TIME_LIMIT_MS` for each call. */
+    function realClientOf(origin: string): VoltisClient
+    {
+        return new VoltisClient({ page: new FakeClientPage({ origin: origin }), timeoutMs: TIME_LIMIT_MS });
+    }
+
+    /** A server that never answers: each request is held until its client closes it, which `closedByClient` then reports. */
+    function serveNoAnswer(): { readonly origin: string; readonly closedByClient: Promise<void> }
+    {
+        const closedByClient = Promise.withResolvers<void>();
+        const origin = serveOnLoopback(async (request) =>
+        {
+            await new Promise<void>((resolveClose) =>
+            {
+                request.signal.addEventListener("abort", () => resolveClose(), { once: true });
+            });
+            closedByClient.resolve();
+
+            return new Response(null, { status: 204 });
+        });
+
+        return { origin: origin, closedByClient: closedByClient.promise };
+    }
+
+    test("a request whose answer never starts ends at the limit with RequestTimedOutError, naming the call and the limit", async () =>
+    {
+        const { origin } = serveNoAnswer();
+        const failure = await FailureCapture.rejection(async () => await realClientOf(origin).get("/data/slow"), RequestTimedOutError);
+
+        expect([failure.method, failure.path, failure.timeoutMs]).toEqual(["GET", "/data/slow", TIME_LIMIT_MS]);
+    });
+
+    test("the server sees that request ended: the client closed it, rather than leaving it open on the server", async () =>
+    {
+        const { origin, closedByClient } = serveNoAnswer();
+
+        await FailureCapture.rejection(async () => await realClientOf(origin).get("/data/slow"), RequestTimedOutError);
+
+        expect(await PromiseSettlement.settledWithin(closedByClient, 2_000)).toBe(true);
+    });
+
+    test("a body that stops part way ends at the limit with RequestTimedOutError, not with the half the server sent", async () =>
+    {
+        const origin = serveOnLoopback(() =>
+        {
+            const stalledBody = new ReadableStream<Uint8Array>({
+                start: function(controller)
+                {
+                    controller.enqueue(new TextEncoder().encode("{\"started\":"));
+                },
+            });
+
+            return new Response(stalledBody, { headers: { "Content-Type": "application/json" } });
+        });
+        const failure = await FailureCapture.rejection(async () => await realClientOf(origin).get("/data/half-a-body"), RequestTimedOutError);
+
+        expect([failure.method, failure.path, failure.timeoutMs]).toEqual(["GET", "/data/half-a-body", TIME_LIMIT_MS]);
     });
 });

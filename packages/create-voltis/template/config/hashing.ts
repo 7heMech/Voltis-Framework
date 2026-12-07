@@ -26,6 +26,21 @@ export const hashingConfig: HashingConfigShape = {
     // An empty string disables peppering.
     pepper: env<string>('APP_HASH_PEPPER', ''),
 
+    /**
+     * true rewrites every password into one Unicode form (NFKC) before
+     * it is hashed or checked, so a password typed on two devices is one
+     * password: an é sent as one character or as e with an accent, a
+     * full-width letter or a plain one. Nothing is removed from a
+     * password, and plain ASCII text is left as it is.
+     *
+     * false hashes and checks every password exactly as it was typed.
+     * Leave this on unless every password in the app must be handled
+     * that way. To check one hash another system made from a password
+     * it did not normalise, pass { normalise: false } to Hash.verify()
+     * for that call instead.
+     */
+    normalisePasswords: true,
+
     argon2id: {
         // Memory cost in KiB. OWASP minimum is 19456 (19 MiB); the
         // 65536 (64 MiB) baseline shipped here is the stronger

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
 import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
+import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
@@ -258,7 +259,7 @@ describe("SessionIdentity — attachUser()", () =>
         const stored = harness.wiring.driver.storedRecord(guest.record.id);
         const absoluteTimeoutMs = harness.wiring.settings.absoluteTimeoutMs;
 
-        expect(stored?.values).toEqual({ "cart.coupon": "SPRING" });
+        expect(stored === null ? null : SessionTestWiring.applicationValuesOf(stored)).toEqual({ "cart.coupon": "SPRING" });
         expect(stored?.expiresAt.equals(Clock.now().plus({ milliseconds: absoluteTimeoutMs }))).toBe(true);
         expect(maxAgeOf(signedIn.sessionSetCookie)).toBe(absoluteTimeoutMs / 1_000);
     });
@@ -280,7 +281,7 @@ describe("SessionIdentity — attachUser()", () =>
         expect(await acceptsToken(browser, signedInToken)).toBe(true);
     });
 
-    test("a guest with no stored session is stored by signing in, with no values in it", async () =>
+    test("a guest with no stored session is stored by signing in, with no values of the app's in it, and the new CSRF token", async () =>
     {
         const harness = harnessWithIdentityRoutes();
         const browser = harness.browser();
@@ -288,7 +289,8 @@ describe("SessionIdentity — attachUser()", () =>
         const stored = harness.wiring.driver.storedRecords();
 
         expect(signedIn.sessionSetCookie).not.toBeNull();
-        expect(stored.map((record) => [record.userId, record.values])).toEqual([[42, {}]]);
+        expect(stored.map((record) => [record.userId, SessionTestWiring.applicationValuesOf(record)])).toEqual([[42, {}]]);
+        expect(stored.map((record) => SessionTestWiring.csrfTokenStoredIn(record) === null)).toEqual([false]);
         expect(await whoIs(browser)).toEqual({ id: stored[0]?.id, userId: 42, coupon: null });
     });
 
@@ -301,7 +303,7 @@ describe("SessionIdentity — attachUser()", () =>
 
         const stored = harness.wiring.driver.storedRecord(seeded.record.id);
 
-        expect([stored?.userId, stored?.values]).toEqual([42, { "cart.coupon": "SEVENS" }]);
+        expect([stored?.userId, stored === null ? null : SessionTestWiring.applicationValuesOf(stored)]).toEqual([42, { "cart.coupon": "SEVENS" }]);
         expect(stored?.tokenHash).not.toBe(seeded.record.tokenHash);
     });
 });
@@ -445,5 +447,76 @@ describe("SessionIdentity — revokeOthers()", () =>
         {
             await fakeDatabase.release();
         }
+    });
+});
+
+describe("SessionIdentity — the CSRF token goes with the user", () =>
+{
+    SessionTestWiring.installIsolation();
+
+    /** A token in the stored token's shape: 43 characters of base64url. */
+    const STORED_TOKEN = "D".repeat(43);
+
+    test("a stored session holding no token is given one as a user is attached, and the token is stored with the signed-in session", async () =>
+    {
+        const harness = harnessWithIdentityRoutes();
+        const guest = await harness.wiring.withSession({ values: { "cart.coupon": "SPRING" } });
+
+        await harness.send("/sign-in", { method: "POST", cookieHeader: guest.cookieHeader, headers: JSON_REQUEST });
+
+        const stored = harness.wiring.driver.storedRecord(guest.record.id);
+
+        expect(guest.record.values[SessionFrameworkKeys.CSRF_TOKEN]).toBeUndefined();
+        expect(stored === null ? null : SessionTestWiring.csrfTokenStoredIn(stored)).not.toBeNull();
+    });
+
+    test("a stored token that is not a token's shape, as a row edited by hand holds, is replaced by a well-formed one as a user is attached", async () =>
+    {
+        const harness = harnessWithIdentityRoutes();
+        const guest = await harness.wiring.withSession({ values: { [SessionFrameworkKeys.CSRF_TOKEN]: "edited-by-hand" } });
+
+        await harness.send("/sign-in", { method: "POST", cookieHeader: guest.cookieHeader, headers: JSON_REQUEST });
+
+        const stored = harness.wiring.driver.storedRecord(guest.record.id);
+        const storedToken = stored === null ? null : SessionTestWiring.csrfTokenStoredIn(stored);
+
+        expect(storedToken).not.toBeNull();
+        expect(storedToken).not.toBe("edited-by-hand");
+    });
+
+    test("signing in replaces a well-formed token the guest's session held, so the stored token changes with the user", async () =>
+    {
+        const harness = harnessWithIdentityRoutes();
+        const guest = await harness.wiring.withSession({ values: { [SessionFrameworkKeys.CSRF_TOKEN]: STORED_TOKEN } });
+
+        await harness.send("/sign-in", { method: "POST", cookieHeader: guest.cookieHeader, headers: JSON_REQUEST });
+
+        const stored = harness.wiring.driver.storedRecord(guest.record.id);
+
+        expect(stored === null ? null : SessionTestWiring.csrfTokenStoredIn(stored)).not.toBe(STORED_TOKEN);
+    });
+
+    test("detaching the user from a stored session that holds no token gives it one", async () =>
+    {
+        const harness = harnessWithIdentityRoutes();
+        const signedIn = await harness.wiring.withSession({ userId: 42 });
+
+        await harness.send("/detach", { method: "POST", cookieHeader: signedIn.cookieHeader, headers: JSON_REQUEST });
+
+        const stored = harness.wiring.driver.storedRecord(signedIn.record.id);
+
+        expect(stored?.userId).toBeNull();
+        expect(stored === null ? null : SessionTestWiring.csrfTokenStoredIn(stored)).not.toBeNull();
+    });
+
+    test("detachUser() on a guest leaves the token as it is: one read before it is still accepted after", async () =>
+    {
+        const harness = harnessWithIdentityRoutes();
+        const browser = harness.browser();
+        const guestToken = await csrfTokenOf(browser);
+
+        await browser.send("/detach", { method: "POST", headers: JSON_REQUEST });
+
+        expect(await acceptsToken(browser, guestToken)).toBe(true);
     });
 });

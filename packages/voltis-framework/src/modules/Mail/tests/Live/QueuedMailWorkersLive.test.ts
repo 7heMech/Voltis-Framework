@@ -28,7 +28,7 @@ import type { JobRowTable } from "@voltis/modules/Testing/Internal/Queue/QueueLi
  *
  * Every mail is queued from the app booted in this process, and every
  * mail event is read from the outcomes file, which names the process that
- * dispatched it. Each case starts from an empty schema of the file's own.
+ * dispatched it. Each case starts from an empty schema of the test file's own.
  *
  * Runs only under the open gate (`bun run test:mail:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -47,8 +47,8 @@ const OUTCOME_WAIT_MS: number = 15_000;
 /** Room for a case's boot, its workers' starts and exits, a lease's lapse and the case's own reads. */
 const WORKERS_AND_READS_MS: number = 60_000;
 
-/** The time a case with spawned workers may take: the wait for the turn of the hour at its longest, and the case's own work. */
-const WORKER_CASE_TIMEOUT_MS: number = QueueLiveApp.LONGEST_HOUR_TURN_WAIT_MS + WORKERS_AND_READS_MS;
+/** The time a case with spawned workers may take. */
+const WORKER_CASE_TIMEOUT_MS: number = WORKERS_AND_READS_MS;
 
 /** The bytes of the file a worker attaches: control bytes, high bytes and UTF-8 text, so nothing on the way may treat it as text. */
 const ATTACHMENT_BYTES: Uint8Array = new Uint8Array([
@@ -58,7 +58,7 @@ const ATTACHMENT_BYTES: Uint8Array = new Uint8Array([
 
 /**
  * The mail live app with one mailer, `local`, booted in this process with
- * the queue's tables installed in the file's schema, which each case
+ * the queue's tables installed in the test file's schema, which each case
  * starts from empty. With `keepsHistory`, the mail history is on and its
  * table is installed too.
  */
@@ -140,7 +140,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>
@@ -160,8 +160,6 @@ describe("Queued mail, as real workers send it", () =>
     {
         liveTest("a mail queued with the module's defaults gets one attempt: sent to a closed port, it fails once, the worker reports it as a transport failure, and it is not tried again", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const { app, mail } = await bootWith(await LocalSmtpServer.closedPortMailerConfig(), "voltis-live-mail-one-attempt");
             const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
 
@@ -183,8 +181,6 @@ describe("Queued mail, as real workers send it", () =>
 
         liveTest("a mail class that asks for three attempts is tried three times against a closed port, each failed attempt logged by the worker with what comes next, and the mail is reported failed once and kept in the mail history as one failed row of three attempts", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const { app, mail } = await bootWith(await LocalSmtpServer.closedPortMailerConfig(), "voltis-live-mail-three-attempts", { keepsHistory: true });
             const RetryingProbeMail = await MailLiveApp.mailClass(app.composedRoot, "RetryingProbeMail");
 
@@ -227,8 +223,6 @@ describe("Queued mail, as real workers send it", () =>
 
         liveTest("a mail whose class declares no attempts, queued by a call that asks for two, goes on the job that retries and is tried twice against a closed port before it is reported failed once", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const { app, mail } = await bootWith(await LocalSmtpServer.closedPortMailerConfig(), "voltis-live-mail-call-attempts");
             const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
 
@@ -253,8 +247,6 @@ describe("Queued mail, as real workers send it", () =>
         // sent through a server that greylists was never delivered.
         liveTest("a mail with three attempts that the server refuses once with 451, as a greylisting server does, is sent on its second attempt, which its row in the mail history counts", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const server = await LocalSmtpServer.start();
             const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-greylisted", { keepsHistory: true });
             const RetryingProbeMail = await MailLiveApp.mailClass(app.composedRoot, "RetryingProbeMail");
@@ -273,8 +265,6 @@ describe("Queued mail, as real workers send it", () =>
 
         liveTest("a mail with three attempts that the server refuses with 550 fails on its first attempt and is not tried again, and its one failed row in the mail history names the sender the call gave and the server's reply code", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const server = await LocalSmtpServer.start();
             const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-refused", { keepsHistory: true });
             const RetryingProbeMail = await MailLiveApp.mailClass(app.composedRoot, "RetryingProbeMail");
@@ -317,8 +307,6 @@ describe("Queued mail, as real workers send it", () =>
     {
         liveTest("an attachment named by its path is read from the worker's disk when the worker builds the mail, and reaches the server byte for byte", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const server = await LocalSmtpServer.start();
             const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-attachment");
             const AttachingProbeMail = await MailLiveApp.mailClass(app.composedRoot, "AttachingProbeMail");
@@ -356,8 +344,6 @@ describe("Queued mail, as real workers send it", () =>
         // that the mail may have arrived.
         liveTest("a worker killed while it was sending leaves the mail's outcome unknown, which the worker that reclaims the job after its lease records, in the mail history too, without sending the mail again", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const server = await LocalSmtpServer.start();
             const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-worker-lost", { keepsHistory: true });
             const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
@@ -422,8 +408,6 @@ describe("Queued mail, as real workers send it", () =>
 
         liveTest("a send that runs past the mail class's two-second timeout is stopped by the attempt's abort signal, which closes the connection, and is recorded as outcome-unknown, since the server already had the mail, while the same worker goes on to send the next mail", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const server = await LocalSmtpServer.start();
             const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-timed-out", { keepsHistory: true });
             const TimingOutProbeMail = await MailLiveApp.mailClass(app.composedRoot, "TimingOutProbeMail");
@@ -485,8 +469,6 @@ describe("Queued mail, as real workers send it", () =>
         // where it is unless it is given --force.
         liveTest("a mail of one attempt that failed is left by queue:retry, and put back by queue:retry --force, after which a worker sends it with the message id it was queued with", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const server = await LocalSmtpServer.start();
             const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-retry-forced");
             const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");
@@ -532,8 +514,6 @@ describe("Queued mail, as real workers send it", () =>
 
         liveTest("a worker started with --queue for another queue sends the mail on that queue and leaves the mail on the application's default queue in the jobs table, untouched", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const server = await LocalSmtpServer.start();
             const { app, mail } = await bootWith(server.mailerConfig(), "voltis-live-mail-other-queue");
             const ProbeMail = await MailLiveApp.mailClass(app.composedRoot, "ProbeMail");

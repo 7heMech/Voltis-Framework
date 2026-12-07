@@ -16,6 +16,7 @@ processors: {
     memory: false,
     env: true,
     requestId: true,
+    userId: true,
     timestamp: false,
 }
 ```
@@ -78,6 +79,32 @@ See [request-logging.md](./request-logging.md) for the request log, whose record
 
 ---
 
+### `UserIdProcessor`
+
+Attaches `extra.userId`, the id of the user a signed-in request acts as, to every record made while the request is handled, and, while that user is signed in as another user, `extra.impersonatorId`, the id of the user behind them:
+
+```json
+"extra": { "requestId": "01H4PJK7...", "userId": 42 }
+```
+
+```json
+"extra": { "requestId": "01H4PJK7...", "userId": 42, "impersonatorId": 7 }
+```
+
+- **Ids only.** It never writes an address, a name or any other column of the users table.
+- **Only a signed-in request's records carry them.** A guest's records carry neither, and so do a job's and a console command's: a job queued by a signed-in request does not carry that request's user.
+- **Only once the user is loaded.** The web group loads the signed-in user, so a record made before that, in a middleware ahead of it, carries neither.
+- **The ids are read as each record is logged,** so a record made after a sign-in in the same request carries the new user's id, and one made after a sign-out carries none.
+- **A frame entered with `log().runWithRequestId()` inside a request** keeps that request's user ids.
+
+```typescript
+processors: { userId: true }
+```
+
+Default: **on**. An id ties a record to a person, which matters to your app's privacy policy and to how long its logs are kept: set it to `false` to leave the ids out. The [request log](./request-logging.md) carries them too.
+
+---
+
 ### `IntrospectionProcessor`
 
 Walks the current stack trace and attaches the originating call site's file/line/function as `extra.source`:
@@ -119,8 +146,9 @@ Processors run in registration order. The configurator adds built-ins in this or
 1. `TimestampProcessor` (if enabled)
 2. `EnvProcessor`
 3. `MemoryProcessor` (if enabled)
-4. `RequestIdProcessor` (the live frame holder, which the HTTP and job kernels open a frame on)
-5. `IntrospectionProcessor` (if enabled, last because it is the most expensive)
+4. `RequestIdProcessor` (the live frame holder, which the HTTP and job kernels open a frame on for every request and every attempt at a job)
+5. `UserIdProcessor` (if enabled)
+6. `IntrospectionProcessor` (if enabled, last because it is the most expensive)
 
 Any processor you add manually via `log().addProcessor(...)` runs *after* the built-ins.
 

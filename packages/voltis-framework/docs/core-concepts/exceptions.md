@@ -77,6 +77,8 @@ A second family of `HttpException` subclasses is raised by the framework itself 
 | `NotAcceptableException` | 406 | `not_acceptable` | Content negotiation fails — the route cannot produce any representation the request's `Accept` header allows. See [Content negotiation](./http/content-negotiation.md). |
 | `UntrustedHostException` | 400 | `untrusted_host` | The request's effective host is not in the configured trusted-hosts allowlist. See [Trusted hosts](./http/trusted-hosts.md). |
 | `ConflictingForwardedHeadersException` | 400 | `conflicting_forwarded_headers` | A request carries both the RFC 7239 `Forwarded` header and legacy `X-Forwarded-*` headers while RFC 7239 mode is enabled. See [Trusted proxies](./http/trusted-proxies.md). |
+| `CsrfOriginException` | 403 | `csrf_cross_site_request` | A request that can change something came from another site, a sibling subdomain included. See [CSRF protection](../session/csrf.md#when-a-request-is-refused). |
+| `CsrfTokenMismatchException` | 403 | `csrf_token_mismatch` | A request that can change something carried no CSRF token, or one that is not the session's. A form from one of the app's own pages is sent back to its page instead. See [CSRF protection](../session/csrf.md#when-a-request-is-refused). |
 | `InvalidSignatureException` | 403 | `invalid_signature` | A request to a signed route carries a missing, invalid or expired signature — raised by the `signed` middleware and by `hasValidSignature()` callers that choose to. See [Signed URLs](./signed-urls.md#protecting-a-route--the-signed-middleware). |
 | `InvalidCursorException` | 400 | `invalid_cursor` | The request form of the query builder's `paginate()` was handed a pagination cursor the walk refused — tampered, minted for another query or `scope`, expired with a rotated key, or sent in the wrong direction. Exported from `voltis/pagination`. See [Pagination — Errors](../pagination/errors.md#invalidcursorexception). |
 
@@ -121,6 +123,24 @@ Every exception carries a machine-readable `code` string alongside its HTTP stat
 ```
 
 Clients should always prefer `code` over `message` for programmatic error handling. `message` is for humans.
+
+---
+
+## What the client is told
+
+The response's `message`, and the text of the HTML error page, come from the exception's `clientMessage`. It is the exception's message unless you give it a shorter one, which you do when the message is for the server: what failed inside, which setting refused the request, how a proxy is set up. `HttpException` itself and `PayloadTooLargeException` take a `clientMessage` option; the named subclasses, such as `NotFoundException`, take a message and a cause, so a message for the server alone is thrown as an `HttpException`.
+
+```typescript
+import { HttpException, HttpStatus } from "voltis/http";
+
+throw new HttpException(HttpStatus.SERVICE_UNAVAILABLE, "ledger_locked", "Ledger 7 is locked by the nightly reconciliation job.", {
+    clientMessage: "The ledger is busy. Try again shortly.",
+});
+```
+
+The client gets `503 The ledger is busy. Try again shortly.`. The message stays on the server, for your own handlers and for the log, where a 5xx is recorded.
+
+The framework does the same with the exceptions whose message describes the server. The CSRF refusals, `UntrustedHostException`, `ConflictingForwardedHeadersException`, and the `PayloadTooLargeException` for a body past the server-wide limit each tell the client only what went wrong with its request: a missing or invalid token, a request from another site, `Untrusted Host`, `Conflicting forwarded headers.`, `The request body is larger than this server accepts.` A handler of your own that renders one of these should render `clientMessage` too.
 
 ---
 
@@ -312,11 +332,11 @@ The framework catches every error that escapes to the kernel boundary from the c
 // Illustrative — inside a middleware
 public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
 {
-    const token = context.request.header('Authorization');
+    const tenantSlug = context.request.header('X-Tenant');
 
-    if (token === null)
+    if (tenantSlug === null)
     {
-        throw new UnauthorisedException('No token provided.');
+        throw new BadRequestException('The X-Tenant header is required.');
     }
 
     return next();
@@ -346,8 +366,8 @@ public async handle(action: CancelOrderAction): Promise<string>
 When an exception escapes to the HTTP kernel:
 
 1. `context.response` is **reset** — any partial state written before the throw is discarded.
-2. The exception is **reported** (logged at ERROR level) if it is answered with a 5xx — a 5xx `HttpException`, or any error the default handler has no status for, which it answers with a 500. 4xx exceptions are not logged — they are client errors, not framework bugs — and neither are the channel-agnostic errors the default handler answers with a 4xx: `ValidationException`, `InvalidHttpDateError`, `RecordNotFoundError` and `StaleEntityError`.
-3. The exception is **rendered** — converted to an error response with the appropriate status code, `code`, and `message`: JSON for an API client, an HTML error page for a browser.
+2. The exception is **reported** (logged at ERROR level) if it is answered with a 5xx — a 5xx `HttpException`, or any error the default handler has no status for, which it answers with a 500. 4xx exceptions are not logged — they are client errors, not framework bugs — and neither are the channel-agnostic errors the default handler answers with a 4xx: `ValidationException`, `InvalidHttpDateError`, `RecordNotFoundError` and `StaleEntityError`. The one exception is a refusal whose reason the client is not told: the CSRF refusals, `UntrustedHostException` and `ConflictingForwardedHeadersException` are each recorded at debug level, with what the request sent, so a wrong `app.url`, proxy or trusted-hosts setting can be found ([Exception handling — Logging behaviour](./exception-handling.md#logging-behaviour)).
+3. The exception is **rendered** — converted to an error response with the appropriate status code, `code`, and the exception's `clientMessage` ([What the client is told](#what-the-client-is-told)): JSON for an API client, an HTML error page for a browser.
 4. CORS headers are **reapplied** if CORS is configured — so CORS headers are never missing on error responses.
 
 See [Exception Handling](./exception-handling.md) for how to customise rendering for a specific controller.

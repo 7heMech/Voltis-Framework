@@ -1,6 +1,6 @@
 # Users and devices
 
-A stored session has an identity of its own: an id, the user it belongs to, when it started and when it ends, and the device it is used from. This page covers reading those, a "your devices" page built on them, and the user-binding primitives the coming authentication module builds on.
+A stored session has an identity of its own: an id, the user it belongs to, when it started and when it ends, and the device it is used from. This page covers reading those, a "your devices" page built on them, and the user-binding primitives the [Auth module](../auth/index.md) builds on.
 
 ---
 
@@ -95,7 +95,7 @@ The controller injects `SessionManager`:
 
 ```typescript
 // modules/Account/Interface/Controllers/DevicesController.ts
-import { Controller, HttpStatus, bindController } from 'voltis/http';
+import { Controller, bindController } from 'voltis/http';
 import type { Context, HttpResponse } from 'voltis/http';
 import { SessionManager } from 'voltis/session';
 
@@ -110,40 +110,24 @@ export class DevicesControllerDefinition extends Controller
 
     public async index(context: Context): Promise<HttpResponse>
     {
-        const userId = context.session.userId;
-
-        if (userId === null)
-        {
-            return context.response.json({ error: 'Sign in first.' }, HttpStatus.UNAUTHORIZED);
-        }
+        const user = context.auth.userOrFail();
 
         return context.response.json({
             currentSessionId: context.session.id,
-            devices: DeviceResource.collection(await this.sessions.listForUser(userId)),
+            devices: DeviceResource.collection(await this.sessions.listForUser(user.id)),
         });
     }
 
     public async revoke(context: Context): Promise<HttpResponse>
     {
-        const userId = context.session.userId;
-
-        if (userId === null)
-        {
-            return context.response.json({ error: 'Sign in first.' }, HttpStatus.UNAUTHORIZED);
-        }
-
-        const revocation = await this.sessions.revokeForUser(userId, context.request.param('session') ?? '');
+        const user = context.auth.userOrFail();
+        const revocation = await this.sessions.revokeForUser(user.id, context.request.param('session') ?? '');
 
         return context.response.json({ outcome: revocation.outcome });
     }
 
     public async revokeOthers(context: Context): Promise<HttpResponse>
     {
-        if (context.session.userId === null)
-        {
-            return context.response.json({ error: 'Sign in first.' }, HttpStatus.UNAUTHORIZED);
-        }
-
         return context.response.json({ revokedCount: await context.session.revokeOthers() });
     }
 }
@@ -151,7 +135,19 @@ export class DevicesControllerDefinition extends Controller
 export const DevicesController = bindController(DevicesControllerDefinition);
 ```
 
-- **`listForUser()`** answers the user's sessions that have not expired, the most recently used first. A page marks the current one where `id` equals `currentSessionId`.
+Its routes sit in the web and auth groups, so a visitor who is not signed in is refused before the controller runs, and with `RefuseWhileImpersonatingMiddleware`, since the page is about the person's own sign-ins ([Protecting routes](../auth/protecting-routes.md)):
+
+```typescript
+// modules/Account/Interface/Routes/account.routes.ts, in registerAccountRoutes(router)
+router.group({ middleware: [HttpGroup.Web, HttpGroup.Auth, RefuseWhileImpersonatingMiddleware] }, (group) =>
+{
+    group.get('/data/account/devices', DevicesController.index).name('account.devices.index');
+    group.post('/action/account/devices/:session/revoke', DevicesController.revoke).name('account.devices.revoke');
+    group.post('/action/account/devices/revoke-others', DevicesController.revokeOthers).name('account.devices.revoke-others');
+});
+```
+
+- **`listForUser()`** answers the user's sessions that have not expired, the most recently used first. A page marks the current one where `id` equals `currentSessionId`. A session whose user is signed in as another user stays its own user's: it is listed among the impersonator's sessions, never the other user's, and revoking the impersonator's sessions ends it.
 - **`revokeForUser(userId, sessionId)`** deletes the session only when it belongs to `userId`. The session id comes straight from the request, and a user can never sign out someone else's device with it: another user's id, an unknown id, or one that is not a uuid all answer `{ outcome: 'not-found' }` and delete nothing.
 - **`session.revokeOthers()`** signs out every other device of the session's user and answers how many it deleted.
 
@@ -161,13 +157,13 @@ A revoked session stops working on its next request, even one already running. S
 
 ## User binding
 
-Signing users in and out is the authentication module's job, and it is *Coming soon*. Use it when it lands, rather than building your own sign-in on the session. The methods below are the primitives it uses, and what they guarantee is a property of every session.
+Signing users in and out is the [Auth module](../auth/signing-in-and-out.md)'s job: use it rather than building your own sign-in on the session. The methods below are the primitives it uses, and what they guarantee is a property of every session.
 
 | Member | What it does |
 |---|---|
 | `attachUser(userId)` | Makes `userId` the session's user, gives the session a new ID and a new CSRF token, and starts its absolute deadline again. The session keeps its values, and a guest's session is stored by this even with no values in it |
 | `detachUser()` | Removes the session's user and keeps its values, with a new ID and a new CSRF token. A session with no user is left as it is |
-| `invalidate()` | Discards the session: its values are removed now, and its stored row is deleted when the request's session is saved. Anything written afterwards in the same request starts a new session with no user |
+| `invalidate()` | Discards the session: its values are removed now, and its stored row is deleted when the request's session is saved, by the row's id, so even after another request gave the session a new ID meanwhile. Anything written afterwards in the same request starts a new session with no user |
 | `revokeOthers()` | Deletes every other session of the session's user, now, and answers how many it deleted |
 
 What these keep true:
@@ -177,7 +173,7 @@ What these keep true:
 - **`revokeOthers()` uses the user the session has now,** one attached earlier in the same request included. It throws `SessionUserNotAttachedError` when the session has none, and `SessionInTransactionError` inside a database transaction.
 - **`detachUser()` is not signing out.** Signing out discards the session with `invalidate()`; `detachUser()` is for an app that means to keep the visitor's data without the user.
 
-Each change is announced by an event once it is stored: see [Session events](./events.md).
+Each change is announced by an event once it is stored: see [Session events](./events.md). `SessionInvalidatedEvent` is dispatched only when a row was deleted, so not when another request had already deleted it.
 
 ### User ids
 
@@ -194,6 +190,7 @@ A user id that does not fit is refused where it is given, with a `SessionUserIdE
 
 - [Managing sessions](./managing-sessions.md) — every method of `SessionManager`, and revoking outside a request.
 - [Session events](./events.md) — the events attaching, detaching and revoking dispatch.
+- [Signing in and out](../auth/signing-in-and-out.md) — the Auth module's sign-in and sign-out, built on these primitives.
 - [Security](./security.md#session-fixation) — why the ID changes with the user, and the CSRF token.
 - [Resources](../core-concepts/http/resources.md) — shaping each listed session for a response.
 - [Storage and saving](./storage-and-saving.md) — when the identity changes above are written.

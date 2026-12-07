@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
  * may differ, since the example-app keeps its demos there:
  * `SharedModule.ts`, `Interface/Middleware/*`, the Vue application's
  * shell with its controller and routes, and the front end's entry,
- * client, router and page route type under `resources/`.
+ * client, router, page route type, record of who is signed in and
+ * handling of errors no code caught under `resources/`.
  *
  * The repository bases matter most: every concrete repository extends
  * one of them, never the framework directly, so a silent fork between
@@ -24,6 +25,13 @@ import { fileURLToPath } from "node:url";
  * `create:table` writes a declaration and where `schema:validate`
  * looks for them, so both shipped trees keep it present through an
  * empty `.gitkeep` before the first table exists.
+ *
+ * The starter kit's `modules/Users/` is held the same way: the files a
+ * new app's sign-in starts from that the example app shows unchanged,
+ * above all the request classes, which decide what a sign-up, a reset
+ * or a change of address passes to the framework, and the password
+ * pages. A file the example app extends with its demos is named in a
+ * list of its own, so a new kit file joins one list or the other.
  */
 
 const repositoryRoot = new URL("../../../../../../../", import.meta.url);
@@ -63,13 +71,13 @@ const SHARED_BASE_PATHS = [
 /** The template's shared files that are app wiring, which the example-app may extend with its demos. */
 const SHARED_WIRING_PATHS = [
     "Interface/Controllers/AppShellController.ts",
-    "Interface/Middleware/ApiMiddleware.ts",
-    "Interface/Middleware/AuthMiddleware.ts",
-    "Interface/Middleware/WebMiddleware.ts",
+    "Interface/Routes/csrf.routes.ts",
     "Interface/Routes/shell.routes.ts",
     "Interface/Views/AppShellView.ts",
     "SharedModule.ts",
     "resources/PageRoute.ts",
+    "resources/UncaughtErrors.ts",
+    "resources/auth.ts",
     "resources/client.ts",
     "resources/main.ts",
     "resources/router.ts",
@@ -78,6 +86,97 @@ const SHARED_WIRING_PATHS = [
 const SHIPPED_SHARED_PATHS = [TEMPLATE_SHARED_PATH, EXAMPLE_APP_SHARED_PATH] as const;
 
 const SCHEMA_DIRECTORY_PATH = "Infrastructure/Persistence/Schema/";
+
+const TEMPLATE_USERS_PATH = "packages/create-voltis/template/modules/Users/";
+const EXAMPLE_APP_USERS_PATH = "apps/example-app/modules/Users/";
+
+/** Every kit file the example app ships unchanged, by its path under `modules/Users/`. */
+const KIT_FILES_KEPT_THE_SAME = [
+    "Application/Mail/ExpiryPhrase.ts",
+    "Application/Mail/ResetPasswordMail.ts",
+    "Interface/Controllers/EmailChangeController.ts",
+    "Interface/Controllers/EmailVerificationController.ts",
+    "Interface/Requests/ChangeEmailInput.ts",
+    "Interface/Requests/ChangeEmailRequest.ts",
+    "Interface/Requests/ChangePasswordInput.ts",
+    "Interface/Requests/ChangePasswordRequest.ts",
+    "Interface/Requests/ConfirmEmailChangeInput.ts",
+    "Interface/Requests/ConfirmEmailChangeRequest.ts",
+    "Interface/Requests/ForgotPasswordInput.ts",
+    "Interface/Requests/ForgotPasswordRequest.ts",
+    "Interface/Requests/ResetPasswordInput.ts",
+    "Interface/Requests/ResetPasswordRequest.ts",
+    "Interface/Requests/SignInInput.ts",
+    "Interface/Requests/SignInRequest.ts",
+    "Interface/Requests/SignUpInput.ts",
+    "Interface/Requests/SignUpRequest.ts",
+    "Interface/Requests/VerifyEmailInput.ts",
+    "Interface/Requests/VerifyEmailRequest.ts",
+    "Interface/Resources/EmailChangeOutcomeJson.ts",
+    "Interface/Resources/PendingEmailChangeJson.ts",
+    "Interface/Resources/PendingEmailChangeResource.ts",
+    "Interface/Resources/VerificationCodeJson.ts",
+    "Interface/Resources/VerificationCodeResource.ts",
+    "Interface/Resources/VerificationSendJson.ts",
+    "resources/components/NewPasswordForm.vue",
+    "resources/pages/ForgotPassword.vue",
+    "resources/pages/ResetPassword.vue",
+    "resources/pages/SetPassword.vue",
+    "resources/pages/SignUp.vue",
+    "resources/pages/VerifyEmail.vue",
+] as const;
+
+/**
+ * The template's kit files the example app may extend with its demos:
+ * its mail classes and views name the showcase, its users table and
+ * command have columns of their own, its controllers, resources,
+ * routes, pages and module serve signing in as another user, magic
+ * links and the admin page, which the template leaves out.
+ */
+const KIT_FILES_THAT_MAY_DIFFER = [
+    "Application/Mail/ConfirmNewEmailMail.ts",
+    "Application/Mail/EmailChangedNoticeMail.ts",
+    "Application/Mail/SetYourPasswordMail.ts",
+    "Application/Mail/VerifyEmailMail.ts",
+    "Application/Mail/Views/ConfirmNewEmailMailView.ts",
+    "Application/Mail/Views/EmailChangedNoticeMailView.ts",
+    "Application/Mail/Views/ResetPasswordMailView.ts",
+    "Application/Mail/Views/SetYourPasswordMailView.ts",
+    "Application/Mail/Views/VerifyEmailMailView.ts",
+    "Infrastructure/Persistence/Schema/UsersTable.ts",
+    "Interface/Commands/InstallUsersCommand.ts",
+    "Interface/Controllers/PasswordResetController.ts",
+    "Interface/Controllers/SignInController.ts",
+    "Interface/Controllers/UserController.ts",
+    "Interface/Resources/AuthSetupJson.ts",
+    "Interface/Resources/AuthSetupResource.ts",
+    "Interface/Resources/CurrentUserJson.ts",
+    "Interface/Resources/UserJson.ts",
+    "Interface/Resources/UserResource.ts",
+    "Interface/Routes/users.pages.ts",
+    "Interface/Routes/users.routes.ts",
+    "UsersModule.ts",
+    "resources/pages/AuthSetupGuide.vue",
+    "resources/pages/Profile.vue",
+    "resources/pages/SignIn.vue",
+    "resources/routes.ts",
+] as const;
+
+/** Every file under `directory`, of any kind, as a path relative to it. */
+function filesUnder(directory: string, root: string = directory): readonly string[]
+{
+    return readdirSync(directory).flatMap((entry) =>
+    {
+        const fullPath = join(directory, entry);
+
+        if (statSync(fullPath).isDirectory())
+        {
+            return filesUnder(fullPath, root);
+        }
+
+        return entry === ".DS_Store" ? [] : [relative(root, fullPath)];
+    });
+}
 
 /** Every TypeScript file under `directory`, as a path relative to it. */
 function typeScriptFilesUnder(directory: string, root: string = directory): readonly string[]
@@ -151,5 +250,25 @@ describe("shipped schema directory parity", () => {
             .filter((entry) => entry !== ".DS_Store");
 
         expect(shippedEntries).toEqual([".gitkeep"]);
+    });
+});
+
+describe("shipped starter kit parity", () => {
+    test.each([...KIT_FILES_KEPT_THE_SAME])("modules/Users/%s is byte-identical in the template and the example-app — the kit a new app starts from cannot fork from the one the showcase runs", (kitFilePath) => {
+        const [templateFile, exampleAppFile] = [TEMPLATE_USERS_PATH, EXAMPLE_APP_USERS_PATH].map((usersPath) => readShippedFile(`${usersPath}${kitFilePath}`));
+
+        expect(exampleAppFile).toBe(templateFile);
+    });
+
+    test("every file the template ships under modules/Users/ is kept the same or named as one that may differ — a new kit file joins a list", () => {
+        const templateFiles = filesUnder(resolveShippedPath(TEMPLATE_USERS_PATH)).toSorted();
+
+        expect(templateFiles).toEqual([...KIT_FILES_KEPT_THE_SAME, ...KIT_FILES_THAT_MAY_DIFFER].toSorted());
+    });
+
+    test("no file is in both lists, so a file named as one that may differ is never also pinned", () => {
+        const keptTheSame: readonly string[] = KIT_FILES_KEPT_THE_SAME;
+
+        expect(KIT_FILES_THAT_MAY_DIFFER.filter((kitFilePath) => keptTheSame.includes(kitFilePath))).toEqual([]);
     });
 });

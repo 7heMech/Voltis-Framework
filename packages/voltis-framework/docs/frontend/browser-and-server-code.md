@@ -36,12 +36,19 @@ Each sits beside the class it describes, so a change to one side is made next to
 
 - a `voltis` or `voltis/*` path other than `voltis/client`;
 - a `@voltis/*` path, the framework's own source;
-- `bun`, a `bun:` module, or a `node:` module, which no browser has.
+- `bun`, a `bun:` module, or a `node:` module, which no browser has;
+- a file only the server reads: the app's configuration (`config/`, and a module's own `config/`), its environment (`env.schema.ts`, `.env` and every `.env.*`), and the files that start it (`bootstrap/` and `main.ts`). Each can hold secrets or read them, so none may become part of the browser's code.
+
+The server-only files are refused by where the import lands, however it was written: a relative path, an alias such as `@config/app`, or a query such as `?raw`. The names are compared without regard to letter case, and through any symbolic link, and a file is refused whether or not it imports anything itself.
 
 The build fails, and the development server shows the error, with `ServerImportInBrowserCodeError` naming the file and the import:
 
 ```
 "modules/Calendar/resources/pages/CalendarIndex.vue" imports "voltis/http", the framework's server code. From the framework, the browser's code can import "voltis/client" and nothing else.
+```
+
+```
+"modules/Calendar/resources/pages/CalendarIndex.vue" imports "../../../../config/app", the app's configuration file "config/app.ts". The app's configuration, its environment and the files that start it are read by the server alone, and are never part of the browser's code, since they can hold secrets.
 ```
 
 **The front end's type-check** refuses an `import type` of server code, which never reaches Vite, since TypeScript removes it before Vite sees the file. `tsconfig.resources.json` sends every `voltis` path but `voltis/client` (and `voltis/vite`, for `vite.config.ts`) to a file that is not a module, so the import fails with its name:

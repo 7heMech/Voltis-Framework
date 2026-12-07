@@ -48,6 +48,9 @@ export type InProcessQueueWorkerOptions = {
     /** `worker.drainTimeout`; 200 milliseconds when absent. */
     readonly drainTimeoutMs?: number;
 
+    /** `worker.blockedThreadGrace`; the worker's own default, 30 seconds, when absent. */
+    readonly blockedThreadGraceMs?: number;
+
     /** `finishedJobs.enabled`; `true` when absent, as the shipped config sets it. */
     readonly keepsFinishedJobs?: boolean;
 
@@ -165,6 +168,9 @@ export class InProcessQueueWorker
                 lease: Duration.ofMilliseconds(options.leaseMs ?? 60_000),
                 pollInterval: Duration.ofMilliseconds(options.pollIntervalMs ?? 20),
                 drainTimeout: Duration.ofMilliseconds(options.drainTimeoutMs ?? 200),
+                blockedThreadGrace: Duration.ofMilliseconds(
+                    options.blockedThreadGraceMs ?? QueueSettings.DEFAULT_BLOCKED_THREAD_GRACE_MS
+                ),
             },
             finishedJobs: { enabled: keepsFinishedJobs },
         }, false, "UTC");

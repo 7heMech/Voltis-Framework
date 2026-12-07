@@ -10,7 +10,7 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * `response.eventStream()` surface: deterministic multiframe bodies
  * (heartbeats disabled per-route), a quiet stream on the fixture's
  * config-driven 120 ms heartbeat interval, a `Last-Event-ID` reconnect
- * round-trip, and an 11-second silent stream for the idle-timeout survival
+ * round-trip, and a 40-second silent stream for the idle-timeout survival
  * proof (slow-gated).
  *
  * Frames are read incrementally off the response body reader — an SSE body
@@ -19,7 +19,7 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  */
 
 // Runs only under VOLTIS_TEST_SLOW=true — the idle-survival case necessarily
-// spends ~11 real seconds holding a silent connection open.
+// spends ~40 real seconds holding a silent connection open.
 const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 /**
@@ -271,13 +271,14 @@ describe("Server-sent events over the wire (feature)", () => {
         expect(snapshot.lastEventIds).toEqual([null, "3"]);
     });
 
-    // The wire proof of server.timeout(request, 0): Bun's default idle
-    // timeout kills a connection after ~10 silent seconds, so a
-    // heartbeat-disabled stream that stays quiet for 11 s and THEN delivers
-    // a final event demonstrates the framework disabled the timeout for the
-    // streamed response. Necessarily slow (~11-12 s) — gated behind
-    // VOLTIS_TEST_SLOW like the Hashing module's calibration cases.
-    slowTest("a heartbeat-disabled silent SSE stream survives past Bun's 10 s idle timeout and still delivers a final event", async () => {
+    // The wire proof of server.timeout(request, 0): the server's idle
+    // timeout closes a connection after 33 to 36 silent seconds (35, which
+    // the runtime counts in four-second steps), so a heartbeat-disabled
+    // stream that stays quiet for 40 s and THEN delivers a final event
+    // demonstrates the framework disabled the timeout for the streamed
+    // response. Necessarily slow (~40 s) — gated behind VOLTIS_TEST_SLOW
+    // like the Hashing module's calibration cases.
+    slowTest("a heartbeat-disabled silent SSE stream survives past the server's idle timeout and still delivers a final event", async () => {
         const featureApp = await FeatureApp.serve("http-streaming");
         const startedAtMs = Date.now();
 
@@ -289,10 +290,10 @@ describe("Server-sent events over the wire (feature)", () => {
             // The opening event arrives promptly...
             await collector.waitForOccurrences("data: open", 1, 3000);
 
-            // ...then the route is silent for 11 s (no heartbeats, no data).
+            // ...then the route is silent for 40 s (no heartbeats, no data).
             // If the idle timeout were still armed the connection would die
-            // at ~10 s and this wait would fail with an ended/errored stream.
-            await collector.waitForOccurrences("data: survived", 1, 15_000);
+            // by 36 s and this wait would fail with an ended/errored stream.
+            await collector.waitForOccurrences("data: survived", 1, 45_000);
         }
         finally
         {
@@ -301,10 +302,11 @@ describe("Server-sent events over the wire (feature)", () => {
 
         const elapsedMs = Date.now() - startedAtMs;
 
-        // The final event can only have arrived after the server-side 11 s
-        // quiet period — i.e. the connection genuinely outlived the 10 s
-        // idle default rather than the event racing in early.
-        expect(elapsedMs).toBeGreaterThan(10_000);
+        // The final event can only have arrived after the server-side 40 s
+        // quiet period — i.e. the connection genuinely outlived the idle
+        // timeout's latest close, at 36 s, rather than the event racing in
+        // early.
+        expect(elapsedMs).toBeGreaterThan(36_000);
         expect(collector.text).toContain("id: idle-2");
-    }, 25_000);
+    }, 60_000);
 });

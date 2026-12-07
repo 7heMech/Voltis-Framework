@@ -11,7 +11,7 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * The fixture's routes set cookies on the response and read them back through
  * the request's decrypt / verify path, so every leg here crosses Http, Server,
  * Encryption and the kernel's flush at once — exactly the wiring a module-local
- * fake cannot reach. The `XSRF-TOKEN` name is in the fixture's `except` list,
+ * fake cannot reach. The `consent` name is in the fixture's `except` list,
  * so it round-trips plain.
  *
  * The smoke value the encrypted `session` cookie carries is the single
@@ -157,24 +157,24 @@ describe("HTTP cookies over the wire (feature)", () =>
 
     describe("setting and reading an excepted (plaintext) cookie", () =>
     {
-        test("an excepted name (XSRF-TOKEN) is written verbatim and read back raw — no encryption applied", async () =>
+        test("an excepted name (consent) is written verbatim and read back raw — no encryption applied", async () =>
         {
             const app = await FeatureApp.serve("http-cookies");
 
             const setResponse = await app.fetch("/cookies/set-plain");
-            const header = setCookieHeaderFor(setResponse, "XSRF-TOKEN");
-            const wireValue = wireValueOf(header, "XSRF-TOKEN");
+            const header = setCookieHeaderFor(setResponse, "consent");
+            const wireValue = wireValueOf(header, "consent");
 
             // The name is in the fixture's `except` list, so its Auto protection
-            // resolves to Plain — the value is the literal "csrf-123".
-            expect(wireValue).toBe("csrf-123");
+            // resolves to Plain — the value is the literal "accepted".
+            expect(wireValue).toBe("accepted");
 
             const readResponse = await app.fetch("/cookies/read-plain", {
-                headers: { Cookie: `XSRF-TOKEN=${wireValue}` },
+                headers: { Cookie: `consent=${wireValue}` },
             });
 
             expect(readResponse.status).toBe(200);
-            expect(await readResponse.json()).toEqual({ value: "csrf-123" });
+            expect(await readResponse.json()).toEqual({ value: "accepted" });
         });
     });
 
@@ -460,7 +460,7 @@ describe("HTTP cookies over the wire (feature)", () =>
             const unicodeValue = "🙂-café-Ω";
 
             const readResponse = await app.fetch("/cookies/read-plain", {
-                headers: { Cookie: `XSRF-TOKEN=${encodeURIComponent(unicodeValue)}` },
+                headers: { Cookie: `consent=${encodeURIComponent(unicodeValue)}` },
             });
 
             expect(readResponse.status).toBe(200);
@@ -476,7 +476,7 @@ describe("HTTP cookies over the wire (feature)", () =>
             // pins that "present and empty" is observably different from "absent"
             // on the plaintext path.
             const readResponse = await app.fetch("/cookies/read-plain", {
-                headers: { Cookie: "XSRF-TOKEN=" },
+                headers: { Cookie: "consent=" },
             });
 
             expect(readResponse.status).toBe(200);

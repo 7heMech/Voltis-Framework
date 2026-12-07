@@ -4,8 +4,10 @@ import { fileURLToPath } from "node:url";
 import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
 import type { ClientPage } from "@voltis/modules/Client/Types/ClientPage";
 import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
 import type { Application } from "@voltis/modules/System/Application";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -129,16 +131,25 @@ async function storedCsrfToken(): Promise<unknown>
     return (sessions[0]?.["payload"] as Readonly<Record<string, unknown>>)[CSRF_TOKEN_KEY];
 }
 
-/** The token a page's `csrf-token` meta tag holds, or `null` for a page with none. */
+/**
+ * What a page's `csrf-token` meta tag holds, or `null` for a page with
+ * none: the session's token in the disguise that page was sent.
+ */
 function metaTokenOf(page: string): string | null
 {
     return /<meta name="csrf-token" content="([^"]*)">/u.exec(page)?.[1] ?? null;
 }
 
-/** The token a page's hidden `_token` field holds, or `null` for a page with none. */
+/** What a page's hidden `_token` field holds, or `null` for a page with none: the session's token in a disguise of its own. */
 function inputTokenOf(page: string): string | null
 {
     return /<input type="hidden" name="_token" value="([^"]*)">/u.exec(page)?.[1] ?? null;
+}
+
+/** The session's token that `sentToken` is a disguise of, or `null` when it is not shaped like one. */
+function tokenBehind(sentToken: string | null): string | null
+{
+    return sentToken === null ? null : CsrfTokenMask.reveal(sentToken);
 }
 
 /** The `value` of the input whose id is `fieldId`, read from a served page. */
@@ -155,22 +166,10 @@ function paragraphTextOf(page: string, paragraphId: string): string | null
     return new RegExp(`<p id="${paragraphId}">([^<]*)</p>`, "u").exec(page)?.[1] ?? null;
 }
 
-/** A browser page for `VoltisClient`: the app's origin, and the meta tags of the HTML the server sent, found as `querySelector()` finds them. */
+/** A browser page for `VoltisClient`: the app's origin, and the `csrf-token` meta tag of the HTML the server sent, when it sent one. */
 function pageServedAs(html: string): ClientPage
 {
-    const token = metaTokenOf(html);
-
-    return {
-        location: { origin: new URL(app().serverUrl).origin },
-        document: {
-            querySelector: function (selectors: string)
-            {
-                return selectors === "meta[name=\"csrf-token\"]" && token !== null
-                    ? { getAttribute: (attributeName: string) => (attributeName === "content" ? token : null) }
-                    : null;
-            },
-        },
-    };
+    return new FakeClientPage({ origin: new URL(app().serverUrl).origin, csrfToken: metaTokenOf(html) });
 }
 
 /**
@@ -263,14 +262,15 @@ describe("views and a stored session over a real socket", () =>
         expect(paragraphTextOf(pageAfterNext.body, "title-errors")).toBe("");
     });
 
-    liveTest("csrfMetaTag() and csrfInputField() carry the token the stored session holds", async () =>
+    liveTest("csrfMetaTag() and csrfInputField() carry the token the stored session holds, each in a disguise of its own", async () =>
     {
         const formPage = await sendForPage("GET", "/v/form");
         const storedToken = await storedCsrfToken();
 
         expect(typeof storedToken).toBe("string");
-        expect(metaTokenOf(formPage.body)).toBe(storedToken as string);
-        expect(inputTokenOf(formPage.body)).toBe(storedToken as string);
+        expect(tokenBehind(metaTokenOf(formPage.body))).toBe(storedToken as string);
+        expect(tokenBehind(inputTokenOf(formPage.body))).toBe(storedToken as string);
+        expect(inputTokenOf(formPage.body)).not.toBe(metaTokenOf(formPage.body));
     });
 
     describe("what stores no session", () =>
@@ -316,7 +316,7 @@ describe("views and a stored session over a real socket", () =>
 
             expect(shell.status).toBe(200);
             expect(SessionLiveApp.sessionCookieOf(shell)).not.toBeNull();
-            expect(metaTokenOf(shell.body)).toBe(await storedCsrfToken() as string);
+            expect(tokenBehind(metaTokenOf(shell.body))).toBe(await storedCsrfToken() as string);
         });
 
         liveTest("the fallback, registered in the group, answers a page with no route with the shell, a 404 and the stored session's token", async () =>
@@ -326,7 +326,7 @@ describe("views and a stored session over a real socket", () =>
             expect(shell.status).toBe(404);
             expect(shell.headers.get("Vary")).toContain("Accept");
             expect(shell.body).toContain("<div id=\"app\"></div>");
-            expect(metaTokenOf(shell.body)).toBe(await storedCsrfToken() as string);
+            expect(tokenBehind(metaTokenOf(shell.body))).toBe(await storedCsrfToken() as string);
         });
     });
 
@@ -416,8 +416,8 @@ describe("the same pages from a minified build, run as a process of its own", ()
         const storedToken = await storedCsrfToken();
 
         expect(typeof storedToken).toBe("string");
-        expect(inputTokenOf(formPage.body)).toBe(storedToken as string);
-        expect(metaTokenOf(formPage.body)).toBe(storedToken as string);
-        expect([shell.status, metaTokenOf(shell.body)]).toEqual([200, storedToken as string]);
+        expect(tokenBehind(inputTokenOf(formPage.body))).toBe(storedToken as string);
+        expect(tokenBehind(metaTokenOf(formPage.body))).toBe(storedToken as string);
+        expect([shell.status, tokenBehind(metaTokenOf(shell.body))]).toEqual([200, storedToken as string]);
     });
 });

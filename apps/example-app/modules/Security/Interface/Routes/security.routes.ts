@@ -10,7 +10,7 @@ import { SessionDemoController } from '@modules/Security/Interface/Controllers/S
  * is in the response headers, not the bodies.
  *
  * And the session, under `/security/session`: values, flash data, a
- * redirect back, signing a user in and out, and the user's devices.
+ * redirect back, and the signed-in user's devices.
  */
 export function registerSecurityRoutes(router: Router): void
 {
@@ -34,8 +34,13 @@ export function registerSecurityRoutes(router: Router): void
         // context.session. These need a database with the session table.
         group.get('/session', SessionDemoController.show).name('security.session');
         group.post('/session/notice', SessionDemoController.flashNotice).name('security.session.notice');
-        group.post('/session/sign-in', SessionDemoController.signIn).name('security.session.sign-in');
-        group.post('/session/sign-out', SessionDemoController.signOut).name('security.session.sign-out');
+    });
+
+    // A user's devices are their own, so these need a signed-in user:
+    // the auth group beside the web group. Sign in first, through
+    // POST /action/users/sign-in.
+    router.group({ prefix: '/security', middleware: [HttpGroup.Web, HttpGroup.Auth] }, (group) =>
+    {
         group.get('/session/devices', SessionDemoController.devices).name('security.session.devices');
         group.post('/session/devices/revoke-others', SessionDemoController.revokeOtherDevices)
             .name('security.session.devices.revoke-others');

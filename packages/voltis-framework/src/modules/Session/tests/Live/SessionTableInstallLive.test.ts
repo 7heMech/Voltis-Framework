@@ -36,7 +36,7 @@ function installerFor(tableName: string, userIdType: SessionUserIdType): Session
     return new SessionTableInstaller(manager.connection(), tableName, userIdType);
 }
 
-/** The columns of `tableName` in the file's schema, with their types, as the server reports them. */
+/** The columns of `tableName` in the test file's schema, with their types, as the server reports them. */
 async function columnsOf(tableName: string): Promise<readonly (readonly [unknown, unknown])[]>
 {
     const result = await harness.adminExecute(
@@ -67,7 +67,7 @@ beforeEach(async () =>
         return;
     }
 
-    await harness.resetFileSchemas();
+    await harness.resetOwnSchemas();
 });
 
 afterAll(async () =>

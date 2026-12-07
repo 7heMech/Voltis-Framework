@@ -158,19 +158,19 @@ describe("HttpFrameworkModule.register() — the http.cookies.except list surviv
         // header is what proves the name skipped encryption.
         const container = registerWith({
             maxBodySize: 16777216,
-            cookies: { except: ["XSRF-TOKEN"] },
+            cookies: { except: ["consent"] },
         });
         const manager = await container.resolve<CookieManager>(COOKIE_MANAGER_TOKEN);
 
-        const rawValue = "plain-csrf-token-value";
-        const setCookie = await flushOneCookie(manager, Cookie.create("XSRF-TOKEN", rawValue));
+        const rawValue = "plain-consent-value";
+        const setCookie = await flushOneCookie(manager, Cookie.create("consent", rawValue));
 
         // The exact plaintext appears in the header. If the name had NOT been
         // excepted, an Auto cookie under encrypt-on would either be ciphertext
         // (value absent) or the flush would fail reaching for an unconfigured
         // Lockbox — so finding the verbatim value pins that `except` carried
         // through fromConfig.
-        expect(setCookie).toContain(`XSRF-TOKEN=${rawValue}`);
+        expect(setCookie).toContain(`consent=${rawValue}`);
     });
 
     test("a non-excepted name is NOT treated as plaintext — the except list is name-scoped, not a blanket switch", async () => {
@@ -181,7 +181,7 @@ describe("HttpFrameworkModule.register() — the http.cookies.except list surviv
         // sibling case and pinning that `except` is per-name, not all-or-nothing.
         const container = registerWith({
             maxBodySize: 16777216,
-            cookies: { except: ["XSRF-TOKEN"] },
+            cookies: { except: ["consent"] },
         });
         const manager = await container.resolve<CookieManager>(COOKIE_MANAGER_TOKEN);
 

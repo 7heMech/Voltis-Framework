@@ -245,16 +245,71 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             expect(afterStaleTouch.ipAddress).toBe("192.0.2.1");
         });
 
-        test("a delete made with a stale hash leaves the session, and one made with the loaded hash removes it", async () =>
+        test("deleteById() removes a session whatever ID it holds, which is how a sign-out ends one another request rotated", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+            const rotated = SessionToken.issue();
+
+            await driver.create(record);
+            await driver.save({ ...saveFor(record), token: { change: "rotated", tokenHash: rotated.hash } });
+
+            expect((await driver.find(rotated.hash)).outcome).toBe("found");
+            expect(await driver.deleteById(record.id)).toBe(1);
+            expect((await driver.find(rotated.hash)).outcome).toBe("none");
+            expect(await driver.deleteById(record.id)).toBe(0);
+        });
+
+        test("deleteUnlessReplacedOrLocked() deletes a session that still holds the loaded hash and has no lease, and answers 0 once it is gone", async () =>
         {
             const driver = await context.createDriver();
             const record = sessionRecord({ userId: firstUser });
 
             await driver.create(record);
 
-            expect(await driver.delete(record.id, SessionToken.issue().hash)).toEqual({ outcome: "superseded" });
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW)).toBe(1);
+            expect((await driver.find(record.tokenHash)).outcome).toBe("none");
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW)).toBe(0);
+        });
+
+        test("deleteUnlessReplacedOrLocked() leaves a session another request gave a new ID, which deleteById() would have ended", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+            const rotated = SessionToken.issue();
+
+            await driver.create(record);
+            await driver.save({ ...saveFor(record), token: { change: "rotated", tokenHash: rotated.hash } });
+
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW)).toBe(0);
+            expect((await driver.find(rotated.hash)).outcome).toBe("found");
+        });
+
+        test("deleteUnlessReplacedOrLocked() leaves a session another owner holds the lease of, until the lease lapses", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+            const leaseEnds = NOW.plus({ seconds: 30 });
+
+            await driver.create(record);
+            await driver.acquireLock(record.id, record.tokenHash, FIRST_OWNER, NOW, leaseEnds);
+
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, NOW.plus({ seconds: 29 }))).toBe(0);
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, SECOND_OWNER, NOW.plus({ seconds: 29 }))).toBe(0);
             expect((await driver.find(record.tokenHash)).outcome).toBe("found");
-            expect(await driver.delete(record.id, record.tokenHash)).toEqual({ outcome: "applied" });
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, null, leaseEnds)).toBe(1);
+        });
+
+        test("deleteUnlessReplacedOrLocked() deletes a session whose lease the caller holds itself, naming its owner in either case", async () =>
+        {
+            const driver = await context.createDriver();
+            const record = sessionRecord({ userId: firstUser });
+
+            await driver.create(record);
+            await driver.acquireLock(record.id, record.tokenHash, OWNER, NOW, NOW.plus({ seconds: 30 }));
+
+            await expect(driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, "not-a-uuid", NOW)).rejects.toThrow("invalid input syntax for type uuid");
+            expect(await driver.deleteUnlessReplacedOrLocked(record.id, record.tokenHash, OWNER.toUpperCase(), NOW)).toBe(1);
             expect((await driver.find(record.tokenHash)).outcome).toBe("none");
         });
 
@@ -306,6 +361,78 @@ export function runSessionDriverContract(context: SessionDriverContractContext):
             const listedIds = (await driver.listForUser(firstUser, NOW, IDLE_SINCE)).map((record) => record.id);
 
             expect(listedIds.toSorted()).toEqual([justBeforeDeadline.id, idleAlmost.id].toSorted());
+        });
+
+        test("findLiveOwnersByIds() answers each live session named with its user, a guest's with none, and leaves out an id no session has", async () =>
+        {
+            const driver = await context.createDriver();
+            const firstUsers = sessionRecord({ userId: firstUser });
+            const secondUsers = sessionRecord({ userId: secondUser });
+            const guest = sessionRecord({ userId: null });
+            const notAskedFor = sessionRecord({ userId: firstUser });
+
+            for (const record of [firstUsers, secondUsers, guest, notAskedFor])
+            {
+                await driver.create(record);
+            }
+
+            const owners = await driver.findLiveOwnersByIds([firstUsers.id, secondUsers.id, guest.id, Bun.randomUUIDv7()], NOW, IDLE_SINCE);
+            const userIdBySessionId = new Map(owners.map((owner) => [owner.id, owner.userId]));
+
+            expect(owners).toHaveLength(3);
+            expect(String(userIdBySessionId.get(firstUsers.id))).toBe(String(firstUser));
+            expect(String(userIdBySessionId.get(secondUsers.id))).toBe(String(secondUser));
+            expect(userIdBySessionId.get(guest.id)).toBeNull();
+            expect(userIdBySessionId.has(notAskedFor.id)).toBe(false);
+        });
+
+        test("findLiveOwnersByIds() and findLiveByIds() leave out a session at its absolute deadline and one unused for exactly the idle timeout, as a listing does", async () =>
+        {
+            const driver = await context.createDriver();
+            const atDeadline = sessionRecord({ userId: firstUser, expiresAt: NOW });
+            const justBeforeDeadline = sessionRecord({ userId: firstUser, expiresAt: NOW.plus({ milliseconds: 1 }) });
+            const idleExactly = sessionRecord({ userId: firstUser, lastActivityAt: IDLE_SINCE });
+            const idleAlmost = sessionRecord({ userId: firstUser, lastActivityAt: IDLE_SINCE.plus({ milliseconds: 1 }) });
+            const everyId = [atDeadline.id, justBeforeDeadline.id, idleExactly.id, idleAlmost.id];
+
+            for (const record of [atDeadline, justBeforeDeadline, idleExactly, idleAlmost])
+            {
+                await driver.create(record);
+            }
+
+            const liveOwnerIds = (await driver.findLiveOwnersByIds(everyId, NOW, IDLE_SINCE)).map((owner) => owner.id);
+            const liveRecordIds = (await driver.findLiveByIds(everyId, NOW, IDLE_SINCE)).map((record) => record.id);
+
+            expect(liveOwnerIds.toSorted()).toEqual([justBeforeDeadline.id, idleAlmost.id].toSorted());
+            expect(liveRecordIds.toSorted()).toEqual([justBeforeDeadline.id, idleAlmost.id].toSorted());
+        });
+
+        test("findLiveByIds() answers each live session named as its whole record, with its stored values, and a deleted one is left out", async () =>
+        {
+            const driver = await context.createDriver();
+            const kept = sessionRecord({ userId: firstUser });
+            const deleted = sessionRecord({ userId: firstUser });
+
+            await driver.create(kept);
+            await driver.create(deleted);
+            await driver.deleteById(deleted.id);
+
+            const records = await driver.findLiveByIds([kept.id, deleted.id], NOW, IDLE_SINCE);
+
+            expect(records).toHaveLength(1);
+            expect(records[0]?.id).toBe(kept.id);
+            expect(records[0]?.tokenHash).toBe(kept.tokenHash);
+            expect(records[0]?.values).toEqual(STORED_VALUES);
+        });
+
+        test("a read of no session ids answers none, from either read", async () =>
+        {
+            const driver = await context.createDriver();
+
+            await driver.create(sessionRecord({ userId: firstUser }));
+
+            expect(await driver.findLiveOwnersByIds([], NOW, IDLE_SINCE)).toEqual([]);
+            expect(await driver.findLiveByIds([], NOW, IDLE_SINCE)).toEqual([]);
         });
 
         test("sessions with the same last activity are listed in the order of their ids", async () =>

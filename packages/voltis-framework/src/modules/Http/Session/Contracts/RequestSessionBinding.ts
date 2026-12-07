@@ -1,4 +1,5 @@
 import type { Context } from "@voltis/modules/Http/Context";
+import type { ServedRoute } from "@voltis/modules/Http/Routing/Types/ServedRoute";
 import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
 import type { RequestSession } from "@voltis/modules/Session/RequestSession";
 
@@ -32,4 +33,11 @@ export interface RequestSessionBinding
      * there. It throws when the save itself failed.
      */
     finalise(context: Context, requestEnding: RequestEnding): Promise<void>;
+
+    /**
+     * Run by the server as it starts, with every route it will answer,
+     * so the session system can say what is worth a warning about how
+     * the routes use it.
+     */
+    checkBeforeServing(servedRoutes: readonly ServedRoute[]): void;
 }

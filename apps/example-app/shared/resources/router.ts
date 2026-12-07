@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, isNavigationFailure } from 'vue-router';
 import type { PageRoute } from '@shared/resources/PageRoute';
 import { calendarRoutes } from '@modules/Calendar/resources/routes';
+import { usersRoutes } from '@modules/Users/resources/routes';
 import NotFound from '@shared/resources/pages/NotFound.vue';
 
 // Each module lists its pages in its own resources/routes.ts. Add a new
@@ -8,6 +9,7 @@ import NotFound from '@shared/resources/pages/NotFound.vue';
 // in the module's Interface/Routes/, so the page's address answers 200.
 const routes: PageRoute[] = [
     ...calendarRoutes,
+    ...usersRoutes,
 
     // Any other address. The server answered it with the shell and a 404,
     // through the fallback route, and this is the page that 404 shows.

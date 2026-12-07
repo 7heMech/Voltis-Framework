@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
 import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
@@ -77,18 +78,21 @@ describe("the form helpers through a request's session", () =>
         expect(sent.sessionSetCookie).not.toBeNull();
     });
 
-    test("csrfMetaTag() and csrfInputField() carry the session's one token, under the names csrf-token and _token", async () =>
+    test("csrfMetaTag() and csrfInputField() carry the session's one token, each in a disguise of its own, under the names csrf-token and _token", async () =>
     {
         const harness = harnessWithViews();
 
         harness.route("GET", "/form", (context) => context.response.view(TokenView));
 
         const page = await (await harness.send("/form")).response.text();
-        const metaToken = /<meta name="csrf-token" content="([^"]+)">/u.exec(page)?.[1];
-        const fieldToken = /<input type="hidden" name="_token" value="([^"]+)">/u.exec(page)?.[1];
+        const metaToken = /<meta name="csrf-token" content="([^"]+)">/u.exec(page)?.[1] ?? "";
+        const fieldToken = /<input type="hidden" name="_token" value="([^"]+)">/u.exec(page)?.[1] ?? "";
+        const storedToken = SessionTestWiring.csrfTokenStoredIn(harness.wiring.driver.storedRecords()[0] ?? { values: {} });
 
-        expect(metaToken).toBeDefined();
-        expect(fieldToken).toBe(metaToken);
+        // The same text twice in one page is what a disguise exists to avoid.
+        expect(fieldToken).not.toBe(metaToken);
+        expect(storedToken).not.toBeNull();
+        expect([CsrfTokenMask.reveal(metaToken), CsrfTokenMask.reveal(fieldToken)]).toEqual([storedToken, storedToken]);
     });
 
     test("old() and errors() read what the redirect before flashed: the field's input, and its messages in order", async () =>

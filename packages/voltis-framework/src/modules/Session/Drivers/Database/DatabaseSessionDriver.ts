@@ -15,6 +15,7 @@ import { SessionTableMissingError } from "@voltis/modules/Session/Errors/Session
 import type { DeclaredSessionTable } from "@voltis/modules/Session/Types/DeclaredSessionTable";
 import type { SessionFindOutcome } from "@voltis/modules/Session/Types/SessionFindOutcome";
 import type { SessionLockOutcome, SessionLockRelease } from "@voltis/modules/Session/Types/SessionLockOutcome";
+import type { SessionOwner } from "@voltis/modules/Session/Types/SessionOwner";
 import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
 import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
 import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
@@ -157,17 +158,6 @@ export class DatabaseSessionDriver implements SessionDriver
         return DatabaseSessionDriver.writeOutcomeOf(changedCount);
     }
 
-    public async delete(sessionId: string, loadedTokenHash: string): Promise<SessionWriteOutcome>
-    {
-        const sessions = this.sessions;
-        const deletedCount = await this.translatingMissingTableError(async () => await this.connection.write.delete(sessions)
-            .where(sessions.id.eq(sessionId))
-            .where(sessions.tokenHash.eq(loadedTokenHash))
-            .execute());
-
-        return DatabaseSessionDriver.writeOutcomeOf(deletedCount);
-    }
-
     /** A row the reader refuses is left out: one bad row never hides a user's other sessions. */
     public async listForUser(userId: SessionUserId, now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>
     {
@@ -193,12 +183,93 @@ export class DatabaseSessionDriver implements SessionDriver
         return records;
     }
 
+    /** A row the reader refuses is left out, so its session is answered as not live. */
+    public async findLiveOwnersByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionOwner[]>
+    {
+        if (sessionIds.length === 0)
+        {
+            return [];
+        }
+
+        const sessions = this.sessions;
+        const rows = await this.translatingMissingTableError(async () => await this.connection.write.from(sessions)
+            .select(sessions.id, sessions.userId)
+            .where(sessions.id.in(sessionIds))
+            .where(sessions.expiresAt.gt(now))
+            .where(sessions.lastActivityAt.gt(idleSince))
+            .get());
+        const owners: SessionOwner[] = [];
+
+        for (const row of rows)
+        {
+            const reading = SessionRowReader.readOwner(row, this.userIdType);
+
+            if (reading.outcome === "read")
+            {
+                owners.push(reading.owner);
+            }
+        }
+
+        return owners;
+    }
+
+    /** A row the reader refuses is left out, so its session is answered as not live. */
+    public async findLiveByIds(sessionIds: readonly string[], now: Instant, idleSince: Instant): Promise<readonly SessionRecord[]>
+    {
+        if (sessionIds.length === 0)
+        {
+            return [];
+        }
+
+        const sessions = this.sessions;
+        const rows = await this.translatingMissingTableError(async () => await this.storedRows()
+            .where(sessions.id.in(sessionIds))
+            .where(sessions.expiresAt.gt(now))
+            .where(sessions.lastActivityAt.gt(idleSince))
+            .get());
+        const records: SessionRecord[] = [];
+
+        for (const row of rows)
+        {
+            const reading = SessionRowReader.read(row, this.userIdType);
+
+            if (reading.outcome === "read")
+            {
+                records.push(reading.record);
+            }
+        }
+
+        return records;
+    }
+
     public async deleteById(sessionId: string): Promise<number>
     {
         const sessions = this.sessions;
 
         return await this.translatingMissingTableError(async () => await this.connection.write.delete(sessions)
             .where(sessions.id.eq(sessionId))
+            .execute());
+    }
+
+    /**
+     * One conditional DELETE, so the row's ID and its lease are judged
+     * in the statement that deletes it: no other request can rotate the
+     * ID or take the lease between the check and the deletion.
+     */
+    public async deleteUnlessReplacedOrLocked(
+        sessionId: string,
+        loadedTokenHash: string,
+        ownLockOwner: string | null,
+        now: Instant
+    ): Promise<number>
+    {
+        const sessions = this.sessions;
+        const hasNoLiveLease = or(sessions.lockedUntil.isNull(), sessions.lockedUntil.lte(now));
+
+        return await this.translatingMissingTableError(async () => await this.connection.write.delete(sessions)
+            .where(sessions.id.eq(sessionId))
+            .where(sessions.tokenHash.eq(loadedTokenHash))
+            .where(ownLockOwner === null ? hasNoLiveLease : or(hasNoLiveLease, sessions.lockOwner.eq(ownLockOwner)))
             .execute());
     }
 

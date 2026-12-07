@@ -38,10 +38,13 @@ export class HashingConfigInvalidError extends HashingError
     public readonly key: string;
 
     /**
-     * The value the caller supplied — included verbatim so the
-     * diagnostic message names the actual invalid input.
+     * The value the caller supplied, when it is a number: included
+     * verbatim so the diagnostic message names the actual invalid
+     * input. For a value of the wrong kind it is that kind in words,
+     * such as `text`, since such a value may be anything and is never
+     * repeated.
      */
-    public readonly suppliedValue: number;
+    public readonly suppliedValue: number | string;
 
     /**
      * A short, human-readable description of the constraint that
@@ -53,14 +56,18 @@ export class HashingConfigInvalidError extends HashingError
 
     public constructor(
         key: string,
-        suppliedValue: number,
+        suppliedValue: number | string,
         requirement: string,
         reason: string,
         options?: { cause?: unknown }
     )
     {
+        const describedValue = typeof suppliedValue === "number"
+            ? `value ${suppliedValue}`
+            : `a value that is ${suppliedValue}`;
+
         super(
-            `Hashing config '${key}' has value ${suppliedValue}, which ${requirement}. ` +
+            `Hashing config '${key}' has ${describedValue}, which ${requirement}. ` +
             `${reason} Update '${key}' in 'config/hashing.ts' to a valid value.`,
             options
         );

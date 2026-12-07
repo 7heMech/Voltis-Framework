@@ -11,7 +11,7 @@ A redirect response tells the client to make a second request to a different URL
 ```typescript
 // Illustrative — inside a route handler or controller action.
 return context.response.redirect("/dashboard");                          // 302
-return context.response.redirect("/login", HttpStatus.SEE_OTHER);        // 303
+return context.response.redirect("/sign-in", HttpStatus.SEE_OTHER);        // 303
 ```
 
 `HttpStatus` exposes every redirect code: `FOUND` (302), `MOVED_PERMANENTLY` (301), `SEE_OTHER` (303), `TEMPORARY_REDIRECT` (307), and `PERMANENT_REDIRECT` (308).

@@ -1,6 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { rm } from "node:fs/promises";
-import { resolve as resolvePath } from "node:path";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
@@ -10,6 +8,7 @@ import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/
 import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
 import type { TerminationSignalPress } from "@voltis/modules/System/Types/TerminationSignalPress";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { CapturingTransport, flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { ProcessSignalListeners } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
 import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
@@ -45,7 +44,16 @@ import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/F
 /** Deliveries this close together count as one press: `Application.DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS`. */
 const DUPLICATE_DELIVERY_WINDOW_MS = 500;
 
-const SYSTEM_FIXTURE_APP_PATH = fileURLToPath(new URL("../fixtures/app", import.meta.url));
+const composer = new FixtureComposer({
+    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
+    temporaryDirectoryPrefix: "voltis-system-termination-signal-",
+});
+
+// The copy of the System `app` fixture the running case uses, composed
+// for that case alone: a case that boots and runs the application writes
+// the server's instance files under the app's storage/ folder, and other
+// test files, running at the same time, copy the committed fixture.
+let fixtureAppBasePath: string;
 
 const ALREADY_BOUND_MESSAGE =
     "SIGTERM and SIGINT are already handled by this application: run() and onTerminationSignal() each bind " +
@@ -138,7 +146,7 @@ function stubProcessExit(): void
  */
 function quietApplication(): { readonly application: Application; readonly logs: CapturingTransport }
 {
-    const application = new Application({ basePath: SYSTEM_FIXTURE_APP_PATH });
+    const application = new Application({ basePath: fixtureAppBasePath });
     const logs = new CapturingTransport();
 
     // The constructor publishes the application's own logger as the global one.
@@ -208,6 +216,11 @@ async function messagesLogged(logs: CapturingTransport): Promise<readonly string
     return logs.records().map((record) => record.message);
 }
 
+beforeEach(async () =>
+{
+    fixtureAppBasePath = await composer.compose("app");
+});
+
 afterEach(async () =>
 {
     for (const installedSpy of installedSpies.splice(0).reverse())
@@ -235,7 +248,7 @@ afterEach(async () =>
     // a listener behind for the next suite.
     ProcessSignalListeners.removeBoundSince(listenersBeforeCase);
 
-    await rm(resolvePath(SYSTEM_FIXTURE_APP_PATH, "storage"), { recursive: true, force: true });
+    await FixtureComposer.removeAll();
     resetFrameworkGlobals();
     listenersBeforeCase = ProcessSignalListeners.current();
 });

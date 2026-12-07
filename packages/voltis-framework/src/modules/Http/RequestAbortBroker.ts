@@ -1,4 +1,5 @@
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
@@ -30,7 +31,8 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  * sentinel when the server drains in-flight requests, so producers and
  * handlers stop their upstream work through the one signal they already
  * observe. Consumers distinguish the cases by identity against that
- * sentinel when they need to.
+ * sentinel when they need to. A streamed response whose session ended
+ * is aborted the same way, with {@link sessionEndedReason}.
  *
  * One broker exists per request: constructed in `HttpServer`'s fetch
  * closure and threaded into both `HttpRequest` (the read side) and
@@ -53,6 +55,18 @@ export class RequestAbortBroker
      */
     public static readonly serverShutdownReason: DOMException = new DOMException(
         "The server is shutting down before the response completed.",
+        "AbortError"
+    );
+
+    /**
+     * The shared abort reason for a streamed response that was ended
+     * because its session ended. It is an `AbortError`-named
+     * `DOMException`, as every reason here is, and code that must tell
+     * this ending from a client disconnect or a shutdown compares
+     * `signal.reason` against this sentinel by identity.
+     */
+    public static readonly sessionEndedReason: DOMException = new DOMException(
+        "The session this response was streamed for ended before the response completed.",
         "AbortError"
     );
 
@@ -119,7 +133,10 @@ export class RequestAbortBroker
      * The captured request identity for log context (`null` on standalone
      * brokers). Read where no request object is in scope: by the stream
      * engine, the request-body stream and the response when they log a
-     * stream's teardown.
+     * stream's teardown. The address is written as every log record
+     * writes one, with the value of each query parameter that may carry a
+     * secret hidden (`LoggedRequestAddress`), so a link's token never
+     * reaches the log through a stream that failed.
      */
     public describeRequest(): { readonly method: string; readonly url: string } | null
     {
@@ -128,7 +145,7 @@ export class RequestAbortBroker
             return null;
         }
 
-        return { method: this.describedMethod, url: this.describedUrl };
+        return { method: this.describedMethod, url: LoggedRequestAddress.hidingSecrets(this.describedUrl) };
     }
 
     /**
@@ -163,6 +180,17 @@ export class RequestAbortBroker
     public abortForServerShutdown(): void
     {
         this.controller.abort(RequestAbortBroker.serverShutdownReason);
+    }
+
+    /**
+     * Abort because the session the response is streamed for ended, so
+     * the producer's upstream work stops through the signal it already
+     * observes. Called by the stream's own session-end ending.
+     * Idempotent, like every abort.
+     */
+    public abortForSessionEnd(): void
+    {
+        this.controller.abort(RequestAbortBroker.sessionEndedReason);
     }
 
     /**

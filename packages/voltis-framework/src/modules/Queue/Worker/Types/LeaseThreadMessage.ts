@@ -8,6 +8,7 @@ export type LeaseThreadStart = {
     readonly kind: "voltis.queue.lease-thread";
     readonly plan: LeaseRenewalPlan;
     readonly leaseMs: number;
+    readonly blockedThreadGraceMs: number;
 };
 
 /**

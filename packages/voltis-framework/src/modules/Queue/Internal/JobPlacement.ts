@@ -57,7 +57,7 @@ export class JobPlacement
 
                 return;
             case "after-commit":
-                placement.queueHook(async () => await this.placeFromHook(driver, envelope));
+                placement.queueHook(async () => await this.placeFromHook(driver, envelope), "queue push");
 
                 return;
             case "settled":

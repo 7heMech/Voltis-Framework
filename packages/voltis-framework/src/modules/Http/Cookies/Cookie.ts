@@ -37,7 +37,7 @@ export type CookieAttributes = {
  * config and app-environment concerns.
  *
  *     Cookie.create("session", token)              // encrypted (Auto), HttpOnly, Lax, "/"
- *     Cookie.create("XSRF-TOKEN", csrf).signed()   // readable + tamper-evident
+ *     Cookie.create("locale", "en-GB").signed()    // readable + tamper-evident
  *     Cookie.create("theme", "dark").plain().maxAge(31536000)
  *
  * The protection mode (`.encrypted()` / `.signed()` / `.plain()`, default

@@ -242,7 +242,7 @@ What a job reads back is the payload it was queued with, with these harmless cha
 
 A stored payload is checked again as a worker reads it. One it cannot read, because a newer version of the app queued it (`unknown-tag`) or the row was edited by hand (`malformed-temporal`, `dangerous-key`), fails that attempt with `JobPayloadError`, like any failed attempt. For a queued listener, an event whose stored form is broken is `malformed-event`.
 
-The rules are the same under every driver, since the `sync` driver runs the payload through the same check and the same JSON round trip as the `database` driver, so a payload that works in development works on a worker. An event a [queued listener](../events/events-and-listeners.md#queued-listeners) hears follows them too, field by field, its refusals naming the event, as in `UserRegisteredEvent.user`. So does a value stored in the [session](../session/using-the-session.md#what-a-value-may-hold): they are the framework's plain-data rules, set out on [PlainDataCodec](../utilities/plain-data-codec.md).
+The rules are the same under every driver, since the `sync` driver runs the payload through the same check and the same JSON round trip as the `database` driver, so a payload that works in development works on a worker. An event a [queued listener](../events/events-and-listeners.md#queued-listeners) hears follows them too, field by field, its refusals naming the event, as in `OrderShippedEvent.order`. So does a value stored in the [session](../session/using-the-session.md#what-a-value-may-hold): they are the framework's plain-data rules, set out on [PlainDataCodec](../utilities/plain-data-codec.md).
 
 ---
 

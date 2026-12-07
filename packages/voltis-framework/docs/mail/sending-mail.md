@@ -4,11 +4,11 @@ A mail is sent with one call: name who it is to, then send a mail class with its
 
 ```typescript
 // modules/Accounts/Application/Listeners/SendWelcomeMail.ts
+import type { UserCreatedEvent } from 'voltis/auth';
 import { MailManager } from 'voltis/mail';
 
 import { Listener } from '@shared/Application/Listeners/Listener';
 import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
-import type { UserRegisteredEvent } from '@modules/Accounts/Application/Events/UserRegisteredEvent';
 import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
 
 export class SendWelcomeMail extends Listener
@@ -21,7 +21,7 @@ export class SendWelcomeMail extends Listener
         super();
     }
 
-    public async handle(event: UserRegisteredEvent): Promise<void>
+    public async handle(event: UserCreatedEvent): Promise<void>
     {
         const contact = await this.contacts.forUser(event.userId);
 
@@ -30,7 +30,7 @@ export class SendWelcomeMail extends Listener
 }
 ```
 
-`send()` names the mail class and passes its props, and the compiler checks the props against the class's own type. The framework then builds the mail class, with any dependencies its constructor takes, calls its methods for the subject and the bodies, checks what they return, and hands the finished email to the default mailer. The call resolves once the mail server has accepted the mail, and throws when it was not sent.
+`send()` names the mail class and passes its props, and the compiler checks the props against the class's own type. The framework then builds the mail class, with any dependencies its constructor takes, calls its methods for the subject and the bodies, checks what they return, and hands the finished email to the default mailer. The call resolves once the mail server has accepted the mail, and throws when it was not sent. The request that created the user waits for that, which is why most mail is queued instead ([Queueing mail](./queueing-mail.md)).
 
 A fresh app's default mailer is `log`, which writes each mail to the app's log files and sends nothing, so the code above works before any mail server is set up. [Configuration](./configuration.md) covers pointing the app at a real one.
 

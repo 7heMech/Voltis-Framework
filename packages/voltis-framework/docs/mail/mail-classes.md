@@ -73,10 +73,10 @@ A mail that is queued is stored as its class and its props, so its props must be
 `html()` returns the HTML body: a mail view, which is the usual shape.
 
 ```typescript
-// modules/Accounts/Application/Mail/VerifyAddressMail.ts, in the class
-public override html(): VerifyAddressMailView
+// modules/Shop/Application/Mail/InvoiceReadyMail.ts, in the class
+public override html(): InvoiceReadyMailView
 {
-    return new VerifyAddressMailView({ name: this.props.name, verifyUrl: this.verifyUrl });
+    return new InvoiceReadyMailView({ name: this.props.name, downloadUrl: this.downloadUrl });
 }
 ```
 
@@ -103,14 +103,14 @@ A template written here is rendered as a mail view's is, with the same escaping 
 `text()` returns the plain-text body, written with the `text` tag from `voltis/mail`:
 
 ```typescript
-// modules/Accounts/Application/Mail/VerifyAddressMail.ts, in the class
+// modules/Shop/Application/Mail/InvoiceReadyMail.ts, in the class
 public override text(): string
 {
     return text`
-        Welcome, ${ this.props.name }.
+        Hello ${ this.props.name },
 
-        Confirm your email address to finish setting up your account:
-        ${ this.verifyUrl }
+        Your invoice ${ this.props.invoiceNumber } is ready. Download it within seven days:
+        ${ this.downloadUrl }
     `;
 }
 ```
@@ -134,7 +134,7 @@ A value in a text`…` body is null, near "Hello ". A value there is text or a n
 
 A mail with an HTML body and a text body is sent as one email holding both, and each reader's mail client shows the one it can, or the one its reader prefers. Nothing is derived from the HTML: a mail with only `html()` is sent with no text body. Write `text()` for any mail that matters, such as a password reset or a receipt, so it reads well in a client that shows plain text and can be read aloud cleanly.
 
-Build each link once, in a getter or a private method, and use it in both bodies, as `verifyUrl` is above.
+Build each link once, in a getter or a private method, and use it in both bodies, as `downloadUrl` is above.
 
 ---
 
@@ -217,18 +217,18 @@ public override attachments(): MailAttachment[]
 A mail class has the same link helpers as a mail view: `route()`, `url()`, `signedRoute()` and `temporarySignedRoute()`, each protected, for use inside the class.
 
 ```typescript
-// modules/Accounts/Application/Mail/VerifyAddressMail.ts, in the class
-private get verifyUrl(): string
+// modules/Shop/Application/Mail/InvoiceReadyMail.ts, in the class
+private get downloadUrl(): string
 {
     return this.temporarySignedRoute(
-        'accounts.verify',
-        Clock.now().plus(Duration.ofHours(24)),
-        { user: this.props.userId }
+        'invoices.download',
+        Clock.now().plus(Duration.ofDays(7)),
+        { invoice: this.props.invoiceId }
     );
 }
 ```
 
-- **Every link is a full URL on `app.url`,** such as `https://example.com/accounts/verify?…`. An inbox has no page for a path to be read against, so a mail's links have no path-only form, and the address is never taken from a request.
+- **Every link is a full URL on `app.url`,** such as `https://example.com/invoices/download?…`. An inbox has no page for a path to be read against, so a mail's links have no path-only form, and the address is never taken from a request.
 - **`route()` and the signed helpers fill the route's path from the parameters,** and any left over go in the query string, as they do everywhere ([URL generation](../core-concepts/url-generation.md)).
 - **A signed link** stops working if any part of it is changed, and a temporary one also stops at the time given ([Signed URLs](../core-concepts/signed-urls.md)). A queued mail's links are built when the mail is sent, so a temporary link's time starts then.
 - **The helpers work inside the mail's methods,** which the framework calls after it has built the mail and given it its props. Called in the constructor, or on a mail built with `new`, they throw `MailHelperUnavailableError`.

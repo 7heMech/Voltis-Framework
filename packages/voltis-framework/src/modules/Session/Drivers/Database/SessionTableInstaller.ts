@@ -5,6 +5,7 @@ import { SessionTableInspector } from "@voltis/modules/Session/Drivers/Database/
 import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionTableMismatchError } from "@voltis/modules/Session/Errors/SessionTableMismatchError";
 import type { SessionTableInstallReport } from "@voltis/modules/Session/Types/SessionTableInstallReport";
+import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 
 /**
  * Creates the session table. Its statements run as one, so a failure
@@ -34,6 +35,16 @@ export class SessionTableInstaller
     public schemaSql(): string
     {
         return SessionSchemaSql.render(this.tableName, this.userIdType);
+    }
+
+    /**
+     * What the table's name reaches now, judged as an install judges
+     * it, for code that asks whether the table is installed without
+     * installing it.
+     */
+    public async inspect(): Promise<TableInspection>
+    {
+        return await this.inspector.inspect();
     }
 
     public async install(): Promise<SessionTableInstallReport>

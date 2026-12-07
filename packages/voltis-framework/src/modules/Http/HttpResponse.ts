@@ -906,7 +906,7 @@ export class HttpResponse
      *
      *     // Builder form — full control over mode and attributes:
      *     context.response.cookie(
-     *         Cookie.create("XSRF-TOKEN", token).signed().sameSite(CookieSameSite.Lax)
+     *         Cookie.create("locale", "en-GB").signed().sameSite(CookieSameSite.Lax)
      *     );
      */
     public cookie(cookie: Cookie): this;

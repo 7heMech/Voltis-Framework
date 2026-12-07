@@ -37,6 +37,18 @@ describe("SessionTestWiring", () =>
         expect(wiring.driver.callsOf("find")).toBe(1);
     });
 
+    test("applicationValuesOf() leaves the framework's own values out, and csrfTokenStoredIn() reads only a well-formed token", () =>
+    {
+        const storedToken = "A".repeat(43);
+        const signedIn = { values: { "cart.coupon": "SPRING", "$csrf_token": storedToken, "$flashed_now": ["notice.status"] } };
+
+        expect(SessionTestWiring.applicationValuesOf(signedIn)).toEqual({ "cart.coupon": "SPRING" });
+        expect(SessionTestWiring.csrfTokenStoredIn(signedIn)).toBe(storedToken);
+        expect(SessionTestWiring.csrfTokenStoredIn({ values: { "cart.coupon": "SPRING" } })).toBeNull();
+        expect(SessionTestWiring.csrfTokenStoredIn({ values: { "$csrf_token": "too-short" } })).toBeNull();
+        expect(SessionTestWiring.csrfTokenStoredIn({ values: { "$csrf_token": 42 } })).toBeNull();
+    });
+
     test("the cookie carries the ID encrypted: neither the ID nor its hash appears in the header", async () =>
     {
         const wiring = SessionTestWiring.create();

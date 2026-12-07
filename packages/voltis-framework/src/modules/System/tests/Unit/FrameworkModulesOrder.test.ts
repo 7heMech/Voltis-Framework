@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { basename, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { AuthFrameworkModule } from "@voltis/modules/Auth/AuthFrameworkModule";
 import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
 import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
+import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
 import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
 import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
 import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
@@ -45,6 +47,24 @@ describe("the framework module array", () => {
     test("EventsFrameworkModule precedes MailFrameworkModule — Mail's register() takes the path its events are dispatched through from the bound dispatcher", () => {
         expect(positionOf(MailFrameworkModule)).toBeGreaterThanOrEqual(0);
         expect(positionOf(EventsFrameworkModule)).toBeLessThan(positionOf(MailFrameworkModule));
+    });
+
+    test("HashingFrameworkModule precedes AuthFrameworkModule — Auth's register() takes the hash manager from the slot Hashing's register() binds", () => {
+        expect(positionOf(AuthFrameworkModule)).toBeGreaterThanOrEqual(0);
+        expect(positionOf(HashingFrameworkModule)).toBeGreaterThanOrEqual(0);
+        expect(positionOf(HashingFrameworkModule)).toBeLessThan(positionOf(AuthFrameworkModule));
+    });
+
+    test("EventsFrameworkModule precedes AuthFrameworkModule — Auth's register() takes the path its events are dispatched through from the bound dispatcher", () => {
+        expect(positionOf(EventsFrameworkModule)).toBeLessThan(positionOf(AuthFrameworkModule));
+    });
+
+    test("SessionFrameworkModule precedes AuthFrameworkModule — Auth's register() reads the session settings Session's register() has validated", () => {
+        expect(positionOf(SessionFrameworkModule)).toBeLessThan(positionOf(AuthFrameworkModule));
+    });
+
+    test("AuthFrameworkModule precedes DatabaseFrameworkModule — Database and Queue stay the last two entries, the first two to shut down", () => {
+        expect(positionOf(AuthFrameworkModule)).toBeLessThan(positionOf(DatabaseFrameworkModule));
     });
 
     test("EventsFrameworkModule precedes QueueFrameworkModule — at shutdown a job's listeners can still be reached while the queue closes", () => {

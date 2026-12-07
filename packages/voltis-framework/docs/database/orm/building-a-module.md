@@ -164,7 +164,7 @@ export class UpdatePostRequest extends RequestValidation
 }
 ```
 
-The author's id comes in the body here. Authentication is *Not yet implemented*; once it exists, the author would come from the signed-in user. Form requests are covered on [Form requests](../../validation/form-requests.md).
+The author's id comes in the body here, to keep the example to the ORM. In an app that signs people in, the author is the signed-in user: the routes that write sit in the web and auth groups, and the controller takes the id from `context.auth.userOrFail().id`, with no `authorId` in the request ([Protecting routes](../../auth/protecting-routes.md)). Form requests are covered on [Form requests](../../validation/form-requests.md).
 
 ---
 

@@ -3,13 +3,19 @@ import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityErr
 import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import type { Context } from "@voltis/modules/Http/Context";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { CsrfRequestNames } from "@voltis/modules/Http/Csrf/CsrfRequestNames";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
 import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 import type { DefaultExceptionHandlerOptions } from "@voltis/modules/Http/ExceptionHandling/Types/DefaultExceptionHandlerOptions";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
+import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
 import { ValidationFailureRedirect } from "@voltis/modules/Http/ExceptionHandling/ValidationFailureRedirect";
+import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
+import { CsrfOriginException } from "@voltis/modules/Http/Exceptions/CsrfOriginException";
+import { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
@@ -21,6 +27,15 @@ import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
 
 export class DefaultExceptionHandler extends FallbackExceptionHandler
 {
+    /**
+     * The message a form is sent back with when its CSRF token was no
+     * longer the session's, shown beside the form as a field's message is.
+     */
+    private static readonly STALE_FORM_MESSAGE: string = "This page was open for too long before the form was sent. Please send it again.";
+
+    /** The most of a header's value a refusal's log record keeps, in code points. */
+    private static readonly LOGGED_HEADER_VALUE_CODE_POINTS: number = 200;
+
     private readonly errorPageRenderer: ErrorPageRenderer;
     private readonly urlGenerator: UrlGenerator | null;
     private readonly contentSecurityPolicyUsesNonce: boolean;
@@ -41,6 +56,24 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
     public report(error: unknown, context: Context): void
     {
+        // The CSRF refusals and the forwarded-request firewall's are the
+        // 4xx this handler records, at debug level: they say why a
+        // request was refused, which is how a wrong `app.url`, proxy or
+        // trusted-hosts setting is found, and the client is not told it.
+        if (error instanceof CsrfOriginException || error instanceof CsrfTokenMismatchException)
+        {
+            DefaultExceptionHandler.reportCsrfRefusal(error, context);
+
+            return;
+        }
+
+        if (error instanceof ConflictingForwardedHeadersException || error instanceof UntrustedHostException)
+        {
+            DefaultExceptionHandler.reportForwardedRequestRefusal(error, context);
+
+            return;
+        }
+
         if (error instanceof HttpException && error.statusCode < 500)
         {
             return;
@@ -82,7 +115,9 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
 
         const statusCode = error instanceof HttpException ? error.statusCode : 500;
         const method = context.request.method;
-        const url = context.request.pathWithQueryString;
+        // A link's token rides in the query, so the address is written with
+        // the value of every query parameter that may carry a secret replaced.
+        const url = LoggedRequestAddress.hidingSecrets(context.request.pathWithQueryString);
 
         log().channel("HTTP").error(
             `Unhandled exception on ${method} ${url}`,
@@ -128,6 +163,22 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             return;
         }
 
+        if (error instanceof CsrfTokenMismatchException)
+        {
+            // A form sent from one of the application's own pages with a
+            // token that is no longer the session's is sent back to its
+            // page with a message. Every other request gets the 403 below.
+            const redirect = await DefaultExceptionHandler.sendStaleFormBack(error, context);
+
+            if (redirect.outcome === "redirected")
+            {
+                return;
+            }
+
+            this.renderNegotiated(context, error.statusCode, error.code, error.clientMessage);
+            return;
+        }
+
         if (error instanceof TooManyRequestsException)
         {
             if (error.retryAfter !== null)
@@ -135,7 +186,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            this.renderNegotiated(context, error.statusCode, error.code, error.message);
+            this.renderNegotiated(context, error.statusCode, error.code, error.clientMessage);
             return;
         }
 
@@ -146,13 +197,13 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            this.renderNegotiated(context, error.statusCode, error.code, error.message);
+            this.renderNegotiated(context, error.statusCode, error.code, error.clientMessage);
             return;
         }
 
         if (error instanceof HttpException)
         {
-            this.renderNegotiated(context, error.statusCode, error.code, error.message);
+            this.renderNegotiated(context, error.statusCode, error.code, error.clientMessage);
             return;
         }
 
@@ -195,6 +246,151 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         }
 
         this.renderNegotiated(context, HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", "Internal Server Error");
+    }
+
+    /**
+     * Sends a form refused for its CSRF token back to its page, when the
+     * browser marked the request as sent from one of the application's
+     * own pages. The session behind such a form has most often ended
+     * while its page was open, so the visitor is told to send it again.
+     *
+     * What was typed is flashed back only when the request arrived with a
+     * stored session. A request with none then stores one small session
+     * at most, never the up to 64 KiB a form's input can be.
+     */
+    private static async sendStaleFormBack(
+        error: CsrfTokenMismatchException,
+        context: Context
+    ): Promise<{ readonly outcome: "redirected" } | { readonly outcome: "not-redirected" }>
+    {
+        if (error.isFromOwnPage === false)
+        {
+            return { outcome: "not-redirected" };
+        }
+
+        return await ValidationFailureRedirect.sendBackToForm(context, {
+            fieldErrors: { [CsrfRequestNames.FORM_FIELD_NAME]: [DefaultExceptionHandler.STALE_FORM_MESSAGE] },
+            flashesSubmittedInput: context.hasSession() && context.session.id !== null,
+            refusalDescription: "A form refused for its CSRF token",
+            answerWhenNotRedirected: "a 403",
+        });
+    }
+
+    /**
+     * Records a request the CSRF check refused, with what the request
+     * said of where it came from beside the application's own origin, so
+     * a wrong `app.url` can be told from another site's request. No token
+     * is ever written. The header values are the client's own, so each is
+     * cut to a fixed length.
+     *
+     * Every refusal is recorded at debug level, like the other answers to
+     * a client's mistake, which this handler does not record at all. A
+     * page with no token yet has its first request refused once by design,
+     * and anyone can send requests from another site, so a record at a
+     * higher level would fill the log with what needs no action.
+     */
+    private static reportCsrfRefusal(error: CsrfOriginException | CsrfTokenMismatchException, context: Context): void
+    {
+        const request = context.request;
+        const comparedOrigins = error.comparedOrigins;
+        const refusal = {
+            method: request.method,
+            path: request.path,
+            ...(request.id === null ? {} : { requestId: request.id }),
+            code: error.code,
+            secFetchSite: DefaultExceptionHandler.cutForLog(comparedOrigins.secFetchSite),
+            originHeader: DefaultExceptionHandler.cutForLog(comparedOrigins.originHeader),
+            applicationOrigin: comparedOrigins.applicationOrigin,
+        };
+
+        if (error instanceof CsrfOriginException)
+        {
+            log().channel("HTTP").debug(
+                "A request that would change something was refused because it was not sent from one of this " +
+                "application's own pages. A page of another origin sent it, a sibling subdomain included, or 'app.url' in " +
+                "config/app.ts is not the address this application is served at. The record holds what the request said of " +
+                "where it came from, beside this application's origin, which is null when 'app.url' is empty.",
+                refusal
+            );
+
+            return;
+        }
+
+        log().channel("HTTP").debug(
+            DefaultExceptionHandler.describeTokenRefusal(error),
+            { ...refusal, hasSubmittedToken: error.hasSubmittedToken }
+        );
+    }
+
+    /**
+     * The message of a refused token's log record: what the request
+     * carried and where it said it came from, then what follows from it.
+     */
+    private static describeTokenRefusal(error: CsrfTokenMismatchException): string
+    {
+        const whatTheRequestCarried = error.hasSubmittedToken
+            ? "a CSRF token that is not the session's current token"
+            : "no CSRF token";
+
+        if (error.isFromOwnPage)
+        {
+            return `A request from one of this application's own pages carried ${whatTheRequestCarried}. Its answer ` +
+                "carries the session's current token, for the page to send the request again with.";
+        }
+
+        return `A request that would change something carried ${whatTheRequestCarried}, and said nothing of where it ` +
+            "came from, as a client that is not a browser does. A route that such a client calls belongs in a group " +
+            "without the CSRF middleware, unless the client sends the session's token as a page does.";
+    }
+
+    /**
+     * Records a request the forwarded-request firewall refused, with
+     * what the client is not told: what the edge proxy must send, or the
+     * host the trusted-hosts allowlist does not name, cut to a fixed
+     * length since the client sent it. At debug level, as the CSRF
+     * refusals are, since anyone can send such a request.
+     */
+    private static reportForwardedRequestRefusal(
+        error: ConflictingForwardedHeadersException | UntrustedHostException,
+        context: Context
+    ): void
+    {
+        const request = context.request;
+        const refusal = {
+            method: request.method,
+            path: request.path,
+            ...(request.id === null ? {} : { requestId: request.id }),
+            code: error.code,
+        };
+
+        if (error instanceof ConflictingForwardedHeadersException)
+        {
+            log().channel("HTTP").debug(
+                "A request was refused because a trusted proxy sent both the RFC 7239 Forwarded header and one or more " +
+                "legacy X-Forwarded-* headers. With 'http.useForwardedHeader' on, the edge proxy must send only Forwarded " +
+                "and strip the legacy headers.",
+                refusal
+            );
+
+            return;
+        }
+
+        log().channel("HTTP").debug(
+            "A request was refused because its host is not in 'http.trustedHosts'. When the host is one this " +
+            "application serves, add it to that setting.",
+            { ...refusal, host: DefaultExceptionHandler.cutForLog(request.host()) }
+        );
+    }
+
+    /** A header's value as a log record holds it: its first 200 code points, or `null` when the request sent none. */
+    private static cutForLog(headerValue: string | null): string | null
+    {
+        if (headerValue === null)
+        {
+            return null;
+        }
+
+        return [...headerValue].slice(0, DefaultExceptionHandler.LOGGED_HEADER_VALUE_CODE_POINTS).join("");
     }
 
     public renderServerError(context: Context): void

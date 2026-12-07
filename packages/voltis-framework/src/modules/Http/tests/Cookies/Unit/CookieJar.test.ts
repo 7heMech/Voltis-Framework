@@ -45,15 +45,15 @@ describe("CookieJar", () =>
         {
             const jar = new CookieJar();
             const session = Cookie.create("session", "token-abc");
-            const csrf = Cookie.create("XSRF-TOKEN", "csrf-xyz");
+            const consent = Cookie.create("consent", "accepted");
             const theme = Cookie.create("theme", "dark");
 
             jar.queue(session);
-            jar.queue(csrf);
+            jar.queue(consent);
             jar.queue(theme);
 
             expect(jar.size).toBe(3);
-            expect(jar.all()).toEqual([session, csrf, theme]);
+            expect(jar.all()).toEqual([session, consent, theme]);
         });
 
         test("all() returns the exact Cookie instances that were queued, not copies", () =>

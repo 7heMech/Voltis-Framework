@@ -48,6 +48,21 @@ describe("HttpException (base)", () => {
         expect(exception.message).toBe("Custom message.");
     });
 
+    test("tells the client its message when no clientMessage is given", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Custom message.");
+
+        expect(exception.clientMessage).toBe("Custom message.");
+    });
+
+    test("tells the client its clientMessage when one is given, keeping the message for the server", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "The edge proxy sent X.", {
+            clientMessage: "Bad request.",
+        });
+
+        expect(exception.message).toBe("The edge proxy sent X.");
+        expect(exception.clientMessage).toBe("Bad request.");
+    });
+
     test("sets name to HttpException", () => {
         const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request");
 

@@ -22,6 +22,8 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
+import { AuthManager } from "@voltis/modules/Auth/AuthManager";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
@@ -208,6 +210,17 @@ export class SystemKernel
         kernelLog.debug("Booting modules...");
         await moduleRegistrar.bootAll(this.serviceContainer);
 
+        // Auth.configure() belongs in a module's boot(): with every module
+        // booted, a later call is refused, so the users table is fixed
+        // before the first request or command. A kernel without the Auth
+        // module has nothing to close.
+        const authManagerConstructor = AuthManager as unknown as ServiceConstructor<AuthManager>;
+
+        if (this.serviceContainer.has(authManagerConstructor))
+        {
+            (await this.serviceContainer.resolve(authManagerConstructor)).closeConfiguration();
+        }
+
         kernelLog.debug("Compiling routes...");
         this.router.compile(this.serviceContainer, this.middlewareGroupRegistry, this.middlewareAliasRegistry);
         kernelLog.info(`Routing initialised with ${this.router.count()} compiled routes.`);
@@ -292,6 +305,16 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(sessionLifecycleConstructor)
             : undefined;
 
+        // The auth system, registered by AuthFrameworkModule and threaded
+        // into the server as the session system is: each request's Context
+        // reads `context.auth` and `context.user` through it, and the
+        // server asks it to check the routes as it starts. A kernel
+        // without the Auth module has none.
+        const authLifecycleConstructor = AuthLifecycle as unknown as ServiceConstructor<AuthLifecycle>;
+        const authBinding = this.serviceContainer.has(authLifecycleConstructor)
+            ? await this.serviceContainer.resolve(authLifecycleConstructor)
+            : undefined;
+
         // The view renderer, registered by ViewFrameworkModule and threaded
         // into the server so each request's response can render a view
         // without touching the container. A kernel without the View module
@@ -345,6 +368,7 @@ export class SystemKernel
             inputExpander: inputExpander,
             streamingConfig: streamingConfig,
             sessionBinding: sessionBinding,
+            authBinding: authBinding,
             viewRenderer: viewRenderer,
             allowMethodSpoofing: allowMethodSpoofing,
             requestIdPolicy: requestIdPolicy,

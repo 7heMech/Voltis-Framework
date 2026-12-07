@@ -1,7 +1,11 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
+import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
 import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
 import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
+import { SessionReservedKeyError } from "@voltis/modules/Session/Errors/SessionReservedKeyError";
 import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
 import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
 import type { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
@@ -38,9 +42,6 @@ export class RequestSession
 {
     public static readonly displayName: string = "RequestSession";
 
-    /** 256 bits, as a session's ID has. */
-    private static readonly CSRF_TOKEN_BYTES: number = 32;
-
     // Every instance field and private method is ECMAScript private (`#`),
     // where the rest of the framework uses TypeScript's `private`. The
     // identity holds the loaded record, the hash of the session's ID among
@@ -56,7 +57,13 @@ export class RequestSession
 
     readonly #options: RequestSessionOptions;
 
-    /** The input names `flashInput()` never keeps, in lower case, since a name is matched whatever its case. */
+    /**
+     * What `flashInput()` looks for in an input's name to leave it out, in
+     * lower case, since a name is matched whatever its case.
+     */
+    readonly #neverFlashedNameParts: readonly string[];
+
+    /** The whole names `flashInput()` leaves out, in lower case. */
     readonly #neverFlashedNames: ReadonlySet<string>;
 
     /** The device is read from the user agent the first time it is asked for, and kept. */
@@ -69,7 +76,8 @@ export class RequestSession
         this.#state = state;
         this.#identity = identity;
         this.#options = options;
-        this.#neverFlashedNames = new Set(options.neverFlashedInputNames.map((inputName) => inputName.toLowerCase()));
+        this.#neverFlashedNameParts = options.neverFlashedInputNameParts.map((namePart) => namePart.toLowerCase());
+        this.#neverFlashedNames = new Set(options.neverFlashedInputNames.map((name) => name.toLowerCase()));
     }
 
     /**
@@ -176,7 +184,7 @@ export class RequestSession
         this.#use("attachUser()");
         SessionIdentifiers.requireUserId(userId, this.#options.userIdType);
         this.#identity.attachUser(userId);
-        this.#state.remove(SessionFrameworkKeys.CSRF_TOKEN);
+        this.#replaceCsrfToken();
     }
 
     /**
@@ -195,7 +203,7 @@ export class RequestSession
         }
 
         this.#identity.detachUser();
-        this.#state.remove(SessionFrameworkKeys.CSRF_TOKEN);
+        this.#replaceCsrfToken();
     }
 
     /**
@@ -219,52 +227,50 @@ export class RequestSession
     }
 
     /**
-     * The session's CSRF token, made on the first call, which stores the
-     * session. Put it in a form or a header, and check what comes back
-     * with `verifyCsrfToken()`. It is replaced when the session's user
-     * changes and when the session is invalidated.
+     * The session's CSRF token, for a form field or a header. The session
+     * keeps one token, made on the first call, which stores the session,
+     * and every call answers it in a new disguise, so the text differs
+     * each time and each one passes `verifyCsrfToken()`. The token is
+     * replaced when the session's user changes and when the session is
+     * invalidated.
      *
-     * TODO: nothing checks the token for application code yet. The CSRF
-     * middleware, which verifies it on every request that changes state,
-     * arrives with the auth work.
+     * `VerifyCsrfTokenMiddleware` checks it on every request that would
+     * change something, on the routes it runs on.
      */
     public csrfToken(): string
     {
         this.#use("csrfToken()");
 
-        const storedToken = this.#state.read(SessionFrameworkKeys.CSRF_TOKEN);
-
-        if (typeof storedToken === "string" && storedToken !== "")
-        {
-            return storedToken;
-        }
-
-        const newToken = Hasher.randomString(RequestSession.CSRF_TOKEN_BYTES);
-
-        this.#state.write(SessionFrameworkKeys.CSRF_TOKEN, newToken);
-
-        return newToken;
+        return CsrfTokenMask.disguise(this.#state.csrfToken() ?? this.#replaceCsrfToken());
     }
 
     /**
-     * Whether `candidate` is the session's CSRF token, compared in constant
-     * time. Anything but a non-empty string is refused, as is every
-     * candidate while the session has no token.
+     * Whether `candidate` is the session's CSRF token, in any of its
+     * disguises, compared in constant time. It never makes a token.
+     * Anything that is not text shaped like a disguise is refused, as is
+     * every candidate while the session has no token.
      */
     public verifyCsrfToken(candidate: unknown): boolean
     {
         this.#use("verifyCsrfToken()");
 
-        const storedToken = this.#state.read(SessionFrameworkKeys.CSRF_TOKEN);
+        const storedToken = this.#state.csrfToken();
 
-        if (typeof candidate !== "string" || candidate === "" || typeof storedToken !== "string" || storedToken === "")
+        if (typeof candidate !== "string" || storedToken === null)
+        {
+            return false;
+        }
+
+        const candidateToken = CsrfTokenMask.reveal(candidate);
+
+        if (candidateToken === null)
         {
             return false;
         }
 
         // Both sides of the constant-time comparison are hashes, so they
         // are always the same length whatever was submitted.
-        return Hasher.verifyToken(candidate, Hasher.sha512(storedToken));
+        return Hasher.verifyToken(candidateToken, Hasher.sha512(storedToken));
     }
 
     /**
@@ -278,14 +284,14 @@ export class RequestSession
         // The key's type is what its schema declares. A stored value is
         // judged to be plain data, never checked against that type, so a
         // value stored under another shape reads as the declared one.
-        return this.#state.read(key.storedKey) as ValueType | undefined;
+        return this.#state.read(this.#applicationKeyOf(key)) as ValueType | undefined;
     }
 
     public has(key: SessionKey<unknown> | FormerSessionKey<unknown>): boolean
     {
         this.#use("has()");
 
-        return this.#state.has(key.storedKey);
+        return this.#state.has(this.#applicationKeyOf(key));
     }
 
     /**
@@ -297,13 +303,13 @@ export class RequestSession
     public put<ValueType>(key: SessionKey<ValueType>, value: NoInfer<ValueType>): void
     {
         this.#use("put()");
-        this.#state.write(key.storedKey, value);
+        this.#state.write(this.#applicationKeyOf(key), value);
     }
 
     public forget(key: SessionKey<unknown> | FormerSessionKey<unknown>): void
     {
         this.#use("forget()");
-        this.#state.remove(key.storedKey);
+        this.#state.remove(this.#applicationKeyOf(key));
     }
 
     /** Reads the value under `key` and removes it. */
@@ -311,9 +317,10 @@ export class RequestSession
     {
         this.#use("pull()");
 
-        const value = this.#state.read(key.storedKey) as ValueType | undefined;
+        const storedKey = this.#applicationKeyOf(key);
+        const value = this.#state.read(storedKey) as ValueType | undefined;
 
-        this.#state.remove(key.storedKey);
+        this.#state.remove(storedKey);
 
         return value;
     }
@@ -362,7 +369,7 @@ export class RequestSession
     public flash<ValueType>(key: SessionKey<ValueType>, value: NoInfer<ValueType>): void
     {
         this.#use("flash()");
-        this.#state.flash(key.storedKey, value);
+        this.#state.flash(this.#applicationKeyOf(key), value);
     }
 
     /** Keeps every value the request before flashed for one more request. */
@@ -376,7 +383,7 @@ export class RequestSession
     public keep(...keys: readonly SessionKey<unknown>[]): void
     {
         this.#use("keep()");
-        this.#state.keep(keys.map((key) => key.storedKey));
+        this.#state.keep(keys.map((key) => this.#applicationKeyOf(key)));
     }
 
     /** Flashes validation errors for the next request, which reads them with `errors()`. */
@@ -413,10 +420,13 @@ export class RequestSession
 
     /**
      * Flashes a request's input for the next request, which reads it with
-     * `oldInput()`. Password fields, matched by name whatever its case, and
-     * uploaded files are left out, at any depth. Throws `SessionValueError`,
-     * naming where in the input, when what is left is not plain data, such
-     * as a key named `__proto__`.
+     * `oldInput()`. Left out, at any depth: an input whose name contains
+     * an entry of `session.input.neverFlashContaining` (by default
+     * `password` and `token`) or is an entry of
+     * `session.input.neverFlash`, each matched whatever the name's case;
+     * the form's own `_token` field; and uploaded files. Throws
+     * `SessionValueError`, naming where in the input, when what is left
+     * is not plain data, such as a key named `__proto__`.
      */
     public flashInput(input: Readonly<Record<string, unknown>>): void
     {
@@ -446,6 +456,17 @@ export class RequestSession
             : Object.freeze({});
     }
 
+    /**
+     * The state behind a request's session, for `FrameworkSessionValues`
+     * alone: it is how another framework module keeps a value of its own
+     * in the session. Everything else reaches the state through the
+     * session's own members, which refuse a key of the framework's.
+     */
+    public static stateBehind(session: RequestSession): SessionState
+    {
+        return session.#state;
+    }
+
     /** Refuses a closed session, and notes that application code used this one. */
     #use(member: string): void
     {
@@ -455,6 +476,54 @@ export class RequestSession
         }
 
         this.#state.noteUse();
+    }
+
+    /**
+     * Gives the session a new CSRF token, in place of the one it has or
+     * where it has none, and answers it.
+     */
+    #replaceCsrfToken(): string
+    {
+        const newToken = CsrfToken.generate();
+
+        this.#state.write(SessionFrameworkKeys.CSRF_TOKEN, newToken);
+
+        return newToken;
+    }
+
+    /**
+     * The stored key of a key application code passed. One that begins
+     * with `$` names a value of the framework's own, which no key made by
+     * `SessionSchema.define()` can, so it is refused.
+     */
+    #applicationKeyOf(key: SessionKey<unknown> | FormerSessionKey<unknown>): string
+    {
+        if (SessionFrameworkKeys.isFrameworkKey(key.storedKey))
+        {
+            throw new SessionReservedKeyError(key.storedKey);
+        }
+
+        return key.storedKey;
+    }
+
+    /**
+     * Whether an input of this name is left out of what `flashInput()`
+     * keeps: the form's own `_token` field always, any name that is an
+     * entry of `session.input.neverFlash`, and any name that contains an
+     * entry of `session.input.neverFlashContaining`. Both lists are
+     * matched whatever the name's case.
+     */
+    #isNeverFlashed(inputName: string): boolean
+    {
+        if (inputName === CsrfTokenNames.FORM_FIELD_NAME)
+        {
+            return true;
+        }
+
+        const lowerCaseName = inputName.toLowerCase();
+
+        return this.#neverFlashedNames.has(lowerCaseName)
+            || this.#neverFlashedNameParts.some((namePart) => lowerCaseName.includes(namePart));
     }
 
     /**
@@ -480,7 +549,7 @@ export class RequestSession
 
         for (const [inputName, inputValue] of Object.entries(value))
         {
-            if (this.#neverFlashedNames.has(inputName.toLowerCase()) || RequestSession.isFile(inputValue))
+            if (this.#isNeverFlashed(inputName) || RequestSession.isFile(inputValue))
             {
                 continue;
             }

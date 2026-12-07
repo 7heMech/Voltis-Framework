@@ -48,6 +48,6 @@ export function registerStreamingRoutes(router: Router): void
     // GET /sse/resume?key=K — Last-Event-ID reconnect resume.
     router.get("/sse/resume", StreamingController.sseResume);
 
-    // GET /sse/idle — 11 s silent stream for the idle-timeout survival proof.
+    // GET /sse/idle — 40 s silent stream for the idle-timeout survival proof.
     router.get("/sse/idle", StreamingController.sseIdle);
 }

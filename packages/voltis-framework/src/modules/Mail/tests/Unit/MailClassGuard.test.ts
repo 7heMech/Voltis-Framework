@@ -20,6 +20,9 @@ import { GreetingWording } from "../fixtures/mail-classes-app/modules/Greetings/
  * forgiving, so a mail class that passed in development and failed in a
  * build would be found out only in production. These cases pin that the
  * stricter rule is applied everywhere, each refusal by its own reason.
+ * `requirePlaced()`, the part of the check that loads nothing, is what
+ * the server runs as it starts, over the auth mail classes an app named,
+ * so each reason it refuses is pinned on its own too.
  */
 
 const MAIL_CLASSES_APP_PATH: string = fileURLToPath(new URL("../fixtures/mail-classes-app", import.meta.url));
@@ -81,6 +84,26 @@ async function refusalOf(container: ServiceContainer, candidate: unknown): Promi
     }
 
     throw new Error(`Expected InvalidMailClassError, and got ${outcome === null ? "a placed mail class" : String(outcome)}.`);
+}
+
+/** The refusal `requirePlaced()` gives `candidate`, failing the case when it passes. */
+function placementRefusalOf(container: ServiceContainer, candidate: unknown): InvalidMailClassError
+{
+    try
+    {
+        MailClassGuard.requirePlaced(container, candidate);
+    }
+    catch (refusal)
+    {
+        if (refusal instanceof InvalidMailClassError)
+        {
+            return refusal;
+        }
+
+        throw refusal;
+    }
+
+    throw new Error("Expected InvalidMailClassError, and got a placed mail class.");
 }
 
 beforeAll(async () =>
@@ -275,6 +298,80 @@ describe("MailClassGuard.requireSendable — a mail class the container could no
     {
         const container = builtContainer(new Map<string, ServiceConstructor>([["GuardPlacedMail", GuardPlacedMail as unknown as ServiceConstructor]]));
 
+        expect((await refusalOf(container, ImpostorOfPlacedMail)).reason).toBe(InvalidMailClassReason.Unscanned);
+    });
+});
+
+describe("MailClassGuard.requirePlaced — the checks that load nothing, as the server starts", () =>
+{
+    test("a scanned, exported mail class is placed at once, with no promise to wait on, under the key the scan recorded", () =>
+    {
+        const placed = MailClassGuard.requirePlaced(developmentContainer(), GuardPlacedMail);
+
+        expect(placed instanceof Promise).toBe(false);
+        expect(placed.classKey).toBe(mailClassesTree.classKeyOf("GuardPlacedMail"));
+        expect(placed.className).toBe("GuardPlacedMail");
+    });
+
+    test("a class that does not extend MailMessage is refused as not a mail class", () =>
+    {
+        expect(placementRefusalOf(developmentContainer(), GreetingWording).reason).toBe(InvalidMailClassReason.NotAMailClass);
+    });
+
+    test("a value that is not a class at all is refused as not a mail class, named by its kind", () =>
+    {
+        const refusal = placementRefusalOf(developmentContainer(), "GuardPlacedMail");
+
+        expect([refusal.reason, refusal.className]).toEqual([InvalidMailClassReason.NotAMailClass, "a value of type string"]);
+    });
+
+    test("a mail built with new is refused as an instance", () =>
+    {
+        expect(placementRefusalOf(developmentContainer(), new GuardPlacedMail()).reason).toBe(InvalidMailClassReason.Instance);
+    });
+
+    test("a mail class bound as a singleton is refused as not transient", () =>
+    {
+        const container = developmentContainer();
+
+        container.singleton(GuardPlacedMail, GuardPlacedMail);
+
+        expect(placementRefusalOf(container, GuardPlacedMail).reason).toBe(InvalidMailClassReason.NotTransient);
+    });
+
+    test("a mail class its file does not export is refused as unexported, by the name its source declares", () =>
+    {
+        const refusal = placementRefusalOf(developmentContainer(), unexportedMailClass());
+
+        expect([refusal.reason, refusal.className]).toEqual([InvalidMailClassReason.Unexported, "UnexportedMail"]);
+    });
+
+    test("a mail class declared in a file the scan never reads is refused as unscanned", () =>
+    {
+        expect(placementRefusalOf(developmentContainer(), DeclaredOutsideTheTreeMail).reason).toBe(InvalidMailClassReason.Unscanned);
+    });
+
+    test("a mail class whose name two scanned classes share is refused as ambiguous", () =>
+    {
+        expect(placementRefusalOf(developmentContainer(), GuardTwinMail).reason).toBe(InvalidMailClassReason.Ambiguous);
+    });
+
+    test("in a built app, a scanned mail class the build did not register is refused as unscanned", () =>
+    {
+        const container = builtContainer(new Map<string, ServiceConstructor>([["GreetingWording", GreetingWording]]));
+
+        expect(placementRefusalOf(container, GuardPlacedMail).reason).toBe(InvalidMailClassReason.Unscanned);
+    });
+
+    // The one check it leaves to requireSendable(): loading the class by
+    // its key. Development places a class by its name, so an unscanned
+    // class sharing a scanned one's name is placed here, and refused at
+    // its send, before any mail is built.
+    test("an unscanned class sharing a scanned one's name is placed, since nothing is loaded, and refused when it is sent", async () =>
+    {
+        const container = developmentContainer();
+
+        expect(MailClassGuard.requirePlaced(container, ImpostorOfPlacedMail).className).toBe("GuardPlacedMail");
         expect((await refusalOf(container, ImpostorOfPlacedMail)).reason).toBe(InvalidMailClassReason.Unscanned);
     });
 });

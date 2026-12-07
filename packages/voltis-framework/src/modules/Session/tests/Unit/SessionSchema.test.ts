@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { SessionSchemaError } from "@voltis/modules/Session/Errors/SessionSchemaError";
 import { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
+import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
 import { SessionKey } from "@voltis/modules/Session/SessionKey";
 import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -194,5 +195,48 @@ describe("SessionSchema.define() — two entries under one stored key", () =>
         }));
 
         expect(refusal.message).toContain("would both be stored under 'cart.items'.");
+    });
+});
+
+describe("SessionSchema.define() — the framework's own keys stay out of reach", () =>
+{
+    const FRAMEWORK_KEYS: string[] = [
+        SessionFrameworkKeys.CSRF_TOKEN,
+        SessionFrameworkKeys.ERRORS,
+        SessionFrameworkKeys.OLD_INPUT,
+        SessionFrameworkKeys.FLASHED_NOW,
+        SessionFrameworkKeys.FLASHED_BEFORE,
+        SessionFrameworkKeys.AUTH_SESSIONS_INVALIDATED_STAMP,
+        SessionFrameworkKeys.AUTH_IMPERSONATION,
+    ];
+
+    test.each(FRAMEWORK_KEYS)("an entry named %s, with no storedAs, is refused by the stored-name rule", (frameworkKey) =>
+    {
+        const refusal = schemaRefusal(() => SessionSchema.define("cart", { [frameworkKey]: SessionSchema.value<string>() }));
+
+        expect(refusal.message).toContain(`'${frameworkKey}'`);
+        expect(refusal.message).toContain(STORED_NAME_RULE);
+    });
+
+    test.each(FRAMEWORK_KEYS)("%s as a storedAs, and as a former name, is refused by the stored-name rule", (frameworkKey) =>
+    {
+        expect(schemaRefusal(() => SessionSchema.define("cart", { token: SessionSchema.value<string>({ storedAs: frameworkKey }) })).message).toContain(STORED_NAME_RULE);
+        expect(schemaRefusal(() => SessionSchema.define("cart", { formerToken: SessionSchema.former<string>(frameworkKey) })).message).toContain(STORED_NAME_RULE);
+    });
+
+    test("a $ anywhere in a stored name is refused, not only at its start", () =>
+    {
+        expect(schemaRefusal(() => SessionSchema.define("cart", { items: SessionSchema.value<number>({ storedAs: "items$" }) })).message).toContain(STORED_NAME_RULE);
+    });
+
+    test("every key a schema hands back begins with its namespace, so none begins with the framework's $", () =>
+    {
+        const CheckoutSession = SessionSchema.define("checkout", {
+            csrf_token: SessionSchema.value<string>(),
+            errors: SessionSchema.value<string>({ storedAs: "old_input" }),
+        });
+
+        expect([CheckoutSession.csrf_token.storedKey, CheckoutSession.errors.storedKey]).toEqual(["checkout.csrf_token", "checkout.old_input"]);
+        expect([CheckoutSession.csrf_token.storedKey, CheckoutSession.errors.storedKey].some((storedKey) => SessionFrameworkKeys.isFrameworkKey(storedKey))).toBe(false);
     });
 });

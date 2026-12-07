@@ -1,5 +1,6 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
@@ -11,7 +12,9 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  * Suppressed reports (`ExceptionReport.suppress()`) write nothing — that's
  * the point. The framework always adds `method` and `url` to the log context
  * so every entry can be traced back to a request without the caller having
- * to remember.
+ * to remember. `url` is the request's path and query with the value of any
+ * query parameter that may carry a secret, such as a link's token, replaced
+ * (`LoggedRequestAddress`).
  */
 export function writeExceptionReport(report: ExceptionReport, context: Context): void
 {
@@ -21,7 +24,7 @@ export function writeExceptionReport(report: ExceptionReport, context: Context):
     }
 
     const method = context.request.method;
-    const url = context.request.pathWithQueryString;
+    const url = LoggedRequestAddress.hidingSecrets(context.request.pathWithQueryString);
     const logContext = { method, url, ...report.context };
     const channel = log().channel("HTTP");
 

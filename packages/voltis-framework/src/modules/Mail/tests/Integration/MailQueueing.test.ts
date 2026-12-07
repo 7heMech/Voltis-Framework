@@ -48,7 +48,8 @@ import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernel
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
-import type { MailTestWiringOptions, RecordedFrameworkPush } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import type { MailTestWiringOptions } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import type { RecordedFrameworkPush } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
 import { TestQueuedMails } from "@voltis/modules/Testing/Internal/Mail/TestQueuedMails";
 import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";

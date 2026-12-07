@@ -19,12 +19,20 @@ import { ScriptedLeaseRenewer } from "@voltis/modules/Testing/Internal/Queue/Scr
 
 const LEASE_MS = 30;
 
+/** The grace period the helper's threads are started with (`worker.blockedThreadGrace`). */
+const GRACE_MS = 7_000;
+
 const LEASE = { jobId: "0197c0de-0000-7000-8000-000000000001", workerId: "worker-a" };
 
 /** What a worker starts its thread with, for a store the renewer stands in for. */
 function threadStart(): LeaseThreadStart
 {
-    return { kind: LeaseThread.WORKER_DATA_KIND, plan: InProcessLeaseThreads.planFor("worker-a"), leaseMs: LEASE_MS };
+    return {
+        kind: LeaseThread.WORKER_DATA_KIND,
+        plan: InProcessLeaseThreads.planFor("worker-a"),
+        leaseMs: LEASE_MS,
+        blockedThreadGraceMs: GRACE_MS,
+    };
 }
 
 /** Starts one thread through `threads`, and waits for its first report. */
@@ -94,7 +102,7 @@ describe("InProcessLeaseThread", () =>
 
         thread.postMessage({ type: "renew", lease: LEASE, jobName: "SpinJob", deadline: { phase: "attempt", inMs: 100 } });
         await InProcessLeaseThread.afterPendingReports();
-        await threads.advance(100 + LeaseThread.DEADLINE_GRACE_MS - 1);
+        await threads.advance(100 + GRACE_MS - 1);
 
         expect(thread.kills).toBe(0);
 
@@ -153,6 +161,7 @@ describe("InProcessLeaseThread", () =>
             connectionName: "database",
             plan: threadStart().plan,
             leaseMs: LEASE_MS,
+            blockedThreadGraceMs: GRACE_MS,
             renewOnMainThread: async () => "settled",
             startThread: threads.starter,
             events: { onLeaseLost: () => {}, onRenewalFailed: () => {}, onThreadLost: () => {}, onThreadClosed: () => {} },

@@ -129,7 +129,7 @@ It is strict about what counts as a usable token and lenient about the formattin
 | `Basic dXNlcjpwYXNz` | `null` — a non-`Bearer` scheme is not a bearer token |
 | `Bearer` *(no token)* | `null` — never an empty string |
 
-`null` is the single "no usable token" signal: absent header, wrong scheme, and empty token all collapse to it, so a caller only checks for `null` before using the value. This is the HTTP-layer primitive the authentication layer builds on — it extracts the token but carries no notion of validity or identity; verifying the token is the auth module's job.
+`null` is the single "no usable token" signal: absent header, wrong scheme, and empty token all collapse to it, so a caller only checks for `null` before using the value. It extracts the token and carries no notion of validity or identity: the Auth module signs people in through the session, and verifying a bearer token, for a mobile app or another server, is [not here yet](../../auth/not-here-yet.md). Until then, a route that accepts one checks it itself.
 
 ---
 

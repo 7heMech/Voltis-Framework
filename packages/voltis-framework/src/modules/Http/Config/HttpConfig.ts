@@ -198,7 +198,7 @@ export type HttpConfigShape = {
 
     /**
      * Cookie subsystem settings — the encryption toggle, the plaintext
-     * exception list (e.g. `XSRF-TOKEN`), secure-by-default attributes, and
+     * exception list, secure-by-default attributes, and
      * the per-cookie size budget. OPTIONAL: when absent, secure defaults apply
      * (cookies are encrypted, `HttpOnly`, `SameSite=Lax`, and `Secure` in
      * production). See {@link HttpCookieConfigShape}.

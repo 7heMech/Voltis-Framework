@@ -138,7 +138,7 @@ describe("HttpResponse cookie queue", () =>
         {
             // The builder overload must queue exactly the object handed in, so the
             // protection mode and attributes the caller composed survive intact.
-            const built = Cookie.create("XSRF-TOKEN", "tok");
+            const built = Cookie.create("consent", "accepted");
             const response = new HttpResponse();
 
             response.cookie(built);
@@ -151,7 +151,7 @@ describe("HttpResponse cookie queue", () =>
             // A signed cookie with explicit sameSite/path/maxAge must reach the
             // queue with every one of those decisions intact — the queue is a
             // pass-through, not a normaliser.
-            const built = Cookie.create("XSRF-TOKEN", "tok")
+            const built = Cookie.create("consent", "accepted")
                 .signed()
                 .sameSite(CookieSameSite.Lax)
                 .path("/admin")
@@ -521,7 +521,7 @@ describe("HttpResponse cookie queue", () =>
             // onto the error response. Cookies the handler queued before throwing
             // are part of that state: an errored request must emit none of them.
             const response = new HttpResponse();
-            response.cookie("session", "abc123").cookie(Cookie.create("XSRF-TOKEN", "tok").signed());
+            response.cookie("session", "abc123").cookie(Cookie.create("consent", "accepted").signed());
 
             expect(response.queuedCookies()).toHaveLength(2);
 

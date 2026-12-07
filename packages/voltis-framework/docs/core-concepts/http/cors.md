@@ -246,7 +246,7 @@ The admin group receives a tighter, role-specific policy while the global defaul
 
 A front end on the API's own origin, such as a single-page app served by the API itself or behind the same proxy, needs no CORS: its requests are same-origin, and `fetch()` sends the session cookie on them by default.
 
-A front end on another origin, such as `app.example.com` calling `api.example.com`, uses the [session](../../session/index.md) by sending its requests with credentials:
+A front end on another origin, such as `app.example.com` calling `api.example.com`, reads through the [session](../../session/index.md) by sending its requests with credentials. It cannot yet change anything through it: on a route that runs the [CSRF check](../../session/csrf.md), as every route of a new app's web group does, a request that would change something passes only from the application's own origin, and a sibling subdomain is another origin. *Not yet implemented*: sessions for a front end on another origin.
 
 ```typescript
 // Illustrative — in the front end's own code
@@ -275,7 +275,9 @@ What the framework does with it:
 
 **A cross-origin script reads only the response headers `exposedHeaders` names,** beyond the few every response shows it (`Cache-Control`, `Content-Language`, `Content-Length`, `Content-Type`, `Expires`, `Last-Modified` and `Pragma`). A route behind the [session lock](../../session/concurrency-and-the-lock.md) answers a wait that runs out with a `503` and `Retry-After`, so a front end that waits before retrying needs `Retry-After` listed, as above. A front end on the API's own origin reads every header as it is.
 
-**The front end must be on the same site as the API:** the same host, or a sibling subdomain of the same registrable domain. The session's cookie is `SameSite=Lax` (or `Strict`), which a browser leaves off a request another site starts in the background, so a front end on another site cannot use the session. That would need `SameSite=None`, which the session does not offer until the CSRF middleware exists, and even then Safari, which blocks cookies on requests to another site, would leave it off. A front end on another site will sign in with API tokens instead, which are *Coming soon* ([Sessions — Security](../../session/security.md#a-front-end-on-another-origin)).
+**The front end must be on the same site as the API to send the cookie at all:** the same host, or a sibling subdomain of the same registrable domain. The session's cookie is `SameSite=Lax` (or `Strict`), which a browser leaves off a request another site starts in the background, so a front end on another site cannot use the session. `SameSite=None` is not offered. A front end on another site would sign in with API tokens, which are [not here yet](../../auth/not-here-yet.md) ([Sessions — Security](../../session/security.md#a-front-end-on-another-origin)).
+
+**`X-CSRF-Token` can never be listed in `exposedHeaders`.** A response carries the session's CSRF token in that header for the application's own pages, so a list that names it, in `config/cors.ts` or on a route, fails the boot ([CSRF protection](../../session/csrf.md#what-else-it-changes)).
 
 ### In development
 

@@ -15,6 +15,15 @@ import type { Subprocess } from "bun";
  * body. Every request waits a bounded time for its reply, so a server
  * that stops answering fails the case rather than hanging the run.
  * `stop()` ends the server; a suite calls it in an `afterEach`.
+ *
+ * The server is started with `--canUseWatchEvents`, which tells it that
+ * its client watches the files, so it opens no file watcher of its own.
+ * Nothing here changes a file, so nothing needs watching, and the
+ * watchers are what is slow: the server opens one per file of a
+ * project, and Bun takes about ten milliseconds over each, which is
+ * half a minute for an app whose project holds the framework's source.
+ * The server asks its client to watch through events, which this client
+ * passes over with every other message that is not a reply.
  */
 export class TypeScriptLanguageServerClient
 {
@@ -42,7 +51,9 @@ export class TypeScriptLanguageServerClient
         const frameworkRoot = new URL("../../../../../", import.meta.url).pathname;
         const serverScript = joinPath(frameworkRoot, "node_modules", "typescript", "lib", "tsserver.js");
 
-        return new TypeScriptLanguageServerClient(Bun.spawn([process.execPath, serverScript, "--disableAutomaticTypingAcquisition"], {
+        const serverArguments = ["--disableAutomaticTypingAcquisition", "--canUseWatchEvents"];
+
+        return new TypeScriptLanguageServerClient(Bun.spawn([process.execPath, serverScript, ...serverArguments], {
             cwd: projectRoot,
             stdin: "pipe",
             stdout: "pipe",

@@ -38,6 +38,7 @@
 - Fail clearly
 - Use meaningful error messages
 - Do not silently swallow framework-level failures
+- An error answer tells the client what was wrong with its request, never how the server is built or set up; the detail stays in the exception's message for the server, behind a `clientMessage` (code-standards checklist, item 10)
 - An error message that is only an HTTP status's name is written as HTTP writes it, with no full stop (`Not Found`, so a JSON body reads `404 Not Found`); a message that is a sentence keeps its full stop
 
 ## Object literals

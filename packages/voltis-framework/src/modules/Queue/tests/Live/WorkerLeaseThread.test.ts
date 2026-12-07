@@ -10,7 +10,6 @@ import { Duration } from "@voltis/modules/DateTime/Duration";
 import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
 import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
 import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
@@ -67,8 +66,9 @@ import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/P
  *   connect fails its keeper's start with `LeaseThreadStartError`; and a
  *   keeper's thread never holds its process open.
  *
- * The kill paths each wait out the lease thread's 30-second grace, so
- * those cases take 30 to 70 seconds each, with timeouts to match.
+ * The kill paths each wait out the grace the fixture gives a lease thread,
+ * five seconds (`worker.blockedThreadGrace`) where a worker's default is
+ * thirty, with timeouts to match.
  *
  * Runs only under the open gate (`bun run test:queue:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -88,6 +88,13 @@ const VOLTIS_COMMAND_ENTRY: string = fileURLToPath(new URL("../../../../../bin/v
 
 /** `worker.lease` in the fixture's `config/queue.ts`. */
 const FIXTURE_LEASE_MS: number = 3_000;
+
+/**
+ * `worker.blockedThreadGrace` in the fixture's `config/queue.ts`, and in the
+ * long-lease file a case composes over it: how far past a deadline a lease
+ * thread kills a blocked worker.
+ */
+const FIXTURE_BLOCKED_THREAD_GRACE_MS: number = 5_000;
 
 /** The longest wait one timer can arm, which is also the longest timeout a job may have. */
 const TIMER_CEILING_MS: number = PromiseSettlement.MAX_WINDOW_MS;
@@ -176,19 +183,6 @@ async function bootQueueApp(applicationName: string, overrides: FixtureOverrides
     return { composedRoot: composedRoot, queues: queues };
 }
 
-/**
- * A queue table's rows for the application's own jobs, as a FROM source.
- * The rows on the framework's own queue are left out: a worker that is
- * running as an hour begins queues the hourly prune of finished jobs
- * there, and that job is not what any case in this file reads for.
- */
-function applicationRowsIn(tableName: string): string
-{
-    const frameworkQueue = QueueValueDomain.INTERNAL_QUEUE_NAME;
-
-    return `(select * from ${harness.qualifiedName(tableName)} where queue <> '${frameworkQueue}') as application_rows`;
-}
-
 async function rowsOf(
     sqlText: string,
     parameters: readonly DatabaseValue[] = []
@@ -200,7 +194,7 @@ async function rowsOf(
 /** The id of the one queued job of class `className`. */
 async function jobIdOf(className: string): Promise<string>
 {
-    const rows = await rowsOf(`select id from ${harness.qualifiedName("jobs")} where job like $1`, [`%#${className}`]);
+    const rows = await rowsOf(`select id from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")} where job like $1`, [`%#${className}`]);
     const jobId = rows.length === 1 ? rows[0]?.["id"] : undefined;
 
     if (typeof jobId !== "string")
@@ -281,7 +275,7 @@ async function reservedLeaseOn(driver: WorkableQueueDriver): Promise<JobLease>
 async function reservedUntilMsOf(jobId: string): Promise<number>
 {
     const rows = await rowsOf(
-        `select (extract(epoch from reserved_until) * 1000)::float8 as reserved_until_ms from ${harness.qualifiedName("jobs")} where id = $1`,
+        `select (extract(epoch from reserved_until) * 1000)::float8 as reserved_until_ms from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")} where id = $1`,
         [jobId]
     );
     const reservedUntilMs = rows[0]?.["reserved_until_ms"];
@@ -297,7 +291,12 @@ async function reservedUntilMsOf(jobId: string): Promise<number>
 /** Starts a lease thread on the fixture's thread entry, recording what it says, in order. */
 function startLeaseThread(plan: DatabaseLeaseRenewalPlan): StartedLeaseThread
 {
-    const start: LeaseThreadStart = { kind: LeaseThread.WORKER_DATA_KIND, plan: plan, leaseMs: FIXTURE_LEASE_MS };
+    const start: LeaseThreadStart = {
+        kind: LeaseThread.WORKER_DATA_KIND,
+        plan: plan,
+        leaseMs: FIXTURE_LEASE_MS,
+        blockedThreadGraceMs: FIXTURE_BLOCKED_THREAD_GRACE_MS,
+    };
     const thread = new Worker(LEASE_THREAD_ENTRY, { workerData: start });
     const exited = Promise.withResolvers<number>();
     const startedLeaseThread: StartedLeaseThread = {
@@ -423,7 +422,7 @@ describe("WorkerLeaseThread", () =>
                         (extract(epoch from reserved_until) * 1000)::float8 as reserved_until_ms,
                         (extract(epoch from clock_timestamp()) * 1000)::float8 as sampled_at_ms,
                         reserved_until > clock_timestamp() as is_live
-                    from ${applicationRowsIn("jobs")}`
+                    from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")}`
                 );
                 const row = rows[0];
 
@@ -460,8 +459,8 @@ describe("WorkerLeaseThread", () =>
             expect(notes.map((note) => note.pid)).toEqual([holder.pid, holder.pid]);
             expect(notes[0]).toMatchObject({ started: true, attempt: 1 });
             expect(messagesOf(otherWorker).some((message) => message.startsWith("Job 'SpinJob'"))).toBe(false);
-            expect(await rowsOf(`select attempts from ${applicationRowsIn("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
-            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select attempts from ${QueueLiveApp.applicationRowsFrom(harness, "finished_jobs")}`)).toEqual([{ attempts: 1 }]);
+            expect(await rowsOf(`select id from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")}`)).toEqual([]);
         }, 60_000);
     });
 
@@ -488,9 +487,9 @@ describe("WorkerLeaseThread", () =>
             const blockedJobId = await jobIdOf("ThreadBlocksFirstAttemptJob");
             const [blockedWorker, freeWorker] = await Promise.all([
                 QueueLiveApp.startWorker(composedRoot, ["--queue=blocking"]),
-                // It ends itself after 45 seconds, past its own job's timeout
+                // It ends itself after 15 seconds, past its own job's timeout
                 // plus the grace, unless something kills it first.
-                QueueLiveApp.startWorker(composedRoot, ["--queue=free", "--max-seconds=45"]),
+                QueueLiveApp.startWorker(composedRoot, ["--queue=free", "--max-seconds=15"]),
             ]);
 
             await waitForNote(blockedNotes, (note) => note["started"] === true, "the blocking job has started", 15_000);
@@ -500,10 +499,11 @@ describe("WorkerLeaseThread", () =>
             const killedAfterMs = performance.now() - blockedAtMs;
 
             expect(blockedExit).toEqual({ exitCode: null, signalCode: "SIGKILL" });
-            expect(killedAfterMs).toBeGreaterThanOrEqual(2_000 + LeaseThread.DEADLINE_GRACE_MS - 1_000);
-            expect(killedAfterMs).toBeLessThan(2_000 + LeaseThread.DEADLINE_GRACE_MS + 8_000);
+            expect(killedAfterMs).toBeGreaterThanOrEqual(2_000 + FIXTURE_BLOCKED_THREAD_GRACE_MS - 1_000);
+            expect(killedAfterMs).toBeLessThan(2_000 + FIXTURE_BLOCKED_THREAD_GRACE_MS + 8_000);
             expect(killLinesOf(blockedWorker)).toEqual([
-                `${KILL_LINE_PREFIX}Job 'ThreadBlocksFirstAttemptJob' (${blockedJobId}) is still running 30000ms past its ` +
+                `${KILL_LINE_PREFIX}Job 'ThreadBlocksFirstAttemptJob' (${blockedJobId}) is still running ` +
+                `${FIXTURE_BLOCKED_THREAD_GRACE_MS}ms past its ` +
                 "timeout, and the worker's main thread is not responding, so the worker process is being killed. The " +
                 "job's lease will lapse, and another worker will reclaim it.",
             ]);
@@ -517,10 +517,10 @@ describe("WorkerLeaseThread", () =>
                 [blockedWorker.pid, 1],
                 [rescuer.pid, 2],
             ]);
-            expect(await rowsOf(`select attempts from ${harness.qualifiedName("finished_jobs")} where id = $1`, [blockedJobId]))
+            expect(await rowsOf(`select attempts from ${QueueLiveApp.applicationRowsFrom(harness, "finished_jobs")} where id = $1`, [blockedJobId]))
                 .toEqual([{ attempts: 2 }]);
 
-            // The free worker ran out its 45 seconds and ended itself, never
+            // The free worker ran out its 15 seconds and ended itself, never
             // killed: its job ended at its timeout and was settled as failed.
             expect(await freeWorker.waitForExit(30_000)).toEqual({ exitCode: 0, signalCode: null });
             expect(killLinesOf(freeWorker)).toEqual([]);
@@ -530,7 +530,7 @@ describe("WorkerLeaseThread", () =>
                 expect.objectContaining({ job: "SleepJob", started: true }),
                 expect.objectContaining({ job: "SleepJob", aborted: true }),
             ]);
-            expect(await rowsOf(`select failure_kind from ${harness.qualifiedName("failed_jobs")} where job like '%#SleepJob'`))
+            expect(await rowsOf(`select failure_kind from ${QueueLiveApp.applicationRowsFrom(harness, "failed_jobs")} where job like '%#SleepJob'`))
                 .toEqual([{ failure_kind: "failed" }]);
         }, 120_000);
 
@@ -560,7 +560,7 @@ describe("WorkerLeaseThread", () =>
                     return old;
                 end
                 $refusal$;
-                create trigger thread_refuse_settlement before delete on ${harness.qualifiedName("jobs")}
+                create trigger thread_refuse_settlement before delete on ${QueueLiveApp.wholeTableOf(harness, "jobs")}
                     for each row execute function ${harness.qualifiedName("thread_refuse_settlement")}();
             `);
 
@@ -574,33 +574,33 @@ describe("WorkerLeaseThread", () =>
 
                 const returnedAtMs = performance.now();
 
-                // The settlement backs off 1, 2, 4, 8 and 16 seconds, then 30:
-                // a try is about to wait 30 seconds once 31 seconds of retries
-                // have passed, beyond the attempt's one-second timeout plus
-                // the grace, where the attempt's deadline would have killed it.
+                // The settlement backs off 1, 2 and 4 seconds, then 8: a try
+                // is about to wait 8 seconds once 7 seconds of retries have
+                // passed, beyond the attempt's one-second timeout plus the
+                // grace, where the attempt's deadline would have killed it.
                 await waitUntil(
-                    () => QueueLiveApp.logLinesOf(worker).some((line) => line.context["retryInMs"] === 30_000),
-                    "the settlement has been retried for 31 seconds and waits 30 more",
-                    50_000
+                    () => QueueLiveApp.logLinesOf(worker).some((line) => line.context["retryInMs"] === 8_000),
+                    "the settlement has been retried for 7 seconds and waits 8 more",
+                    30_000
                 );
                 await harness.adminExecute(`update ${harness.qualifiedName("thread_settlement_outage")} set active = false`);
 
-                expect(await worker.waitForExit(45_000)).toEqual({ exitCode: 0, signalCode: null });
-                expect(performance.now() - returnedAtMs).toBeGreaterThan(1_000 + LeaseThread.DEADLINE_GRACE_MS);
+                expect(await worker.waitForExit(30_000)).toEqual({ exitCode: 0, signalCode: null });
+                expect(performance.now() - returnedAtMs).toBeGreaterThan(1_000 + FIXTURE_BLOCKED_THREAD_GRACE_MS);
                 expect(killLinesOf(worker)).toEqual([]);
 
                 const retries = QueueLiveApp.logLinesOf(worker).filter((line) => line.context["retryInMs"] !== undefined);
 
-                expect(retries.map((line) => line.context["retryInMs"])).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000]);
+                expect(retries.map((line) => line.context["retryInMs"])).toEqual([1_000, 2_000, 4_000, 8_000]);
                 expect(retries.every((line) => String(line.context["reason"]).includes(outageText))).toBe(true);
                 expect(messagesOf(worker)).toContain("Job 'QuickFinishJob' finished.");
-                expect(await rowsOf(`select attempts from ${applicationRowsIn("finished_jobs")}`)).toEqual([{ attempts: 1 }]);
-                expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
+                expect(await rowsOf(`select attempts from ${QueueLiveApp.applicationRowsFrom(harness, "finished_jobs")}`)).toEqual([{ attempts: 1 }]);
+                expect(await rowsOf(`select id from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")}`)).toEqual([]);
             }
             finally
             {
                 await harness.adminExecuteRaw(`
-                    drop trigger if exists thread_refuse_settlement on ${harness.qualifiedName("jobs")};
+                    drop trigger if exists thread_refuse_settlement on ${QueueLiveApp.wholeTableOf(harness, "jobs")};
                     drop function if exists ${harness.qualifiedName("thread_refuse_settlement")}();
                     drop table if exists ${harness.qualifiedName("thread_settlement_outage")};
                 `);
@@ -611,7 +611,7 @@ describe("WorkerLeaseThread", () =>
         // settled row answered lease-lost and cleared the deadline, so code
         // that kept running and then blocked the thread hung the worker for
         // ever.
-        liveTest("a job's code that keeps running after its attempt ended and then blocks the thread gets the process killed about 40 seconds after the attempt ended, with the unsettled-work line, the job already settled", async () =>
+        liveTest("a job's code that keeps running after its attempt ended and then blocks the thread gets the process killed once the wait for that code and the grace have passed, with the unsettled-work line, the job already settled", async () =>
         {
             const { composedRoot, queues } = await bootQueueApp("voltis-live-thread-unsettled");
             const noteFile = noteFileFor("unsettled");
@@ -630,20 +630,20 @@ describe("WorkerLeaseThread", () =>
 
             const exit = await worker.waitForExit(70_000);
             const killedAfterMs = performance.now() - startedAtMs;
-            const deadlineAfterStartMs = 1_000 + QueueWorker.UNSETTLED_WORK_GRACE_MS + LeaseThread.DEADLINE_GRACE_MS;
+            const deadlineAfterStartMs = 1_000 + QueueWorker.UNSETTLED_WORK_GRACE_MS + FIXTURE_BLOCKED_THREAD_GRACE_MS;
 
             expect(exit).toEqual({ exitCode: null, signalCode: "SIGKILL" });
             // The one-second timeout, then the ten-second wait, then the grace.
             expect(killedAfterMs).toBeGreaterThanOrEqual(deadlineAfterStartMs - 1_000);
             expect(killedAfterMs).toBeLessThan(deadlineAfterStartMs + 8_000);
             expect(killLinesOf(worker)).toEqual([
-                `${KILL_LINE_PREFIX}The worker's main thread is not responding 30000ms after it should have stopped ` +
+                `${KILL_LINE_PREFIX}The worker's main thread is not responding ${FIXTURE_BLOCKED_THREAD_GRACE_MS}ms after it should have stopped ` +
                 `waiting for the code of Job 'LeftoverSpinJob' (${jobId}), which kept running after its attempt ended, ` +
                 "so the worker process is being killed. The job itself was already settled.",
             ]);
-            expect(await rowsOf(`select id, failure_kind from ${applicationRowsIn("failed_jobs")}`))
+            expect(await rowsOf(`select id, failure_kind from ${QueueLiveApp.applicationRowsFrom(harness, "failed_jobs")}`))
                 .toEqual([{ id: jobId, failure_kind: "failed" }]);
-            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select id from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")}`)).toEqual([]);
         }, 120_000);
 
         // Regression: the thread armed a deadline, the timeout plus the
@@ -654,7 +654,7 @@ describe("WorkerLeaseThread", () =>
             const { composedRoot, queues } = await bootQueueApp("voltis-live-thread-ceiling");
             const noteFile = noteFileFor("ceiling");
             const CeilingTimeoutJob = await QueueLiveApp.jobClass(composedRoot, "ThreadCeilingTimeoutJob");
-            const smallestOverflowingTimeoutMs = TIMER_CEILING_MS - LeaseThread.DEADLINE_GRACE_MS + 1;
+            const smallestOverflowingTimeoutMs = TIMER_CEILING_MS - FIXTURE_BLOCKED_THREAD_GRACE_MS + 1;
 
             // The job's own timeout, the ceiling, the longest a job may
             // have; then the shortest whose deadline still passes the ceiling.
@@ -678,9 +678,9 @@ describe("WorkerLeaseThread", () =>
                 { job: "ThreadCeilingTimeoutJob", hook: "started" },
                 { job: "ThreadCeilingTimeoutJob", hook: "finished" },
             ]);
-            expect(await rowsOf(`select timeout_ms from ${applicationRowsIn("finished_jobs")}`))
+            expect(await rowsOf(`select timeout_ms from ${QueueLiveApp.applicationRowsFrom(harness, "finished_jobs")}`))
                 .toEqual([{ timeout_ms: TIMER_CEILING_MS }]);
-            expect(await rowsOf(`select timeout_ms, error_message from ${applicationRowsIn("failed_jobs")}`))
+            expect(await rowsOf(`select timeout_ms, error_message from ${QueueLiveApp.applicationRowsFrom(harness, "failed_jobs")}`))
                 .toEqual([{ timeout_ms: smallestOverflowingTimeoutMs, error_message: "fails into its failed() hook" }]);
         }, 60_000);
     });
@@ -690,7 +690,7 @@ describe("WorkerLeaseThread", () =>
         // Regression: a job's code that outlived the wait and then blocked
         // the thread as the worker shut down to recycle hung the process for
         // ever, since the lease thread had closed.
-        liveTest("a main thread that blocks as the worker exits gets the process killed about 30 seconds after it stopped answering, with the line saying the worker was exiting and naming the job", async () =>
+        liveTest("a main thread that blocks as the worker exits gets the process killed once it has not answered for the grace, with the line saying the worker was exiting and naming the job", async () =>
         {
             const { composedRoot, queues } = await bootQueueApp("voltis-live-thread-exit-blocked");
             const noteFile = noteFileFor("exit-blocked");
@@ -716,18 +716,18 @@ describe("WorkerLeaseThread", () =>
             // The thread pings every second, and kills once no answer has
             // come for the grace: so between one ping interval before the
             // grace and a few seconds after it.
-            expect(killedAfterMs).toBeGreaterThanOrEqual(LeaseThread.DEADLINE_GRACE_MS - 2 * LeaseThread.EXIT_WATCH_PING_INTERVAL_MS);
-            expect(killedAfterMs).toBeLessThan(LeaseThread.DEADLINE_GRACE_MS + 8_000);
+            expect(killedAfterMs).toBeGreaterThanOrEqual(FIXTURE_BLOCKED_THREAD_GRACE_MS - 2 * LeaseThread.EXIT_WATCH_PING_INTERVAL_MS);
+            expect(killedAfterMs).toBeLessThan(FIXTURE_BLOCKED_THREAD_GRACE_MS + 8_000);
             expect(killLinesOf(worker)).toEqual([
-                `${KILL_LINE_PREFIX}The worker's main thread has not answered for 30000ms while the worker was exiting, ` +
+                `${KILL_LINE_PREFIX}The worker's main thread has not answered for ${FIXTURE_BLOCKED_THREAD_GRACE_MS}ms while the worker was exiting, ` +
                 `after the code of job 'BlocksAtExitJob' (${jobId}) kept running past its attempt, so the worker ` +
                 "process is being killed. The job itself was already settled.",
             ]);
             // What the worker logged just before its main thread blocked may
             // not have been written out before the kill, so only the
             // thread's own line, and the stored rows, are read.
-            expect(await rowsOf(`select id from ${applicationRowsIn("failed_jobs")}`)).toEqual([{ id: jobId }]);
-            expect(await rowsOf(`select id from ${applicationRowsIn("jobs")}`)).toEqual([]);
+            expect(await rowsOf(`select id from ${QueueLiveApp.applicationRowsFrom(harness, "failed_jobs")}`)).toEqual([{ id: jobId }]);
+            expect(await rowsOf(`select id from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")}`)).toEqual([]);
         }, 120_000);
 
         liveTest("a worker that ends after a job's code outlived its wait exits 0 when nothing blocks its exit, as soon as the wait is over, the watching thread holding nothing open", async () =>
@@ -748,7 +748,8 @@ describe("WorkerLeaseThread", () =>
 
             expect(exit).toEqual({ exitCode: 0, signalCode: null });
             // The one-second timeout and the ten-second wait, then a prompt
-            // exit, long before the watch's own end (30 + 30 seconds).
+            // exit, long before the watch's shortest length, the shutdown
+            // budget plus the grace.
             expect(exitedAfterMs).toBeGreaterThanOrEqual(QueueWorker.UNSETTLED_WORK_GRACE_MS);
             expect(exitedAfterMs).toBeLessThan(1_000 + QueueWorker.UNSETTLED_WORK_GRACE_MS + 5_000);
             expect(killLinesOf(worker)).toEqual([]);
@@ -839,7 +840,7 @@ describe("WorkerLeaseThread", () =>
             expect(errorLines.map((line) => [line.channel, line.message])).toContainEqual(["Console", startFailure]);
             expect(bootsBegunIn(worker)).toBe(1);
             expect(`${worker.standardOutput}${worker.standardError}`).not.toContain("HTTP server started");
-            expect(await rowsOf(`select reserved_by, attempts from ${applicationRowsIn("jobs")}`))
+            expect(await rowsOf(`select reserved_by, attempts from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")}`))
                 .toEqual([{ reserved_by: null, attempts: 0 }]);
             expect(QueueLiveApp.notesIn(noteFile)).toEqual([]);
         }, 60_000);
@@ -910,6 +911,7 @@ describe("WorkerLeaseThread", () =>
                 connectionName: "database",
                 plan: withTarget(driver.leaseRenewalPlan(CASE_WORKER_ID), { port: REFUSED_PORT }),
                 leaseMs: FIXTURE_LEASE_MS,
+                blockedThreadGraceMs: FIXTURE_BLOCKED_THREAD_GRACE_MS,
                 renewOnMainThread: async (lease) => await driver.renewLease(lease, Duration.ofMilliseconds(FIXTURE_LEASE_MS)),
                 startThread: (start) =>
                 {

@@ -22,7 +22,7 @@ import { RunningProcesses } from "@voltis/modules/Testing/Internal/Process/Runni
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
 import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
 import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { WorkerLogLine } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobRowTable, WorkerLogLine } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * `queue:work` as an operator runs it: a real process of the queue's live
@@ -187,14 +187,14 @@ function escapeForPattern(text: string): string
     return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
-/** How many rows of the file's schema's `tableName` meet `condition`, read on the harness's own connection. */
-async function rowCountOf(tableName: string, condition: string = "true"): Promise<number>
+/**
+ * How many of the application's rows of the test file's schema's `table`
+ * meet `condition`, read on the harness's own connection; the rows on the
+ * framework's own queue are left out (`QueueLiveApp.applicationRowCount()`).
+ */
+async function rowCountOf(table: JobRowTable, condition: string | null = null): Promise<number>
 {
-    const result = await harness.adminExecute(
-        `select count(*)::int as row_count from ${harness.schemaName}.${tableName} where ${condition}`
-    );
-
-    return (result.rows[0] as { readonly row_count: number }).row_count;
+    return await QueueLiveApp.applicationRowCount(harness, table, condition === null ? {} : { where: condition });
 }
 
 /** The file a case's probe jobs write their notes to, one per case. */
@@ -274,7 +274,7 @@ describe("QueueWorkCommand", () =>
             return;
         }
 
-        await harness.resetFileSchemas();
+        await harness.resetOwnSchemas();
     });
 
     describe("refusing to start", () =>
@@ -344,8 +344,8 @@ describe("QueueWorkCommand", () =>
             const app = await bootApp({ installTables: false });
 
             await harness.adminExecuteRaw(`
-                create table ${harness.schemaName}.jobs (id bigint primary key, title text not null);
-                insert into ${harness.schemaName}.jobs (id, title) values (1, 'the application''s own row');
+                create table ${QueueLiveApp.wholeTableOf(harness, "jobs")} (id bigint primary key, title text not null);
+                insert into ${QueueLiveApp.wholeTableOf(harness, "jobs")} (id, title) values (1, 'the application''s own row');
             `);
 
             const run = await runCommand(app.composedRoot, ["queue:work", "--connection=database"]);
@@ -359,7 +359,7 @@ describe("QueueWorkCommand", () =>
             expect(run.standardError).toContain("give queue connection 'database' another table with the setting queue.connections.database.tables.jobs,");
             expect(run.terminalText).not.toContain(OUTAGE_MESSAGE_FRAGMENT);
 
-            const ownRows = await harness.adminExecute(`select id::int as id, title from ${harness.schemaName}.jobs`);
+            const ownRows = await harness.adminExecute(`select id::int as id, title from ${QueueLiveApp.wholeTableOf(harness, "jobs")}`);
 
             expect(ownRows.rows).toEqual([{ id: 1, title: "the application's own row" }]);
         }, CASE_TIMEOUT_MS);
@@ -685,7 +685,9 @@ describe("QueueWorkCommand", () =>
             await pushFrameworkJob(app);
             await pushNoteJobOn(app, "beta", noteFile);
 
-            const run = await runWorker(app.composedRoot, ["--max-jobs=3"]);
+            // --max-jobs counts the application's two jobs: the framework's
+            // job between them is taken in its turn, and not counted.
+            const run = await runWorker(app.composedRoot, ["--max-jobs=2"]);
 
             run.expectExitCode(0);
             expect(finishedLinesOf(run).map((record) => [record.context["job"], record.context["queue"]])).toEqual([

@@ -18,11 +18,16 @@ import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
 import type { SessionConfigShape, SessionCookieConfig } from "@voltis/modules/Session/Config/SessionConfig";
 import { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
+import { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginCheck";
+import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
 import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
 import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
 import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
 import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
 import type { StartedSession } from "@voltis/modules/Session/Internal/StartedSession";
+import { StoredSessionReader } from "@voltis/modules/Session/Internal/StoredSessionReader";
 import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
 import { SessionManager } from "@voltis/modules/Session/SessionManager";
 import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
@@ -61,6 +66,13 @@ export type SessionTestWiringOptions = {
 
     /** How many sessions the in-memory store's prune deletes per chunk. Its default when omitted. */
     readonly pruneChunkSize?: number;
+
+    /**
+     * `app.url`, which the CSRF check judges a request's `Origin` header
+     * against. `http://app.test` when omitted, the address the wiring's
+     * own requests are sent to. `null` is an app with no `app.url`.
+     */
+    readonly applicationUrl?: string | null;
 };
 
 /** A stored session a case seeded, with the cookie that names it. */
@@ -113,6 +125,9 @@ export class SessionTestWiring
 {
     public static readonly displayName: string = "SessionTestWiring";
 
+    /** The address the wiring's requests are sent to, and its `app.url` unless a case names another. */
+    public static readonly DEFAULT_APPLICATION_URL: string = "http://app.test";
+
     /** The moment the clock is frozen at by `installIsolation()`. */
     public static readonly FROZEN_AT: Instant = Instant.fromIso("2026-11-16T12:00:00.000Z");
 
@@ -122,8 +137,17 @@ export class SessionTestWiring
 
     public readonly lifecycle: SessionLifecycle;
 
+    /** The CSRF check the lifecycle writes the token header by, for a case that builds the CSRF middleware over the same one. */
+    public readonly originCheck: CsrfOriginCheck;
+
     /** The manager over the same store and settings, as code outside a request reaches it. */
     public readonly manager: SessionManager;
+
+    /** What tells framework listeners of each revocation the lifecycle and the manager make. */
+    public readonly revocationReporter: SessionRevocationReporter;
+
+    /** Reads stored sessions outside a request, as another framework module does. */
+    public readonly storedSessionReader: StoredSessionReader;
 
     public readonly cookieManager: CookieManager;
 
@@ -143,13 +167,49 @@ export class SessionTestWiring
         const driverSource = new FixedSessionDriverSource(this.settings, this.driver, SessionTestWiring.databaseContainerWith(options.databaseManager ?? null));
         const frameworkEvents = options.frameworkEvents ?? FrameworkEventDispatcher.withoutDispatcher();
 
-        this.lifecycle = new SessionLifecycle(this.settings, driverSource, new SessionCookie(this.settings, isProduction), frameworkEvents);
-        this.manager = new SessionManager(this.settings, driverSource, frameworkEvents);
+        this.revocationReporter = new SessionRevocationReporter(frameworkEvents);
+        this.originCheck = new CsrfOriginCheck(options.applicationUrl === undefined ? SessionTestWiring.DEFAULT_APPLICATION_URL : options.applicationUrl);
+        this.lifecycle = new SessionLifecycle(
+            this.settings,
+            driverSource,
+            new SessionCookie(this.settings, isProduction),
+            frameworkEvents,
+            this.originCheck,
+            this.revocationReporter
+        );
+        this.manager = new SessionManager(this.settings, driverSource, this.revocationReporter);
+        this.storedSessionReader = new StoredSessionReader(this.settings, driverSource);
     }
 
     public static create(options: SessionTestWiringOptions = {}): SessionTestWiring
     {
         return new SessionTestWiring(options);
+    }
+
+    /**
+     * The values application code stored in a session, without the
+     * framework's own, whose keys begin with `$`. Signing a user in gives
+     * every session a CSRF token, so a case that pins what an app's code
+     * stored compares these, and pins the token with
+     * `csrfTokenStoredIn()`.
+     */
+    public static applicationValuesOf(record: Pick<SessionRecord, "values">): Readonly<Record<string, PlainDataValue>>
+    {
+        return Object.fromEntries(
+            Object.entries(record.values).filter(([storedKey]) => SessionFrameworkKeys.isFrameworkKey(storedKey) === false)
+        );
+    }
+
+    /**
+     * The CSRF token a stored session holds, as the session stores it and
+     * never as a page is sent it, or `null` when the session holds none, or
+     * holds something that is not shaped like one.
+     */
+    public static csrfTokenStoredIn(record: Pick<SessionRecord, "values">): string | null
+    {
+        const storedToken = record.values[SessionFrameworkKeys.CSRF_TOKEN];
+
+        return CsrfToken.isWellFormed(storedToken) ? storedToken : null;
     }
 
     /**
@@ -219,7 +279,7 @@ export class SessionTestWiring
         } = {}
     ): Request
     {
-        return new Request(`${options.origin ?? "http://app.test"}${path}`, {
+        return new Request(`${options.origin ?? SessionTestWiring.DEFAULT_APPLICATION_URL}${path}`, {
             method: options.method ?? "GET",
             ...(options.body === undefined ? {} : { body: options.body }),
             headers: {

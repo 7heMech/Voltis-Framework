@@ -2,10 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessExit } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
 import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -32,8 +36,19 @@ export type ProcessOutput = {
 /** The queue's tables that hold one row for each job, each row naming the job's queue. */
 export type JobRowTable = "jobs" | "failed_jobs" | "finished_jobs";
 
-/** What `applicationRowsOf()` reads of each row, and in what order. */
-export type ApplicationRowsQuery = {
+/** Which of the application's rows `applicationRowCount()` counts. */
+export type ApplicationRowsFilter = {
+    /**
+     * A condition the rows must also meet (`id = $1`, `job like $1`), its
+     * values in {@link parameters}, from `$1`. Every row when left out.
+     */
+    readonly where?: string;
+
+    readonly parameters?: readonly DatabaseValue[];
+};
+
+/** What `applicationRowsOf()` reads of each row, which rows, and in what order. */
+export type ApplicationRowsQuery = ApplicationRowsFilter & {
     /** Each a column, or an expression with its alias (`payload #>> '{mail,props,note}' as note`). */
     readonly columns: readonly string[];
 
@@ -53,7 +68,9 @@ export type ApplicationRowsQuery = {
  * A case composes a root, boots it in-process through `LiveApp.boot()` to
  * queue jobs, spawns workers from the same root, from its source or from
  * the bundle `LiveApp.buildMinified()` builds there, and reads back the rows of
- * the jobs it queued with `applicationRowsOf()`. Job classes are
+ * the jobs it queued with `applicationRowsOf()`. A case about a transaction
+ * the queue cannot join gives the app a second database connection with
+ * `databaseConfigOverride()`. Job classes are
  * imported from the composed root (`jobClass()`), never from the committed
  * tree: the in-process boot scans the composed copy, and a class imported
  * from another path would be a different class to it.
@@ -66,6 +83,17 @@ export class QueueLiveApp
         fixturesRootPath: fileURLToPath(new URL("../../../Queue/tests/fixtures", import.meta.url)),
         fixtureName: "queue-live-app",
     };
+
+    /** The database connection `compose()` makes the default, which the fixture's `database` queue connection writes through. */
+    public static readonly QUEUE_DATABASE_CONNECTION: string = "primary";
+
+    /**
+     * The arguments of a worker that takes one of the application's jobs and
+     * exits, for `startWorker()` and `runWorkerUntilItExits()`. A job on the
+     * framework's own queue is not counted, so a worker running one is
+     * stopped with `stopWorkerOnce()` instead.
+     */
+    public static readonly ONE_JOB_THEN_EXIT: readonly string[] = ["--max-jobs=1"];
 
     /** The line a worker logs once it is taking jobs, which `startWorker()` waits for. */
     public static readonly WORKER_READY_LINE: string = "The queue worker is taking jobs.";
@@ -86,7 +114,7 @@ export class QueueLiveApp
 
     /**
      * Composes the fixture with one database connection, `primary`, on the
-     * harness's coordinates (its file's schema first on the search path),
+     * harness's coordinates (its test file's schema first on the search path),
      * named `applicationName` in `pg_stat_activity`, then the case's own
      * overrides.
      */
@@ -96,11 +124,69 @@ export class QueueLiveApp
         overrides: FixtureOverrides = {}
     ): Promise<string>
     {
-        return LiveApp.composeFrom(QueueLiveApp.BASE, {
-            default: "primary",
-            bootCheck: "off",
-            connections: { primary: harness.connectionConfigEntry({ applicationName: applicationName }) },
-        }, overrides);
+        return LiveApp.composeFrom(QueueLiveApp.BASE, QueueLiveApp.databaseConfigFor(harness, applicationName), overrides);
+    }
+
+    /**
+     * The database config `compose()` gives an app: `primary`, the
+     * default, which the `database` queue connection writes through, on
+     * the harness's coordinates and named `applicationName` in
+     * `pg_stat_activity`, and beside it a connection for each name in
+     * `otherConnectionNames`, to the same database under the same
+     * schema, named `<applicationName>-<connection name>`. A name
+     * repeated, or `primary` among them, is refused, since its entry
+     * would replace another one without a word.
+     */
+    public static databaseConfigFor(
+        harness: LiveDatabaseHarness,
+        applicationName: string,
+        otherConnectionNames: readonly string[] = []
+    ): DatabaseConfigShape
+    {
+        const connections: Record<string, DatabaseConnectionConfig> = {
+            [QueueLiveApp.QUEUE_DATABASE_CONNECTION]: harness.connectionConfigEntry({ applicationName: applicationName }),
+        };
+
+        for (const connectionName of otherConnectionNames)
+        {
+            if (Object.hasOwn(connections, connectionName))
+            {
+                throw new Error(
+                    `QueueLiveApp was asked for the database connection '${connectionName}' twice, or under the name of ` +
+                    `the one the queue writes through, '${QueueLiveApp.QUEUE_DATABASE_CONNECTION}'.`
+                );
+            }
+
+            connections[connectionName] = harness.connectionConfigEntry({ applicationName: `${applicationName}-${connectionName}` });
+        }
+
+        return { default: QueueLiveApp.QUEUE_DATABASE_CONNECTION, bootCheck: "off", connections: connections };
+    }
+
+    /**
+     * An override of the composed app's `config/database.ts` holding
+     * `databaseConfigFor()` with `otherConnectionNames`, for a case about
+     * a transaction on a connection the queue cannot join. It is for an
+     * app composed through a helper that takes a case's own overrides
+     * after its own, such as `AuthLiveApp`, so the case names the same
+     * `applicationName` it gave that helper.
+     */
+    public static databaseConfigOverride(
+        harness: LiveDatabaseHarness,
+        applicationName: string,
+        otherConnectionNames: readonly string[]
+    ): FixtureOverrides
+    {
+        const databaseConfig = QueueLiveApp.databaseConfigFor(harness, applicationName, otherConnectionNames);
+
+        return {
+            "config/database.ts": {
+                // Generated from the harness's coordinates, which no committed file can hold.
+                inlineSource: `// Composed over \`${QueueLiveApp.BASE.fixtureName}\` as \`config/database.ts\` (generated from the live harness coordinates).\n`
+                    + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
+                    + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`,
+            },
+        };
     }
 
     /** The probe job class `jobName`, as the app composed at `composedRoot` loads it. */
@@ -141,14 +227,61 @@ export class QueueLiveApp
     }
 
     /**
-     * Waits out the turn of the hour when it is close. Every worker serves
-     * the framework's own queue, where the hourly prunes (of finished jobs,
-     * and of the mail history when it is on) are queued at the turn on the
-     * wall clock, so a case whose workers ran across the turn would find a
-     * prune beside the jobs it is about, and a worker started with
-     * `--max-jobs` would spend one of its jobs on it. A case that starts
-     * less than {@link HOUR_TURN_MARGIN_MS} before the turn waits until a
-     * second past it; any other case does not wait.
+     * Waits until `hasHappened` answers true, then stops `worker` as a
+     * process manager does, with SIGTERM, and hands back how it exited. For
+     * a case whose worker runs the framework's own jobs, which `--max-jobs`
+     * does not count, so the worker cannot be told to exit after them: the
+     * case names the outcome it waits for instead, such as the job's row in
+     * the finished jobs table.
+     */
+    public static async stopWorkerOnce(
+        worker: SubprocessApp,
+        hasHappened: () => boolean | Promise<boolean>,
+        description: string,
+        ceilingMs: number = 15_000
+    ): Promise<SubprocessExit>
+    {
+        await waitUntil(hasHappened, description, ceilingMs);
+        worker.signal("SIGTERM");
+
+        return await worker.waitForExit();
+    }
+
+    /**
+     * Starts a worker as `startWorker()` does, with arguments that make it
+     * stop by itself, such as `--max-jobs=1`, and waits for it to exit.
+     * Fails, showing what it wrote to its standard error, when it exits
+     * any other way than with code 0. Hands the exited worker back, whose
+     * pid and output a case reads.
+     */
+    public static async runWorkerUntilItExits(composedRoot: string, workerArguments: readonly string[]): Promise<SubprocessApp>
+    {
+        const worker = await QueueLiveApp.startWorker(composedRoot, workerArguments);
+        const exit = await worker.waitForExit();
+
+        if (exit.exitCode !== 0)
+        {
+            throw new Error(
+                `The worker (pid ${worker.pid}) started with ${JSON.stringify(workerArguments)} exited with code ` +
+                `${String(exit.exitCode)} and signal ${String(exit.signalCode)}.\n--- stderr ---\n${worker.standardError}`
+            );
+        }
+
+        return worker;
+    }
+
+    /**
+     * Waits out the turn of the hour when it is close, for a case about the
+     * framework's own jobs. Every worker serves the framework's own queue,
+     * where the hourly prunes (of finished jobs, of the mail history when it
+     * is on, and of auth's links and codes) are queued at the turn on the
+     * wall clock, so a case about one of them whose workers ran across the
+     * turn would find another run beside the one it is about. A case about
+     * the application's jobs needs no wait: it reads the application's rows
+     * alone (`applicationRowsOf()`, `applicationRowCount()`), and
+     * `--max-jobs` counts no job on the framework's queue. A case that
+     * starts less than {@link HOUR_TURN_MARGIN_MS} before the turn waits
+     * until a second past it; any other case does not wait.
      */
     public static async waitUntilClearOfTheHourTurn(): Promise<void>
     {
@@ -218,9 +351,9 @@ export class QueueLiveApp
      * application's own queues, read through the harness's admin
      * connection with the columns and the order `query` names. Rows on the
      * framework's own queue are left out: every worker serves it, and
-     * takes the hourly prune of finished jobs (and of the mail history,
-     * when it is on) there as it comes due, so a case that read every row
-     * could find one of the framework's jobs beside its own.
+     * takes the framework's hourly prunes there as they come due, so a
+     * case that read every row could find one of the framework's jobs
+     * beside its own.
      */
     public static async applicationRowsOf(
         harness: LiveDatabaseHarness,
@@ -229,11 +362,67 @@ export class QueueLiveApp
     ): Promise<readonly Readonly<Record<string, unknown>>[]>
     {
         const result = await harness.adminExecute(
-            `select ${query.columns.join(", ")} from ${harness.qualifiedName(table)} where queue <> $1 order by ${query.orderBy}`,
-            [QueueValueDomain.INTERNAL_QUEUE_NAME]
+            `select ${query.columns.join(", ")} from ${QueueLiveApp.applicationRowsFrom(harness, table)} as application_rows` +
+            `${QueueLiveApp.whereClauseOf(query)} order by ${query.orderBy}`,
+            query.parameters ?? []
         );
 
         return result.rows;
+    }
+
+    /**
+     * How many of the application's rows `table` holds, in the harness's
+     * schema, of those that meet `filter`'s condition: every one when it
+     * names none. Rows on the framework's own queue are left out, as
+     * `applicationRowsOf()` leaves them out.
+     */
+    public static async applicationRowCount(
+        harness: LiveDatabaseHarness,
+        table: JobRowTable,
+        filter: ApplicationRowsFilter = {}
+    ): Promise<number>
+    {
+        const result = await harness.adminExecute(
+            `select count(*)::int as row_count from ${QueueLiveApp.applicationRowsFrom(harness, table)} as application_rows` +
+            QueueLiveApp.whereClauseOf(filter),
+            filter.parameters ?? []
+        );
+
+        return (result.rows[0] as { readonly row_count: number }).row_count;
+    }
+
+    /**
+     * The rows of `table`, in the harness's schema, on the application's
+     * own queues, as the source of a FROM clause a case writes itself
+     * (`select id from ${applicationRowsFrom(harness, "jobs")} as job`).
+     * Rows on the framework's own queue are left out, as
+     * `applicationRowsOf()` leaves them out. The framework's queue name is
+     * written into the text, a constant of the framework's own, so the
+     * case's statement keeps its parameters from `$1`.
+     */
+    public static applicationRowsFrom(harness: LiveDatabaseHarness, table: JobRowTable): string
+    {
+        return `(select * from ${harness.qualifiedName(table)} where queue <> '${QueueValueDomain.INTERNAL_QUEUE_NAME}')`;
+    }
+
+    /**
+     * `table`'s name in the harness's schema, every row of it, the
+     * framework's own included: for a statement that changes rows, locks
+     * them or adds a trigger, and for a case about the framework's own
+     * jobs, which reads them on purpose. A case reading the application's
+     * jobs reads them through `applicationRowsOf()`,
+     * `applicationRowCount()` or `applicationRowsFrom()` instead, which
+     * `QueueTableReadsInLiveTests` holds every live test to.
+     */
+    public static wholeTableOf(harness: LiveDatabaseHarness, table: JobRowTable): string
+    {
+        return harness.qualifiedName(table);
+    }
+
+    /** The WHERE clause of `filter`'s condition, or nothing when it names none. */
+    private static whereClauseOf(filter: ApplicationRowsFilter): string
+    {
+        return filter.where === undefined ? "" : ` where ${filter.where}`;
     }
 
     /** Every note the probe jobs wrote to `noteFile`, oldest first; none before the first. */

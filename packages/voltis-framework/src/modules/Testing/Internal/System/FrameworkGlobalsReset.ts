@@ -6,6 +6,10 @@ import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Interna
 import { resetGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
 import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { resetGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
+import { resetGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
+import { resetGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
+import { resetGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
 import { resetGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
 import { resetGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
 import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
@@ -46,6 +50,10 @@ export function resetFrameworkGlobals(): void
     resetGlobalUnitOfWorkEngine();
     resetGlobalQueueManager();
     resetGlobalMailManager();
+    resetGlobalAuthManager();
+    resetGlobalPasswordManager();
+    resetGlobalEmailVerifier();
+    resetGlobalMagicLinkManager();
     resetBoundClock();
     resetGlobalRuleRegistry();
     resetGlobalNamedRuleResolver();

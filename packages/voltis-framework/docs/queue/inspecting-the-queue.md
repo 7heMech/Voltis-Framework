@@ -170,7 +170,7 @@ The module is part of the name because two modules can each declare a class of t
 
 - **`queue:failed` and `queue:stats` show each job by this name,** in their `Job` columns, so a name can be copied from either into `--job`. A job whose class has no such name is shown by its class name alone.
 - **The name is matched whole and exactly,** capitals included.
-- **A delivery to a queued listener is named by its listener class,** as in `Accounts:SendWelcomeEmail`.
+- **A delivery to a queued listener is named by its listener class,** as in `Orders:AskForReview`.
 - **The class's `runOnce` jobs stay** unless `--force` is given too, as under `--all`, and the command still exits `0`.
 - **Two classes of one name in one module,** in different files, share a name, so the failed jobs of both are retried.
 - **A job is named by where its class was when the job was queued.** After a class moves to another module, its older failed jobs keep the old module's name, and fail again when retried, since no class is left at the old place ([Jobs — Moving or renaming a job class](./jobs.md#moving-or-renaming-a-job-class)).
@@ -247,7 +247,7 @@ These commands run in a booted app, from inside its project directory, and read 
 
 **A delivery to a queued listener** is a row like any job's, with `kind` set to `listener`. The commands name it by its listener's class, it waits on its listener's queue, and it fails, is listed and is retried as a job is.
 
-**A framework job,** such as the prune of finished jobs or of expired sessions ([Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune)), runs on the `voltis` queue, with `kind` set to `framework`. The commands mark it as the framework's, as `voltis:PruneFinishedJobsJob (framework)`, beside the app's own jobs in every table and list. A queued mail is a framework job too, `voltis:DeliverQueuedMailOnceJob` for a mail with one attempt or `voltis:DeliverQueuedMailJob` for one with more, but it runs on the app's own queue, the one the mail was queued on, never on `voltis`. So is the hourly prune of the mail history, `voltis:PruneMailHistoryJob`, which runs on `voltis` ([Mail — The mail history](../mail/mail-history.md)).
+**A framework job,** such as the prune of finished jobs or of expired sessions ([Sessions — The scheduled prune](../session/commands-and-pruning.md#the-scheduled-prune)), runs on the `voltis` queue, with `kind` set to `framework`. The commands mark it as the framework's, as `voltis:PruneFinishedJobsJob (framework)`, beside the app's own jobs in every table and list. A queued mail is a framework job too, `voltis:DeliverQueuedMailOnceJob` for a mail with one attempt or `voltis:DeliverQueuedMailJob` for one with more, but it runs on the app's own queue, the one the mail was queued on, never on `voltis`. So is the hourly prune of the mail history, `voltis:PruneMailHistoryJob`, which runs on `voltis` ([Mail — The mail history](../mail/mail-history.md)). A queued auth email, such as a password reset, is `voltis:SendAuthMailJob`, on the app's own queue, and the hourly prune of expired auth links and codes is `voltis:PruneAuthTokensJob`, on `voltis`.
 
 ---
 

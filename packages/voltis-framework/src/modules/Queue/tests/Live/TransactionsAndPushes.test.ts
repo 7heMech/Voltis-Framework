@@ -24,6 +24,7 @@ import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/Fail
 import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { RolledBackTransaction } from "@voltis/modules/Testing/Internal/Database/RolledBackTransaction";
 import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { WiredLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -52,7 +53,7 @@ import { RecordShipmentJob } from "../fixtures/placement-app/modules/Shipping/Ap
  *
  * The queue's database connection `database` writes through the database
  * connection `primary`, and `archived` through `archive`. Both database
- * connections reach the same database, under the file's schema, so one
+ * connections reach the same database, under the test file's schema, so one
  * set of queue tables serves them.
  *
  * Runs only under the open gate (`bun run test:queue:live`).
@@ -189,32 +190,6 @@ async function labelsSeenBy(transaction: DatabaseTransaction): Promise<readonly 
     return rows.map((row) => String(row["label"]));
 }
 
-/** Runs `work` inside a transaction on `connectionName` that rolls back, and hands back what it saw first. */
-async function inRolledBackTransaction<ResultType>(
-    connectionName: string,
-    work: (transaction: DatabaseTransaction) => Promise<ResultType>
-): Promise<ResultType>
-{
-    const seen: ResultType[] = [];
-
-    await FailureCapture.rejection(
-        async () => await requireTwoConnections().connection(connectionName).transaction(async (transaction) =>
-        {
-            seen.push(await work(transaction));
-
-            throw new RollbackRequested();
-        }),
-        RollbackRequested
-    );
-
-    if (seen.length !== 1)
-    {
-        throw new Error("The rolled-back transaction's work did not run to its end.");
-    }
-
-    return seen[0] as ResultType;
-}
-
 /**
  * Starts `leftOverWork` inside a transaction on 'primary' without
  * awaiting it, as fire-and-forget code does, lets that transaction settle
@@ -244,7 +219,7 @@ async function workLeftRunningBy<ResultType>(
     }
     else
     {
-        await inRolledBackTransaction("primary", startLeftOverWork);
+        await RolledBackTransaction.run(requireTwoConnections(), "primary", startLeftOverWork);
     }
 
     transactionSettled.resolve();
@@ -363,7 +338,7 @@ describe("a job queued inside a transaction on the queue's own connection joins 
     {
         const queueManager = queueManagerOver(requireTwoConnections());
 
-        const seenInside = await inRolledBackTransaction("primary", async (transaction) =>
+        const seenInside = await RolledBackTransaction.run(requireTwoConnections(), "primary", async (transaction) =>
         {
             await pushLabelled(queueManager, "rolled back");
 
@@ -465,7 +440,7 @@ describe("a transaction that cannot take the INSERT is not joined, so the job wa
 
         const seenInside = commits
             ? await requireTwoConnections().connection("primary").transaction(async () => await pushInside())
-            : await inRolledBackTransaction("primary", async () => await pushInside());
+            : await RolledBackTransaction.run(requireTwoConnections(), "primary", async () => await pushInside());
 
         expect(seenInside).toEqual([]);
         expect(await storedLabels()).toEqual(expectedLabels);
@@ -494,7 +469,7 @@ describe("nested transactions on different connections: the job stands or falls 
 
         const seenInside = outerCommits
             ? await requireTwoConnections().connection("primary").transaction(outerWork)
-            : await inRolledBackTransaction("primary", outerWork);
+            : await RolledBackTransaction.run(requireTwoConnections(), "primary", outerWork);
 
         // Still inside the outer transaction after the inner COMMIT, the
         // INSERT has joined it: its session sees the job, another
@@ -523,7 +498,7 @@ describe("nested transactions on different connections: the job stands or falls 
 
         const seenInside = outerCommits
             ? await requireTwoConnections().connection("archive").transaction(outerWork)
-            : await inRolledBackTransaction("archive", outerWork);
+            : await RolledBackTransaction.run(requireTwoConnections(), "archive", outerWork);
 
         // The inner transaction on 'primary' committed with no job in it,
         // since two transactions were open when the job was queued.

@@ -100,10 +100,9 @@ When you use a bare class reference without `with()`, the JavaScript default par
 Middleware with no extra parameters beyond `context` and `next` never needs `with()`. A bare class reference continues to work exactly as it always has:
 
 ```typescript
-// No params — with() is never needed. SessionMiddleware comes from voltis/session;
-// AuthMiddleware is the app's own, in shared/Interface/Middleware/.
-router.get('/dashboard', DashboardController.index)
-    .middleware(SessionMiddleware, AuthMiddleware);
+// No params — with() is never needed. Each comes from voltis/session.
+router.post('/basket/items', BasketController.add)
+    .middleware(SessionMiddleware, VerifyCsrfTokenMiddleware);
 ```
 
 `with()` is only for middleware that declares extra parameters.

@@ -90,6 +90,8 @@ export class SavepointScopeConflictError extends DatabaseError
                 return "A hook was registered";
             case "queue push":
                 return "A job, or a delivery to a queued listener, was queued inside the transaction";
+            case "after-commit work":
+                return "Work that waits for the transaction's COMMIT was handed to it";
             case "rollback listener":
                 return "A rollback listener was registered";
             case "unit-of-work change":

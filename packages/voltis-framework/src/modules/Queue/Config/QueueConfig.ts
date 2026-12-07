@@ -56,6 +56,13 @@ export type QueueWorkerConfig = {
 
     /** How long a stopping worker waits for its running job. */
     readonly drainTimeout?: Duration;
+
+    /**
+     * How long a worker's main thread may stay blocked before the worker's
+     * lease thread kills the process: past a job's timeout, or without
+     * answering while the worker exits. At least 2 seconds.
+     */
+    readonly blockedThreadGrace?: Duration;
 };
 
 export type QueueFinishedJobsConfig = {

@@ -55,10 +55,7 @@ export class EventsAppFixture
     public static overrides(): FixtureOverrides
     {
         return {
-            ...Object.fromEntries(EventsAppFixture.MODULE_FILES.map((relativePath) => [
-                relativePath,
-                { copyFrom: FeatureFixtureComposer.overridePath("events", relativePath) },
-            ])),
+            ...FeatureFixtureComposer.overridesAtTheirPaths("events", EventsAppFixture.MODULE_FILES),
             "config/logging.ts": {
                 copyFrom: FeatureFixtureComposer.overridePath("http-lifecycle", "logging-file-json.ts"),
             },

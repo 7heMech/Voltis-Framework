@@ -5,6 +5,7 @@ import type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerCon
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
+import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
 import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { LogQueue } from "@voltis/modules/Logging/LogQueue";
@@ -188,15 +189,17 @@ export class Logger implements LoggerContract
     }
 
     /**
-     * Run `callback` inside an async context that tags every log call made
-     * within it with `requestId` (via {@link RequestIdProcessor}).
+     * Run `callback` inside the logger's request frame, which tags every
+     * log call made within it with `requestId` (via {@link RequestIdProcessor}).
      *
      * Useful for background jobs, queue workers, and scheduled tasks that run
      * outside of the HTTP request lifecycle — anywhere you want a correlation
      * ID to appear on log records without threading it through every call site.
      *
-     * If the `requestId` processor is disabled in config, the callback is
-     * executed as-is and no tagging occurs.
+     * The frame is entered whatever the config says, since it also carries
+     * the ids of the user a request acts as. With the `requestId` processor
+     * disabled no record is tagged with the id. The HTTP kernel passes
+     * `null` for a request that was given no id.
      *
      * ```ts
      * await log().runWithRequestId('job-' + crypto.randomUUID(), async () => {
@@ -204,14 +207,9 @@ export class Logger implements LoggerContract
      * });
      * ```
      */
-    public runWithRequestId<CallbackReturn>(requestId: string, callback: () => CallbackReturn): CallbackReturn
+    public runWithRequestId<CallbackReturn>(requestId: string | null, callback: () => CallbackReturn): CallbackReturn
     {
-        if (this.requestIdProcessor === null)
-        {
-            return callback();
-        }
-
-        return this.requestIdProcessor.runWithRequestId(requestId, callback);
+        return RequestLogFrame.run(requestId, callback);
     }
 
     /**

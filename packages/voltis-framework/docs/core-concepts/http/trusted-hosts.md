@@ -53,7 +53,7 @@ A link a mail class or a mail view builds with `route()`, `url()` or a signed ro
 When `trustedHosts` is **non-empty**, Voltis validates the **effective host** of every request before dispatch:
 
 - the host is matched against the allowlist (see [Matching rules](#matching-rules) below);
-- a non-matching host is rejected with **`400 Untrusted Host`** (`UntrustedHostException`, body code `untrusted_host`) — the handler never runs;
+- a non-matching host is rejected with **`400 Untrusted Host`** (`UntrustedHostException`, body code `untrusted_host`) — the handler never runs. The client is told nothing more: the refused host is recorded on the server, at debug level;
 - the check covers **both** a direct `Host` header **and** a trusted proxy's `X-Forwarded-Host`, because it validates the same value `request.host()` returns.
 
 The firewall runs *before* routing, so a bad host on a non-existent path is still a `400` (not a `404`). When `trustedHosts` is **empty** (the default), the firewall does not run and behaviour is unchanged.

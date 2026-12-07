@@ -2,7 +2,7 @@ import type { SessionIdentity } from "@voltis/modules/Session/Internal/SessionId
 import type { SessionState } from "@voltis/modules/Session/Internal/SessionState";
 import type { RequestSession } from "@voltis/modules/Session/RequestSession";
 import type { SessionClient } from "@voltis/modules/Session/Types/SessionClient";
-import type { SessionCookieChange, SessionFinalisation } from "@voltis/modules/Session/Types/SessionFinalisation";
+import type { SessionCookieChange, SessionFinalisation, SessionStoredState } from "@voltis/modules/Session/Types/SessionFinalisation";
 import type { SessionHeldLock } from "@voltis/modules/Session/Types/SessionHeldLock";
 import type { SessionLoading } from "@voltis/modules/Session/Types/SessionLoading";
 
@@ -36,9 +36,9 @@ export class StartedSession
         return this.currentFinalisation;
     }
 
-    public recordFinalised(cookie: SessionCookieChange): void
+    public recordFinalised(cookie: SessionCookieChange, storedState: SessionStoredState): void
     {
-        this.currentFinalisation = { stage: "finalised", cookie: cookie };
+        this.currentFinalisation = { stage: "finalised", cookie: cookie, storedState: storedState };
     }
 
     public recordSaveFailed(): void

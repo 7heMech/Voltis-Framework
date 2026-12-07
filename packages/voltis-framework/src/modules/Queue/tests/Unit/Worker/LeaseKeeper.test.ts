@@ -54,6 +54,13 @@ const LEASE_MS = 30;
 const RENEWAL_INTERVAL_MS = 10;
 
 /**
+ * The grace period every keeper here passes its thread
+ * (`worker.blockedThreadGrace`): not the 30-second default, so a keeper that
+ * dropped it on the way to the thread would be seen.
+ */
+const GRACE_MS = 7_000;
+
+/**
  * A lease so long that the main thread's renewal interval, a third of it
  * (about 17 minutes), never comes due during a case, so a case renewing
  * from the main thread fires each renewal by hand.
@@ -169,6 +176,7 @@ function keeperOver(options: KeeperOptions = {}): KeeperUnderTest
         connectionName: CONNECTION_NAME,
         plan: plan,
         leaseMs: options.leaseMs ?? LEASE_MS,
+        blockedThreadGraceMs: GRACE_MS,
         renewOnMainThread: options.renewOnMainThread ?? renewThroughMainThreadRenewer,
         startThread: options.startThread ?? threads.starter,
         events: recorded.events,
@@ -447,7 +455,7 @@ describe("LeaseKeeper", () =>
 {
     describe("start()", () =>
     {
-        test("starts the thread with the worker's plan and lease, resolves once it is ready, and lets the process end without it", async () =>
+        test("starts the thread with the worker's plan, lease and grace period, resolves once it is ready, and lets the process end without it", async () =>
         {
             const { keeper, threads, plan } = keeperOver();
 
@@ -456,7 +464,12 @@ describe("LeaseKeeper", () =>
             const thread = threads.latest();
 
             expect(threads.started).toHaveLength(1);
-            expect(thread.parts.start).toEqual({ kind: LeaseThread.WORKER_DATA_KIND, plan: plan, leaseMs: LEASE_MS });
+            expect(thread.parts.start).toEqual({
+                kind: LeaseThread.WORKER_DATA_KIND,
+                plan: plan,
+                leaseMs: LEASE_MS,
+                blockedThreadGraceMs: GRACE_MS,
+            });
             expect(thread.parts.start.plan).toBe(plan);
             expect(threads.renewer.opens).toBe(1);
             expect(thread.isUnrefed).toBe(true);
@@ -1078,7 +1091,7 @@ describe("LeaseKeeper", () =>
                 jobName: "LeftoverJob",
                 deadline: UNSETTLED_WORK_DEADLINE,
             };
-            const deadlineOnThreadMs = UNSETTLED_WORK_DEADLINE.inMs + LeaseThread.DEADLINE_GRACE_MS;
+            const deadlineOnThreadMs = UNSETTLED_WORK_DEADLINE.inMs + GRACE_MS;
 
             const result = await keeper.runUnderDeadline(LEASE, "LeftoverJob", UNSETTLED_WORK_DEADLINE, async () =>
             {
@@ -1338,7 +1351,7 @@ describe("LeaseKeeper", () =>
             await letMessagesArrive();
 
             // One ping interval at a time, so each pong reaches the thread before the next ping is due.
-            for (let elapsedMs = 0; elapsedMs < EXIT_BUDGET_MS + LeaseThread.DEADLINE_GRACE_MS; elapsedMs += LeaseThread.EXIT_WATCH_PING_INTERVAL_MS)
+            for (let elapsedMs = 0; elapsedMs < EXIT_BUDGET_MS + GRACE_MS; elapsedMs += LeaseThread.EXIT_WATCH_PING_INTERVAL_MS)
             {
                 await threads.advance(LeaseThread.EXIT_WATCH_PING_INTERVAL_MS);
             }
@@ -1347,7 +1360,7 @@ describe("LeaseKeeper", () =>
 
             const pingsHeard = thread.reports.filter((report) => report.type === "ping").length;
 
-            expect(pingsHeard).toBeGreaterThanOrEqual((EXIT_BUDGET_MS + LeaseThread.DEADLINE_GRACE_MS) / LeaseThread.EXIT_WATCH_PING_INTERVAL_MS - 1);
+            expect(pingsHeard).toBeGreaterThanOrEqual((EXIT_BUDGET_MS + GRACE_MS) / LeaseThread.EXIT_WATCH_PING_INTERVAL_MS - 1);
             expect(thread.instructionsOf("pong")).toHaveLength(pingsHeard);
             expect(thread.kills).toBe(0);
             expect(recorded.threadClosings).toEqual([null]);

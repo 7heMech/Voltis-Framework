@@ -132,7 +132,7 @@ A Postgres database keeps its tables in **schemas**, named groups of tables insi
 
 A table your app declares can name its schema instead, with the `schema` option of `table()`: every statement the query builder and the repositories write for it then names the schema, whatever the search path says ([Declaring tables](./schema/declaring-tables.md)).
 
-The framework's own install commands, `mail:install-table`, `queue:install-tables` and `session:install-table`, create their tables in the first schema on the list, since every statement the mail history, the queue and the session run names their tables without a schema and finds them through the same list. A first schema Postgres would pass over is refused with [`SearchPathSchemaMissingError`](./errors.md#searchpathschemamissingerror), rather than the tables going to the next schema on the list, with `$user` passed over as Postgres passes over it.
+The framework's own install commands, `auth:install-tables`, `mail:install-table`, `queue:install-tables` and `session:install-table`, create their tables in the first schema on the list, since every statement auth, the mail history, the queue and the session run names their tables without a schema and finds them through the same list. A first schema Postgres would pass over is refused with [`SearchPathSchemaMissingError`](./errors.md#searchpathschemamissingerror), rather than the tables going to the next schema on the list, with `$user` passed over as Postgres passes over it.
 
 ### `statementTimeoutMs`
 

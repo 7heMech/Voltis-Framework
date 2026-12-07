@@ -917,6 +917,7 @@ export class Application
             const resolvedShutdownConfig = this.resolveShutdownConfig();
             this.resolvedShutdownConfig = resolvedShutdownConfig;
             this.applyLoggerConfig();
+            this.warnOfDebugModeInProduction();
             this.configureCorsFromConfig();
 
             // Run each registered kernel definition's `boot()` lifecycle hook
@@ -1244,6 +1245,28 @@ export class Application
                 throw new AppConfigMissingError(requiredKey);
             }
         }
+    }
+
+    /**
+     * Warns when `app.debug` is on in an app that runs in production.
+     * Debug mode is for development, so a production server runs with it
+     * off. Nothing the framework does changes with it yet, so this warns
+     * rather than refusing to boot. It runs after the app's own logging
+     * is set up, so the warning reaches its configured transports, and
+     * in every process the app boots in: the server, a queue worker and
+     * a command.
+     */
+    private warnOfDebugModeInProduction(): void
+    {
+        if (this.isProduction() === false || this.requireConfigRepository().get<unknown>("app.debug", false) !== true)
+        {
+            return;
+        }
+
+        log().channel("Application").warn(
+            "app.debug is on, and this application runs in production (app.environment is 'production'). Debug " +
+            "mode is for development: set APP_DEBUG=false where the app runs."
+        );
     }
 
     private configureCorsFromConfig(): void
