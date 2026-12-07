@@ -54,8 +54,8 @@ export type PrettyFormatterOptions = {
  * Human-readable formatter for terminal output.
  *
  * Renders each record as a single padded-column line followed (optionally) by
- * a multi-line context block and a fully expanded stack trace when an `Error`
- * is attached to `record.context.error`. Colours are produced via `chalk`,
+ * a multi-line context block and a fully expanded stack trace for each `Error`
+ * at the context's top level. Colours are produced via `chalk`,
  * which honours `NO_COLOR`, `--color=...`, and TTY detection automatically.
  *
  * Every context and extra value is written as {@link LogValueNormaliser}
@@ -110,8 +110,6 @@ export class PrettyFormatter implements FormatterContract
         const headerLine = headerSegments.join(" ");
 
         const contextLine = this.renderContextLine(record);
-        const exceptionBlock = this.renderExceptionBlock(record);
-
         const renderedLines: string[] = [headerLine];
 
         if (contextLine !== null)
@@ -119,10 +117,7 @@ export class PrettyFormatter implements FormatterContract
             renderedLines.push(contextLine);
         }
 
-        if (exceptionBlock !== null)
-        {
-            renderedLines.push(exceptionBlock);
-        }
+        renderedLines.push(...this.renderExceptionBlocks(record));
 
         return renderedLines.join("\n");
     }
@@ -155,30 +150,42 @@ export class PrettyFormatter implements FormatterContract
         return chalk.gray(`  ${renderedSegments.join(" ")}`);
     }
 
-    private renderExceptionBlock(record: LogRecord): string | null
+    /**
+     * Each error the context holds at its top level, as a readable block
+     * below the line, in the context's order: the one under `error` as it
+     * is, any other with its key before it (`previous=TimeoutError: …`). An
+     * error nested deeper, inside an object or an array, is written inline
+     * with the context's other values.
+     */
+    private renderExceptionBlocks(record: LogRecord): string[]
     {
-        const errorCandidate = (record.context as Record<string, unknown>).error;
+        const exceptionBlocks: string[] = [];
 
-        if (!(errorCandidate instanceof Error))
+        for (const [key, value] of Object.entries(record.context))
         {
-            return null;
+            if (value instanceof Error)
+            {
+                const label = key === "error" ? "" : `${LogMessageSanitiser.sanitise(key)}=`;
+
+                exceptionBlocks.push(chalk.red(`${label}${this.exceptionFormatter.toMultilineString(value, "    ")}`));
+            }
         }
 
-        const exceptionString = this.exceptionFormatter.toMultilineString(errorCandidate, "    ");
-        return chalk.red(exceptionString);
+        return exceptionBlocks;
     }
 
     private filterContextForInlineRendering(
         context: Readonly<Record<string, unknown>>
     ): Readonly<Record<string, unknown>>
     {
-        // The `error` key is rendered separately as a full stack-trace block,
-        // so omit it from the inline context summary to avoid duplicate noise.
+        // Every error at the context's top level is rendered separately as a
+        // full stack-trace block, so omit it from the inline context summary
+        // to avoid duplicate noise.
         const filtered: Record<string, unknown> = {};
 
         for (const [key, value] of Object.entries(context))
         {
-            if (key === "error" && value instanceof Error)
+            if (value instanceof Error)
             {
                 continue;
             }

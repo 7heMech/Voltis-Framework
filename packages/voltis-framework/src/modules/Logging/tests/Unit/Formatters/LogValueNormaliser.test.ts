@@ -182,6 +182,30 @@ describe("LogValueNormaliser", () => {
             expect(LogValueNormaliser.normalise(new DataView(buffer))).toEqual({ "@class": "DataView", byteLength: 8 });
         });
 
+        test("writes a File with its name, size, type and last change, and a Blob with its size and type, never their contents", () => {
+            const file = new File(["hello"], "notes.txt", { type: "text/plain", lastModified: 0 });
+            const blob = new Blob(["a,b"], { type: "text/csv" });
+
+            const writtenFile = normalisedRecord(file);
+
+            expect(writtenFile).toMatchObject({ "@class": "File", name: "notes.txt", size: 5, lastModified: "1970-01-01T00:00:00.000Z" });
+            expect(String(writtenFile["type"])).toStartWith("text/plain");
+            expect(JSON.stringify(writtenFile)).not.toContain("hello");
+            expect(normalisedRecord(blob)).toMatchObject({ "@class": "Blob", size: 3 });
+            expect(normalisedRecord(blob)["name"]).toBeUndefined();
+        });
+
+        test("writes a File inside FormData, as a form a browser sent holds one", () => {
+            const form = new FormData();
+            form.set("title", "Notes");
+            form.set("attachment", new File(["hello"], "notes.txt", { type: "text/plain" }));
+
+            const written = JSON.stringify(LogValueNormaliser.normalise(form));
+
+            expect(written).toContain('"title":"Notes"');
+            expect(written).toContain('"name":"notes.txt"');
+        });
+
         test("writes a Promise, a WeakMap, a WeakSet and a WeakRef, whose contents cannot be read, by kind", () => {
             expect(LogValueNormaliser.normalise(Promise.resolve(1))).toBe("[Promise]");
             expect(LogValueNormaliser.normalise(new WeakMap())).toBe("[WeakMap]");
@@ -214,6 +238,36 @@ describe("LogValueNormaliser", () => {
             const instance = Object.assign(new Money(5, "GBP"), { "@class": "Forged" });
 
             expect(normalisedRecord(instance)["@class"]).toBe("Money");
+        });
+
+        test("writes a class that keeps its data in private fields as what its toJSON() returns, as the docs advise", () => {
+            class Account
+            {
+                #balance = 120n;
+
+                public get balance(): bigint
+                {
+                    return this.#balance;
+                }
+
+                public toJSON(): Record<string, unknown>
+                {
+                    return { balance: this.#balance };
+                }
+            }
+
+            class AccountWithoutToJson
+            {
+                #balance = 120n;
+
+                public get balance(): bigint
+                {
+                    return this.#balance;
+                }
+            }
+
+            expect(LogValueNormaliser.normalise(new Account())).toEqual({ balance: "120" });
+            expect(LogValueNormaliser.normalise(new AccountWithoutToJson())).toEqual({ "@class": "AccountWithoutToJson" });
         });
 
         test("writes a symbol-keyed property under its description, and leaves a non-enumerable one out", () => {

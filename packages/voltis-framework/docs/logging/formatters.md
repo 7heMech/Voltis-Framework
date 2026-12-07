@@ -33,7 +33,7 @@ Columns from left to right:
 Subsequent lines for the same record:
 
 - **Context block** — dim, key/value pairs in the form `context={ key="value", ... }`, each value written as the JSON formatter writes it (see [How each value is written](#how-each-value-is-written)). Skipped when both `context` and `extra` are empty.
-- **Exception block** — for an `Error` under `context.error`, red: its name and message, its [log details](#error-serialisation) on a `properties={ … }` line, its stack frames, then its `cause` chain and the errors an `AggregateError` gathers, each indented below the error it belongs to.
+- **Exception block** — for each `Error` at the top level of `context`, red, in the context's order: its name and message, its [log details](#error-serialisation) on a `properties={ … }` line, its stack frames, then its `cause` chain and the errors an `AggregateError` gathers, each indented below the error it belongs to. The error under `error` starts with its name; one under any other key starts with that key, as in `previous=TimeoutError: timed out`. An error nested inside an object or an array is written inline with the rest of the context.
 
 Every field written from the record is escaped before colour is added, so a logged string always stays within its own record and cannot drive the terminal: an injected line break shows as a visible `\n`. See [Log injection defence](./transports.md#log-injection-defence) for exactly what is escaped.
 
@@ -189,6 +189,8 @@ Both formatters write every value through `LogValueNormaliser` (from `voltis/log
 | A `Set` | `{"@class":"Set","values":[1,2]}` |
 | A typed array, a `Buffer` | `{"@class":"Buffer","length":2,"values":[97,98]}` |
 | An `ArrayBuffer`, a `DataView` | `{"@class":"ArrayBuffer","byteLength":8}` |
+| A `File` | Its name, size, type and last change, never its contents: `{"@class":"File","name":"notes.txt","size":5,"type":"text/plain","lastModified":"2026-12-07T09:00:00.000Z"}` |
+| A `Blob` | Its size and type, never its contents: `{"@class":"Blob","size":3,"type":"text/csv"}` |
 | A `Promise`, a `WeakMap`, a `WeakSet`, a `WeakRef` | `"[Promise]"` and so on, since their contents cannot be read |
 | An `Error` | As [Error serialisation](#error-serialisation) describes |
 

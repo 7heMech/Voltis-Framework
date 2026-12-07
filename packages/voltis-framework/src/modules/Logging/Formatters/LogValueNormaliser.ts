@@ -1,3 +1,4 @@
+import { Instant } from "@voltis/modules/DateTime/Instant";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
@@ -56,7 +57,9 @@ export type SerialisedException = {
  * - a `Map` as `@class` and its `entries`, each a key and a value; a `Set`
  *   as `@class` and its `values`; a typed array or a `Buffer` as `@class`,
  *   its `length` and its `values`; an `ArrayBuffer` or a `DataView` as
- *   `@class` and its `byteLength`; a `Promise`, `WeakMap`, `WeakSet` or
+ *   `@class` and its `byteLength`; a `File` as `@class`, its `name`, `size`,
+ *   `type` and `lastModified`, and a `Blob` as `@class`, its `size` and
+ *   `type`, never their contents; a `Promise`, `WeakMap`, `WeakSet` or
  *   `WeakRef`, whose contents cannot be read, as `[Promise]` and so on;
  * - an error as a `SerialisedException`: its name, its message, its log
  *   details, its stack frames, its cause and an `AggregateError`'s errors.
@@ -250,6 +253,11 @@ export class LogValueNormaliser
         if (value instanceof ArrayBuffer || value instanceof SharedArrayBuffer)
         {
             return LogValueNormaliser.describeClassInstance(value, { byteLength: value.byteLength });
+        }
+
+        if (value instanceof Blob)
+        {
+            return LogValueNormaliser.describeBlob(value);
         }
 
         if (value instanceof Promise || value instanceof WeakMap || value instanceof WeakSet || value instanceof WeakRef)
@@ -535,6 +543,35 @@ export class LogValueNormaliser
             length: typedArray.length,
             values: LogValueNormaliser.writeItems(typedArray, typedArray.length, path),
         });
+    }
+
+    /**
+     * A `File` as `File` with its name, size, type and last change, a
+     * `Blob` as `Blob` with its size and type: what a reader needs to know
+     * which file it was, read from the getters the platform defines, never
+     * its contents. Bun gives a `File` and a `Blob` one prototype, so a
+     * file is told apart by having a name.
+     */
+    private static describeBlob(blob: Blob): NormalisedLogRecord
+    {
+        const name: unknown = Reflect.get(blob, "name");
+
+        if (typeof name !== "string")
+        {
+            return { [LogValueNormaliser.CLASS_NAME_KEY]: "Blob", size: blob.size, type: blob.type };
+        }
+
+        const lastModified: unknown = Reflect.get(blob, "lastModified");
+
+        return {
+            [LogValueNormaliser.CLASS_NAME_KEY]: "File",
+            name: name,
+            size: blob.size,
+            type: blob.type,
+            ...(typeof lastModified === "number" && Number.isFinite(lastModified)
+                ? { lastModified: Instant.fromEpochMilliseconds(lastModified).toIso({ precision: "milliseconds" }) }
+                : {}),
+        };
     }
 
     /** The class name under `@class`, then the properties given, a property named `@class` among them left out. */

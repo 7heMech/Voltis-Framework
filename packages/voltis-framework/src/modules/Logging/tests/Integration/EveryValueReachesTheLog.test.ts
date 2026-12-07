@@ -148,7 +148,7 @@ describe("Every value reaches the log (integration)", () => {
         expect(printed).toContain('nested={"totals":["12"]}');
         expect(printed).toContain('missing="[undefined]"');
         expect(printed).toContain('callback="[Function: retryPayment]"');
-        expect(printed).toContain('"properties":{"code":"ECONNREFUSED","errno":-61}');
+        expect(printed).toContain('failure=Error: connect refused\n    properties={ code="ECONNREFUSED", errno=-61 }');
     });
 
     test("a message that is not a string, from code the types do not check, is written as its text in both formats", async () => {

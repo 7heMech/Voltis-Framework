@@ -607,4 +607,51 @@ describe("PrettyFormatter", () => {
             expect(stripped).toContain('\n    properties={ code="ECONNREFUSED" }\n');
         });
     });
+
+    describe("every error at the context's top level as a block", () => {
+        test("writes an error under another key as a block, its key before its header, and never inline", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({
+                context: { orderId: 7, previous: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) },
+            });
+
+            const lines = stripAnsiEscapeSequences(formatter.format(record)).split("\n");
+
+            expect(lines[1]).toBe("  context={ orderId=7 }");
+            expect(lines[2]).toBe("previous=Error: timed out");
+            expect(lines[3]).toBe('    properties={ code="ETIMEDOUT" }');
+            expect(lines[4]?.startsWith("    at ")).toBe(true);
+        });
+
+        test("writes each top-level error as its own block, in the context's order, the one under error unlabelled", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({
+                context: { error: new Error("charge failed"), rollbackFailure: new Error("refund failed") },
+            });
+
+            const lines = stripAnsiEscapeSequences(formatter.format(record)).split("\n");
+            const headers = lines.filter((line) => line.startsWith("    ") === false).slice(1);
+
+            expect(headers).toEqual(["Error: charge failed", "rollbackFailure=Error: refund failed"]);
+        });
+
+        test("writes an error nested inside an object inline, with the context's other values", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({ context: { attempt: { failure: new Error("nested") } } });
+
+            const lines = stripAnsiEscapeSequences(formatter.format(record)).split("\n");
+
+            expect(lines).toHaveLength(2);
+            expect(lines[1]).toContain('attempt={"failure":{"name":"Error","message":"nested"');
+        });
+
+        test("escapes a key holding a line break before it labels a block", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({ context: { [`forged\nkey`]: new Error("boom") } });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped).toContain("forged\\nkey=Error: boom");
+        });
+    });
 });
