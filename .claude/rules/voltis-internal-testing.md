@@ -299,6 +299,27 @@ Do not build a custom test runner or console abstraction.
 
 **The Bun test runner never type-checks the files it runs** — a fully green suite can still hide type errors in test files. Finishing any change that touches TypeScript therefore includes a clean `bun run typecheck` (`tsc --noEmit`), not just a passing suite — see *Type checking* in the code-quality rules for the command and the type-clean test conventions.
 
+### When each tier is run
+
+The suite has over 30,000 cases, and feedback while working has to stay quick. Every tier is valued equally; they differ in cost, so each is run when its answer is needed:
+
+- **While working, the quick tiers, sized to the change.** `bun run test:changed` runs only the module-local files a change reaches through its imports, and `bun run test:<module>` runs one module. Most runs are these.
+- **At the end of a task, the quick tiers in full** (`bun run test:all`, `bun run test:feature:all`), with the type-check, and the live tier of each module whose code the task changed.
+- **At the end of a checkpoint, every tier,** the slow variants and the live tiers included (`bun run test:live` runs all of them at once).
+
+### Parallel runs
+
+The module-local suites and the live tiers run their test files in parallel (`bun test --parallel`). Each file runs in a worker process with a fresh global object, so the process-wide state a boot sets (the config tree, the logger, the global slots) cannot pass from one file to the next. `bun run test:all:serial` runs the module-local suites in one process, for reproducing a failure that depends on the order of files.
+
+A test file must therefore not depend on another file running before it, beside it or after it:
+
+- **Write only to paths of its own:** a temporary folder from `mkdtemp`, never a fixed path or a committed fixture's folder, which a file running at the same time could be using.
+- **Listen only on a port the OS chooses** (`0`).
+- **A live file keeps to its own schema,** as *Live database tests* below requires; that is what lets the live tiers run their files at once.
+- **A case that measures time or waits on a timer allows for a loaded machine:** files share the processor, so a fixed margin that holds when one file runs alone may not hold when ten do.
+
+**The feature tier runs serially** (`bun run test:feature:all`). Its files boot the same committed fixture apps and share their `storage/` folders and the processes some of them spawn, so two of its files at once can remove or overwrite what the other is using. Making it parallel means giving each boot a folder of its own, which is left for after the MVP.
+
 ## Slow tests — the `VOLTIS_TEST_SLOW` gate
 
 Any test case whose **own runtime exceeds ~500ms** must sit behind the slow-test gate, so the default suites stay fast enough to run on every save. Gating is about wall-clock cost, never importance — critical-path coverage may live behind the gate, because automation always opens it (below).
@@ -329,7 +350,7 @@ Rules:
 
 The Database module has a third module-local test category beside `Unit/` and `Integration/`: **`src/modules/Database/tests/Live/`**, for cases that talk to a real PostgreSQL server. The Queue module has one too, **`src/modules/Queue/tests/Live/`**, for its driver, workers, supervisor and scheduler against the same server, and so does the Session module, **`src/modules/Session/tests/Live/`**, for its database driver, its saves and lock under real concurrency, its table install, and an app's session over a real socket, and the Mail module, **`src/modules/Mail/tests/Live/`**, for its SMTP driver against a mail server the tests start on `127.0.0.1` (`LocalSmtpServer`, with a throwaway certificate from `TestCertificate`, both in `Testing/Internal/Mail/`), and for queued mail sent by real workers, the mail history and its table, and the minified build, against the same server, each under the same gate and the same rules. No live case reaches a mail server outside the machine. It is a different axis from the slow gate — slow means "costs wall-clock", live means "needs infrastructure" — and the two are never conflated:
 
-- **The live tier runs by its own commands, never inside `test:all` and never in CI.** `bun run test:database:live` opens the gate (`VOLTIS_TEST_DATABASE_LIVE=true`) and targets the Database module's `Live/` directory, `bun run test:queue:live` the Queue module's, `bun run test:session:live` the Session module's, and `bun run test:mail:live` the Mail module's; each has a `:keep` variant that additionally sets `VOLTIS_TEST_DATABASE_KEEP=true`. CI runs none of them — the PR template carries a manual checklist line for each before merge, and wiring a CI Postgres service is tracked as VOLT-447.
+- **The live tier runs by its own commands, never inside `test:all` and never in CI.** `bun run test:database:live` opens the gate (`VOLTIS_TEST_DATABASE_LIVE=true`) and targets the Database module's `Live/` directory, `bun run test:queue:live` the Queue module's, `bun run test:session:live` the Session module's, `bun run test:mail:live` the Mail module's, and `bun run test:auth:live` the Auth module's, each running four files at once; each has a `:keep` variant that additionally sets `VOLTIS_TEST_DATABASE_KEEP=true`. `bun run test:live` runs every module's live tier in one run, six files at once. CI runs none of them — the PR template carries a manual checklist line for each before merge, and wiring a CI Postgres service is tracked as VOLT-447.
 - **Live files must be inert under a closed gate** — `test:all` sweeps the whole module tree, so every live file uses BOTH layers (Bun runs a file's hooks even when every case in it is skip-marked):
 
   ```ts
@@ -348,7 +369,7 @@ The Database module has a third module-local test category beside `Unit/` and `I
 
 - **The suite OWNS the `voltis_test` database** (the dev container's second database; `voltis_dev` is the developer's inspection playground and tests never touch it), and **each live test file keeps to a schema of its own**, `voltis_live_<tag>`, named by the unique tag its `LiveDatabaseHarness` (`Testing/Internal/Database/`) is built with:
   - **Every connection the harness hands out or describes** — the admin connection, `openConnection()`, `connectionTarget()`, `connectionConfigEntry()`, and through it `withLiveManager` and the composed apps' configs — sets `search_path` to the test file's schema, then `public`, so unqualified DDL lands in the test file's schema. A query that names a schema uses `harness.schemaName`, an extra schema the test file creates is named by `harness.extraSchemaName(...)`, and an extension is created `schema public`, where every test file's search path reaches it and no test file's drop removes it.
-  - **`start()` clears the test file's own schemas** (a kept or crashed earlier run's) and creates its schema afresh; **`stop()` drops them** unless the keep flag is set, so a kept run keeps every test file's schema for inspection and can never fail a later run. Neither terminates a session or drops anything outside the test file's prefix, so no test file can end another's sessions or drop its objects — the reason the tier is ready to run its test files in parallel. `voltis_test` itself is never dropped.
+  - **`start()` clears the test file's own schemas** (a kept or crashed earlier run's) and creates its schema afresh; **`stop()` drops them** unless the keep flag is set, so a kept run keeps every test file's schema for inspection and can never fail a later run. Neither terminates a session or drops anything outside the test file's prefix, so no test file can end another's sessions or drop its objects, which is what lets the tier run its test files in parallel. `voltis_test` itself is never dropped.
   - **One run of a test file at a time.** `start()` takes a session-level advisory lock keyed by the test file's schema on its admin connection, and refuses to start, naming the session holding it, while another run of the same test file is running: two runs of one test file share its schema, so each would drop the other's tables mid-run, and a table installed while the schema was gone lands in `public`. `stop()`, or a crash, closes the admin connection, which releases it.
   - **A drop waits at most the harness's lock timeout** for any one lock on an object in the test file's schemas (long enough for a terminated client's backend to leave), then fails naming the sessions still holding them, so a case that leaked an open transaction is named, never waited on. A name Postgres would truncate — an `application_name` or a schema name over 63 bytes — is refused.
   - **A test file is self-sufficient.** It bootstraps whatever process-wide state it reads (a test logger, say) itself, since a run in parallel, or of the test file alone, gives it no earlier test file to lean on. A hook or test that outlives Bun's timeout is abandoned by the runner while its async code runs on into the next test file, which is why no harness call reaches beyond its own test file's schemas.

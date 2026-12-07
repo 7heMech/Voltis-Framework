@@ -180,10 +180,35 @@ async function writeMarkerUntilWatched(markerPath: string, scripted: ScriptedVit
         throw new Error("The plugin's watcher never reported a write of the reload marker.");
     }
 
-    // Past the window, so the next write starts a window of its own.
-    await Bun.sleep(100);
+    // Until every write made here has been reported, so the next write
+    // starts a window of its own and no reload of these lands after.
+    await untilWatcherIsQuiet(scripted);
     scripted.reloads.length = 0;
     scripted.infoLines.length = 0;
+}
+
+/**
+ * Wait until `scripted` has sent no reload for `quietMs`, for at most
+ * `timeoutMs`. A watcher reports a write some time after it is made, and
+ * later on a loaded machine, so a fixed pause can end before a write's
+ * reload arrives and let that reload be counted with the next case's.
+ */
+async function untilWatcherIsQuiet(scripted: ScriptedViteServer, quietMs: number = 300, timeoutMs: number = 3_000): Promise<void>
+{
+    const deadline = performance.now() + timeoutMs;
+    let reloadCountSeen = scripted.reloads.length;
+    let quietSinceMs = performance.now();
+
+    while (performance.now() - quietSinceMs < quietMs && performance.now() < deadline)
+    {
+        await Bun.sleep(20);
+
+        if (scripted.reloads.length !== reloadCountSeen)
+        {
+            reloadCountSeen = scripted.reloads.length;
+            quietSinceMs = performance.now();
+        }
+    }
 }
 
 /** The resolution the plugin's import check hands back: what the rest of Vite's resolving found, or nothing. */
@@ -594,7 +619,7 @@ describe("the reload after the Voltis server restarts", () =>
         // Linux reports that one write twice, as made and as changed, which
         // only the window turns into one reload.
         rmSync(markerPath);
-        await Bun.sleep(100);
+        await untilWatcherIsQuiet(scripted);
         scripted.reloads.length = 0;
         writeFileSync(markerPath, "1\n");
         writeFileSync(markerPath, "2\n");

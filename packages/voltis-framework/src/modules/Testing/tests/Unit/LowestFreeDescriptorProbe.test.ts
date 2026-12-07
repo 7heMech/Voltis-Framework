@@ -34,6 +34,24 @@ function lowestFreeDescriptorNow(): number
     return descriptor;
 }
 
+/**
+ * The descriptor number a failed `expectFreeAgain()` received, read from
+ * its failure: the probe reports it as the received value. A process may
+ * hold descriptors above the lowest free one (a test runner's worker
+ * does), so the number is read rather than assumed to be the next one up.
+ */
+function receivedDescriptorOf(failure: Error): number
+{
+    const received = /Received: (\d+)/.exec(failure.message);
+
+    if (received === null || received[1] === undefined)
+    {
+        throw new Error(`The probe's failure names no received descriptor: ${failure.message}`);
+    }
+
+    return Number(received[1]);
+}
+
 beforeEach(() =>
 {
     temporaryDirectory = mkdtempSync(joinPath(tmpdir(), "voltis-descriptor-probe-"));
@@ -76,7 +94,7 @@ describe("LowestFreeDescriptorProbe", () =>
             const failure = FailureCapture.thrown(() => probe.expectFreeAgain("an append after the launch\n"), Error);
 
             expect(failure.message).toContain(`Expected: ${probe.baselineDescriptor}`);
-            expect(failure.message).toContain(`Received: ${probe.baselineDescriptor + 1}`);
+            expect(receivedDescriptorOf(failure)).toBeGreaterThan(probe.baselineDescriptor);
         }
         finally
         {
@@ -89,17 +107,21 @@ describe("LowestFreeDescriptorProbe", () =>
         const probe = LowestFreeDescriptorProbe.record(openProbedFile);
         const leakedDescriptor = openProbedFile();
 
-        FailureCapture.thrown(() => probe.expectFreeAgain("an append after the launch\n"), Error);
+        const failure = FailureCapture.thrown(() => probe.expectFreeAgain("an append after the launch\n"), Error);
+        const failedReopen = receivedDescriptorOf(failure);
+
         closeSync(leakedDescriptor);
 
-        // With both descriptors closed, the two lowest numbers are free again.
+        // With both descriptors closed, the recorded number and the one the
+        // failed reopen received are the two lowest free again: a reopen
+        // the probe left open would push the second onto a higher number.
         const firstReopen = openProbedFile();
         const secondReopen = openProbedFile();
 
         try
         {
             expect(firstReopen).toBe(probe.baselineDescriptor);
-            expect(secondReopen).toBe(probe.baselineDescriptor + 1);
+            expect(secondReopen).toBe(failedReopen);
         }
         finally
         {

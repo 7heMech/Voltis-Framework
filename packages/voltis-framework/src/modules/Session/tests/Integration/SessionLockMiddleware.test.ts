@@ -121,9 +121,13 @@ describe("SessionLockMiddleware — waiting for a lock another request holds", (
         expect(waitedMs).toBeGreaterThanOrEqual(190);
         expect(waitedMs).toBeLessThan(600);
         expect(pauses.length).toBeGreaterThanOrEqual(3);
+        // The pauses double from 25 milliseconds: 25, 50, 100. A pause can
+        // only run long, on a loaded machine, never short, so each is held
+        // to its own floor rather than to the pause before it, which a
+        // long first pause would raise.
         expect(pauses[0]).toBeGreaterThanOrEqual(20);
-        expect(pauses[1]).toBeGreaterThan((pauses[0] as number) * 1.5);
-        expect(pauses[2]).toBeGreaterThan((pauses[1] as number) * 1.5);
+        expect(pauses[1]).toBeGreaterThanOrEqual(45);
+        expect(pauses[2]).toBeGreaterThanOrEqual(95);
         expect(harness.wiring.driver.storedLease(seeded.record.id)?.lockOwner).toBe(ANOTHER_REQUEST);
         expect(harness.wiring.driver.callsOf("releaseLock")).toBe(0);
         expect(harness.wiring.driver.storedRecord(seeded.record.id)).toEqual(seeded.record);
