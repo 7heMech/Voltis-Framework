@@ -23,8 +23,9 @@ export type { ClientValidationFailure } from "./Types/ClientValidationFailure";
 export type { PageMeta, KeysetPageLinks, PageEnvelope, LinkedPageEnvelope } from "./Types/PageEnvelope";
 export type { OffsetPageMeta, OffsetPageLinks, OffsetPageEnvelope, LinkedOffsetPageEnvelope } from "./Types/OffsetPageEnvelope";
 
-// What a failed validation gave, by field
+// What a failed validation gave, by field, and the paths it can give them under
 export type { FieldErrors } from "./Types/FieldErrors";
+export type { FieldErrorPath } from "./Types/FieldErrorPath";
 
 // The errors the client raises, and their base
 export { ClientError } from "./Errors/ClientError";

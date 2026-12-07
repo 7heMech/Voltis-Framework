@@ -256,7 +256,7 @@ type Errors = InferRequestErrors<typeof CreateEventRequest>;
 
 `SchemaErrorPath<Shape>` exposes the path union as a standalone type if you need narrowing helpers — `'title' | 'endsAt' | \`tags.${number}\` | ''` and so on.
 
-These types are for server code that reads the bag. Browser code cannot import a request class, so a Vue page types a `422`'s messages with `FieldErrors<InputType>` from `voltis/client`, over a plain input type the request is checked against ([Data and forms](../frontend/data-and-forms.md)). On the server the integration is via an `as` cast on the runtime `ErrorBag`:
+These types are for server code that reads the bag. Browser code cannot import a request class, so a Vue page types a `422`'s messages with `FieldErrors<InputType>` from `voltis/client`, over a plain input type the request is checked against ([Data and forms](../frontend/data-and-forms.md)). Its paths are the same ones, nested paths included, read from the input type instead of the schema (`FieldErrorPath<InputType>`, [The browser client](../frontend/client.md#the-paths-fields-is-typed-by)). On the server the integration is via an `as` cast on the runtime `ErrorBag`:
 
 ```typescript
 const result = await schema.validateWithoutThrow(data);

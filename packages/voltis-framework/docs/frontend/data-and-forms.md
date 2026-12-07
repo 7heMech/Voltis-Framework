@@ -126,7 +126,7 @@ async function createEvent(): Promise<void>
 ```
 
 - **The client asks for JSON,** so a failed validation is always a `422` here, never the redirect back a server-rendered form gets.
-- **`fieldErrors.title`** is typed from `CreateEventInput`, so a misspelt field name is a compile error. A nested field is read by its path: `fieldErrors['attendees.0.email']`.
+- **`fieldErrors.title`** is typed from `CreateEventInput`, so a misspelt field name is a compile error. A nested field is read by its path, `fieldErrors['attendees.0.email']`, and a misspelt path is a compile error too ([The browser client — The paths `fields` is typed by](./client.md#the-paths-fields-is-typed-by)).
 - **A required field sent empty** is worded with the field's `required` message, as a missing one is, since a new app's input transform turns an empty string into `null`.
 - **A date** travels as text: send an ISO 8601 instant with its offset, such as `new Date(localValue).toISOString()` for a `datetime-local` input.
 - **Any answer outside `2xx` but the validation `422` is thrown:** a `401` as `UnauthenticatedError`, once the client's `onUnauthenticated` has sent the page to sign in; a call the server did not answer within the client's time limit as `RequestTimedOutError`; any other as `RequestFailedError`. Wrap the call in `try` when the page shows such a failure ([The browser client — What is thrown](./client.md#what-is-thrown)).

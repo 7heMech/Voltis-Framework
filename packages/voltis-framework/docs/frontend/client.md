@@ -58,10 +58,41 @@ else
 
 The failure is `{ ok: false, status: 422, error }`, where `error` is a `ValidationFailedError`:
 
-- **`error.fields`** holds each field's messages, by the field's name, typed by the call's `InputType`, so `fields.title` is known to the editor. A nested field is read by its path: `fields['attendees.0.email']`.
+- **`error.fields`** holds each field's messages, by the path the server reported them at, typed by the call's `InputType`: `fields.title`, and a nested field by its path, `fields['attendees.0.email']`. A path the input does not have is a compile error.
 - **`error.message`** is the server's message, without the `422 ` the server's JSON starts it with, so a page can show it as it is.
 
 The client reads the shape the framework's validation failure has: a `422` whose body has an `errors` object of message lists. Any other `422` is a plain failure, thrown as below.
+
+#### The paths `fields` is typed by
+
+The keys of `fields` are the paths the server's validation reports messages at, read from the input type:
+
+| Input type | Paths |
+| --- | --- |
+| `{ title: string }` | `title` |
+| `{ address: { postcode: string } }` | `address`, `address.postcode` |
+| `{ tags: string[] }` | `tags`, and each tag by its index: `tags.0`, `tags.1`, … |
+| `{ attendees: { email: string }[] }` | `attendees`, `attendees.0`, `attendees.0.email`, … |
+| any input | `''`, where a check of the whole input (`.refine(...)`) reports |
+
+- **Name the input type as the call's second type argument,** as `post<CreatedEventJson, CreateEventInput>(...)` does. It is never inferred from the object a call sends, since the server also reports the fields that object left out, such as a required field the form never filled in. A call that names no input type reads any path.
+- **An optional or nullable object or list** is followed as if present: its fields' paths are there for when it was sent.
+- **Where the input type does not say what a field holds,** any path below that field is allowed: below a field typed `unknown`, below an object with an index signature (`Record<string, boolean>`), and below ten levels of nesting, where each list and each object counts as one, so a type that refers to itself, such as a tree of categories, still compiles.
+- **A field that holds a function is left out,** since JSON does not carry one.
+
+`FieldErrorPath<InputType>` is that set of paths, for code that takes a path as a value:
+
+```typescript
+import type { FieldErrorPath, FieldErrors } from 'voltis/client';
+import type { CreateEventInput } from '@modules/Calendar/Interface/Requests/CreateEventInput';
+
+function firstMessage(fields: FieldErrors<CreateEventInput>, path: FieldErrorPath<CreateEventInput>): string | null
+{
+    return fields[path]?.[0] ?? null;
+}
+```
+
+The paths agree with the ones the server's own `SchemaErrorPath` gives a request's schema, as long as the input type describes what the request validates, which [`InputMatchesRequest`](./data-and-forms.md#checking-the-input-type-against-the-request) checks.
 
 ### What is thrown
 

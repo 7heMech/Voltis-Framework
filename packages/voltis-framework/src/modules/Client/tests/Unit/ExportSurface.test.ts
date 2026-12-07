@@ -6,6 +6,7 @@ import type {
     ClientRequestOptions,
     ClientResponse,
     ClientValidationFailure,
+    FieldErrorPath,
     FieldErrors,
     OffsetPageEnvelope,
     PageEnvelope,
@@ -28,6 +29,7 @@ const page: ClientPage = {
     },
 };
 const fields: FieldErrors<{ readonly title: string }> = { title: ["Required."] };
+const fieldPath: FieldErrorPath<{ readonly attendees: readonly { readonly email: string }[] }> = "attendees.0.email";
 const answer: ClientResponse<{ readonly id: number }> | ClientValidationFailure = { ok: true, status: 201, data: { id: 9 } };
 const requestOptions: ClientRequestOptions = { signal: AbortSignal.abort() };
 const keysetPage: ClientResponse<PageEnvelope<{ readonly id: number }>> = {
@@ -53,7 +55,7 @@ describe("voltis/client export surface", () =>
             "ValidationFailedError",
             "VoltisClient",
         ]);
-        expect([typeof options, page.location.origin, fields.title, answer.status]).toEqual(["object", "https://app.example.com", ["Required."], 201]);
+        expect([typeof options, page.location.origin, fields.title, fieldPath, answer.status]).toEqual(["object", "https://app.example.com", ["Required."], "attendees.0.email", 201]);
         expect([requestOptions.signal?.aborted, keysetPage.data.data[0]?.id, numberedPage]).toEqual([true, 9, null]);
     });
 });

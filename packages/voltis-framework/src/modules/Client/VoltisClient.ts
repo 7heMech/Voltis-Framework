@@ -76,7 +76,12 @@ import type { VoltisClientOptions } from "./Types/VoltisClientOptions";
  *   error a `ValidationFailedError` with the server's message, without
  *   the `422 ` it starts with, and each field's messages: a form that
  *   needs correcting is an outcome to show, so it is handed back and
- *   not thrown. `ok` tells it from a `2xx` answer.
+ *   not thrown. `ok` tells it from a `2xx` answer. The error's `fields`
+ *   are typed by the input type the call names as its second type
+ *   argument, nested paths included (`fields['attendees.0.email']`). A
+ *   call that names none reads any path: the input type is never
+ *   inferred from the object sent, since the server also reports the
+ *   fields that object left out.
  * - `get()` and `delete()` send no input, so they hand back no
  *   failure: a `422` in the validation shape, as a query the server
  *   refused gets, throws that `ValidationFailedError`, with its
@@ -194,7 +199,7 @@ export class VoltisClient
 
     public async post<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
-        input?: InputType,
+        input?: NoInfer<InputType>,
         options: ClientRequestOptions = {}
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
@@ -203,7 +208,7 @@ export class VoltisClient
 
     public async put<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
-        input?: InputType,
+        input?: NoInfer<InputType>,
         options: ClientRequestOptions = {}
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
@@ -212,7 +217,7 @@ export class VoltisClient
 
     public async patch<DataType = unknown, InputType extends object = Record<string, unknown>>(
         path: string,
-        input?: InputType,
+        input?: NoInfer<InputType>,
         options: ClientRequestOptions = {}
     ): Promise<ClientResponse<DataType> | ClientValidationFailure<InputType>>
     {
