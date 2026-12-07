@@ -32,7 +32,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 ### Structure
 
 - `docs/getting-started/` — a quick start, running your app in development and production, and project structure (the userland tree, and what a new app starts with); installation is coming soon
-- `docs/frontend/` — the front end, a Vue 3 single-page application in TypeScript (pages and routing, data and forms, the browser client, what browser code may import, assets and Vite, building with Vue, what is not here yet)
+- `docs/frontend/` — the front end, a Vue 3 single-page application in TypeScript (pages and routing, data and forms, the browser client, what browser code may import, assets and Vite, building with Vue, web analytics, what is not here yet)
 - `docs/views/` — server-rendered views (templates, layouts and components, escaping, sanitising HTML, security and the content security policy, forms, links and redirects, error pages, errors)
 - `docs/architecture/` — framework architecture, conventions, module structure (a module's layers and which may import which), request lifecycle, dependency injection and framework-module internals
 - `docs/core-concepts/` — core framework features (routing, advanced routing, named routes, url generation, signed urls, redirects, middleware, controllers, requests, the domain model, the application layer, facades & helpers, http: request/response/resources/response streaming/server-sent events/request body streaming/input transforms/input expansion/cookies/context/headers/security headers and the content security policy nonce/static files/caching and the private default/cors/vary)

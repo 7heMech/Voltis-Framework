@@ -94,6 +94,7 @@ A page's address therefore has a route on both sides: the Vue router's, which sh
 - [What browser code may import](./browser-and-server-code.md) — the files the browser reads from the server's side, the guards, and the front end's type-check.
 - [Assets and Vite](./assets-and-vite.md) — `vite.config.ts`, loading an entry with `assets()`, development and a build, and the content security policy.
 - [Building with Vue](./building-with-vue.md) — what Voltis recommends for a Vue front end.
+- [Web analytics](./web-analytics.md) — adding an analytics service's script, such as Cloudflare Web Analytics, and allowing it in the content security policy.
 - [Not here yet](./not-here-yet.md) — what a front end may look for that is not built yet, and what to do today.
 
 To run a front end while developing, see [`voltis dev`](../console/dev.md); to build one for production, [Running your app](../getting-started/running-your-app.md).

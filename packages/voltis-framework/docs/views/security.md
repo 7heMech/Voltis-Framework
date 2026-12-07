@@ -73,6 +73,7 @@ A policy blocks what it does not name, and the framework never widens it on its 
 | Inline pictures kept by `allowInlineImages()` | `data:` in `img-src` |
 | Embedded players kept by `allowFramesFrom()` | The hosts in `frame-src` |
 | An upload straight to a bucket, or any `fetch()` to another origin | The host in `connect-src` |
+| An analytics service's script, such as Cloudflare Web Analytics | Its address in `script-src`, or what [Web analytics](../frontend/web-analytics.md) names for the service |
 | A typeface or a stylesheet from another site | The host in `font-src` or `style-src` |
 | The Vite development server, in development | Nothing: the framework adds its address itself, in the development environment only |
 

@@ -176,6 +176,8 @@ Then:
 | HSTS | Sent, when it is on | The request resolves as secure |
 | Event streams and `response.stream()` | Sent as they are written | `cloudflared` passes an event stream, and a response with no `Content-Length`, on to Cloudflare as each piece arrives |
 
+Cloudflare also sends the visitor's address in its own `CF-Connecting-IP` header. The app does not read it, and behind a tunnel nothing needs to: the last address in `X-Forwarded-For` is the same one. Only the nginx set-up below uses it, because nginx, not Cloudflare, is the proxy that connects to the app there.
+
 ### nginx with a certificate you manage
 
 ```
@@ -237,7 +239,7 @@ Cloudflare can change an HTML page on its way to the browser, adding scripts of 
 | Rocket Loader | Delays a page's JavaScript until the page has rendered: it rewrites the page's `<script>` tags and loads them through a script of its own. | Leave it off. Cloudflare's policy for it adds `ajax.cloudflare.com` to `script-src`, and it gains nothing here: the front end's scripts are modules, which a browser already runs after the page is parsed. |
 | Email Address Obfuscation, part of Scrape Shield | Hides the email addresses in a page from scrapers: it replaces each with an encoded form, and adds a script that decodes them in the browser. | Turn it off. Cloudflare's policy for it adds `'unsafe-inline'` to `script-src`, which a browser ignores in a policy with a nonce, so visitors would see a placeholder in place of each address. |
 | Bot protection that checks the visitor is a browser (JavaScript detections) | Adds scripts to a page that run the check. | Works as it is: Cloudflare reads the nonce from the `Content-Security-Policy` header and puts it on the scripts it adds. |
-| Web Analytics, set up automatically | Adds a script that reports page views. | Add `https://static.cloudflareinsights.com` to `script-src`, or leave it off. |
+| Web Analytics, set up automatically | Adds a script that reports page views. | Add `https://static.cloudflareinsights.com` to `script-src` ([Web analytics](../frontend/web-analytics.md#cloudflare-web-analytics)). |
 | Turnstile | The robot check a page shows on a form ([Authentication recipes](../auth/recipes.md#a-robot-check-on-the-public-forms)). | Add `https://challenges.cloudflare.com` to `script-src` and to a `frame-src` directive. |
 
 A script the policy blocks is reported in the browser's console, and the page carries on without it. Cloudflare's own challenge pages are its responses, not the app's, so the app's policy does not apply to them.
@@ -274,3 +276,4 @@ A script the policy blocks is reported in the browser's console, and the page ca
 - [HTTP server](../servers/http.md) — `app.hostname` and `app.port`, and the timeouts behind a proxy for streams.
 - [Config and env in production](./config-and-env-in-production.md) — the deployment checklist this page's settings belong to.
 - [Caching](../core-concepts/http/caching.md) — what the framework keeps out of shared caches, and caching pages at a CDN.
+- [Web analytics](../frontend/web-analytics.md) — Cloudflare Web Analytics, and the content security policy entry it needs.
