@@ -9,6 +9,7 @@ import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfi
 import { QueueConfigValidator } from "@voltis/modules/Queue/Internal/QueueConfigValidator";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import { DeadlineTimer } from "@voltis/modules/Queue/Worker/DeadlineTimer";
 import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
@@ -593,6 +594,28 @@ describe("queue.worker.blockedThreadGrace", () =>
     test("a grace longer than one timer can arm passes, since the thread arms its kill in steps", () =>
     {
         expect(() => validate(configWith("worker.blockedThreadGrace", Duration.ofMilliseconds(MAXIMUM_TIMER_WINDOW_MS + 1)))).not.toThrow();
+    });
+
+    test("the longest grace passes, and a millisecond more is refused, since the thread could not arm it beside the longest deadline", () =>
+    {
+        const longestGraceMs = QueueValueDomain.MAXIMUM_BLOCKED_THREAD_GRACE_MS;
+
+        expect(() => validate(configWith("worker.blockedThreadGrace", Duration.ofMilliseconds(longestGraceMs)))).not.toThrow();
+        expectRefusal(
+            configWith("worker.blockedThreadGrace", Duration.ofMilliseconds(longestGraceMs + 1)),
+            "queue.worker.blockedThreadGrace",
+            QueueValueDomain.BLOCKED_THREAD_GRACE.requirement
+        );
+    });
+
+    test("the longest grace beside the longest deadline is a delay the thread's timer arms, so no grace the config accepts stops the thread", () =>
+    {
+        const longestDeadlineMs = QueueValueDomain.MAXIMUM_TIMER_WINDOW_MS + QueueValueDomain.MAXIMUM_BLOCKED_THREAD_GRACE_MS;
+        const timer = DeadlineTimer.start(longestDeadlineMs, () => {});
+
+        timer.cancel();
+
+        expect(() => DeadlineTimer.start(longestDeadlineMs + 1, () => {})).toThrow(RangeError);
     });
 
     test("a grace from another bundle copy passes, judged by its shape", () =>

@@ -117,7 +117,7 @@ export const queueConfig: QueueConfigShape = {
 | `worker.lease` | 60 seconds | A `Duration` of a fixed length, longer than zero and no longer than about 24 days |
 | `worker.pollInterval` | 1 second | A `Duration` of a fixed length, longer than zero and no longer than about 24 days |
 | `worker.drainTimeout` | 30 seconds | A `Duration` of a fixed length, from zero to about 24 days |
-| `worker.blockedThreadGrace` | 30 seconds | A `Duration` of a fixed length, of at least 2 seconds |
+| `worker.blockedThreadGrace` | 30 seconds | A `Duration` of a fixed length, from 2 seconds to about 285,000 years |
 | `finishedJobs.enabled` | `true` | `true` or `false` |
 | `finishedJobs.retention` | 7 days | A `Duration` of a fixed length, not negative |
 
