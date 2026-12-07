@@ -120,6 +120,7 @@ The following rule files are automatically loaded and apply to all work in this 
 Large framework modules additionally carry their own `CLAUDE.md` **inside the module directory** — deep, module-only conventions that load automatically when working on files in that subtree, deliberately NOT `@`-imported here so they cost nothing everywhere else. The rules above always apply in full; a module-scoped file only adds depth. Currently:
 
 - `packages/voltis-framework/src/modules/Database/CLAUDE.md` — Database module internals: layering and the `CompiledStatement` seam, routing/sticky invariants, redaction guarantees, pool and validation invariants, the query builder's seam rules, the ORM and unit-of-work invariants (request-owned objects, what a transaction owns, the commit's shapes), the two-suite testing architecture, the TLS mapping with its live verification guard, and docs upkeep across the schema, query-builder and ORM clusters.
+- `packages/voltis-framework/src/modules/Auth/CLAUDE.md` — Auth module internals, and the starter kit's `modules/Users/` built on it: where each concern lives and the one class that owns each table, the secrets rules, sign-in and the sessions-invalidated stamp, links and codes, the transaction and request-scope gate, signing in as another user, a change of email address, streams, configuration and boot checks, the error families and public surface, the two-suite testing architecture with the secrets sweep, and docs upkeep across `docs/auth/`.
 
 ## Behavioral Guidelines
 

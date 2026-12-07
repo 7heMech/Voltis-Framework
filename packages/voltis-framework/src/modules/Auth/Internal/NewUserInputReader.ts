@@ -15,7 +15,7 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
  * - **The framework's own columns never come from input.** `id`,
  *   `passwordHash`, `emailVerifiedAt` and `sessionsInvalidatedStamp`
  *   are refused, so no request sets its own id, hash, verified state or
- *   count.
+ *   sessions-invalidated stamp.
  * - **A key that is not a column of the users table is refused,** so a
  *   stray form field never reaches the database.
  * - **Only the object's own keys are read.**
