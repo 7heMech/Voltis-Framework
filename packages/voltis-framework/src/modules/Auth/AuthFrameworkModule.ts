@@ -203,6 +203,7 @@ export class AuthFrameworkModule extends FrameworkModule
             new AuthInstallationInspector(
                 configuredAuth,
                 container,
+                database,
                 settings.tableNames,
                 areSessionsEnabled,
                 AuthFrameworkModule.hasDefaultMailSender()

@@ -19,6 +19,7 @@ import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersT
 import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { FakeSearchPathCatalogue } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import { RolledBackTransaction } from "@voltis/modules/Testing/Internal/Database/RolledBackTransaction";
 import type { FakeCatalogueRelation } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -31,7 +32,7 @@ import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/F
  * load, so it must answer rather than throw when the database is
  * missing or out of reach, say nothing of where the database is, log
  * an outage once, and read the tables only until it has once found
- * everything in place.
+ * everything in place outside any transaction.
  *
  * The module is booted through `AuthModuleBoot` over a fake database
  * whose catalogue each case states, as a database with those tables
@@ -282,6 +283,46 @@ describe("Auth.installationStatus() — what it remembers", () =>
 
         expect(await app.auth.installationStatus()).toEqual({ installed: true });
         expect(app.database.statements()).toHaveLength(statementsAfterTheYes);
+    });
+
+    test("a yes read inside a transaction that rolls back is not remembered, since the rollback can remove the tables it read: the next call reads again and names them", async () =>
+    {
+        const app = await bootOver(everyTable());
+        const connectionName = app.database.manager.defaultConnectionName();
+
+        const insideTheTransaction = await RolledBackTransaction.run(app.database.manager, connectionName, async () =>
+        {
+            return await app.auth.installationStatus();
+        });
+
+        // The rollback removed the tables the transaction had created.
+        app.holdOnly([]);
+
+        expect(insideTheTransaction).toEqual({ installed: true });
+        expect(gapsOf(await app.auth.installationStatus())).toEqual([
+            AuthInstallationGap.SessionsTable,
+            AuthInstallationGap.UsersTable,
+            AuthInstallationGap.TokenTables,
+        ]);
+    });
+
+    test("a yes read inside a transaction that commits is not remembered either, and the next yes, read outside any transaction, is", async () =>
+    {
+        const app = await bootOver(everyTable());
+
+        await app.database.manager.connection().transaction(async () => await app.auth.installationStatus());
+
+        const statementsBeforeTheReadOutside = app.database.statements().length;
+
+        expect(await app.auth.installationStatus()).toEqual({ installed: true });
+
+        const statementsAfterTheReadOutside = app.database.statements().length;
+
+        app.holdOnly([]);
+
+        expect(statementsAfterTheReadOutside).toBeGreaterThan(statementsBeforeTheReadOutside);
+        expect(await app.auth.installationStatus()).toEqual({ installed: true });
+        expect(app.database.statements()).toHaveLength(statementsAfterTheReadOutside);
     });
 
     test("a no is read again at every call, so running the install while the app is up turns it into a yes", async () =>

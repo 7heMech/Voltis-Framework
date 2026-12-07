@@ -1,4 +1,5 @@
 import { AuthInstallationGap } from "@voltis/modules/Auth/Enums/AuthInstallationGap";
+import type { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
 import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
 import type { AuthInstallationGapReport } from "@voltis/modules/Auth/Types/AuthInstallationGapReport";
 import type { AuthInstallationStatus } from "@voltis/modules/Auth/Types/AuthInstallationStatus";
@@ -37,6 +38,10 @@ import { SessionManager } from "@voltis/modules/Session/SessionManager";
  *   one boot, so an installed app reads its tables' shapes once. A no
  *   is read again at every call, since what puts it right is run while
  *   the app is up.
+ * - **A yes read inside a transaction is answered and not remembered.**
+ *   The tables are then read through that transaction, so they may be
+ *   tables it created, and a rollback would remove them. The next call
+ *   reads again.
  *
  * It holds that one yes and whether the database was last out of reach,
  * and nothing about any request or any user.
@@ -66,6 +71,7 @@ export class AuthInstallationInspector
     public constructor(
         private readonly configuredAuth: ConfiguredAuth,
         private readonly container: ServiceContainer,
+        private readonly database: AuthDatabaseSource,
         private readonly tableNames: AuthTableNames,
         private readonly areSessionsEnabled: boolean,
         private readonly hasDefaultMailSender: boolean
@@ -85,9 +91,20 @@ export class AuthInstallationInspector
             return { installed: false, missing: missing };
         }
 
-        this.isKnownToBeInstalled = true;
+        this.isKnownToBeInstalled = await this.isOutsideAnyTransaction();
 
         return { installed: true };
+    }
+
+    /**
+     * Whether no transaction runs around the calling code, so the
+     * tables just read are tables that stand.
+     */
+    private async isOutsideAnyTransaction(): Promise<boolean>
+    {
+        const transactionsAroundCall = await this.database.transactionPlacementFor(null);
+
+        return transactionsAroundCall.outcome === "none";
     }
 
     /**

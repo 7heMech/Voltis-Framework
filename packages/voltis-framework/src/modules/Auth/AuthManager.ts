@@ -373,8 +373,9 @@ export class AuthManager
      * set up, and it never throws for a database that is missing or
      * cannot be reached: each is an entry. Its sentences name tables
      * and columns, so a page shows them outside production only. A yes
-     * is remembered until the app restarts, and a no is read again at
-     * each call.
+     * is remembered until the app restarts, unless it was read inside a
+     * transaction, whose rollback could remove the tables it read. A no
+     * is read again at each call.
      *
      * It stands in for migrations, which the framework does not have
      * yet: with them, whether an app is installed becomes whether its
