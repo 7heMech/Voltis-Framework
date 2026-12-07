@@ -634,11 +634,9 @@ describe("GlobalExceptionResolver", () => {
 
                 await flushTestLogger();
                 const record = installed.transport.records()[0];
-                expect(record?.context).toMatchObject({
-                    error: "with-stack",
-                });
+                expect((record?.context.error as Error | undefined)?.message).toBe("with-stack");
                 // Stack is best-effort — present on real Error instances.
-                expect(typeof record?.context.stack).toBe("string");
+                expect(typeof (record?.context.error as Error | undefined)?.stack).toBe("string");
             }
             finally
             {

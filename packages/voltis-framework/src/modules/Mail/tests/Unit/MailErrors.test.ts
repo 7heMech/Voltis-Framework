@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { InvalidMailClassReason } from "@voltis/modules/Mail/Enums/InvalidMailClassReason";
 import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
 import { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
 import { UnqueueableMailReason } from "@voltis/modules/Mail/Enums/UnqueueableMailReason";
 import { InvalidMailAddressError } from "@voltis/modules/Mail/Errors/InvalidMailAddressError";
+import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { InvalidMailClassError } from "@voltis/modules/Mail/Errors/InvalidMailClassError";
 import { InvalidMailHeaderError } from "@voltis/modules/Mail/Errors/InvalidMailHeaderError";
 import { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
@@ -130,6 +132,16 @@ describe("the Mail module's errors — what each one carries for code that catch
         expect(refused.field).toBe("to");
         expect(refused.invalidAddress).toBe("attacker@evil.test\nBcc: x");
         expect(refused.message).not.toContain("evil.test");
+    });
+
+    test("a logged refused address names its field and never the address, which is personal data", () =>
+    {
+        const refused = new InvalidMailAddressError("to", "ada@example.test", "it is not one.");
+
+        const line = new JsonFormatter().format(createTestLogRecord({ context: { error: refused } }));
+
+        expect(line).not.toContain("ada@example.test");
+        expect(JSON.parse(line).context.error.properties).toMatchObject({ field: "to" });
     });
 
     test("a refused class, attachment, content and unqueueable mail each carry the reason they were refused for", () =>

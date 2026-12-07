@@ -112,6 +112,8 @@ Job '<name>' failed on attempt <attempt> of <maxAttempts>, so it will be retried
 Job '<name>' failed on its last attempt, <attempt> of <maxAttempts>, so it will not be retried: <message>
 ```
 
+The entry's context holds the error itself, so the log writes its stack, its own fields and its cause chain ([Error serialisation](../logging/formatters.md#error-serialisation)).
+
 The base `report()` a handler inherits logs at error level, whatever the outcome. A handler that retries usually overrides `report()` to log at warn, as the example above does, and a job's own handler, which sees every failure of its job, may want to choose the level by what it was given. `ExceptionReport.suppress()` logs nothing at all, the default's entry included.
 
 ### A handler that fails

@@ -33,8 +33,9 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
  * error-level entry DELIBERATELY: what remains reachable on the
  * logging (application) tier — invalid exit codes, authoring and
  * invariant failures — is a programmer error, and a loud log is the
- * point. Genuine crashes report at error level with the stack
- * attached.
+ * point. Genuine crashes report at error level with the thrown value
+ * itself in the entry's context, so the log writes its stack, its own
+ * fields and its cause chain.
  *
  * Every error-derived string renders through
  * `ControlCharacterSanitiser.sanitiseMultiline`: exception text that
@@ -58,14 +59,9 @@ export class DefaultConsoleExceptionHandler
         }
 
         const message = ThrownValueDescriber.messageOf(error);
-        const reportContext: Record<string, unknown> = { error: message };
-
-        const stack = ThrownValueDescriber.stackOf(error);
-
-        if (stack !== undefined)
-        {
-            reportContext.stack = stack;
-        }
+        // The thrown value itself, so the log writes all of it: its stack,
+        // its own fields, its cause chain (`Logging/Formatters/LogValueNormaliser`).
+        const reportContext: Record<string, unknown> = { error: error };
 
         return ExceptionReport.error(message, reportContext);
     }

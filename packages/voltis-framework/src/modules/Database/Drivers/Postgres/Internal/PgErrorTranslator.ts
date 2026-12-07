@@ -7,6 +7,7 @@ import { SerializationFailureError } from "@voltis/modules/Database/Errors/Seria
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 
 /**
  * Translates every failure the pg library can produce into the
@@ -75,6 +76,8 @@ export class PgErrorTranslator
 
     public translateConnectFailure(error: unknown, targetDescription: string): ConnectionFailedError
     {
+        PgErrorTranslator.limitDriverErrorLogDetails(error);
+
         return new ConnectionFailedError(
             targetDescription,
             PgErrorTranslator.readFailureDetail(error),
@@ -88,6 +91,8 @@ export class PgErrorTranslator
         targetDescription: string
     ): QueryExecutionError | ConnectionLostError
     {
+        PgErrorTranslator.limitDriverErrorLogDetails(error);
+
         if (PgErrorTranslator.isConnectionShapedFailure(error))
         {
             return new ConnectionLostError(
@@ -150,11 +155,28 @@ export class PgErrorTranslator
 
     public translateDeath(error: unknown, targetDescription: string): ConnectionLostError
     {
+        PgErrorTranslator.limitDriverErrorLogDetails(error);
+
         return new ConnectionLostError(
             targetDescription,
             PgErrorTranslator.readFailureDetail(error),
             { cause: error }
         );
+    }
+
+    /**
+     * Limits the driver's error, which the framework's error keeps as its
+     * `cause`, to the log details that name what failed: its SQLSTATE or
+     * socket code, its severity and the system call. Its other fields
+     * (`detail`, `hint`, `where`, `internalQuery`) can repeat the values of
+     * the row a statement was refused for, and a log never writes them.
+     */
+    private static limitDriverErrorLogDetails(error: unknown): void
+    {
+        if (error instanceof Error)
+        {
+            ErrorLogDetails.limitTo(error, ["code", "errno", "syscall", "severity"]);
+        }
     }
 
     /**

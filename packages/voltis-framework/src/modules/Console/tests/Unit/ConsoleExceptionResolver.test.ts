@@ -580,7 +580,8 @@ describe("ConsoleExceptionResolver", () => {
                 expect(records).toHaveLength(1);
                 expect(records[0]?.level).toBe(LogLevel.ERROR);
                 expect(records[0]?.message).toBe("default-report should log this");
-                expect(typeof records[0]?.context.stack).toBe("string");
+                expect(records[0]?.context.error).toBeInstanceOf(Error);
+                expect(typeof (records[0]?.context.error as Error | undefined)?.stack).toBe("string");
             }
             finally
             {

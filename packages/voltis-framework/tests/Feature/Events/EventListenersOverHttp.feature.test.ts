@@ -116,7 +116,7 @@ describe("a module's listeners, reached by a request through the HTTP kernel (fe
         expect(echoRecords(entries)).toEqual([]);
         expect(failureRecord?.channel).toBe("HTTP");
         expect(failureRecord?.message).toBe("Unhandled exception on POST /signals/raise");
-        expect(failureRecord?.context["error"]).toBe("The note listener failed.");
+        expect((failureRecord?.context["error"] as Error | undefined)?.message).toBe("The note listener failed.");
     });
 
     test("a controller's commit({ events }) with nothing to write delivers them before it returns, through the unit of work the boot connected to the dispatcher", async () => {

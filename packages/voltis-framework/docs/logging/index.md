@@ -12,6 +12,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - `LogRecord.timestamp` is an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline) sourced from the framework's bound `Clock` — `Clock.freeze(...)` in a test makes log timestamps deterministic.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
+- Log any value: a date, a `bigint`, a `Map`, a class instance, an error with its own fields. Each one reaches the line readably, the same way in both formats, and nothing is dropped — see [How each value is written](./formatters.md#how-each-value-is-written).
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
 - Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`, `View`, `Mail`, `Auth`) are reserved and protected from userland config.
 
@@ -43,15 +44,16 @@ Console output (development):
 2026-05-01T08:36:04.182Z [Voltis] [Billing]      WARN   Invoice retry exceeded threshold
   context={ invoiceId=7 }
 2026-05-01T08:36:04.331Z [Voltis] [Billing]      ERROR  Payment processing failed
-    PaymentError: Card declined
-      at processPayment (modules/Billing/PaymentService.ts:42)
-      at <anonymous> (modules/Billing/Controllers/PaymentController.ts:18)
+PaymentError: Card declined
+    properties={ orderId=42 }
+    at processPayment (modules/Billing/PaymentService.ts:42)
+    at <anonymous> (modules/Billing/Controllers/PaymentController.ts:18)
 ```
 
 File output (`storage/logs/app.log`, JSON one record per line):
 
 ```json
-{"ts":"2026-05-01T08:36:04.331Z","level":"error","channel":"Billing","message":"Payment processing failed","context":{"error":{"name":"PaymentError","message":"Card declined","stack":["processPayment (modules/Billing/PaymentService.ts:42)","..."]}},"extra":{"env":"production"}}
+{"ts":"2026-05-01T08:36:04.331Z","level":"error","channel":"Billing","message":"Payment processing failed","context":{"error":{"name":"PaymentError","message":"Card declined","properties":{"orderId":42},"stack":["processPayment (modules/Billing/PaymentService.ts:42)","..."]}},"extra":{"env":"production"}}
 ```
 
 ---
@@ -325,8 +327,8 @@ LogQueue.drain()
 A log call's context is captured when the call is made, not when the queue formats the record on a later tick, so a value it copies shows in the record as it was when the line was logged. Only a record that passes the level gate is captured.
 
 - **Plain objects and arrays are copied, at every depth.** A field reassigned or an item pushed after the call does not show in the record. A value the context holds twice, or a cycle, is copied once. An own `__proto__` key, such as `JSON.parse` makes from untrusted input, is not kept as a key, so it does not reach the line.
-- **Any other value travels by reference:** an `Error`; a datetime primitive; a `Date`, a `Map` or a `Set`; an instance of a class of your own. Change one before the queue drains, and the record shows the change. The built-in formatters write a `Map` or a `Set` as `{}`. The JSON formatter writes a `Date` as `{}` too, and a datetime primitive, such as an `Instant`, as its internal fields (`{"epochMilliseconds":1777624564331}`), where the pretty formatter writes either as its ISO string. So log a collection's entries, a date's ISO string (`toISOString()`) or a datetime primitive's (`toIso()`) when the line should show them.
-- **An `Error` is kept whatever its own fields hold**, since the formatters read only its name, message, stack and cause. Give it no row or entity as its `cause`: a cause that is not an `Error` is read only when the record is formatted, which for a queued record is on a later tick, and where an ORM object refuses that read then — the queue formatting it in another request's turn or in code no request runs, or after its request has ended — each transport that formats it writes nothing of the record, and the logger reports that transport's failure on the console's error output.
+- **Any other value travels by reference:** an `Error`; a datetime primitive; a `Date`, a `Map` or a `Set`; an instance of a class of your own. Change one before the queue drains, and the record shows the change. Each is written in its readable form when the record is formatted: a date as its ISO text, a `Map` as its entries, a class instance as its fields with its class name, as [How each value is written](./formatters.md#how-each-value-is-written) lists.
+- **An `Error` is kept as it is, unless it holds an object the ORM hands out** through its own fields, its `cause` or an `AggregateError`'s errors, all of which the formatters write. Such an error is captured as a copy of itself: the same class, name, message and stack, with that object copied while its request runs, as below.
 - **An object the ORM hands out is copied while its request runs.** A row or an entity, a document or an array read off one, and a class instance that holds one through its own enumerable properties — a page of rows, a `Result` holding a row — are captured as plain copies of their own enumerable properties, and a `Map` or a `Set` an entity holds as a copy of its entries. Formatting the record later reads nothing from them, so the line shows the object's properties as they were when logged, after its request has ended too. A `Date` an entity holds is kept by reference, like any `Date`, so an edit made to it in place before the queue drains shows in the record, where a new `Date` the entity is given does not. A row's, an entity's or a class instance's copy is a plain object: it keeps the properties, not the class.
 - **A row, an entity, or a document, an array, a `Map` or a `Set` read off one, logged where it may not be read** — from another request, from code no request runs, or after its request has ended — is recorded as the placeholder `console.log` prints for it, and the call does not throw. A class instance holding one is copied with the placeholder in that object's place:
 

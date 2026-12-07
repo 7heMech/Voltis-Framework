@@ -244,8 +244,7 @@ describe("a failure is reported once, however many layers it passes", () =>
                 attempt: 2,
                 maxAttempts: 3,
                 ...ATTEMPT_PLACE,
-                error: "the disk was full",
-                stack: earlierFailure.stack,
+                error: earlierFailure,
             }],
             ["ERROR", "Job 'ProbeJob' failed on its last attempt, 3 of 3, so it will not be retried: the disk was still full", {
                 job: "ProbeJob",
@@ -253,8 +252,7 @@ describe("a failure is reported once, however many layers it passes", () =>
                 attempt: 3,
                 maxAttempts: 3,
                 ...ATTEMPT_PLACE,
-                error: "the disk was still full",
-                stack: lastFailure.stack,
+                error: lastFailure,
             }],
         ]);
     });

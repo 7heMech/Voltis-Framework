@@ -100,27 +100,16 @@ describe("DefaultJobExceptionHandler.report — the one entry the floor writes",
         );
     });
 
-    test("an Error's message and stack go in the entry's context", () =>
+    test("the entry's context holds the thrown Error itself, so the log writes its stack, its own fields and its cause", () =>
     {
-        const failure = new Error("mailer unreachable");
+        const failure = Object.assign(new Error("mailer unreachable"), { code: "ECONNREFUSED" });
         const report = new DefaultJobExceptionHandler().report(failure, contextAt(3, 3));
 
-        expect(report.context).toEqual({ error: "mailer unreachable", stack: failure.stack });
+        expect(report.context).toEqual({ error: failure });
+        expect(report.context.error).toBe(failure);
     });
 
-    test("an Error with no stack reports its message alone, with no stack key standing for a missing one", () =>
-    {
-        const failure = new Error("mailer unreachable");
-
-        Reflect.deleteProperty(failure, "stack");
-
-        const report = new DefaultJobExceptionHandler().report(failure, contextAt(3, 3));
-
-        expect(report.context).toEqual({ error: "mailer unreachable" });
-        expect(Object.hasOwn(report.context, "stack")).toBe(false);
-    });
-
-    test("a thrown value that is not an Error reports its text, with no stack", () =>
+    test("a thrown value that is not an Error reports its text in the message, and the value itself in the context", () =>
     {
         const handler = new DefaultJobExceptionHandler();
 
@@ -135,7 +124,7 @@ describe("DefaultJobExceptionHandler.report — the one entry the floor writes",
             const report = handler.report(thrown, contextAt(1, 2));
 
             expect(report.message).toBe(`${RETRIED_ON_FIRST_OF_TWO}: ${expectedText}`);
-            expect(report.context).toEqual({ error: expectedText });
+            expect(report.context).toEqual({ error: thrown });
         }
     });
 
@@ -150,6 +139,6 @@ describe("DefaultJobExceptionHandler.report — the one entry the floor writes",
         expect(handler.report(new Error(""), contextAt(2, 2)).message).toBe(
             "Job 'SendReceiptJob' failed on its last attempt, 2 of 2, so it will not be retried. Its error has no message."
         );
-        expect(handler.report(new Error(""), contextAt(1, 2)).context).toMatchObject({ error: "" });
+        expect((handler.report(new Error(""), contextAt(1, 2)).context.error as Error).message).toBe("");
     });
 });

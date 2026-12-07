@@ -350,7 +350,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
                 expect(record?.context.method).toBe("GET");
                 expect(record?.context.url).toBe("/logged-crash");
                 expect(record?.context.statusCode).toBe(500);
-                expect(record?.context.error).toBe("Logged failure.");
+                expect((record?.context.error as Error | undefined)?.message).toBe("Logged failure.");
             }
             finally
             {
@@ -416,8 +416,8 @@ describe("Exception flow through HttpKernel (integration)", () => {
                     candidate.level === LogLevel.ERROR && candidate.channel === "HTTP"
                 );
 
-                expect(record?.context.error).toBe("Ledger 7 row lock held by pid 4242 on db-primary.internal");
-                expect(String(record?.context.stack)).toContain("ExceptionFlow.test.ts");
+                expect((record?.context.error as Error | undefined)?.message).toBe("Ledger 7 row lock held by pid 4242 on db-primary.internal");
+                expect(String((record?.context.error as Error | undefined)?.stack)).toContain("ExceptionFlow.test.ts");
             }
             finally
             {

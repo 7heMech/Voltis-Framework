@@ -13,6 +13,10 @@ export { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
 // custom transports that implement `TransportContract` directly.
 export { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
 
+// Errors — limit which of an error's own properties a log writes, for one
+// whose properties can hold what must never be logged.
+export { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
+
 // Helpers
 export { log } from "@voltis/modules/Logging/Helpers/log";
 
@@ -48,7 +52,13 @@ export { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormat
 export type { PrettyFormatterOptions } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
 export { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 export { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
-export type { SerialisedException } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
+// Writes any value the way the built-in formatters do, for a custom formatter.
+export { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
+export type {
+    NormalisedLogRecord,
+    NormalisedLogValue,
+    SerialisedException,
+} from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 
 // Processors — implement ProcessorContract to write a custom one
 export { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";

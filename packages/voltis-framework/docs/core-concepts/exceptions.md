@@ -295,13 +295,18 @@ catch (dbError)
 }
 ```
 
-When this exception is logged by the framework, both the wrapping message and the original `dbError` (including its stack trace) appear in the log context:
+When this exception is logged by the framework, both the wrapping exception and the original `dbError`, each with its own fields and stack trace, appear in the log:
 
 ```
 ERROR  Unhandled exception on GET /calendar/events
-  error="Failed to load calendar events."
-  cause=Error: ECONNREFUSED — database connection refused
-  stack="InternalServerErrorException: Failed to load calendar events. ..."
+  context={ method="GET", url="/calendar/events", statusCode=500 }
+InternalServerErrorException: Failed to load calendar events.
+    properties={ statusCode=500, … }
+    at index (modules/Calendar/Interface/Controllers/CalendarController.ts:24)
+    Caused by:
+      Error: connect ECONNREFUSED 127.0.0.1:5432
+        properties={ code="ECONNREFUSED", errno=-61, syscall="connect" }
+        at connect (node:net:1)
 ```
 
 Without `cause`, the database error would vanish the moment you re-throw. With `cause`, the full origin is always available during incident investigation.

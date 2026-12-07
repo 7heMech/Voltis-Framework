@@ -491,7 +491,7 @@ describe("hostile requests to the auth live app", () =>
 
             expect(signedUp.status).toBe(500);
             // The server keeps why: Auth.createUser() refused the address.
-            expect(refusal?.context["error"]).toBe(
+            expect((refusal?.context["error"] as Error | undefined)?.message).toBe(
                 "Auth.createUser() cannot use what it was given: `email` must be an email address: ASCII text of at most 254 bytes that a mail server accepts."
             );
             expect(SessionLiveApp.withoutRequestId(signedUp).body).toEqual({ code: "internal_server_error", message: "500 Internal Server Error" });

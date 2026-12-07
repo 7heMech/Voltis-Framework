@@ -10,6 +10,9 @@ import { SerializationFailureError } from "@voltis/modules/Database/Errors/Seria
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
+import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 const translator = new PgErrorTranslator();
 
@@ -541,6 +544,53 @@ describe("PgErrorTranslator", () => {
             const translated = translator.translateDeath(null, TARGET);
 
             expect(translated.message).toBe(`The database connection to ${TARGET} was lost.`);
+        });
+    });
+
+    describe("the driver error's log details", () => {
+        // The driver error rides `cause`, and a log writes every error's
+        // own properties unless it is limited: its DETAIL, HINT, WHERE and
+        // internal query can repeat the values of the row a statement was
+        // refused for, so the translator limits it to its codes.
+        test("a logged unique violation writes the driver's SQLSTATE and severity, and none of the row's values", () => {
+            const rowValue = "someone@example.com";
+            const original = driverError("duplicate key value violates unique constraint \"users_email_key\"", {
+                code: "23505",
+                severity: "ERROR",
+                constraint: "users_email_key",
+                detail: `Key (email)=(${rowValue}) already exists.`,
+                hint: `Try another value than ${rowValue}.`,
+                where: `SQL function line 1 with ${rowValue}`,
+                internalQuery: `insert into users values ('${rowValue}')`,
+            });
+
+            const line = new JsonFormatter().format(createTestLogRecord({ context: { error: translateQuery(original) } }));
+            const logged = JSON.parse(line);
+
+            expect(line).not.toContain(rowValue);
+            expect(logged.context.error.cause.properties).toEqual({ code: "23505", severity: "ERROR" });
+            expect(logged.context.error.properties).toMatchObject({ sqlState: "23505", parameterCount: 0 });
+        });
+
+        test("every translation limits the driver error it keeps as its cause", () => {
+            const connectFailure = driverError("password authentication failed", { code: "28P01", detail: "x" });
+            const queryFailure = driverError("bad", { code: "23503", severity: "ERROR", detail: "x" });
+            const connectionShaped = driverError("gone", { code: "ECONNRESET", errno: "-54", syscall: "read", detail: "x" });
+            const death = driverError("server closed the connection unexpectedly", { detail: "x" });
+
+            translator.translateConnectFailure(connectFailure, TARGET);
+            translateQuery(queryFailure);
+            translateQuery(connectionShaped);
+            translator.translateDeath(death, TARGET);
+
+            for (const original of [connectFailure, queryFailure, connectionShaped, death])
+            {
+                expect(ErrorLogDetails.isLogged(original, "detail")).toBe(false);
+                expect(ErrorLogDetails.isLogged(original, "code")).toBe(true);
+            }
+
+            expect(ErrorLogDetails.isLogged(connectionShaped, "errno")).toBe(true);
+            expect(ErrorLogDetails.isLogged(connectionShaped, "syscall")).toBe(true);
         });
     });
 });

@@ -1,6 +1,7 @@
 import { createTransport } from "nodemailer";
 
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
 import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
 import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
@@ -151,10 +152,17 @@ export class SmtpMailDriver implements MailDriver
      * The module's own error for what the library threw. The library's
      * message is kept, as one line and cut short: it is the mail server's
      * own words, and holds no password, which is only ever sent to the
-     * server and never echoed by it.
+     * server and never echoed by it. The library's error is kept as the
+     * `cause`, with its log details limited to its codes and the command
+     * the server answered: its other fields list the recipients.
      */
     private translate(sendError: unknown): MailRejectedError | MailTransportError
     {
+        if (sendError instanceof Error)
+        {
+            ErrorLogDetails.limitTo(sendError, ["code", "command", "responseCode"]);
+        }
+
         const transportCode = SmtpMailDriver.textFieldOf(sendError, "code");
         const reason = MailTextRules.excerptForMessage(
             ThrownValueDescriber.messageOf(sendError),

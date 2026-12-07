@@ -265,17 +265,18 @@ When a 5xx exception is logged, the framework writes to the `HTTP` channel at `E
 
 ```
 ERROR  Unhandled exception on POST /api/orders
-  method="POST"
-  url="/api/orders"
-  statusCode=500
-  error="Failed to process payment."
-  stack="InternalServerErrorException: Failed to process payment. ..."
-  cause=Error: payment gateway timeout
+  context={ method="POST", url="/api/orders", statusCode=500 }
+InternalServerErrorException: Failed to process payment.
+    properties={ statusCode=500, … }
+    at store (modules/Orders/Interface/Controllers/OrderController.ts:31)
+    Caused by:
+      Error: payment gateway timeout
+        at charge (modules/Billing/Infrastructure/Services/PaymentGateway.ts:58)
 ```
 
 The `url` is written with the value of every query parameter that may carry a secret replaced, as `?token=[hidden]`.
 
-The `error` field is the exception's message string. The `cause` field is included when the exception was constructed with `{ cause: originalError }` — see [Error cause chaining](./exceptions.md#error-cause-chaining).
+The `error` field is the thrown value itself, so the log writes all of it, as [Error serialisation](../logging/formatters.md#error-serialisation) describes: its name and message, its own fields on a `properties` line, its stack frames, and its cause chain when it was constructed with `{ cause: originalError }` — see [Error cause chaining](./exceptions.md#error-cause-chaining). In a JSON log, `context.error` holds the same, as a structured object.
 
 ---
 
@@ -1040,8 +1041,8 @@ public override async render(error: unknown, context: Context): Promise<HttpResp
 
 **Default behaviour** — when you don't override `report()`:
 
-- Returns `ExceptionReport.error(error.message, { error: error.message, stack: error.stack })` for any thrown `Error` (`stack` only when the error has one)
-- Returns `ExceptionReport.error(String(value), { error: String(value) })` for non-`Error` thrown values
+- Returns `ExceptionReport.error(error.message, { error: error })` for any thrown `Error`: the entry's context holds the error itself, so the log writes its stack, its own fields and its cause chain
+- Returns `ExceptionReport.error(String(value), { error: value })` for non-`Error` thrown values, the value written as [How each value is written](../logging/formatters.md#how-each-value-is-written) describes
 - Writes one log entry at `ERROR` level: to the `HTTP` channel from an HTTP handler, to the `Console` channel from a console handler, and to the `Queue` channel from a job handler
 
 This means **a handler with only a `render()` override still gets a log entry for free**, and a handler with no overrides at all is a thin "log everything I match at error level" hook. No accidental silent failures.

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
 import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
 import { ImpersonationRefusal } from "@voltis/modules/Auth/Enums/ImpersonationRefusal";
@@ -214,7 +215,7 @@ describe("the Auth module's faults in how the app is set up or called — 500", 
         });
         await wiring.client().send("GET", "/refused", { headers: { Accept: "application/json" } });
 
-        const logged = (await errorsCapturedBy(wiring.log)).map((entry) => JSON.stringify(entry));
+        const logged = (await errorsCapturedBy(wiring.log)).map((entry) => LogValueNormaliser.toText(entry));
 
         expect(logged.some((entry) => entry.includes("Auth.findUser() needs the app's users table"))).toBe(true);
     });

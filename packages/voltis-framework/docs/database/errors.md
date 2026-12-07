@@ -23,7 +23,7 @@ These guarantees hold across the entire family:
 | `code` | abstract — every concrete class carries its own stable kebab-case literal |
 | `cause` | every constructor accepts `{ cause }`; connection and query errors carry the original driver error there |
 
-The `code` literals are stable API — branch on them (or on `instanceof`) rather than on message text, which is written for humans. The original driver error on `cause` is for programmatic inspection; the framework's own logging reads the redacted fields, never `cause` internals.
+The `code` literals are stable API — branch on them (or on `instanceof`) rather than on message text, which is written for humans. The original driver error on `cause` is for programmatic inspection. A log writes its name, message, stack and codes (SQLSTATE, `errno`, `syscall`, `severity`), and never its other fields, such as `detail`, which can repeat a row's values: the framework limits its [log details](../logging/formatters.md#error-serialisation) to those codes.
 
 ---
 

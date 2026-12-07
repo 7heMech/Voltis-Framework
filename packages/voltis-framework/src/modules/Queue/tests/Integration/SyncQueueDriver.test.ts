@@ -644,8 +644,8 @@ describe("SyncQueueDriver: a failure reaches the code that queued the job", () =
             attempt: 1,
             maxAttempts: 1,
             worker: null,
-            error: "The ledger could not be balanced.",
         });
+        expect((report.context.error as Error).message).toBe("The ledger could not be balanced.");
     });
 
     test("the job's own handler reports and renders first, then failed() runs, then the caller hears the error, and the handler's entry is the only one", async () =>
@@ -808,7 +808,8 @@ describe("SyncQueueDriver: a thrown value that cannot be turned into text", () =
 
         expect(report.level).toBe(LogLevel.ERROR);
         expect(report.message).toBe(finalFailureReportOf("RecordingJob", UNREADABLE_OBJECT_TEXT));
-        expect(report.context).toMatchObject({ job: "RecordingJob", error: UNREADABLE_OBJECT_TEXT });
+        // The context keeps the value itself, as a copy, since it is a plain object.
+        expect(report.context).toMatchObject({ job: "RecordingJob", error: {} });
     });
 
     test("an object whose toString() throws reaches the caller as itself, logged once by its built-in description, its toStringTag included", async () =>

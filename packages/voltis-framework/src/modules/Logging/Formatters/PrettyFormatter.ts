@@ -5,6 +5,8 @@ import { type IanaTimeZone, type Instant } from "voltis/datetime";
 
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
+import { InlineValueRenderer } from "@voltis/modules/Logging/Formatters/InlineValueRenderer";
+import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -56,18 +58,20 @@ export type PrettyFormatterOptions = {
  * is attached to `record.context.error`. Colours are produced via `chalk`,
  * which honours `NO_COLOR`, `--color=...`, and TTY detection automatically.
  *
- * Every field that can hold a logged string (the message, the channel, each
- * context and extra key and value, and the exception block) is escaped with
- * {@link LogMessageSanitiser} before `chalk` colours it, so a logged string
- * cannot forge a line, drive the terminal or reorder the displayed line,
- * while the colours `chalk` adds still reach the terminal.
+ * Every context and extra value is written as {@link LogValueNormaliser}
+ * hands it back, the same form the JSON formatter writes, so nothing a log
+ * call is given is dropped. Every field that can hold a logged string (the
+ * message, the channel, each context and extra key and value, and the
+ * exception block) is escaped with {@link LogMessageSanitiser} before
+ * `chalk` colours it, so a logged string cannot forge a line, drive the
+ * terminal or reorder the displayed line, while the colours `chalk` adds
+ * still reach the terminal.
  */
 export class PrettyFormatter implements FormatterContract
 {
     private static readonly LEVEL_COLUMN_WIDTH = 6;
     private static readonly DEFAULT_CHANNEL_COLUMN_WIDTH = 12;
     private static readonly DEFAULT_BRAND = "[Voltis]";
-    private static readonly UNSERIALISABLE_VALUE = "[unserialisable]";
 
     public readonly escapesUnsafeCharacters: boolean = true;
 
@@ -140,55 +144,15 @@ export class PrettyFormatter implements FormatterContract
 
         if (hasContext)
         {
-            renderedSegments.push(this.renderInlineRecord("context", filteredContext));
+            renderedSegments.push(InlineValueRenderer.renderRecord("context", LogValueNormaliser.normaliseRecord(filteredContext)));
         }
 
         if (hasExtra)
         {
-            renderedSegments.push(this.renderInlineRecord("extra", filteredExtra));
+            renderedSegments.push(InlineValueRenderer.renderRecord("extra", LogValueNormaliser.normaliseRecord(filteredExtra)));
         }
 
         return chalk.gray(`  ${renderedSegments.join(" ")}`);
-    }
-
-    private renderInlineRecord(label: string, source: Readonly<Record<string, unknown>>): string
-    {
-        const renderedEntries = Object.entries(source).map(
-            ([key, value]) => `${LogMessageSanitiser.sanitise(key)}=${this.renderInlineValue(value)}`
-        );
-
-        return `${label}={ ${renderedEntries.join(", ")} }`;
-    }
-
-    private renderInlineValue(value: unknown): string
-    {
-        if (value === null || value === undefined)
-        {
-            return String(value);
-        }
-
-        if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint")
-        {
-            return String(value);
-        }
-
-        try
-        {
-            // `JSON.stringify` returns `undefined` for a function or a
-            // symbol, though its declared return type is `string`.
-            const serialisedValue: string | undefined = JSON.stringify(value);
-
-            if (serialisedValue === undefined)
-            {
-                return PrettyFormatter.UNSERIALISABLE_VALUE;
-            }
-
-            return LogMessageSanitiser.sanitiseJson(serialisedValue);
-        }
-        catch
-        {
-            return PrettyFormatter.UNSERIALISABLE_VALUE;
-        }
     }
 
     private renderExceptionBlock(record: LogRecord): string | null

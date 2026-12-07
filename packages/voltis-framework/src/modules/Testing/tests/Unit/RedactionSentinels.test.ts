@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
+
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
 import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The redaction checker the suites prove absences with: what it plants,
- * where each scan looks, and the two documented exceptions it honours —
+ * where each scan looks (a logged error as the formatters write it, its
+ * log details included), and the two documented exceptions it honours —
  * the server's primary message, and the raw driver error a thrown
  * error keeps as its cause.
  */
@@ -26,10 +29,14 @@ class FieldCarryingError extends Error
     }
 }
 
-/** A driver error as the Postgres client raises one, with the DETAIL no formatter writes. */
+/**
+ * A driver error as the Postgres client raises one, its log details
+ * limited to its codes as the framework's translator limits them, so no
+ * formatter writes its DETAIL.
+ */
 function driverErrorWithDetail(message: string, detail: string): Error
 {
-    return Object.assign(new Error(message), { detail: detail });
+    return ErrorLogDetails.limitTo(Object.assign(new Error(message), { code: "23505", detail: detail }), ["code"]);
 }
 
 /** The checker's failure message, failing the test when the scan passes. */
@@ -213,18 +220,40 @@ describe("RedactionSentinels", () => {
                 .toContain("'cause' at records[0].context.error.cause.message");
         });
 
-        test("a logged error's fields and its driver error's DETAIL are not scanned: no formatter writes them", () => {
+        test("a logged error's fields are scanned, as the formatters write them as its log details", () => {
+            const sentinels = new RedactionSentinels();
+            const inField = sentinels.plant("field");
+
+            const loggedError = new FieldCarryingError("duplicate key", { path: inField, details: null });
+
+            expect(failureOf(() => sentinels.assertAbsentFromLogRecords([createTestLogRecord({ context: { error: loggedError } })])))
+                .toContain("'field' at records[0].context.error.path");
+        });
+
+        test("a field an error leaves out of its log details is not scanned, and neither is its driver error's DETAIL", () => {
             const sentinels = new RedactionSentinels();
             const inField = sentinels.plant("field");
             const inDetail = sentinels.plant("detail");
 
-            const loggedError = new FieldCarryingError(
+            const loggedError = ErrorLogDetails.leaveOut(new FieldCarryingError(
                 "duplicate key",
                 { path: inField, details: null },
                 { cause: driverErrorWithDetail("duplicate key", `Key (email)=(${inDetail}) already exists.`) }
-            );
+            ), ["path"]);
 
             sentinels.assertAbsentFromLogRecords([createTestLogRecord({ context: { error: loggedError } })]);
+        });
+
+        test("a driver error whose log details are not limited has its DETAIL scanned", () => {
+            const sentinels = new RedactionSentinels();
+            const inDetail = sentinels.plant("detail");
+
+            const loggedError = new Error("duplicate key", {
+                cause: Object.assign(new Error("duplicate key"), { detail: `Key (email)=(${inDetail}) already exists.` }),
+            });
+
+            expect(failureOf(() => sentinels.assertAbsentFromLogRecords([createTestLogRecord({ context: { error: loggedError } })])))
+                .toContain("'detail' at records[0].context.error.cause.detail");
         });
 
         test("the server's message is taken out of a logged error and of its cause alike", () => {

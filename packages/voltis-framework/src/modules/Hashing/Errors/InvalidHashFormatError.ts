@@ -1,4 +1,5 @@
 import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 
 /**
  * Returned (inside a `Result.error(...)`) by `Hash.inspect` and held
@@ -29,6 +30,10 @@ export class InvalidHashFormatError extends HashingError
         );
         this.name = "InvalidHashFormatError";
         this.input = input;
+
+        // The input is a stored password hash; the message carries only its
+        // start, and a log writes no more of it than that.
+        ErrorLogDetails.leaveOut(this, ["input"]);
     }
 }
 

@@ -6,6 +6,8 @@ import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
 import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
 import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
+import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("Hashing module errors", () => {
     describe("the family base — HashingError", () => {
@@ -45,6 +47,18 @@ describe("Hashing module errors", () => {
             const error = new InvalidHashFormatError("x", "y");
             expect(InvalidHashFormatError.displayName).toBe("InvalidHashFormatError");
             expect(error.name).toBe("InvalidHashFormatError");
+        });
+        test("a logged InvalidHashFormatError writes no more of the stored hash than its message's start", () => {
+            // The input is a stored password hash; its field holds all of
+            // it, and a log must not.
+            const storedHash = `$argon2id$v=19$m=65536,t=3,p=4$${"s".repeat(22)}$${"h".repeat(43)}-tail-only-in-the-field`;
+            const error = new InvalidHashFormatError(storedHash, "unknown parameter");
+
+            const line = new JsonFormatter().format(createTestLogRecord({ context: { error: error } }));
+
+            expect(error.input).toBe(storedHash);
+            expect(line).not.toContain("-tail-only-in-the-field");
+            expect(JSON.parse(line).context.error.properties).toEqual({ code: "hashing-invalid-hash-format" });
         });
         test("HashingConfigMissingError carries the contract pair", () => {
             const error = new HashingConfigMissingError("hashing.default");

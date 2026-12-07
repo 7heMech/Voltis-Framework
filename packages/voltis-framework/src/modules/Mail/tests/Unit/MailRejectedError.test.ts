@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
+import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The error a refused mail is thrown as. Whether the refusal is final is
  * the driver's judgement, carried as `isPermanent`, and the message says
  * so when it is not, since an application reading only the log needs to
- * know the server may accept the same mail later.
+ * know the server may accept the same mail later. A logged refusal
+ * names the mailer and the reply, never the refused addresses.
  */
 
 /** A refusal of one recipient with `responseCode`, permanent or not as its code says. */
@@ -34,5 +37,16 @@ describe("MailRejectedError — permanent and temporary refusals", () =>
 
         expect(withoutCode.responseCode).toBeNull();
         expect(withoutCode.message).toBe("The mail server of the mailer 'smtp' refused a mail, and said the refusal is temporary: no code given");
+    });
+});
+
+describe("MailRejectedError — in a log", () =>
+{
+    test("a logged refusal writes the mailer, the reply code and whether it is permanent, never the refused addresses", () =>
+    {
+        const line = new JsonFormatter().format(createTestLogRecord({ context: { error: refusal(550, true) } }));
+
+        expect(line).not.toContain("ada@example.test");
+        expect(JSON.parse(line).context.error.properties).toMatchObject({ mailerName: "smtp", responseCode: 550, isPermanent: true });
     });
 });

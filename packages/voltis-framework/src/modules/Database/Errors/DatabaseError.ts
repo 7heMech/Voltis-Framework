@@ -13,9 +13,10 @@
  * Redaction is a family-wide invariant: messages may carry SQL
  * text and parameter *counts*, never parameter *values* — those carry
  * PII, tokens, and passwords. The original driver error stays attached
- * as `cause` deliberately (visible and useful for debugging), but the
- * framework's own log serialisation reads the redacted fields, never
- * `cause` internals.
+ * as `cause` deliberately (visible and useful for debugging), but its
+ * log details are limited to its codes (`ErrorLogDetails`), so a log
+ * writes its name, message, stack and codes and never the fields that
+ * repeat a row's values (`detail`, `hint`, `where`).
  *
  * The class is `abstract` and declares an `abstract readonly code`
  * string so every subclass commits to a stable machine-readable

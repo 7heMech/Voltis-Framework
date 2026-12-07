@@ -1,3 +1,4 @@
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
 /** The documented exception a scan honours, where it applies. */
@@ -36,13 +37,23 @@ type SentinelSighting = {
  *   before the message is scanned;
  * - **the raw driver error an error keeps as `cause`,** whose DETAIL
  *   echoes constraint values: a thrown error's `cause` is never
- *   scanned. A logged error is scanned as the log formatters write it,
- *   by name and message down its cause chain, so there the causes'
- *   messages are scanned, and the driver error's DETAIL, which no
- *   formatter writes, is not.
+ *   scanned. A logged error is scanned as the log formatters write it:
+ *   its name, its message and its log details (`ErrorLogDetails`), down
+ *   its cause chain and through an `AggregateError`'s errors. So there
+ *   the causes' messages and fields are scanned, and the driver error's
+ *   DETAIL, which its log details leave out, is not.
  */
 export class RedactionSentinels
 {
+    /** An error's own fields the formatters write as its name, message, stack, cause and gathered errors, never as log details. */
+    private static readonly ERROR_FIELDS_WRITTEN_SEPARATELY: ReadonlySet<string> = new Set([
+        "name",
+        "message",
+        "stack",
+        "cause",
+        "errors",
+    ]);
+
     private readonly labelsByPlantedValue = new Map<string, string>();
 
     /**
@@ -124,19 +135,48 @@ export class RedactionSentinels
         ];
     }
 
-    /** A logged error, as the formatters write it: name and message, then its cause chain. */
+    /**
+     * A logged error, as the formatters write it: name, message and log
+     * details, then its cause chain and an `AggregateError`'s errors.
+     */
     private sightingsInLoggedError(error: Error, location: string, options: RedactionScanOptions, seen: Set<unknown>): SentinelSighting[]
     {
         const cause: unknown = Reflect.get(error, "cause");
         const causeSightings = cause === undefined || cause === null || seen.has(cause)
             ? []
             : this.sightingsInValue(cause, `${location}.cause`, options, seen);
+        const logDetailSightings = Object.keys(error)
+            .filter((propertyName) => RedactionSentinels.isLogDetailOf(error, propertyName))
+            .flatMap((propertyName) => this.sightingsInValue(
+                Reflect.get(error, propertyName),
+                `${location}.${propertyName}`,
+                options,
+                seen
+            ));
+        const gatheredErrors: unknown = error instanceof AggregateError ? Reflect.get(error, "errors") : [];
+        const gatheredErrorSightings = Array.isArray(gatheredErrors)
+            ? gatheredErrors.flatMap((gatheredError: unknown, errorIndex) => this.sightingsInValue(
+                gatheredError,
+                `${location}.errors[${errorIndex}]`,
+                options,
+                seen
+            ))
+            : [];
 
         return [
             ...this.sightingsInText(error.name, `${location}.name`, options),
             ...this.sightingsInText(error.message, `${location}.message`, options),
+            ...logDetailSightings,
             ...causeSightings,
+            ...gatheredErrorSightings,
         ];
+    }
+
+    /** Whether the formatters write an error's own property among its log details. */
+    private static isLogDetailOf(error: Error, propertyName: string): boolean
+    {
+        return RedactionSentinels.ERROR_FIELDS_WRITTEN_SEPARATELY.has(propertyName) === false
+            && ErrorLogDetails.isLogged(error, propertyName);
     }
 
     private sightingsInValue(value: unknown, location: string, options: RedactionScanOptions, seen: Set<unknown>): SentinelSighting[]

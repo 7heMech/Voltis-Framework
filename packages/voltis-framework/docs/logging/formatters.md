@@ -13,9 +13,13 @@ Designed for terminal output. Emits a single padded-column line per record, opti
 2026-05-01T08:36:04.182Z [Voltis] [Billing]      WARN   Invoice retry exceeded threshold
   context={ invoiceId=7, attempt=3 }
 2026-05-01T08:36:04.331Z [Voltis] [Billing]      ERROR  Payment processing failed
-    PaymentError: Card declined
-      at processPayment (modules/Billing/PaymentService.ts:42)
-      at <anonymous> (modules/Billing/Controllers/PaymentController.ts:18)
+PaymentError: Card declined
+    properties={ orderId=42, gatewayCode="card_declined" }
+    at processPayment (modules/Billing/PaymentService.ts:42)
+    at <anonymous> (modules/Billing/Controllers/PaymentController.ts:18)
+    Caused by:
+      GatewayTimeoutError: Stripe API timed out after 5s
+        at charge (modules/Billing/Gateway/StripeGateway.ts:77)
 ```
 
 Columns from left to right:
@@ -28,8 +32,8 @@ Columns from left to right:
 
 Subsequent lines for the same record:
 
-- **Context block** — dim, key/value pairs in the form `context={ key="value", ... }`. Skipped when both `context` and `extra` are empty.
-- **Exception block** — full multi-line stack trace, red. Walks the `cause` chain so wrapped errors keep their full context.
+- **Context block** — dim, key/value pairs in the form `context={ key="value", ... }`, each value written as the JSON formatter writes it (see [How each value is written](#how-each-value-is-written)). Skipped when both `context` and `extra` are empty.
+- **Exception block** — for an `Error` under `context.error`, red: its name and message, its [log details](#error-serialisation) on a `properties={ … }` line, its stack frames, then its `cause` chain and the errors an `AggregateError` gathers, each indented below the error it belongs to.
 
 Every field written from the record is escaped before colour is added, so a logged string always stays within its own record and cannot drive the terminal: an injected line break shows as a visible `\n`. See [Log injection defence](./transports.md#log-injection-defence) for exactly what is escaped.
 
@@ -90,6 +94,7 @@ Emits one JSON object per record, suitable for log aggregators and structured se
     "error": {
       "name": "PaymentError",
       "message": "Card declined",
+      "properties": { "orderId": 42, "gatewayCode": "card_declined" },
       "stack": [
         "processPayment (modules/Billing/PaymentService.ts:42)",
         "<anonymous> (modules/Billing/Controllers/PaymentController.ts:18)"
@@ -105,7 +110,7 @@ Emits one JSON object per record, suitable for log aggregators and structured se
 }
 ```
 
-Output is exactly one line — newlines between records are added by the transport, not the formatter.
+Output is exactly one line — newlines between records are added by the transport, not the formatter. Every `context` and `extra` value is written as [How each value is written](#how-each-value-is-written) lists, so nothing a log call is given is dropped.
 
 Every string is written as it was logged, and the line is escaped as a whole, so it holds no character that could split it, drive a terminal or reorder how it is displayed, and `JSON.parse(line)` gives each string back unchanged. See [Log injection defence](./transports.md#log-injection-defence).
 
@@ -121,15 +126,81 @@ const formatter = new JsonFormatter();
 
 ### Error serialisation
 
-Any `Error` anywhere in `context` or `extra` is expanded into a structured object via `ExceptionFormatter`:
+An `Error` anywhere in `context` or `extra` — at the top level, inside an object or an array, or another error's `cause` — is expanded into a structured object:
 
 ```typescript
-{ name: string, message: string, stack: string[], cause?: SerialisedException }
+{ name: string, message: string, properties?: { … }, stack: string[], cause?: SerialisedException, errors?: SerialisedException[] }
 ```
 
-Stack frames are split into an array (one frame per element, with the leading `at ` prefix removed) so downstream tooling can index them. The error's name and message are removed from the front of the stack whole, so a message that spans several lines never appears among the frames. The `cause` field recurses through the full cause chain.
+- **`properties`** holds the error's *log details*: its own enumerable fields, such as a system error's `code`, `errno` and `syscall`, or a field your own error class declares. It is left out when there are none.
+- **`stack`** is split into an array, one frame per element, with the leading `at ` removed, so downstream tooling can index frames. The error's name and message are removed from the front of the stack whole, so a message that spans several lines never appears among the frames.
+- **`cause`** recurses through the full cause chain; a cause that is not an `Error` is written as a `NonErrorThrown` whose message is the value's text.
+- **`errors`** holds the errors an `AggregateError` gathers, each expanded the same way.
 
-This applies to nested values too — `context.causes = [error1, error2]` will serialise both inside the array.
+#### Keeping a field out of the log
+
+Every own field of an error is a log detail unless the error says otherwise. For an error whose field holds a secret or personal data, use `ErrorLogDetails` from `voltis/logging`:
+
+```typescript
+// modules/Billing/Application/Exceptions/CardDeclinedException.ts
+import { AppException } from 'voltis/exceptions';
+import { ErrorLogDetails } from 'voltis/logging';
+
+export class CardDeclinedException extends AppException
+{
+    public constructor(public readonly orderId: number, public readonly cardholderEmail: string)
+    {
+        super(`The card for order ${orderId} was declined.`);
+        this.name = 'CardDeclinedException';
+
+        // A log writes the order id, and never the cardholder's address.
+        ErrorLogDetails.leaveOut(this, ['cardholderEmail']);
+    }
+}
+```
+
+- `ErrorLogDetails.leaveOut(error, names)` keeps the named fields out of the log and writes every other one. Use it for an error class of your own.
+- `ErrorLogDetails.limitTo(error, names)` writes only the named fields, so a field added to the error later stays out too. Use it for an error whose fields you do not control, such as a library's, before you keep it as a `cause`.
+
+Both return the error, keep the field itself on the error for code that catches it, and travel with the error wherever it is thrown or logged. The framework uses them where an error's fields could carry what must never be logged: the Postgres driver's error, kept as a database error's `cause`, is limited to its codes, since its `detail` repeats a row's values ([Database errors](../database/errors.md)); the mail library's error is limited to its codes, since it lists the recipients; a refused mail leaves out the addresses it refused; and a stored hash that could not be parsed leaves out the hash.
+
+> **A library's error is written with all its fields.** An HTTP client's error can carry the request it sent, its `Authorization` header included. Where you catch such an error and rethrow it or keep it as a `cause`, limit it first: `ErrorLogDetails.limitTo(error, ['code', 'status'])`. Masking fields such as `authorization` and `password` by name, wherever they appear, is planned (*Not yet implemented*).
+
+---
+
+## How each value is written
+
+Both formatters write every value through `LogValueNormaliser` (from `voltis/logging`), so a value reads the same in a JSON line and on the console, and whatever a log call is given reaches the line. A value JSON has no form for is written as text.
+
+| Value | Written as |
+|-------|------------|
+| A string, a boolean, `null`, a finite number | Itself |
+| `NaN`, `Infinity`, `-Infinity` | `"[NaN]"`, `"[Infinity]"`, `"[-Infinity]"` |
+| `undefined` | `"[undefined]"` — the key is kept |
+| A `bigint` | Its decimal digits as text, exact past the safe-integer range: `"9007199254740993"` |
+| A symbol | `"Symbol(description)"` |
+| A function, a class | `"[Function: retryPayment]"`, `"[Class: Money]"` |
+| A `Date` | Its ISO text, or `"[Invalid Date]"` |
+| An `Instant`, a `LocalDate` or another datetime primitive, a `URL`, any object with `toJSON()` | What `toJSON()` returns, written by these same rules: `"2026-12-07"` |
+| A `RegExp` | Its source: `"/order-\d+/u"` |
+| An array, a plain object | Its items, its own enumerable properties |
+| An instance of a class | Its own enumerable properties, with its class name first: `{"@class":"Money","amount":5,"currency":"GBP"}` |
+| A `Map` | `{"@class":"Map","entries":[["a",1]]}` |
+| A `Set` | `{"@class":"Set","values":[1,2]}` |
+| A typed array, a `Buffer` | `{"@class":"Buffer","length":2,"values":[97,98]}` |
+| An `ArrayBuffer`, a `DataView` | `{"@class":"ArrayBuffer","byteLength":8}` |
+| A `Promise`, a `WeakMap`, a `WeakSet`, a `WeakRef` | `"[Promise]"` and so on, since their contents cannot be read |
+| An `Error` | As [Error serialisation](#error-serialisation) describes |
+
+Nothing is left out without a placeholder saying so:
+
+- An object that contains itself is written as `"[Circular: Order]"` where it recurs. An object that appears twice without containing itself is written both times.
+- An object nested more than 10 objects deep is written as `"[Nested more than 10 objects deep: Order]"`.
+- Past 1,000 items in one array, object, `Map`, `Set` or typed array, the rest are counted: `"[24 more items not shown]"`.
+- A value that throws when it is read — a getter, a `toJSON()`, a revoked proxy — is written as `"[Unreadable: RangeError: total is not loaded]"`, and the rest of the record is still written.
+- A message passed as something other than a string, from code the types do not check, is written as its text.
+
+A class name is read from the class's own `displayName`, if it declares one, so it survives a minified production build; otherwise from its name, which a minified build shortens.
 
 ---
 
@@ -155,7 +226,7 @@ Implement `FormatterContract` and pass it to a transport that accepts a formatte
 
 ```typescript
 import type { FormatterContract, LogRecord } from 'voltis/logging';
-import { LogMessageSanitiser } from 'voltis/logging';
+import { LogMessageSanitiser, LogValueNormaliser } from 'voltis/logging';
 
 export class LogfmtFormatter implements FormatterContract
 {
@@ -180,10 +251,8 @@ export class LogfmtFormatter implements FormatterContract
 
     private quote(value: unknown): string
     {
-        // `JSON.stringify` returns `undefined` for a function or a symbol.
-        const serialisedValue: string | undefined = JSON.stringify(value);
-
-        return LogMessageSanitiser.sanitiseJson(serialisedValue ?? '"[unserialisable]"');
+        // Written as the built-in formatters write it, so no value is dropped.
+        return LogMessageSanitiser.sanitiseJson(JSON.stringify(LogValueNormaliser.normalise(value)));
     }
 }
 ```
@@ -202,3 +271,4 @@ Custom formatters are not currently selectable through `config/logging.ts` — w
 - [Transports](./transports.md) — where each transport's formatter is chosen, and the log injection defence every built-in formatter applies.
 - [Logging](./index.md) — the `transports` block of `config/logging.ts`, channels and levels, and logging an error under `context.error`.
 - [Request logging](./request-logging.md) — the line each request writes, and the request id that tells one request's lines apart in a shared file.
+- [Database errors](../database/errors.md) — what a log writes of a database error, and of the driver error it keeps as its `cause`.

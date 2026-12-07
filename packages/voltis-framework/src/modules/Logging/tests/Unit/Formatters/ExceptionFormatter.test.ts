@@ -247,15 +247,15 @@ describe("ExceptionFormatter", () => {
     });
 
     describe("values that are not strings", () => {
-        test("coerces undefined, a symbol and a function thrown as a cause to text", () => {
+        test("writes undefined, a symbol and a function thrown as a cause by name, as the logs write any value", () => {
             const exceptionFormatter = new ExceptionFormatter();
 
-            expect(exceptionFormatter.toSerialisableObject(undefined).message).toBe("undefined");
+            expect(exceptionFormatter.toSerialisableObject(undefined).message).toBe("[undefined]");
             expect(exceptionFormatter.toSerialisableObject(Symbol("token")).message).toBe("Symbol(token)");
 
-            const withFunctionCause = new Error("outer", { cause: () => 1 });
-            expect(typeof exceptionFormatter.toSerialisableObject(withFunctionCause).cause?.message).toBe("string");
-            expect(() => exceptionFormatter.toMultilineString(withFunctionCause)).not.toThrow();
+            const withFunctionCause = new Error("outer", { cause: function retryPayment() { return 1; } });
+            expect(exceptionFormatter.toSerialisableObject(withFunctionCause).cause?.message).toBe("[Function: retryPayment]");
+            expect(exceptionFormatter.toMultilineString(withFunctionCause)).toContain("NonErrorThrown: [Function: retryPayment]");
         });
 
         test("coerces an error's name and message to strings when code has assigned other values", () => {
@@ -316,6 +316,36 @@ describe("ExceptionFormatter", () => {
             const serialised = new ExceptionFormatter().toSerialisableObject(new Error(message));
 
             expect(serialised.message).toBe(message);
+        });
+    });
+
+    describe("log details and gathered errors in the text form", () => {
+        test("toMultilineString writes an error's log details on the line below its header, each value escaped", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const error = Object.assign(new Error("refused"), { code: "ECONNREFUSED", note: `two\nlines${ESCAPE}[2K` });
+
+            const lines = exceptionFormatter.toMultilineString(error, "    ").split("\n");
+
+            expect(lines[0]).toBe("Error: refused");
+            expect(lines[1]).toBe('    properties={ code="ECONNREFUSED", note="two\\nlines\\u001b[2K" }');
+            expect(lines[2]?.startsWith("    at ")).toBe(true);
+        });
+
+        test("toMultilineString writes no properties line for an error with no log details", () => {
+            const rendered = new ExceptionFormatter().toMultilineString(new Error("plain"));
+
+            expect(rendered).not.toContain("properties=");
+        });
+
+        test("toMultilineString writes the errors an AggregateError gathers, each indented below its header", () => {
+            const rendered = new ExceptionFormatter().toMultilineString(
+                new AggregateError([new Error("first refund"), new Error("second refund")], "Two refunds failed."),
+                "  "
+            );
+
+            expect(rendered).toContain("  Gathered errors:");
+            expect(rendered).toContain("    Error: first refund");
+            expect(rendered).toContain("    Error: second refund");
         });
     });
 });

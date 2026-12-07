@@ -2,7 +2,6 @@ import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFo
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import type { Context } from "@voltis/modules/Http/Context";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { CsrfRequestNames } from "@voltis/modules/Http/Csrf/CsrfRequestNames";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
 import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
@@ -119,15 +118,15 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         // the value of every query parameter that may carry a secret replaced.
         const url = LoggedRequestAddress.hidingSecrets(context.request.pathWithQueryString);
 
+        // The thrown value itself, so the log writes all of it: its stack,
+        // its own fields, its cause chain (`Logging/Formatters/LogValueNormaliser`).
         log().channel("HTTP").error(
             `Unhandled exception on ${method} ${url}`,
             {
                 method,
                 url,
                 statusCode,
-                error: ThrownValueDescriber.messageOf(error),
-                stack: ThrownValueDescriber.stackOf(error),
-                cause: ThrownValueDescriber.causeOf(error),
+                error: error,
             }
         );
     }
@@ -414,10 +413,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // cannot itself throw, so a response always reaches the client.
             log().channel("HTTP").error(
                 "The default 500 renderer failed — emitting the minimal JSON fallback.",
-                {
-                    error: ThrownValueDescriber.messageOf(renderError),
-                    stack: ThrownValueDescriber.stackOf(renderError),
-                }
+                { error: renderError }
             );
 
             context.response.reset();

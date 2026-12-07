@@ -1,3 +1,4 @@
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 import { MailError } from "@voltis/modules/Mail/Errors/MailError";
 
 /**
@@ -27,5 +28,8 @@ export class InvalidMailAddressError extends MailError
         this.name = "InvalidMailAddressError";
         this.field = field;
         this.invalidAddress = invalidAddress;
+
+        // An address is personal data, which the message leaves out too.
+        ErrorLogDetails.leaveOut(this, ["invalidAddress"]);
     }
 }

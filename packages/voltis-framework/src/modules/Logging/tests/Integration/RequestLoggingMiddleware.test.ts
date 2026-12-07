@@ -12,6 +12,7 @@ import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
@@ -676,7 +677,7 @@ describe("RequestLoggingMiddleware (integration)", () => {
 
             expect(response.status).toBe(500);
             expect(requestLogRecords()).toEqual([]);
-            expect(capturingTransport.records().some((record) => record.level === LogLevel.ERROR && JSON.stringify(record.context).includes("the handler failed"))).toBe(true);
+            expect(capturingTransport.records().some((record) => record.level === LogLevel.ERROR && LogValueNormaliser.toText(record.context).includes("the handler failed"))).toBe(true);
         });
 
         test("with logging.requests.enabled off, no listener is registered for the request", async () => {

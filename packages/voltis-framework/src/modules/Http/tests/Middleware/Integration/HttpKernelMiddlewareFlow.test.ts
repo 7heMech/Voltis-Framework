@@ -647,7 +647,7 @@ describe("HttpKernel middleware integration", () => {
                 expect(errorRecord).toBeDefined();
                 expect(errorRecord?.message).toBe("Unhandled exception on GET /fresh");
 
-                expect(errorRecord?.context.error).toMatch(
+                expect((errorRecord?.context.error as Error | undefined)?.message).toMatch(
                     /returned a different HttpResponse instance than `context\.response`/
                 );
             }
@@ -695,7 +695,7 @@ describe("HttpKernel middleware integration", () => {
                 expect(errorRecord).toBeDefined();
                 expect(errorRecord?.message).toBe("Unhandled exception on GET /forgot-return");
 
-                expect(errorRecord?.context.error).toMatch(
+                expect((errorRecord?.context.error as Error | undefined)?.message).toMatch(
                     /did not return an HttpResponse.*context\.response\.empty\(\)/s
                 );
             }

@@ -44,7 +44,9 @@ export abstract class ExceptionHandler<ContextType>
      * `ExceptionReport.suppress()` is an explicit, visible opt-out.
      *
      * **Optional.** The default implementation returns an
-     * `ExceptionReport.error(...)` derived from the thrown error so
+     * `ExceptionReport.error(...)` whose message is the thrown error's
+     * and whose context holds the thrown value itself under `error`, so
+     * the log writes its stack, its own fields and its cause chain, and
      * uncaught exceptions always leave a structured trail. Override to
      * customise the level, message, or contextual fields — or to return
      * `ExceptionReport.suppress()` when this exception type is genuinely
@@ -53,14 +55,9 @@ export abstract class ExceptionHandler<ContextType>
     public report(error: unknown, _context: ContextType): ExceptionReport
     {
         const message = ThrownValueDescriber.messageOf(error);
-        const reportContext: Record<string, unknown> = { error: message };
-
-        const stack = ThrownValueDescriber.stackOf(error);
-
-        if (stack !== undefined)
-        {
-            reportContext.stack = stack;
-        }
+        // The thrown value itself, so the log writes all of it: its stack,
+        // its own fields, its cause chain (`Logging/Formatters/LogValueNormaliser`).
+        const reportContext: Record<string, unknown> = { error: error };
 
         return ExceptionReport.error(message, reportContext);
     }

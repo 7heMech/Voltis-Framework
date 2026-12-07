@@ -588,7 +588,7 @@ describe("DefaultExceptionHandler", () => {
     });
 
     describe("report()", () => {
-        test("logs a thrown value String() cannot convert by its built-in description, and answers it with a 500, never throwing", async () => {
+        test("logs a thrown value String() cannot convert as it is, and answers it with a 500, never throwing", async () => {
             // Regression: report() called String() on the thrown value, so the
             // framework's last-resort handler threw on a prototype-less object.
             ensureTestLoggerBootstrapped();
@@ -606,7 +606,7 @@ describe("DefaultExceptionHandler", () => {
                 const errorRecords = transport.records().filter((record) => record.level === LogLevel.ERROR);
 
                 expect(errorRecords).toHaveLength(1);
-                expect(errorRecords[0]?.context["error"]).toBe("[object Object] (its own text could not be read)");
+                expect(errorRecords[0]?.context["error"]).toEqual({});
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
             }
             finally
@@ -760,8 +760,8 @@ describe("DefaultExceptionHandler", () => {
                 expect(record?.context.method).toBe("GET");
                 expect(record?.context.url).toBe("/api/events");
                 expect(record?.context.statusCode).toBe(500);
-                expect(record?.context.error).toBe("Unexpected crash.");
-                expect(typeof record?.context.stack).toBe("string");
+                expect((record?.context.error as Error | undefined)?.message).toBe("Unexpected crash.");
+                expect(typeof (record?.context.error as Error | undefined)?.stack).toBe("string");
             }
             finally
             {
@@ -790,7 +790,7 @@ describe("DefaultExceptionHandler", () => {
                 expect(record?.context.method).toBe("POST");
                 expect(record?.context.url).toBe("/api/process");
                 expect(record?.context.statusCode).toBe(500);
-                expect(record?.context.error).toBe("Database failure.");
+                expect((record?.context.error as Error | undefined)?.message).toBe("Database failure.");
             }
             finally
             {
@@ -813,7 +813,7 @@ describe("DefaultExceptionHandler", () => {
 
                 const record = transport.records().find((r) => r.level === LogLevel.ERROR);
 
-                expect(record?.context.stack).toContain("has a stack");
+                expect((record?.context.error as Error | undefined)?.stack).toContain("has a stack");
             }
             finally
             {
@@ -837,7 +837,7 @@ describe("DefaultExceptionHandler", () => {
 
                 const record = transport.records().find((r) => r.level === LogLevel.ERROR);
 
-                expect(record?.context.cause).toBe(root);
+                expect((record?.context.error as Error | undefined)?.cause).toBe(root);
             }
             finally
             {
@@ -890,7 +890,7 @@ describe("DefaultExceptionHandler", () => {
             }
         });
 
-        test("log context error field is a string (the error message) when the thrown value is an Error", async () => {
+        test("log context holds the thrown Error itself, so the log writes its stack, its own fields and its cause", async () => {
             ensureTestLoggerBootstrapped();
             const { transport, restore } = installCapturingLogger();
 
@@ -899,13 +899,14 @@ describe("DefaultExceptionHandler", () => {
                 const handler = new DefaultExceptionHandler();
                 const context = createContext("/crash");
 
-                handler.report(new Error("failure string"), context);
+                const thrown = Object.assign(new Error("failure string"), { orderId: 42 });
+
+                handler.report(thrown, context);
                 await log().flush();
 
                 const record = transport.records().find((r) => r.level === LogLevel.ERROR);
 
-                expect(typeof record?.context.error).toBe("string");
-                expect(record?.context.error).toBe("failure string");
+                expect(record?.context.error).toBe(thrown);
             }
             finally
             {

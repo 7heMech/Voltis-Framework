@@ -381,7 +381,7 @@ describe("DefaultConsoleExceptionHandler", () => {
             expect(report.isSuppressed).toBe(true);
         });
 
-        test("a generic Error reports at error level with the message and stack in context", () => {
+        test("a generic Error reports at error level with its message, and the error itself in context", () => {
             const handler = new DefaultConsoleExceptionHandler();
             const captured = createCapturedContext();
             const error = new Error("database connection refused");
@@ -391,8 +391,7 @@ describe("DefaultConsoleExceptionHandler", () => {
             expect(report.isSuppressed).toBe(false);
             expect(report.level).toBe("error");
             expect(report.message).toBe("database connection refused");
-            expect(report.context.error).toBe("database connection refused");
-            expect(typeof report.context.stack).toBe("string");
+            expect(report.context.error).toBe(error);
         });
 
         test("a non-expected ConsoleError still reports at error level — only the four expected outcomes are exempt", () => {

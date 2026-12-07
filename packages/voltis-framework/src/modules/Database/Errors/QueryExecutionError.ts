@@ -20,8 +20,8 @@ import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/Da
  * that literal IS a bound parameter value. Treat the message as
  * diagnostics and branch on `sqlState` for handling that must stay
  * value-free. DETAIL and HINT (where constraint values echo) stay
- * inside `cause`, which the framework's log serialisation never
- * reads.
+ * inside `cause`, the driver's error, whose log details are limited
+ * to its codes, so a log never writes them.
  */
 export class QueryExecutionError extends DatabaseError
 {

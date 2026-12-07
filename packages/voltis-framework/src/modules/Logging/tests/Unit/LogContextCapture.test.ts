@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
 
 /**
@@ -13,7 +14,10 @@ import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
  * later, and a `Map` or a `Set` it owns is captured as a copy of its
  * entries; one the calling code may not read is captured as the
  * placeholder it answers for its refusal key, so the call never
- * throws; an `Error` is kept whatever it holds.
+ * throws. An `Error` is kept unless what the formatters write of it (its
+ * own enumerable properties, its cause, its gathered errors) holds such
+ * an object; then it is captured as a copy of the same class, with that
+ * object copied at the call.
  */
 
 const REQUEST_OWNED_MARKER: unique symbol = Symbol.for("voltis.framework.RequestOwnedObject.marker");
@@ -289,10 +293,65 @@ describe("LogContextCapture", () => {
         expect(captured.loopingEnvelope).toBe(loopingEnvelope);
     });
 
-    test("keeps an Error by reference even when a field holds a request-owned object, as the formatters read only its name, message, stack and cause", () => {
-        const row = requestOwnedStandIn(new OwnedRow(1, "First"), { ended: false });
-        const error = new OrderRejectedError(row);
+    test("keeps a value that throws as it is read as a placeholder naming the failure, so the log call never throws", () => {
+        // The default exception handlers log whatever was thrown, and a
+        // revoked proxy throws on every read; the call that logs it is
+        // handling another failure and must not become a second one.
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+
+        const captured = LogContextCapture.capture({ error: proxy, requestId: "r-1" }) as Record<string, unknown>;
+
+        expect(String(captured["error"])).toStartWith("[Unreadable: TypeError");
+        expect(captured["requestId"]).toBe("r-1");
+    });
+
+    test("keeps an Error by reference when nothing the formatters write of it holds a request-owned object", () => {
+        const error = new OrderRejectedError({ id: 1 });
 
         expect((LogContextCapture.capture({ error }) as { readonly error: unknown }).error).toBe(error);
+    });
+
+    test("captures an Error whose field holds a request-owned object as a copy of the same class, the object read at the call", () => {
+        // The formatters write an error's own properties when the queue
+        // drains, by when the request may have ended and the row refuse
+        // every read.
+        const state = { ended: false };
+        const error = new OrderRejectedError(requestOwnedStandIn(new OwnedRow(1, "First"), state));
+
+        const captured = (LogContextCapture.capture({ error }) as { readonly error: OrderRejectedError }).error;
+        state.ended = true;
+
+        expect(captured).not.toBe(error);
+        expect(captured).toBeInstanceOf(OrderRejectedError);
+        expect(captured.name).toBe("OrderRejectedError");
+        expect(captured.message).toBe("The order was rejected.");
+        expect(captured.stack).toBe(error.stack);
+        expect(captured.order).toEqual({ id: 1, title: "First" });
+    });
+
+    test("copies a request-owned object an Error reaches through its cause", () => {
+        const state = { ended: false };
+        const cause = new OrderRejectedError(requestOwnedStandIn(new OwnedRow(2, "Second"), state));
+        const error = new Error("Checkout failed.", { cause: cause });
+
+        const captured = (LogContextCapture.capture({ error }) as { readonly error: Error }).error;
+        state.ended = true;
+
+        expect(captured).not.toBe(error);
+        expect((captured.cause as OrderRejectedError).order).toEqual({ id: 2, title: "Second" });
+        expect(Object.getOwnPropertyDescriptor(captured, "cause")?.enumerable).toBe(false);
+    });
+
+    test("keeps an Error's log details declaration on its copy, so a field left out of the log stays out", () => {
+        const error = ErrorLogDetails.leaveOut(
+            new OrderRejectedError(requestOwnedStandIn(new OwnedRow(3, "Third"), { ended: false })),
+            ["order"]
+        );
+
+        const captured = (LogContextCapture.capture({ error }) as { readonly error: Error }).error;
+
+        expect(captured).not.toBe(error);
+        expect(ErrorLogDetails.isLogged(captured, "order")).toBe(false);
     });
 });

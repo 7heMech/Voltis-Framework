@@ -1,3 +1,5 @@
+import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+
 /**
  * Captures a log call's context at the call, so the record carries the
  * values as they were when the line was logged, not as they are when
@@ -18,8 +20,11 @@
  * properties, such as a page of rows or a `Result` holding a row, is
  * captured as a plain copy of those properties too, since the
  * formatters read them when they write the record. An `Error` is kept
- * whatever it holds: the formatters read only its name,
- * message, stack and cause. The keys are the ones the Database module's
+ * as it is unless it holds an owned object through its own enumerable
+ * properties, its `cause` or an `AggregateError`'s `errors`, all of which
+ * the formatters write: then it is captured as a copy of itself, of the
+ * same class, with its name, message, stack and log details, and those
+ * values copied as the context's other values are. The keys are the ones the Database module's
  * `RequestOwnedObjectMarker` defines, read through the same `Symbol.for`
  * keys since Logging imports nothing from Database.
  */
@@ -36,6 +41,12 @@ export class LogContextCapture
         return LogContextCapture.copyValue(context, new Map()) as Readonly<Record<string, unknown>>;
     }
 
+    /**
+     * The value as the record keeps it. An object that throws as it is read
+     * here (a revoked proxy, a getter, a hostile thrown value) is kept as a
+     * placeholder naming the failure, so a log call never throws, even
+     * from the code handling another failure.
+     */
     private static copyValue(value: unknown, copiesMade: Map<object, unknown>): unknown
     {
         if (typeof value !== "object" || value === null)
@@ -43,6 +54,18 @@ export class LogContextCapture
             return value;
         }
 
+        try
+        {
+            return LogContextCapture.copyObject(value, copiesMade);
+        }
+        catch (readFailure)
+        {
+            return `[Unreadable: ${ThrownValueDescriber.textOf(readFailure)}]`;
+        }
+    }
+
+    private static copyObject(value: object, copiesMade: Map<object, unknown>): unknown
+    {
         const existingCopy = copiesMade.get(value);
 
         if (existingCopy !== undefined)
@@ -65,6 +88,13 @@ export class LogContextCapture
             {
                 return LogContextCapture.copyCollection(value, copiesMade);
             }
+        }
+
+        if (value instanceof Error)
+        {
+            return LogContextCapture.holdsRequestOwnedObject(value, new Set())
+                ? LogContextCapture.copyError(value, copiesMade)
+                : value;
         }
 
         if (Array.isArray(value))
@@ -131,21 +161,61 @@ export class LogContextCapture
     }
 
     /**
-     * Whether an object reaches one a request owns through its own
-     * enumerable properties, at any depth. An `Error` never does, as the
-     * formatters read none of its own properties; the marker answers
-     * without the owning request's check, so asking never reads a value.
+     * An error that holds an object a request owns, as a copy read now: of
+     * the same class, with every own property the error has, its hidden
+     * ones (its stack, its log details) as they are, and its enumerable
+     * ones, its `cause` and an `AggregateError`'s `errors` copied as the
+     * context's other values are.
+     */
+    private static copyError(error: Error, copiesMade: Map<object, unknown>): Error
+    {
+        const errorCopy = Object.create(Object.getPrototypeOf(error) as object) as Error;
+
+        copiesMade.set(error, errorCopy);
+
+        for (const propertyKey of Reflect.ownKeys(error))
+        {
+            const propertyDescriptor = Object.getOwnPropertyDescriptor(error, propertyKey);
+
+            if (propertyDescriptor === undefined)
+            {
+                continue;
+            }
+
+            if ("value" in propertyDescriptor && LogContextCapture.isWrittenByFormatters(propertyKey, propertyDescriptor))
+            {
+                propertyDescriptor.value = LogContextCapture.copyValue(propertyDescriptor.value, copiesMade);
+            }
+
+            Object.defineProperty(errorCopy, propertyKey, propertyDescriptor);
+        }
+
+        return errorCopy;
+    }
+
+    /** Whether the formatters write an error's own property: an enumerable one, its `cause` or its gathered `errors`. */
+    private static isWrittenByFormatters(propertyKey: string | symbol, propertyDescriptor: PropertyDescriptor): boolean
+    {
+        return propertyDescriptor.enumerable === true || propertyKey === "cause" || propertyKey === "errors";
+    }
+
+    /**
+     * Whether an object reaches one a request owns through the values the
+     * formatters write of it, at any depth: its own enumerable properties,
+     * and an error's `cause` and gathered `errors` besides. The marker
+     * answers without the owning request's check, so asking never reads a
+     * value.
      */
     private static holdsRequestOwnedObject(value: object, visitedObjects: Set<object>): boolean
     {
-        if (value instanceof Error || visitedObjects.has(value))
+        if (visitedObjects.has(value))
         {
             return false;
         }
 
         visitedObjects.add(value);
 
-        for (const propertyValue of Object.values(value))
+        for (const propertyValue of LogContextCapture.valuesWrittenByFormatters(value))
         {
             if (typeof propertyValue !== "object" || propertyValue === null)
             {
@@ -159,6 +229,34 @@ export class LogContextCapture
         }
 
         return false;
+    }
+
+    /**
+     * The object's own enumerable property values, and an error's `cause`
+     * and gathered `errors`, read from their descriptors so no getter runs
+     * at the log call.
+     */
+    private static valuesWrittenByFormatters(value: object): unknown[]
+    {
+        const ownValues: unknown[] = Object.values(value);
+
+        if (value instanceof Error)
+        {
+            const causeDescriptor = Object.getOwnPropertyDescriptor(value, "cause");
+            const errorsDescriptor = Object.getOwnPropertyDescriptor(value, "errors");
+
+            if (causeDescriptor !== undefined && "value" in causeDescriptor)
+            {
+                ownValues.push(causeDescriptor.value);
+            }
+
+            if (errorsDescriptor !== undefined && "value" in errorsDescriptor && Array.isArray(errorsDescriptor.value))
+            {
+                ownValues.push(...(errorsDescriptor.value as unknown[]));
+            }
+        }
+
+        return ownValues;
     }
 
     private static isPlainObject(value: object): boolean

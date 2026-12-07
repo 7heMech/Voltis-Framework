@@ -1,3 +1,4 @@
+import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 import { MailError } from "@voltis/modules/Mail/Errors/MailError";
 
 /**
@@ -49,5 +50,9 @@ export class MailRejectedError extends MailError
         this.rejectedAddresses = rejectedAddresses;
         this.responseCode = responseCode;
         this.isPermanent = isPermanent;
+
+        // The refused addresses are personal data: a log names the mailer,
+        // the reply code and whether the refusal is permanent, not who.
+        ErrorLogDetails.leaveOut(this, ["rejectedAddresses"]);
     }
 }

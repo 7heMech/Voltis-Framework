@@ -6,6 +6,7 @@ import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/Proces
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
+import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { LogQueue } from "@voltis/modules/Logging/LogQueue";
@@ -395,7 +396,10 @@ export class Logger implements LoggerContract
             level: level,
             levelName: logLevelName(level),
             channel: channelName,
-            message: message,
+            // A message from code the types do not check may not be a
+            // string; it is written as its text, so the record still reaches
+            // every transport.
+            message: LogValueNormaliser.toText(message),
             // Captured now: the queue formats the record later, and a
             // value changed or a request-owned object read by then would
             // show the wrong thing, or refuse the read.

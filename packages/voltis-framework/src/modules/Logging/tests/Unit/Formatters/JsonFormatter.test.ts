@@ -345,4 +345,43 @@ describe("JsonFormatter", () => {
             expect(stackFrames.some((frame) => frame.includes("JsonFormatter.test.ts"))).toBe(true);
         });
     });
+
+    describe("writing every kind of value", () => {
+        test("a bigint nested anywhere in context or extra is written as its digits, and never loses the record", () => {
+            const formatter = new JsonFormatter();
+            const record = createTestLogRecord({
+                context: { order: { lines: [{ id: 9007199254740993n }] } },
+                extra: { sequence: 7n },
+            });
+
+            const parsed = JSON.parse(formatter.format(record));
+
+            expect(parsed.context.order.lines[0].id).toBe("9007199254740993");
+            expect(parsed.extra.sequence).toBe("7");
+        });
+
+        test("a Date, a URL and a Map are written readably, never as an empty object", () => {
+            const formatter = new JsonFormatter();
+            const record = createTestLogRecord({
+                context: { at: new Date(0), link: new URL("https://example.com/a"), lookup: new Map([["a", 1]]) },
+            });
+
+            const parsed = JSON.parse(formatter.format(record));
+
+            expect(parsed.context).toEqual({
+                at: "1970-01-01T00:00:00.000Z",
+                link: "https://example.com/a",
+                lookup: { "@class": "Map", entries: [["a", 1]] },
+            });
+        });
+
+        test("an error's own fields are written under its properties", () => {
+            const formatter = new JsonFormatter();
+            const failure = Object.assign(new Error("connect refused"), { code: "ECONNREFUSED", syscall: "connect" });
+
+            const parsed = JSON.parse(formatter.format(createTestLogRecord({ context: { error: failure } })));
+
+            expect(parsed.context.error.properties).toEqual({ code: "ECONNREFUSED", syscall: "connect" });
+        });
+    });
 });

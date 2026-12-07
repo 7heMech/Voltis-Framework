@@ -11,7 +11,9 @@ import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
  * It retries while attempts remain and fails the job on the last one. A
  * retried attempt reports at `warn`, because the job may yet succeed; the
  * last reports at `error`. Each message names the job, the attempt, what
- * happens next and the error's own message.
+ * happens next and the error's own message, and the entry's context holds
+ * the thrown value itself, so the log writes its stack, its own fields and
+ * its cause chain.
  */
 export class DefaultJobExceptionHandler
 {
@@ -20,14 +22,9 @@ export class DefaultJobExceptionHandler
     public report(error: unknown, context: JobContext): ExceptionReport
     {
         const message = ThrownValueDescriber.messageOf(error);
-        const reportContext: Record<string, unknown> = { error: message };
-
-        const stack = ThrownValueDescriber.stackOf(error);
-
-        if (stack !== undefined)
-        {
-            reportContext.stack = stack;
-        }
+        // The thrown value itself, so the log writes all of it: its stack,
+        // its own fields, its cause chain (`Logging/Formatters/LogValueNormaliser`).
+        const reportContext: Record<string, unknown> = { error: error };
 
         const job = `Job '${context.jobName}'`;
         const attempts = `${context.attempt} of ${context.maxAttempts}`;

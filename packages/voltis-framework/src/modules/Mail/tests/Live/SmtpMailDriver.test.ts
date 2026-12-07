@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { Duration } from "@voltis/modules/DateTime/Duration";
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
 import type { SmtpMailDriver } from "@voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
 import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
@@ -9,7 +10,7 @@ import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportErr
 import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createTestLogRecord, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 import type { ReceivedMail } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
@@ -255,6 +256,18 @@ describe("SmtpMailDriver — whether a refusal is permanent", () =>
         expect(refused.isPermanent).toBe(false);
         expect(refused.responseCode).toBe(451);
         expect(refused.message).toContain("said the refusal is temporary");
+    });
+
+    liveTest("a logged refusal lists no recipient: the library's error, its cause, is limited to its codes and the command", async () =>
+    {
+        const refused = await refusalOf(["ada@example.test"], (server) => server.refuseRecipient("ada@example.test"));
+
+        const logged = JSON.parse(new JsonFormatter().format(createTestLogRecord({ context: { error: refused } })));
+        const causeProperties: Record<string, unknown> = logged.context.error.cause.properties ?? {};
+
+        expect(Object.keys(logged.context.error.properties)).not.toContain("rejectedAddresses");
+        expect(Object.keys(causeProperties).every((name) => ["code", "command", "responseCode"].includes(name))).toBe(true);
+        expect(JSON.stringify(causeProperties)).not.toContain("ada@example.test");
     });
 
     liveTest("a recipient refused with 550, a mailbox the server does not have, is a permanent refusal", async () =>

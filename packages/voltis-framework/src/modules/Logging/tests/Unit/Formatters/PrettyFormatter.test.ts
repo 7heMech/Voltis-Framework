@@ -553,15 +553,17 @@ describe("PrettyFormatter", () => {
             expect(stripped).toContain('note="a\\u009bb\\u202ec\\u007f"');
         });
 
-        test("renders a function or a symbol in context as [unserialisable], since JSON has no form for either", () => {
+        test("writes a function, a symbol, undefined and a bigint in context by name, never dropping one", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
             const record = createTestLogRecord({
-                context: { callback: () => 1, token: Symbol("token") },
+                context: { callback: () => 1, token: Symbol("token"), missing: undefined, total: 9007199254740993n },
             });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
-            expect(stripped.split("\n")[1]).toBe("  context={ callback=[unserialisable], token=[unserialisable] }");
+            expect(stripped.split("\n")[1]).toBe(
+                '  context={ callback="[Function: callback]", token="Symbol(token)", missing="[undefined]", total="9007199254740993" }'
+            );
         });
 
         test("renders a record with no unsafe characters exactly as written, tab and printable Unicode included", () => {
@@ -579,6 +581,30 @@ describe("PrettyFormatter", () => {
                 "2026-05-01T08:36:03.638Z [Voltis] [Shop]         INFO   Commande\tpassée 日本語 🚀 مرحبا\n"
                 + '  context={ city="Zürich" }'
             );
+        });
+    });
+
+    describe("writing every kind of value", () => {
+        test("writes a Date, a Map and a nested bigint in context readably", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({
+                context: { at: new Date(0), lookup: new Map([["a", 1]]), order: { id: 12n } },
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.split("\n")[1]).toBe(
+                '  context={ at="1970-01-01T00:00:00.000Z", lookup={"@class":"Map","entries":[["a",1]]}, order={"id":"12"} }'
+            );
+        });
+
+        test("writes an error's log details in the exception block", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const failure = Object.assign(new Error("connect refused"), { code: "ECONNREFUSED" });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(createTestLogRecord({ context: { error: failure } })));
+
+            expect(stripped).toContain('\n    properties={ code="ECONNREFUSED" }\n');
         });
     });
 });

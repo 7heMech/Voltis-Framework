@@ -138,7 +138,7 @@ These are met at the call, as the mail is put together, and for a queued mail in
 | | |
 |---|---|
 | `code` | `"mail-invalid-address"` |
-| Fields | `field: string`: where the address was given, such as `to`, `cc` or `from`; `invalidAddress: unknown`: what was given, which is not part of the message |
+| Fields | `field: string`: where the address was given, such as `to`, `cc` or `from`; `invalidAddress: unknown`: what was given, which is not part of the message and which a log never writes |
 | Fires when | An address is not one an email can be sent to or from: not text, empty, longer than the 254 bytes a mail server takes, not shaped like `name@domain`, or holding a space, a line break or a character outside ASCII. Also a name beside it that is not text, or holds a lone surrogate |
 
 ```
@@ -298,7 +298,7 @@ None of these is the server's judgement of the mail, so the same mail may be acc
 | | |
 |---|---|
 | `code` | `"mail-rejected"` |
-| Fields | `mailerName: string`; `rejectedAddresses: readonly string[]`: the recipients the server refused; `responseCode: number \| null`: the server's reply code, such as `550`, when it gave one; `isPermanent: boolean` |
+| Fields | `mailerName: string`; `rejectedAddresses: readonly string[]`: the recipients the server refused, which a log never writes; `responseCode: number \| null`: the server's reply code, such as `550`, when it gave one; `isPermanent: boolean` |
 | Fires when | The mail server was reached and refused the mail: it accepted none of the recipients, or it refused the message itself |
 
 ```
