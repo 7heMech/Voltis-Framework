@@ -370,6 +370,7 @@ This documentation covers how to use the framework, understand its architecture,
 ## Deployment
 
 - [Production builds](./deployment/production-builds.md) — `voltis compile`, `voltis build`, the compiled class registry, and dev vs prod differences
+- [HTTPS and TLS](./deployment/https-and-tls.md) — serving the app over HTTPS from behind nginx, a load balancer or Cloudflare (a Cloudflare Tunnel or Full (strict)), and the trusted-proxy settings each needs
 - [Config and env in production](./deployment/config-and-env-in-production.md) — what files must be deployed alongside `dist/`, how `.env` is loaded, deployment checklist
 
 ---

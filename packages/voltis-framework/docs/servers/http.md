@@ -8,7 +8,7 @@ The HTTP listener reads two values from the global config tree:
 
 | Key | Default | Env var | Notes |
 |---|---|---|---|
-| `app.hostname` | `0.0.0.0` | `APP_HOSTNAME` | The interface the server binds to. `0.0.0.0` listens on every available interface — the right default for containers and most production deployments. |
+| `app.hostname` | `0.0.0.0` | `APP_HOSTNAME` | The interface the server binds to. `0.0.0.0` listens on every available interface — the right default for containers. Behind a proxy on the same server, `127.0.0.1` lets nothing but the proxy reach the app. |
 | `app.port` | `80` | `APP_PORT` | The TCP port the server listens on. Port 80 is privileged on Linux — for local development, use a high port (`3000`, `8000`, etc.) via `.env` or your shell. |
 
 Both are declared in your app's `env.schema.ts` (created by `voltis create`) and read by `config/app.ts` via the `env()` helper. The standard scaffolding looks like this:
@@ -53,6 +53,10 @@ Before it accepts a request, the server checks its routes against the session an
 - **A route that loads the signed-in user, in an app that never called `Auth.configure()`,** stops the server with `AuthNotConfiguredError`, as does an auth mail class the container cannot build, or an empty `app.url` in an app whose auth mail carries links ([Setting up authentication](../auth/setting-up.md)).
 
 [Application boot — During `run()`](../system/application-boot.md#during-run) lists every step.
+
+## HTTPS
+
+The server speaks plain HTTP: an app people reach over HTTPS runs behind a reverse proxy, a load balancer or Cloudflare, which holds the certificate. Serving TLS from Voltis itself is not yet implemented. [HTTPS and TLS](../deployment/https-and-tls.md) shows the set-ups and the settings each needs.
 
 ## Reading the bound address
 
@@ -132,6 +136,7 @@ WebSocket support is also planned for a later release and will live alongside th
 
 ## Related
 
+- [HTTPS and TLS](../deployment/https-and-tls.md) — serving the app over HTTPS from behind nginx, a load balancer or Cloudflare.
 - [Detached server management](../console/detached-server.md) — running this listener as a managed background process, the instance files behind the single-instance guard, and `server:status` stats.
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — what runs between "a request arrives at the listener" and "a response is written back".
 - [Graceful shutdown](../system/shutdown.md) — `app.shutdown()` (and `SIGTERM` / `SIGINT`) stop the listener with a bounded, stream-aware drain: in-flight requests get a shared window to finish, new arrivals are refused `503`, and open event streams are ended proactively.

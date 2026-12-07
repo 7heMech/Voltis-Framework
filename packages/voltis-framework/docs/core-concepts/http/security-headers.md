@@ -257,7 +257,7 @@ location / {
 TRUSTED_PROXIES=127.0.0.1
 ```
 
-With all three in place, a request that arrived at nginx over HTTPS resolves as secure inside the app, and the HSTS header is emitted. Nothing else changes — Voltis never needs to serve TLS itself.
+With all three in place, a request that arrived at nginx over HTTPS resolves as secure inside the app, and the HSTS header is emitted. Nothing else changes — Voltis never needs to serve TLS itself. [HTTPS and TLS](../../deployment/https-and-tls.md) covers the whole set-up, behind nginx or Cloudflare.
 
 Getting this wrong is loud rather than silent: when HSTS is enabled, `app.url` is `https`, and no trusted proxy can assert the scheme (`trustedProxies` empty, or `proto` excluded from `trustedHeaders`), **the boot logs a warning** naming the misconfiguration — because on that setup the header can never fire. Configuring `TRUSTED_PROXIES` as above clears it. The full trust model — CIDR ranges, RFC 7239 `Forwarded`, restricting which forwarded headers are honoured — lives in [Trusted proxies and forwarded headers](./trusted-proxies.md).
 

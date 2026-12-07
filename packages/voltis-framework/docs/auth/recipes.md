@@ -54,6 +54,8 @@ group.post('/action/users/sign-in', SignInController.signIn)
 - **The secret key is a setting of your app's own,** declared in `env.schema.ts` and read into a `config/` file, here `services.turnstile.secretKey`, never written in code.
 - **The check runs after the CSRF check,** since a route's own middleware runs after its groups', so a request from another site is refused before anything is sent to the check's service.
 - **A token works once,** so a page that is refused by the server asks the widget for a new one before it sends the form again.
+- **The content security policy must allow the widget.** The starter policy in `config/http.ts` loads scripts and frames only from the app's own address, so add `https://challenges.cloudflare.com` to `script-src` and to a `frame-src` directive ([Security response headers — Content-Security-Policy](../core-concepts/http/security-headers.md#content-security-policy)).
+- **`remoteip` is the visitor's address only when the app trusts its proxy.** Behind a proxy or Cloudflare, set `TRUSTED_PROXIES`, or every check names the proxy's address ([HTTPS and TLS](../deployment/https-and-tls.md)).
 
 ---
 

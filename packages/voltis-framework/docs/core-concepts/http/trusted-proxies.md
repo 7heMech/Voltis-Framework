@@ -1,6 +1,6 @@
 # Trusted proxies and forwarded headers
 
-Voltis runs correctly **both** as a direct-to-internet server **and** behind a reverse proxy or load balancer (nginx, AWS ALB/ELB, Cloudflare, GCP, …). Behind a proxy the socket the server sees belongs to the *proxy*, not the client — so the real client IP, the original scheme (the proxy usually terminates TLS), the public host, and the public mount path all arrive in forwarded headers instead.
+Voltis runs **both** as a server clients reach directly **and** behind a reverse proxy or load balancer (nginx, AWS ALB/ELB, Cloudflare, GCP, …). It serves plain HTTP, so an app people reach over HTTPS always runs behind one: [HTTPS and TLS](../../deployment/https-and-tls.md) shows the set-ups. Behind a proxy the socket the server sees belongs to the *proxy*, not the client — so the real client IP, the original scheme (the proxy usually terminates TLS), the public host, and the public mount path all arrive in forwarded headers instead.
 
 This page covers how Voltis turns those headers into trustworthy values — and, just as importantly, when it refuses to. For the **host firewall** that validates the resulting host against an allowlist (Host-injection / open-redirect hardening, and `request.trustedHost()`), see [Trusted hosts](./trusted-hosts.md).
 
@@ -146,7 +146,7 @@ context.request.url.full();      // "https://shop.example.com/..."  — the real
 
 Without this, `request.url.full()` would report the internal `http://10.0.0.20:3000/...`. See [The request URL](./url.md) for the full host/scheme/port/URL surface — every accessor there is proxy-aware through this same mechanism.
 
-> **No TLS setup required.** `secure()` / `scheme()` work purely from `X-Forwarded-Proto` (the standard "TLS terminated at the load balancer" topology). You do not need Voltis itself to serve TLS.
+> **No TLS setup required.** `secure()` / `scheme()` work purely from `X-Forwarded-Proto` (the standard "TLS terminated at the load balancer" topology). You do not need Voltis itself to serve TLS: [HTTPS and TLS](../../deployment/https-and-tls.md) shows the set-ups, Cloudflare's included.
 
 > **Hardening the host.** `request.host()` / `url.host` reflect a trusted proxy's `X-Forwarded-Host`. When you configure a `trustedHosts` allowlist, that effective host is **validated by a firewall** (a non-matching host is rejected with `400` before any handler runs), and `request.trustedHost()` gives you a guaranteed-validated host. See [Trusted hosts](./trusted-hosts.md) — important before you build absolute URLs (password-reset links, redirects) from the request host.
 
@@ -287,6 +287,13 @@ proxy_set_header X-Real-IP         $remote_addr;
 TRUSTED_PROXIES=*
 ```
 
+**Cloudflare** — trust the process that connects to the app, `cloudflared` or nginx, at `127.0.0.1`. Behind nginx, nginx must pass on the visitor's address from Cloudflare's `CF-Connecting-IP` header, or the app records Cloudflare's address as the visitor's: see [HTTPS and TLS — Behind Cloudflare](../../deployment/https-and-tls.md#behind-cloudflare).
+
+```bash
+TRUSTED_PROXIES=127.0.0.1
+TRUSTED_PROXY_HEADERS=for,proto
+```
+
 **Direct to the internet (no proxy)** — leave it empty. `clientIp()` is the socket peer; forged headers are ignored.
 
 ```bash
@@ -330,6 +337,7 @@ These are deliberately deferred; the configuration leaves room for them:
 
 ## Related
 
+- [HTTPS and TLS](../../deployment/https-and-tls.md) — the proxy, load balancer and Cloudflare set-ups that serve the app over HTTPS, with the settings each needs.
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall, `request.trustedHost()` / `tryTrustedHost()`, and Host-injection / open-redirect hardening.
 - [The request URL](./url.md) — `request.url`'s host / scheme / port / `full()` / `basePath` surface, all proxy-aware through the mechanism on this page.
 - [Request](./request.md) — the rest of the request object: typed query / body / route-parameter accessors and content negotiation.

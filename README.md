@@ -54,7 +54,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/security/` — staying secure: quick tips for keeping a Voltis app secure, linking each section's security pages
 - `docs/servers/` — server module (HTTP runtime)
 - `docs/system/` — system and bootstrapping
-- `docs/deployment/` — production builds, env/config handling, minification safety
+- `docs/deployment/` — production builds, HTTPS and TLS behind a proxy or Cloudflare, env/config handling, minification safety
 
 Documentation is written alongside framework development and is designed to be migrated to a dedicated documentation site in the future.
 
