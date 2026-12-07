@@ -109,6 +109,7 @@ describe("the shipped config/queue.ts", () =>
         expect(millisecondsWrittenFor(templateConfig, "lease")).toBe(QueueSettings.DEFAULT_LEASE_MS);
         expect(millisecondsWrittenFor(templateConfig, "pollInterval")).toBe(QueueSettings.DEFAULT_POLL_INTERVAL_MS);
         expect(millisecondsWrittenFor(templateConfig, "drainTimeout")).toBe(QueueSettings.DEFAULT_DRAIN_TIMEOUT_MS);
+        expect(millisecondsWrittenFor(templateConfig, "blockedThreadGrace")).toBe(QueueSettings.DEFAULT_BLOCKED_THREAD_GRACE_MS);
         expect(writtenValueOf(templateConfig, "enabled")).toBe(String(defaults.keepsFinishedJobs));
         expect(millisecondsWrittenFor(templateConfig, "retention")).toBe(QueueSettings.DEFAULT_FINISHED_JOB_RETENTION_MS);
     });

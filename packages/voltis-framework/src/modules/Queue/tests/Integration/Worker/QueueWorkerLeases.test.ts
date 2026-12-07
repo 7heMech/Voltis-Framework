@@ -318,6 +318,23 @@ afterEach(async () =>
 
 describe("QueueWorker and the leases it keeps", () =>
 {
+    describe("the lease thread it starts", () =>
+    {
+        test("starts its lease thread with its own lease and its blockedThreadGrace, so the thread kills a blocked worker at the grace the app configured", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ leaseMs: 3_000, blockedThreadGraceMs: 7_000 });
+            const ending = harness.run();
+
+            await harness.whenTakingJobs();
+
+            expect(harness.threads.latest().parts.start).toMatchObject({ leaseMs: 3_000, blockedThreadGraceMs: 7_000 });
+
+            harness.worker.stop();
+
+            expect(await ending).toEqual({ reason: "stopped" });
+        });
+    });
+
     describe("losing a lease", () =>
     {
         test("a renewal answering lease-lost aborts the running job's signal, settles nothing, and does not give the attempt back as a drain would", async () =>

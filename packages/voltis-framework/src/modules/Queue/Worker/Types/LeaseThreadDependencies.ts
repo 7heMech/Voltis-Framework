@@ -40,6 +40,18 @@ export type LeaseThreadDependencies = {
     /** How long a lease lasts: the thread renews it every third of this. */
     readonly leaseMs: number;
 
+    /**
+     * How long the main thread may stay blocked before the thread kills
+     * the process: past a deadline, or without answering while the worker
+     * exits (`worker.blockedThreadGrace`). A free main thread moves on from
+     * a stretch by its deadline, since each stretch ends on a timer of the
+     * main thread's own or gives up between its tries, so a main thread
+     * still in the stretch at the end of this is blocked, or waiting on a
+     * database statement that has hung, and either way the process is
+     * killed.
+     */
+    readonly blockedThreadGraceMs: number;
+
     /** The port the thread hears its worker's main thread on, and reports to. */
     readonly port: MessagePort;
 

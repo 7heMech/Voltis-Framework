@@ -102,9 +102,11 @@ describe("the ORM reads no class's or function's name", () => {
         expect(scanned.some((filePath) => filePath.includes("/tests/"))).toBe(false);
     });
 
+    // The scan takes about three seconds on an idle machine, close to the
+    // runner's default limit of five, so it has a limit of its own.
     slowTest("no file in it reads a class's or a function's name, through constructor or otherwise", () => {
         const reads = new ClassNameReadScanner(FRAMEWORK_TSCONFIG).scan(scannedSourceFiles());
 
         expect(reads.map((read) => `${readablePath(read.filePath)}:${read.line} ${read.expression}`)).toEqual([]);
-    });
+    }, 30_000);
 });

@@ -163,17 +163,19 @@ Nothing in a process can stop code that is running on its main thread. A job who
 
 - The worker settles the job as the exception chain decided, then waits up to **10 seconds** for that code to stop.
 - If it is still running then, the worker logs a warning and exits with code `0`, to be replaced, rather than let the old code run beside its next job: `Job '<name>' kept running 10000ms after its attempt ended, so the worker exits for recycling.`
-- As that worker exits, its lease thread watches it: if the main thread stops answering for 30 seconds, because the job's code blocks it, the lease thread kills the process, which would otherwise never exit.
+- As that worker exits, its lease thread watches it: if the main thread stops answering for `worker.blockedThreadGrace` (30 seconds by default), because the job's code blocks it, the lease thread kills the process, which would otherwise never exit.
 
 ### When a job blocks its thread
 
-A job whose code never awaits, such as a long loop of CPU work, blocks the worker's main thread, so even its own timeout cannot fire. The lease thread enforces a deadline instead: **30 seconds past the job's timeout**, it takes the main thread to be blocked, writes one line to stderr, and kills the worker process with SIGKILL:
+A job whose code never awaits, such as a long loop of CPU work, blocks the worker's main thread, so even its own timeout cannot fire. The lease thread enforces a deadline instead: **`worker.blockedThreadGrace` past the job's timeout**, 30 seconds by default, it takes the main thread to be blocked, writes one line to stderr, and kills the worker process with SIGKILL:
 
 ```
 [Voltis][Queue] Job '<name>' (<job id>) is still running 30000ms past its timeout, and the worker's main thread is not responding, so the worker process is being killed. The job's lease will lapse, and another worker will reclaim it.
 ```
 
 The job's lease then lapses, and another worker reclaims it, as for any worker that died ([Failures and retries](./failures-and-retries.md#when-a-worker-is-lost)). A worker under a process manager or a supervisor is started again. The same kind of deadline covers a job's `failed()` hook, and the statements that settle a job, so a worker whose main thread stops answering while it holds a job is killed rather than left holding it, except during the attempt of a job with no timeout.
+
+A shorter `worker.blockedThreadGrace` frees a blocked job for another worker sooner. A longer one gives a main thread that is slow, rather than blocked, more time before it is killed, such as one on a heavily loaded host. It is at least 2 seconds, since the lease thread asks a stopping worker's main thread to answer once a second.
 
 ### Lines lost on a deadline kill
 

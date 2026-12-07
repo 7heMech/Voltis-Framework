@@ -24,6 +24,7 @@ export class QueueSettings
     public static readonly DEFAULT_LEASE_MS: number = 60 * 1000;
     public static readonly DEFAULT_POLL_INTERVAL_MS: number = 1000;
     public static readonly DEFAULT_DRAIN_TIMEOUT_MS: number = 30 * 1000;
+    public static readonly DEFAULT_BLOCKED_THREAD_GRACE_MS: number = 30 * 1000;
     public static readonly DEFAULT_FINISHED_JOB_RETENTION_MS: number = 7 * 24 * 60 * 60 * 1000;
 
     private constructor(
@@ -40,6 +41,7 @@ export class QueueSettings
         public readonly leaseMs: number,
         public readonly pollIntervalMs: number,
         public readonly drainTimeoutMs: number,
+        public readonly blockedThreadGraceMs: number,
         public readonly keepsFinishedJobs: boolean,
         public readonly finishedJobRetentionMs: number,
         public readonly isProductionEnvironment: boolean,
@@ -75,6 +77,7 @@ export class QueueSettings
             worker?.lease?.toMilliseconds() ?? QueueSettings.DEFAULT_LEASE_MS,
             worker?.pollInterval?.toMilliseconds() ?? QueueSettings.DEFAULT_POLL_INTERVAL_MS,
             worker?.drainTimeout?.toMilliseconds() ?? QueueSettings.DEFAULT_DRAIN_TIMEOUT_MS,
+            worker?.blockedThreadGrace?.toMilliseconds() ?? QueueSettings.DEFAULT_BLOCKED_THREAD_GRACE_MS,
             finishedJobs?.enabled ?? true,
             finishedJobs?.retention?.toMilliseconds() ?? QueueSettings.DEFAULT_FINISHED_JOB_RETENTION_MS,
             isProductionEnvironment,

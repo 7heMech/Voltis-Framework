@@ -81,6 +81,7 @@ export class InProcessLeaseThread extends EventEmitter implements LeaseThreadHan
 
         const thread = new LeaseThread({
             leaseMs: parts.start.leaseMs,
+            blockedThreadGraceMs: parts.start.blockedThreadGraceMs,
             port: this.channel.port2,
             renewer: parts.renewer,
             timers: this.timersOwnedByThread(parts.timers),

@@ -12,7 +12,6 @@ import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFil
 import { RestartPolicy } from "@voltis/modules/Queue/Supervisor/RestartPolicy";
 import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
 import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
@@ -95,6 +94,9 @@ const OVERRIDES: LiveAppBase = {
 
 /** This file's queue settings: finished jobs not kept, a 1.5-second drain, and the `missing` connection. */
 const QUEUE_CONFIG: string = "config/queue.ts";
+
+/** `worker.blockedThreadGrace` in {@link QUEUE_CONFIG}: how far past a job's timeout a lease thread kills a blocked worker. */
+const SUPERVISOR_FIXTURE_BLOCKED_THREAD_GRACE_MS: number = 5_000;
 
 /** As {@link QUEUE_CONFIG}, with a drain of 10 seconds. */
 const LONG_DRAIN_QUEUE_CONFIG: string = "config/queue-long-drain.ts";
@@ -685,13 +687,13 @@ describe("the queue supervisor as a process", () =>
                 app.composedRoot,
                 (snapshot) => slotOf(snapshot, 1).state === WorkerSlotState.Failing,
                 "the blocked worker's slot shows failing",
-                2_000 + LeaseThread.DEADLINE_GRACE_MS + 15_000
+                2_000 + SUPERVISOR_FIXTURE_BLOCKED_THREAD_GRACE_MS + 15_000
             ), 1);
             const killedAfterMs = performance.now() - blockedAtMs;
 
             // Killed at the job's two-second timeout plus the grace, never
             // sooner, so the kill was the deadline's.
-            expect(killedAfterMs).toBeGreaterThanOrEqual(2_000 + LeaseThread.DEADLINE_GRACE_MS - 1_000);
+            expect(killedAfterMs).toBeGreaterThanOrEqual(2_000 + SUPERVISOR_FIXTURE_BLOCKED_THREAD_GRACE_MS - 1_000);
             expect(failing).toMatchObject({ pid: null, restarts: 0, lastExit: { code: null, signal: "SIGKILL" } });
             expect(plannedRestartDelayMsOf(failing)).toBeGreaterThanOrEqual(RestartPolicy.FIRST_RESTART_DELAY_MS);
             expect(plannedRestartDelayMsOf(failing)).toBeLessThan(RestartPolicy.FIRST_RESTART_DELAY_MS + RESTART_PLANNING_TOLERANCE_MS);
@@ -699,7 +701,7 @@ describe("the queue supervisor as a process", () =>
             // stderr, since its main thread could not log.
             expect(captureLinesWith(app.composedRoot, "past its timeout, and the worker's main thread is not responding")).toEqual([
                 `[Voltis][Queue] Job 'ThreadBlocksFirstAttemptJob' (${String(blockedJob?.["id"])}) is still running ` +
-                `${LeaseThread.DEADLINE_GRACE_MS}ms past its timeout, and the worker's main thread is not responding, so ` +
+                `${SUPERVISOR_FIXTURE_BLOCKED_THREAD_GRACE_MS}ms past its timeout, and the worker's main thread is not responding, so ` +
                 "the worker process is being killed. The job's lease will lapse, and another worker will reclaim it.",
             ]);
             expect(captureLinesWith(app.composedRoot, SUPERVISOR_PHRASES.restartedAfterBackoff)).toEqual([

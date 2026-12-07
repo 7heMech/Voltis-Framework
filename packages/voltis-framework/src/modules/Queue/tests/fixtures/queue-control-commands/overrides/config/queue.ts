@@ -6,7 +6,9 @@
 // must find them missing. The drain is 10 seconds, long enough that a job
 // still running when `queue:stop` is called finishes rather than being
 // stopped by the drain's own timer. Finished jobs are not kept, so no
-// worker schedules the framework's prune while a case counts its jobs.
+// worker schedules the prune of finished jobs. The Auth module's hourly
+// prune is still scheduled on the default connection, so the cases count
+// only the rows outside the framework's own queue.
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

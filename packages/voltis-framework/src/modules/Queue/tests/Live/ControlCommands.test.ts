@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { QueueStartCheck } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
 import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
@@ -394,10 +395,20 @@ function noteFileFor(caseName: string): string
     return joinPath(noteDirectory, `${caseName}.jsonl`);
 }
 
-/** How many rows of the test file's schema's `tableName` there are, read on the harness's own connection. */
+/**
+ * How many of the application's own rows the test file's schema's
+ * `tableName` holds, read on the harness's own connection. The rows on
+ * the framework's own queue are left out: this file's default queue
+ * connection is a database one, so the Auth module schedules its hourly
+ * prune on it, and a worker running as an hour begins queues that job
+ * there, which is not what any case in this file counts.
+ */
 async function rowCountOf(tableName: string): Promise<number>
 {
-    const result = await harness.adminExecute(`select count(*)::int as row_count from ${harness.schemaName}.${tableName}`);
+    const result = await harness.adminExecute(
+        `select count(*)::int as row_count from ${harness.schemaName}.${tableName} where queue <> $1`,
+        [QueueValueDomain.INTERNAL_QUEUE_NAME]
+    );
 
     return (result.rows[0] as { readonly row_count: number }).row_count;
 }

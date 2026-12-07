@@ -83,12 +83,13 @@ jobs:
       - name: Run feature tests (slow gate open)
         run: bun run test:feature:all:slow
 
-      # TODO(VOLT-447): the live database tier (`bun run test:database:live`)
-      # does not run here — no automated run opens its gate, so the real-driver
-      # half of the fake/Postgres fidelity bridge relies on the PR template's
-      # manual checklist line until then. Wiring it needs a
-      # `services: postgres` block provisioned with LiveDatabaseHarness's
-      # coordinates plus one live-suite step after the feature step above.
+      # TODO(VOLT-447): the live tiers (`bun run test:live`, every module's
+      # live tier in one run) do not run here — no automated run opens their
+      # gate, so the real-driver half of the fake/Postgres fidelity bridge
+      # relies on the PR template's manual checklist lines until then. Wiring
+      # them needs a `services: postgres` block provisioned with
+      # LiveDatabaseHarness's coordinates plus one `test:live` step after the
+      # feature step above.
 
       - name: Mark CI result
         if: always()

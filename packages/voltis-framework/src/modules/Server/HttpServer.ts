@@ -458,6 +458,11 @@ export class HttpServer
      *      (one a client opened and never used, or one whose request has
      *      only partly arrived) until Bun's own idle timeout closes it, so
      *      after a short grace the drain closes those connections itself.
+     *      A connection that has sent nothing reaches the server on macOS
+     *      only: on Linux, Bun's listener has the operating system hold a
+     *      connection back until it carries data, so the server never
+     *      holds one, and the operating system resets it when the client
+     *      later sends on it.
      *   5. On deadline, with requests still in flight: fan out termination
      *      through the active-request registry — streams are errored and
      *      handlers have their signals aborted — then give the aborted
@@ -738,7 +743,8 @@ export class HttpServer
      * row find no request in flight and the graceful stop still pending.
      * What Bun is then waiting on is a connection that holds no request:
      * one a client opened and has sent nothing on, which a browser keeps
-     * as a spare, or one whose request has only partly arrived. Bun closes
+     * as a spare (on macOS only, see `stop()`), or one whose request has
+     * only partly arrived. Bun closes
      * such a connection only at its own idle timeout, seconds later, so
      * the caller closes it instead. The poll interval between the two
      * looks is what a request whose bytes were already arriving gets to

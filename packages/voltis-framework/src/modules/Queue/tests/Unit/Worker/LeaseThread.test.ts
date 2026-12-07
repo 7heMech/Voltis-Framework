@@ -4,6 +4,7 @@ import { MessageChannel } from "node:worker_threads";
 import type { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { LeaseRenewalUnconfirmedError } from "@voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
+import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
 import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
 import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
 import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
@@ -41,7 +42,18 @@ import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/P
 const LEASE_MS = 30;
 const RENEWAL_INTERVAL_MS = 10;
 
-const GRACE_MS = LeaseThread.DEADLINE_GRACE_MS;
+/**
+ * The grace period a thread is given unless a case says otherwise: a
+ * worker's default `worker.blockedThreadGrace`, which the timings below are
+ * written in.
+ */
+const GRACE_MS = QueueSettings.DEFAULT_BLOCKED_THREAD_GRACE_MS;
+
+/**
+ * A grace period other than the default, for the cases that show a thread
+ * keeps to the grace it was given.
+ */
+const CONFIGURED_GRACE_MS = 7_000;
 const PING_INTERVAL_MS = LeaseThread.EXIT_WATCH_PING_INTERVAL_MS;
 
 const JOB_A: JobLease = { jobId: "0197c0de-0000-7000-8000-00000000000a", workerId: "worker-a" };
@@ -51,15 +63,24 @@ const JOB_B: JobLease = { jobId: "0197c0de-0000-7000-8000-00000000000b", workerI
 const DISTANT_DEADLINE_MS = 10_000_000;
 
 /** What a worker starts its thread with, for a store the scripted renewer stands in for. */
-function threadStart(leaseMs: number = LEASE_MS): LeaseThreadStart
+function threadStart(leaseMs: number = LEASE_MS, graceMs: number = GRACE_MS): LeaseThreadStart
 {
-    return { kind: LeaseThread.WORKER_DATA_KIND, plan: InProcessLeaseThreads.planFor(JOB_A.workerId), leaseMs: leaseMs };
+    return {
+        kind: LeaseThread.WORKER_DATA_KIND,
+        plan: InProcessLeaseThreads.planFor(JOB_A.workerId),
+        leaseMs: leaseMs,
+        blockedThreadGraceMs: graceMs,
+    };
 }
 
 /** Starts a thread through `threads`, and waits until it has reported ready. */
-async function readyThread(threads: InProcessLeaseThreads, leaseMs: number = LEASE_MS): Promise<InProcessLeaseThread>
+async function readyThread(
+    threads: InProcessLeaseThreads,
+    leaseMs: number = LEASE_MS,
+    graceMs: number = GRACE_MS
+): Promise<InProcessLeaseThread>
 {
-    threads.starter(threadStart(leaseMs));
+    threads.starter(threadStart(leaseMs, graceMs));
     await InProcessLeaseThread.afterPendingReports();
 
     const thread = threads.latest();
@@ -220,6 +241,7 @@ class UnwritableStderrThread
     {
         const thread = new LeaseThread({
             leaseMs: LEASE_MS,
+            blockedThreadGraceMs: GRACE_MS,
             port: this.channel.port2,
             renewer: new ScriptedLeaseRenewer(),
             timers: this.timers,
@@ -979,6 +1001,22 @@ describe("killing the process past a deadline", () =>
         }
     );
 
+    test("a thread given a grace period other than the default kills exactly at the deadline plus that grace, and its line names that grace", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads, LEASE_MS, CONFIGURED_GRACE_MS);
+
+        await keepLease(thread, JOB_A, 100, "SpinJob");
+        await threads.advance(100 + CONFIGURED_GRACE_MS - 1);
+
+        expect(thread.kills).toBe(0);
+
+        await threads.advance(1);
+
+        expect(thread.kills).toBe(1);
+        expect(thread.lastLines[0]).toContain(`is still running ${CONFIGURED_GRACE_MS}ms past its timeout`);
+    });
+
     test("a job name carrying control characters is written to the kill line with them removed, so the line cannot rewrite the terminal", async () =>
     {
         const threads = new InProcessLeaseThreads();
@@ -1223,6 +1261,22 @@ describe("watching the process exit", () =>
         await threads.advance(GRACE_MS + PING_INTERVAL_MS);
 
         expect(thread.kills).toBe(1);
+    });
+
+    test("a thread given a grace period other than the default kills a main thread silent for longer than that grace, and its line names that grace", async () =>
+    {
+        const threads = new InProcessLeaseThreads();
+        const thread = await readyThread(threads, LEASE_MS, CONFIGURED_GRACE_MS);
+
+        await instruct(thread, { type: "close-watching-exit", jobId: JOB_A.jobId, jobName: "BlocksAtExitJob", exitBudgetMs: 0 });
+        await threads.advance(CONFIGURED_GRACE_MS);
+
+        expect(thread.kills).toBe(0);
+
+        await threads.advance(PING_INTERVAL_MS);
+
+        expect(thread.kills).toBe(1);
+        expect(thread.lastLines[0]).toContain(`has not answered for ${CONFIGURED_GRACE_MS}ms while the worker was exiting`);
     });
 
     test("regression: a main thread that blocks in the last second of the watch is still killed, the watch running on past its shortest length", async () =>

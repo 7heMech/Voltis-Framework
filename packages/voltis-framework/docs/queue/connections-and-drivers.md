@@ -79,6 +79,12 @@ export const queueConfig: QueueConfigShape = {
         // How long a stopping worker waits for its running job. An orchestrator's
         // grace period must exceed this plus app.shutdown.timeoutMs.
         drainTimeout: Duration.ofSeconds(30),
+
+        // How long a worker's main thread may stay blocked, past a job's timeout
+        // or while the worker exits, before the worker kills its own process so
+        // the job's lease lapses for another worker. A job whose code never
+        // awaits blocks the main thread. At least 2 seconds.
+        blockedThreadGrace: Duration.ofSeconds(30),
     },
 
     /**
@@ -111,6 +117,7 @@ export const queueConfig: QueueConfigShape = {
 | `worker.lease` | 60 seconds | A `Duration` of a fixed length, longer than zero and no longer than about 24 days |
 | `worker.pollInterval` | 1 second | A `Duration` of a fixed length, longer than zero and no longer than about 24 days |
 | `worker.drainTimeout` | 30 seconds | A `Duration` of a fixed length, from zero to about 24 days |
+| `worker.blockedThreadGrace` | 30 seconds | A `Duration` of a fixed length, of at least 2 seconds |
 | `finishedJobs.enabled` | `true` | `true` or `false` |
 | `finishedJobs.retention` | 7 days | A `Duration` of a fixed length, not negative |
 

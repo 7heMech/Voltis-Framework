@@ -28,6 +28,19 @@ export class QueueValueDomain
     public static readonly MAXIMUM_TIMER_WINDOW_MS: number = PromiseSettlement.MAX_WINDOW_MS;
 
     /**
+     * The shortest `worker.blockedThreadGrace`: two of the pings a lease
+     * thread sends a stopping worker's main thread, one a second
+     * (`LeaseThread.EXIT_WATCH_PING_INTERVAL_MS`). The thread takes the
+     * main thread to be blocked when its last answer is older than the
+     * grace, and a main thread that is working answers each ping only once
+     * the ping arrives, so a grace no longer than the time between pings
+     * would kill a main thread that is answering. It is declared here so
+     * validating the config does not load the thread's code; a unit test
+     * keeps it at twice the ping interval.
+     */
+    public static readonly MINIMUM_BLOCKED_THREAD_GRACE_MS: number = 2_000;
+
+    /**
      * The furthest from 1970 an `Instant` reaches, in milliseconds either
      * way (13 September 275760 at the far end), and so the latest time the
      * queue can store, since Postgres stores later ones still. A time read
@@ -89,6 +102,14 @@ export class QueueValueDomain
             "must be a Duration of a fixed length, so not months or years, " +
             "not negative and no longer than a timer can arm (about 24 days).",
         accepts: QueueValueDomain.isTimerWindowOrZero,
+    };
+
+    public static readonly BLOCKED_THREAD_GRACE: QueueValueRule = {
+        requirement:
+            "must be a Duration of a fixed length, so not months or years, of at least 2 seconds: a stopping " +
+            "worker's lease thread asks its main thread to answer once a second, so a shorter grace could kill " +
+            "a main thread that is answering.",
+        accepts: QueueValueDomain.isBlockedThreadGrace,
     };
 
     public static readonly FIXED_DURATION: QueueValueRule = {
@@ -186,6 +207,13 @@ export class QueueValueDomain
         const milliseconds = QueueValueDomain.fixedMillisecondsOf(value);
 
         return milliseconds !== null && milliseconds >= 0 && milliseconds <= QueueValueDomain.MAXIMUM_TIMER_WINDOW_MS;
+    }
+
+    private static isBlockedThreadGrace(value: unknown): boolean
+    {
+        const milliseconds = QueueValueDomain.fixedMillisecondsOf(value);
+
+        return milliseconds !== null && milliseconds >= QueueValueDomain.MINIMUM_BLOCKED_THREAD_GRACE_MS;
     }
 
     private static isFixedDuration(value: unknown): boolean

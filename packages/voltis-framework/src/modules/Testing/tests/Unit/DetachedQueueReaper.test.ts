@@ -19,8 +19,9 @@ import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQ
  * could end a process the test never started.
  *
  * The supervisor here is a stand-in: a detached script that starts two
- * children in its own process group and records only one of them, as a
- * supervisor that crashed before recording a worker leaves things.
+ * children and records only one of them, as a supervisor that crashed
+ * before recording a worker leaves things. Both children are in its
+ * process group, unless a case has the recorded one leave it.
  */
 type StandIn = {
     readonly supervisorPid: number;
@@ -28,8 +29,11 @@ type StandIn = {
     readonly unrecordedWorkerPid: number;
 };
 
+/** The argument that has the stand-in start the worker it records in a session, and so a process group, of its own. */
+const RECORDED_WORKER_LEAVES_GROUP = "recorded-worker-leaves-group";
+
 const STAND_IN_SCRIPT =
-    "const recorded = Bun.spawn([\"sleep\", \"60\"]);\n" +
+    `const recorded = Bun.spawn(["sleep", "60"], { detached: process.argv[2] === "${RECORDED_WORKER_LEAVES_GROUP}" });\n` +
     "const unrecorded = Bun.spawn([\"sleep\", \"60\"]);\n" +
     "console.log(JSON.stringify({ recorded: recorded.pid, unrecorded: unrecorded.pid }));\n" +
     "setInterval(() => {}, 1000);\n";
@@ -57,13 +61,17 @@ afterEach(async () =>
 });
 
 /** Starts the stand-in supervisor in a session of its own, and waits for it to name its two children. */
-async function startStandIn(): Promise<StandIn>
+async function startStandIn(options: { readonly recordedWorkerLeavesGroup: boolean } = { recordedWorkerLeavesGroup: false }): Promise<StandIn>
 {
     const scriptPath = joinPath(applicationRoot, "stand-in.ts");
+    const scriptArguments = options.recordedWorkerLeavesGroup ? [RECORDED_WORKER_LEAVES_GROUP] : [];
 
     await writeFile(scriptPath, STAND_IN_SCRIPT, "utf-8");
 
-    const supervisor = Bun.spawn([process.execPath, scriptPath], { detached: true, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const supervisor = Bun.spawn(
+        [process.execPath, scriptPath, ...scriptArguments],
+        { detached: true, stdin: "ignore", stdout: "pipe", stderr: "ignore" }
+    );
     const reader = supervisor.stdout.getReader();
     const { value } = await reader.read();
 
@@ -88,9 +96,13 @@ function writeQueueFiles(supervisorPid: number, workerPid: number): void
 
 describe("DetachedQueueReaper", () =>
 {
-    test("kills the recorded supervisor, its recorded worker and a worker it never recorded, then removes the files", async () =>
+    test("kills the recorded supervisor's process group, with the worker it never recorded, then the recorded worker that left the group, and removes the files", async () =>
     {
-        const standIn = await startStandIn();
+        // The recorded worker is outside the group, so only the reaper's
+        // kill of each recorded worker can reach it, and the pids the reap
+        // answers do not depend on how soon the group's kill ends a worker
+        // still in it.
+        const standIn = await startStandIn({ recordedWorkerLeavesGroup: true });
 
         writeQueueFiles(standIn.supervisorPid, standIn.recordedWorkerPid);
         DetachedQueueReaper.registerRoot(applicationRoot);

@@ -9,6 +9,7 @@ import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfi
 import { QueueConfigValidator } from "@voltis/modules/Queue/Internal/QueueConfigValidator";
 import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
@@ -50,6 +51,7 @@ function fullConfig(): Record<string, unknown>
             lease: Duration.ofSeconds(60),
             pollInterval: Duration.ofSeconds(1),
             drainTimeout: Duration.ofSeconds(30),
+            blockedThreadGrace: Duration.ofSeconds(30),
         },
         finishedJobs: {
             enabled: true,
@@ -560,6 +562,45 @@ describe("the optional blocks — queue.jobs, queue.worker and queue.finishedJob
     });
 });
 
+describe("queue.worker.blockedThreadGrace", () =>
+{
+    test("two seconds, the shortest grace, passes, and a millisecond less is refused", () =>
+    {
+        expect(() => validate(configWith("worker.blockedThreadGrace", Duration.ofSeconds(2)))).not.toThrow();
+        expectRefusal(
+            configWith("worker.blockedThreadGrace", Duration.ofMilliseconds(1_999)),
+            "queue.worker.blockedThreadGrace",
+            QueueValueDomain.BLOCKED_THREAD_GRACE.requirement
+        );
+    });
+
+    test("the shortest grace is two of the pings a lease thread sends a stopping worker's main thread, so a main thread that is answering is never taken to be blocked", () =>
+    {
+        expect(QueueValueDomain.MINIMUM_BLOCKED_THREAD_GRACE_MS).toBe(2 * LeaseThread.EXIT_WATCH_PING_INTERVAL_MS);
+    });
+
+    test.each([
+        ["zero", Duration.ZERO],
+        ["negative", Duration.ofSeconds(-30)],
+        ["a month, which has no fixed length", Duration.ofMonths(1)],
+        ["null", null],
+        ["a bare number of milliseconds", 30_000],
+    ])("a grace that is %s is refused", (_, grace) =>
+    {
+        expectRefusal(configWith("worker.blockedThreadGrace", grace), "queue.worker.blockedThreadGrace", QueueValueDomain.BLOCKED_THREAD_GRACE.requirement);
+    });
+
+    test("a grace longer than one timer can arm passes, since the thread arms its kill in steps", () =>
+    {
+        expect(() => validate(configWith("worker.blockedThreadGrace", Duration.ofMilliseconds(MAXIMUM_TIMER_WINDOW_MS + 1)))).not.toThrow();
+    });
+
+    test("a grace from another bundle copy passes, judged by its shape", () =>
+    {
+        expect(() => validate(configWith("worker.blockedThreadGrace", foreignDuration(5_000)))).not.toThrow();
+    });
+});
+
 describe("every timer-armed duration — calendar-free and within the ceiling", () =>
 {
     test.each(TIMER_ARMED_SETTINGS)("queue.%s at the ceiling passes, and a millisecond past it is refused", (path, requirement) =>
@@ -608,6 +649,7 @@ describe("QueueSettings — the named defaults for every optional setting", () =
         expect(QueueSettings.DEFAULT_LEASE_MS).toBe(60 * 1000);
         expect(QueueSettings.DEFAULT_POLL_INTERVAL_MS).toBe(1000);
         expect(QueueSettings.DEFAULT_DRAIN_TIMEOUT_MS).toBe(30 * 1000);
+        expect(QueueSettings.DEFAULT_BLOCKED_THREAD_GRACE_MS).toBe(30 * 1000);
         expect(QueueSettings.DEFAULT_FINISHED_JOB_RETENTION_MS).toBe(7 * 24 * 60 * 60 * 1000);
     });
 
@@ -624,6 +666,7 @@ describe("QueueSettings — the named defaults for every optional setting", () =
         expect(settings.leaseMs).toBe(QueueSettings.DEFAULT_LEASE_MS);
         expect(settings.pollIntervalMs).toBe(QueueSettings.DEFAULT_POLL_INTERVAL_MS);
         expect(settings.drainTimeoutMs).toBe(QueueSettings.DEFAULT_DRAIN_TIMEOUT_MS);
+        expect(settings.blockedThreadGraceMs).toBe(QueueSettings.DEFAULT_BLOCKED_THREAD_GRACE_MS);
         expect(settings.keepsFinishedJobs).toBe(true);
         expect(settings.finishedJobRetentionMs).toBe(QueueSettings.DEFAULT_FINISHED_JOB_RETENTION_MS);
     });
@@ -648,7 +691,12 @@ describe("QueueSettings — the named defaults for every optional setting", () =
                 backoff: Backoff.fixed(Duration.ofSeconds(4)),
                 onLeaseLost: LeaseLost.Fail,
             },
-            worker: { lease: Duration.ofSeconds(20), pollInterval: Duration.ofMilliseconds(250), drainTimeout: Duration.ZERO },
+            worker: {
+                lease: Duration.ofSeconds(20),
+                pollInterval: Duration.ofMilliseconds(250),
+                drainTimeout: Duration.ZERO,
+                blockedThreadGrace: Duration.ofSeconds(5),
+            },
             finishedJobs: { enabled: false, retention: Duration.ofHours(12) },
         });
 
@@ -662,9 +710,10 @@ describe("QueueSettings — the named defaults for every optional setting", () =
             settings.leaseMs,
             settings.pollIntervalMs,
             settings.drainTimeoutMs,
+            settings.blockedThreadGraceMs,
             settings.keepsFinishedJobs,
             settings.finishedJobRetentionMs,
-        ]).toEqual(["database", "reports", 9, 45_000, { kind: "fixed", everyMs: 4_000 }, LeaseLost.Fail, 20_000, 250, 0, false, 43_200_000]);
+        ]).toEqual(["database", "reports", 9, 45_000, { kind: "fixed", everyMs: 4_000 }, LeaseLost.Fail, 20_000, 250, 0, 5_000, false, 43_200_000]);
     });
 
     test("a job timeout of null is no limit, which a timeout left out is not", () =>

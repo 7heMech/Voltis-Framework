@@ -400,15 +400,35 @@ describe("HttpServer shutdown drain", () => {
 
     /**
      * Open a connection and send nothing on it, as a browser does with the
-     * spare connection it keeps beside the one it uses. Client and server
-     * share this process's event loop, so the short yield is what lets the
-     * server accept the connection: stopping before it has would refuse the
-     * connection at the listener, and the test would never see the server
-     * holding it.
+     * spare connection it keeps beside the one it uses. Whether the server
+     * ever holds it depends on the platform. On macOS the server accepts
+     * it, and the short yield is what lets it do so before the test stops
+     * the server: client and server share this process's event loop. On
+     * Linux, Bun's listener has the operating system hold a connection
+     * back until it carries data (`TCP_DEFER_ACCEPT`), so the server never
+     * sees this one.
      */
     async function openTrackedUnusedConnection(port: number): Promise<KeepAliveConnection>
     {
         const connection = await openTrackedConnection(port);
+        await sleep(50);
+
+        return connection;
+    }
+
+    /**
+     * Open a connection and send the start of a request on it, holding
+     * back the rest, so the server holds a connection with no request it
+     * can dispatch. This is the connection that holds no request on every
+     * platform, which one that has sent nothing is not (see
+     * `openTrackedUnusedConnection`). The short yield lets the server read
+     * the partial head before the test goes on. The request is never
+     * completed, so its path matches no route.
+     */
+    async function openTrackedConnectionHoldingPartOfARequest(port: number): Promise<KeepAliveConnection>
+    {
+        const connection = await openTrackedConnection(port);
+        connection.beginGetRequest("/never-completed");
         await sleep(50);
 
         return connection;
@@ -872,13 +892,19 @@ describe("HttpServer shutdown drain", () => {
         // Bun's graceful stop closes an idle keep-alive connection that has
         // served a request, but goes on waiting for a connection that holds
         // no request until the idle limit closes it, about 35 seconds
-        // after the connection last carried anything. A browser keeps such a
-        // connection open as a spare. Left to Bun, stopping a server a
-        // browser had visited took seconds with no request in flight, so the
-        // drain closes these connections itself once two polls in a row find
-        // nothing in flight.
+        // after the connection last carried anything. Left to Bun, stopping
+        // a server a browser had visited took seconds with no request in
+        // flight, so the drain closes these connections itself once two
+        // polls in a row find nothing in flight.
+        //
+        // A connection with part of a request on it is held by the server
+        // on every platform, so the cases that need the server to hold a
+        // connection with no request use one. A connection a client opened
+        // and never used, which a browser keeps as a spare, is held by the
+        // server on macOS only: on Linux the operating system holds it back
+        // until it carries data, so the server never sees it.
 
-        test("a connection a client opened and never used does not hold the drain open — it is closed one poll interval after the drain finds nothing in flight, reported at debug level and never as a forced termination", async () => {
+        test("a connection a client opened and never used does not hold the drain open, raises no warning, and never answers a request sent on it afterwards", async () => {
             const capture = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
 
@@ -891,9 +917,49 @@ describe("HttpServer shutdown drain", () => {
                 const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
 
                 const startedAt = performance.now();
+                await server.stop({ httpDrainTimeoutMs: 5_000 });
+
+                // Far inside both the 5-second budget and the idle limit of
+                // about 35 seconds: the drain ended because nothing was in flight.
+                expect(performance.now() - startedAt).toBeLessThan(1_500);
+
+                // The client finds the connection gone the next time it uses
+                // it: on macOS the drain has closed it, and on Linux, where
+                // the server never held it, the operating system resets it.
+                // A connection the drain left open would carry this request
+                // to the server, which would answer it 503.
+                unusedConnection.sendGetRequest("/ping");
+
+                await expect(unusedConnection.readNextResponse()).rejects.toThrow("before a complete response arrived");
+
+                // Nothing was terminated and nothing was force-closed as
+                // unfinished work, so neither warning may appear.
+                const serverRecords = await recordsCapturedOnChannel(capture.transport, "Server");
+
+                expect(serverRecords.filter((record) => record.level >= LogLevel.WARN)).toEqual([]);
+            }
+            finally
+            {
+                capture.restore();
+            }
+        });
+
+        test("a request whose head never finishes arriving cannot hold the drain open — its connection is closed one poll interval after the drain finds nothing in flight, reported at debug level and never as a forced termination", async () => {
+            const capture = installCapturingLogger();
+            log().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+
+            try
+            {
+                const router = new Router();
+                router.get("/ping", okHandler);
+
+                const server = startTrackedServer(router);
+                const connection = await openTrackedConnectionHoldingPartOfARequest(server.boundPort);
+
+                const startedAt = performance.now();
                 const drain = server.stop({ httpDrainTimeoutMs: 5_000 });
 
-                await unusedConnection.waitUntilClosedByPeer();
+                await connection.waitUntilClosedByPeer();
                 await drain;
 
                 const elapsedMs = performance.now() - startedAt;
@@ -922,36 +988,14 @@ describe("HttpServer shutdown drain", () => {
             }
         });
 
-        test("a request whose head never finishes arriving cannot hold the drain open — its connection is closed after the same poll interval", async () => {
-            const router = new Router();
-            router.get("/ping", okHandler);
-
-            const server = startTrackedServer(router);
-            const connection = await openTrackedConnection(server.boundPort);
-
-            // Only the request line and Host header are sent, and the rest
-            // never follows, so the server has a connection with part of a
-            // request on it and nothing it can dispatch.
-            connection.beginGetRequest("/ping");
-            await sleep(50);
-
-            const startedAt = performance.now();
-            const drain = server.stop({ httpDrainTimeoutMs: 5_000 });
-
-            await connection.waitUntilClosedByPeer();
-            await drain;
-
-            expect(performance.now() - startedAt).toBeLessThan(1_500);
-        });
-
-        test("with a zero budget and only an unused connection open, the drain ends without the forced-termination warning — no request was terminated, so none is reported", async () => {
+        test("with a zero budget and only a connection that holds no request open, the drain ends without the forced-termination warning — no request was terminated, so none is reported", async () => {
             const capture = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
 
             try
             {
                 const server = startTrackedServer(new Router());
-                const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
+                const connectionHoldingNoRequest = await openTrackedConnectionHoldingPartOfARequest(server.boundPort);
 
                 const startedAt = performance.now();
                 await server.stop({ httpDrainTimeoutMs: 0 });
@@ -960,7 +1004,7 @@ describe("HttpServer shutdown drain", () => {
                 // deadline path gives aborted handlers to unwind.
                 expect(performance.now() - startedAt).toBeLessThan(800);
 
-                await unusedConnection.waitUntilClosedByPeer();
+                await connectionHoldingNoRequest.waitUntilClosedByPeer();
 
                 const serverRecords = await recordsCapturedOnChannel(capture.transport, "Server");
 
@@ -986,7 +1030,7 @@ describe("HttpServer shutdown drain", () => {
             router.get("/large", (context) => context.response.text("x".repeat(bodySizeInBytes)));
 
             const server = startTrackedServer(router);
-            const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
+            const connectionHoldingNoRequest = await openTrackedConnectionHoldingPartOfARequest(server.boundPort);
 
             let receivedBytes = 0;
             let readingIsPaused = true;
@@ -1070,7 +1114,7 @@ describe("HttpServer shutdown drain", () => {
                 // The whole body, plus the response's head.
                 expect(receivedBytes).toBeGreaterThanOrEqual(bodySizeInBytes);
 
-                await unusedConnection.waitUntilClosedByPeer();
+                await connectionHoldingNoRequest.waitUntilClosedByPeer();
                 await drain;
             }
             finally
@@ -1079,7 +1123,7 @@ describe("HttpServer shutdown drain", () => {
             }
         }, 15_000);
 
-        slowTest("the close waits for work in flight — a request still running when the drain begins is answered in full with an unused connection open beside it, and only then is that connection closed", async () => {
+        slowTest("the close waits for work in flight — a request still running when the drain begins is answered in full with a connection that holds no request open beside it, and only then is that connection closed", async () => {
             const enteredHandler = createTrackedGate();
 
             const router = new Router();
@@ -1087,14 +1131,14 @@ describe("HttpServer shutdown drain", () => {
                 enteredHandler.open();
 
                 // Longer than one poll interval, so at least one poll finds
-                // this request in flight while the unused connection is open.
+                // this request in flight while the other connection is open.
                 await sleep(350);
 
                 return context.response.text("finished");
             });
 
             const server = startTrackedServer(router);
-            const unusedConnection = await openTrackedUnusedConnection(server.boundPort);
+            const connectionHoldingNoRequest = await openTrackedConnectionHoldingPartOfARequest(server.boundPort);
             const responsePromise = fetch(`http://127.0.0.1:${server.boundPort}/slow`);
             await enteredHandler.waitUntilOpened();
 
@@ -1107,7 +1151,7 @@ describe("HttpServer shutdown drain", () => {
             expect(response.status).toBe(200);
             expect(await response.text()).toBe("finished");
 
-            await unusedConnection.waitUntilClosedByPeer();
+            await connectionHoldingNoRequest.waitUntilClosedByPeer();
             await drain;
         });
     });

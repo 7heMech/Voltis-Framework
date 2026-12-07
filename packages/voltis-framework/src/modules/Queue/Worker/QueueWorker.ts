@@ -243,6 +243,7 @@ export class QueueWorker
             connectionName: options.connectionName,
             plan: dependencies.driver.leaseRenewalPlan(dependencies.workerId),
             leaseMs: dependencies.settings.leaseMs,
+            blockedThreadGraceMs: dependencies.settings.blockedThreadGraceMs,
             renewOnMainThread: async (lease) => await this.renewLease(lease),
             startThread: dependencies.startLeaseThread,
             events: {

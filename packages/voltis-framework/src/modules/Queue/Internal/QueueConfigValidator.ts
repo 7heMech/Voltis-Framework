@@ -233,6 +233,7 @@ export class QueueConfigValidator
         QueueConfigValidator.validateOptionalValue(record["lease"], "queue.worker.lease", QueueValueDomain.TIMER_WINDOW);
         QueueConfigValidator.validateOptionalValue(record["pollInterval"], "queue.worker.pollInterval", QueueValueDomain.TIMER_WINDOW);
         QueueConfigValidator.validateOptionalValue(record["drainTimeout"], "queue.worker.drainTimeout", QueueValueDomain.TIMER_WINDOW_OR_ZERO);
+        QueueConfigValidator.validateOptionalValue(record["blockedThreadGrace"], "queue.worker.blockedThreadGrace", QueueValueDomain.BLOCKED_THREAD_GRACE);
     }
 
     private static validateFinishedJobs(queueConfig: QueueConfigShape): void
