@@ -37,7 +37,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [What browser code may import](./frontend/browser-and-server-code.md) — the server files the browser reads, the build's and the type-check's guards, and the three tsconfig files
 - [Assets and Vite](./frontend/assets-and-vite.md) — `vite.config.ts` and the `voltis()` plugin, `assets()`, development and a build, the content security policy, and deploying
 - [Building with Vue](./frontend/building-with-vue.md) — what Voltis recommends for a Vue front end: where things live, thin pages, `v-html` and a visitor's HTML
-- [Web analytics](./frontend/web-analytics.md) — adding an analytics service's script and allowing it in the content security policy, starting with Cloudflare Web Analytics
+- [Web analytics](./frontend/web-analytics.md) — analytics for your pages and the content security policy each needs, starting with Cloudflare's traffic analytics and Web Analytics
 - [Not here yet](./frontend/not-here-yet.md) — what a front end may look for that is not built yet, and what to do today
 
 ---
