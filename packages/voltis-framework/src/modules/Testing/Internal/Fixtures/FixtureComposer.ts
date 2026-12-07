@@ -103,8 +103,8 @@ export class FixtureComposer
 
     /**
      * Copy `baseFixtureName` (resolved inside this instance's fixtures root)
-     * into a fresh temp directory, sweep any `storage/` tree the base
-     * carried, write the generated tsconfig, validate and apply the
+     * into a fresh temp directory, leaving out any `storage/` folder the
+     * base carries, write the generated tsconfig, validate and apply the
      * overrides, and return the absolute path of the composed app.
      */
     public async compose(baseFixtureName: string, overrides: FixtureOverrides = {}): Promise<string>
@@ -121,14 +121,23 @@ export class FixtureComposer
 
         const resolvedOverrides = FixtureComposer.resolveOverridesInsideRoot(composedRoot, overrides);
 
-        await cp(baseFixturePath, composedRoot, { recursive: true });
+        // The base's storage/ folder is never copied. A committed base can
+        // carry one, left by a run that booted it in place (a dependency map
+        // cache, or the server.pid of a run that was interrupted), and a
+        // composed app given it would start with state no real app starts
+        // with: a recycled pid can make the single-instance guard refuse to
+        // boot it. Since the copy never reads the folder, it is also safe
+        // while another test file, running at the same time, creates or
+        // deletes it.
+        const baseStorageFolderPath = joinPath(baseFixturePath, "storage");
 
-        // A committed base that other suites boot directly can carry a stale
-        // storage/ tree (a dependency-map cache, a dead server.pid from an
-        // interrupted run). Inheriting it would hand the scenario state no
-        // real app starts with — a recycled pid in particular can make the
-        // single-instance guard refuse to boot the composed app.
-        await rm(joinPath(composedRoot, "storage"), { recursive: true, force: true });
+        await cp(baseFixturePath, composedRoot, {
+            recursive: true,
+            filter: function copiesAllButTheBaseStorageFolder(sourcePath: string): boolean
+            {
+                return sourcePath !== baseStorageFolderPath;
+            },
+        });
 
         await FixtureComposer.assertBaseCarriesNoTsconfig(baseFixtureName, composedRoot);
         await FixtureComposer.writeGeneratedTsconfig(composedRoot);

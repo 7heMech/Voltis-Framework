@@ -1,6 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { Command } from "@voltis/modules/Console/Command";
@@ -16,6 +14,7 @@ import {
     setCompiledArtefacts,
     type CompiledArtefacts,
 } from "@voltis/modules/System/CompiledArtefacts";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -35,12 +34,19 @@ import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing
  * Actual dispatch through a booted kernel is deliberately NOT covered
  * here — that is assembled-surface behaviour owned by the feature tier.
  *
- * The full-boot guard test reuses the System `app` fixture exactly as
+ * Each case runs over a copy of the System `app` fixture of its own, as
  * `KernelBoot` / `ApplicationInputTransforms` do.
  */
-const systemFixtureAppBasePath = fileURLToPath(
-    new URL("../fixtures/app", import.meta.url)
-);
+
+const composer = new FixtureComposer({
+    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
+    temporaryDirectoryPrefix: "voltis-system-console-surface-",
+});
+
+// The copy of the System `app` fixture the running case uses, composed
+// for that case alone: a boot writes under the app's storage/ folder, and
+// other test files, running at the same time, copy the committed fixture.
+let fixtureAppBasePath: string;
 
 class FirstStubConsoleCommand extends Command
 {
@@ -93,12 +99,16 @@ function readConsoleRegistrationState(application: Application): ConsoleRegistra
 
 function createApplication(): Application
 {
-    return new Application({ basePath: systemFixtureAppBasePath });
+    return new Application({ basePath: fixtureAppBasePath });
 }
 
 describe("Application — console surface", () => {
+    beforeEach(async () => {
+        fixtureAppBasePath = await composer.compose("app");
+    });
+
     afterEach(async () => {
-        await rm(resolvePath(systemFixtureAppBasePath, "storage"), { recursive: true, force: true });
+        await FixtureComposer.removeAll();
         resetCompiledArtefactsForTesting();
 
         // The post-boot guard test runs a real `Application.boot()`, which

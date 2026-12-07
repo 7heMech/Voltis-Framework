@@ -1,6 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { Application } from "@voltis/modules/System/Application";
@@ -16,14 +14,33 @@ import {
 import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 import { dependencyMapCacheSchemaVersion } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
-const systemFixtureAppBasePath = fileURLToPath(
-    new URL("../fixtures/app", import.meta.url)
-);
+/**
+ * The SystemKernel's boot over a real app: the container guard before and
+ * after boot; a development boot, which scans the System `app` fixture,
+ * compiles its dependency map and registers its framework modules before
+ * its userland module; and a production boot, which takes its modules, its
+ * dependency map and its class registry from pre-installed compiled
+ * artefacts instead of a scan. A boot that read from the wrong source would
+ * load no modules, or the wrong ones, so these cases pin which source each
+ * kind of boot reads.
+ */
+
+const composer = new FixtureComposer({
+    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
+    temporaryDirectoryPrefix: "voltis-system-kernel-boot-",
+});
+
+// The copy of the System `app` fixture the running case uses, composed
+// for that case alone: a development boot writes its dependency map cache
+// under the app's storage/ folder, and other test files, running at the
+// same time, copy the committed fixture.
+let fixtureAppBasePath: string;
 
 function createKernel(
-    basePath = systemFixtureAppBasePath,
+    basePath = fixtureAppBasePath,
     options?: { readonly frameworkModules?: readonly FrameworkModule[] }
 ): SystemKernel
 {
@@ -46,8 +63,12 @@ function createKernel(
 }
 
 describe("SystemKernel boot integration", () => {
+    beforeEach(async () => {
+        fixtureAppBasePath = await composer.compose("app");
+    });
+
     afterEach(async () => {
-        await rm(resolvePath(systemFixtureAppBasePath, "storage"), { recursive: true, force: true });
+        await FixtureComposer.removeAll();
         resetCompiledArtefactsForTesting();
     });
 
@@ -98,7 +119,7 @@ describe("SystemKernel boot integration", () => {
                 }
             }
 
-            const kernel = createKernel(systemFixtureAppBasePath, {
+            const kernel = createKernel(fixtureAppBasePath, {
                 frameworkModules: [new StubProbeFrameworkModule()],
             });
 

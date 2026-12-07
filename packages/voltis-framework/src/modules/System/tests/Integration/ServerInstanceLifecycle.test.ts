@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
 import { Application } from "@voltis/modules/System/Application";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
@@ -22,24 +22,26 @@ import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/F
  * `boot()`) arms the guard and publishes the record via `ServerManager`, and
  * that the failure and teardown paths leave the disk in the documented state.
  *
- * Every boot here runs over a DISPOSABLE TEMP COPY of this module's own
- * fixture app (`../fixtures/app`), because `run()` genuinely writes instance
- * files under `<basePath>/storage/framework/` — booting the repo-tracked
- * fixture in place would write into the repository. The copy carries a
- * `tsconfig.json` mapping `@voltis/*` to this repo's `src/` so the fixture's
- * alias imports still resolve from outside the repo tree, and rewrites
- * `config/app.ts` / `config/logging.ts` with literal values: literals keep
- * the boot hermetic against ambient `APP_*` environment variables, and the
- * file log transport (relative path, resolved against the temp base path) is
- * what makes the status snapshot's `logFiles` threading observable.
+ * Every boot here runs over a copy of this module's own fixture app
+ * (`../fixtures/app`) that the case composes for itself, because `run()`
+ * writes instance files under `<basePath>/storage/framework/`: booting the
+ * committed fixture in place would write into the repository, and into a
+ * folder that other test files, running at the same time, copy. The copy
+ * takes its `config/app.ts` and `config/logging.ts` from
+ * `../fixtures/server-instance/overrides/`, whose values are literals:
+ * literals keep the boot hermetic against ambient `APP_*` environment
+ * variables, and the file log transport (a relative path, resolved against
+ * the copy's base path) is what makes the status snapshot's `logFiles`
+ * observable.
  */
 
-const systemFixtureAppSourcePath = fileURLToPath(
-    new URL("../fixtures/app", import.meta.url)
-);
+const composer = new FixtureComposer({
+    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
+    temporaryDirectoryPrefix: "voltis-server-instance-",
+});
 
-const frameworkSourceRootPath = fileURLToPath(new URL("../../../../", import.meta.url));
-
+// The values the server-instance scenario's config files hold, read back
+// from the status snapshot.
 const FIXTURE_APP_NAME = "ServerInstanceFixtureApp";
 const FIXTURE_ENVIRONMENT = "test";
 const FIXTURE_LOG_RELATIVE_PATH = joinPath("storage", "logs", "app.log");
@@ -48,42 +50,6 @@ const FIXTURE_LOG_RELATIVE_PATH = joinPath("storage", "logs", "app.log");
 const CHILD_WAIT_BOUND_MS = 5_000;
 
 const FULL_LIFECYCLE_TEST_TIMEOUT_MS = 30_000;
-
-const tempFixtureTsconfigContents = `${JSON.stringify(
-    {
-        compilerOptions: {
-            paths: { "@voltis/*": [joinPath(frameworkSourceRootPath, "*")] },
-        },
-    },
-    null,
-    4
-)}\n`;
-
-// Literal values (no env() reads) keep the temp fixture hermetic: an ambient
-// APP_NAME / APP_PORT in the invoking shell must never change what boots.
-// Port 0 asks the OS for an ephemeral port, so parallel runs cannot collide.
-const tempFixtureAppConfigContents = `export const appConfig = {
-    name: "${FIXTURE_APP_NAME}",
-    url: "http://127.0.0.1",
-    hostname: "127.0.0.1",
-    port: 0,
-    environment: "${FIXTURE_ENVIRONMENT}",
-    key: "base64:JH/wAIkOeWJU69NBrV3wz3O+vVrsvttkjGK5XtMVrLw=",
-    previousKeys: "",
-};
-`;
-
-// A single file transport whose relative path resolves against the temp base
-// path — the resolved absolute path is what the status snapshot must carry.
-const tempFixtureLoggingConfigContents = `import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
-
-export const loggingConfig: LoggingConfigShape = {
-    level: "info",
-    default: "app",
-    channels: [{ name: "app" }],
-    transports: [{ driver: "file", path: ${JSON.stringify(FIXTURE_LOG_RELATIVE_PATH)} }],
-};
-`;
 
 type SpawnedChildProcess = ReturnType<typeof Bun.spawn>;
 
@@ -95,10 +61,6 @@ const applicationsAwaitingTeardown = new Set<Application>();
 // Every child process a test spawned, so the afterEach can guarantee no child
 // outlives its test even when an assertion throws before the test's own kill.
 const spawnedChildProcesses: SpawnedChildProcess[] = [];
-
-// Every temp root a test created, removed after the applications above have
-// settled their shutdowns (the logger holds an open handle under the root).
-const tempRootsAwaitingRemoval: string[] = [];
 
 async function awaitWithinBound<ValueType>(
     pending: Promise<ValueType>,
@@ -129,33 +91,24 @@ async function awaitWithinBound<ValueType>(
     }
 }
 
+/** A config file of the server-instance scenario, by its path under `overrides/`. */
+function overrideFile(relativePath: string): { readonly copyFrom: string }
+{
+    return { copyFrom: fileURLToPath(new URL(`../fixtures/server-instance/overrides/${relativePath}`, import.meta.url)) };
+}
+
 /**
- * Copy the System fixture app into a fresh temp root and shape it for a
- * server-instance boot: alias-resolving tsconfig, hermetic literal app
- * config, and a file log transport under the root. The returned path is
- * canonicalised (`realpath`) so every path derived from it — including the
- * log file paths the status snapshot carries — compares by strict equality.
+ * The System fixture app, composed for one case with the server-instance
+ * scenario's literal app config and file log transport. The composed root
+ * is canonical (`realpath`), so every path derived from it, the log file
+ * paths the status snapshot carries included, compares by strict equality.
  */
 async function createTempFixtureApp(): Promise<string>
 {
-    const tempRoot = await realpath(
-        await mkdtemp(joinPath(tmpdir(), "voltis-server-instance-"))
-    );
-
-    tempRootsAwaitingRemoval.push(tempRoot);
-
-    await cp(systemFixtureAppSourcePath, tempRoot, { recursive: true });
-
-    // The repo fixture never commits a storage/ tree, but another suite's
-    // interrupted run could have left one behind — a copied stale lock would
-    // corrupt the guard scenarios below, so start from a clean slate.
-    await rm(joinPath(tempRoot, "storage"), { recursive: true, force: true });
-
-    await writeFile(joinPath(tempRoot, "tsconfig.json"), tempFixtureTsconfigContents, "utf-8");
-    await writeFile(joinPath(tempRoot, "config", "app.ts"), tempFixtureAppConfigContents, "utf-8");
-    await writeFile(joinPath(tempRoot, "config", "logging.ts"), tempFixtureLoggingConfigContents, "utf-8");
-
-    return tempRoot;
+    return await composer.compose("app", {
+        "config/app.ts": overrideFile("config/app.ts"),
+        "config/logging.ts": overrideFile("config/logging.ts"),
+    });
 }
 
 function instancePidFilePath(tempRoot: string): string
@@ -258,16 +211,6 @@ async function reapSpawnedChildProcesses(): Promise<void>
     }
 }
 
-async function removeTempRoots(): Promise<void>
-{
-    const rootsToRemove = tempRootsAwaitingRemoval.splice(0);
-
-    for (const tempRoot of rootsToRemove)
-    {
-        await rm(tempRoot, { recursive: true, force: true });
-    }
-}
-
 describe("Server instance files over a real application lifecycle", () => {
     beforeEach(() => {
         resetFrameworkGlobals();
@@ -281,7 +224,10 @@ describe("Server instance files over a real application lifecycle", () => {
         finally
         {
             await reapSpawnedChildProcesses();
-            await removeTempRoots();
+
+            // After the applications above have settled their shutdowns, since
+            // the logger holds an open file under each composed root.
+            await FixtureComposer.removeAll();
             resetFrameworkGlobals();
         }
     });

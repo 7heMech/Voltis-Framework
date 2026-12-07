@@ -1,6 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { Application } from "@voltis/modules/System/Application";
@@ -10,6 +8,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
 /**
@@ -42,11 +41,19 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
  * Fixture: the System `app` fixture boots a single userland module (`HelloModule`)
  * whose `register()` binds `"HelloService"`. That binding is the observable
  * marker for "userland register has run": absent during the framework passes,
- * present once boot completes.
+ * present once boot completes. Each case boots a copy of the fixture of its
+ * own.
  */
-const systemFixtureAppBasePath = fileURLToPath(
-    new URL("../fixtures/app", import.meta.url)
-);
+
+const composer = new FixtureComposer({
+    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
+    temporaryDirectoryPrefix: "voltis-system-framework-module-boot-",
+});
+
+// The copy of the System `app` fixture the running case uses, composed
+// for that case alone: a boot writes under the app's storage/ folder, and
+// other test files, running at the same time, copy the committed fixture.
+let fixtureAppBasePath: string;
 
 const USERLAND_REGISTER_MARKER = "HelloService";
 
@@ -92,10 +99,10 @@ class RecordingFrameworkModule extends FrameworkModule
 
 function createKernelWithFrameworkModules(frameworkModules: readonly FrameworkModule[]): SystemKernel
 {
-    const application = new Application({ basePath: systemFixtureAppBasePath });
+    const application = new Application({ basePath: fixtureAppBasePath });
 
     return new SystemKernel({
-        basePath: systemFixtureAppBasePath,
+        basePath: fixtureAppBasePath,
         application: application,
         configRepository: new ConfigRepository(),
         router: new Router(),
@@ -118,8 +125,12 @@ function indexOfHook(events: readonly LifecycleEvent[], moduleLabel: string, hoo
 }
 
 describe("FrameworkModule boot lifecycle through SystemKernel", () => {
+    beforeEach(async () => {
+        fixtureAppBasePath = await composer.compose("app");
+    });
+
     afterEach(async () => {
-        await rm(resolvePath(systemFixtureAppBasePath, "storage"), { recursive: true, force: true });
+        await FixtureComposer.removeAll();
         resetCompiledArtefactsForTesting();
     });
 
