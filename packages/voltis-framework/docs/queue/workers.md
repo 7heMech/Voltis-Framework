@@ -18,7 +18,7 @@ The worker runs in the foreground, with its log lines on the terminal, until it 
 |---|---|
 | `--connection=<name>` | The queue connection to take jobs from. Defaults to `queue.default`, which a new app reads from `QUEUE_CONNECTION` |
 | `--queue=<names>` | The queues to take jobs from, as a comma list in priority order. Defaults to every queue |
-| `--max-jobs=<n>` | Exits once it has taken this many jobs, so whatever runs it can start a fresh worker. The framework's own jobs count, as an app's do ([The `voltis` queue](#the-voltis-queue)). A whole number of at least 1 |
+| `--max-jobs=<n>` | Exits once it has taken this many jobs from its queues, so whatever runs it can start a fresh worker. A job on the framework's own queue is not counted ([The `voltis` queue](#the-voltis-queue)). A whole number of at least 1 |
 | `--max-seconds=<n>` | Exits once it has run this many seconds, after its running job has finished. A whole number from 1 to 2147483 (about 24 days) |
 | `--check` | Checks that a worker could start, then exits without taking a job ([Checking a worker can start](#checking-a-worker-can-start)) |
 
@@ -82,7 +82,7 @@ In practice, a busy high-priority queue can keep a worker from ever reaching a l
 
 No application may name it ([Queueing — The `voltis` queue](./queueing.md#the-voltis-queue)), so `--queue=voltis` is refused, with exit code `2`.
 
-**A job on the `voltis` queue counts towards `--max-jobs`,** as an app's job does. Under the supervisor nothing is lost, since the worker that replaces one takes the app's next job. A worker run by hand with `--max-jobs=1` to work one job can take a framework job instead, most likely as an hour begins, when the hourly prunes come due.
+**A job on the `voltis` queue does not count towards `--max-jobs`.** The worker runs it beside the jobs it was started for, so a worker run by hand with `--max-jobs=1` to work one job still works that job, even as an hour begins, when the hourly prunes come due. A framework job the app asked for, such as a queued mail, is on the app's queue, and counts.
 
 **A queued mail is not on the `voltis` queue.** The mail was asked for by the app, so it goes on the app's own queue: the app's default queue unless the call, the mail class or `mail.queue.queue` names another ([Mail — Queueing mail](../mail/queueing-mail.md)). A worker started with `--queue` sends mail only when it serves the mail's queue: `--queue=documents` alone leaves mail on `default` waiting.
 
@@ -263,7 +263,7 @@ A worker that ends for any reason but a failure exits with code `0`, recycles in
 | An option outside its domain | — | `2` |
 | Its lease thread killed it, past a deadline | — | none: SIGKILL |
 
-Each recycle and stop is logged on the `Queue` channel, with how many jobs the worker took and how long it ran. `--max-jobs` and `--max-seconds` are for recycling a worker on purpose, such as one whose memory grows over many jobs: each is counted per worker, never across workers.
+Each recycle and stop is logged on the `Queue` channel, with how many jobs the worker took from its queues (`jobsTaken`), how many it took from the framework's own (`frameworkJobsTaken`), and how long it ran. `--max-jobs` and `--max-seconds` are for recycling a worker on purpose, such as one whose memory grows over many jobs: each is counted per worker, never across workers.
 
 ---
 

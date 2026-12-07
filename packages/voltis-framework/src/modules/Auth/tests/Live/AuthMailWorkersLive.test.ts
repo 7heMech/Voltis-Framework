@@ -58,8 +58,8 @@ const LOCAL_SERVER_REFUSAL: string = "The message was refused by the local test 
 /** Room for a case's boot, its workers' starts and exits, and its own reads. */
 const WORKERS_AND_READS_MS: number = 60_000;
 
-/** The time a case with spawned workers may take: the wait for the turn of the hour at its longest, and the case's own work. */
-const WORKER_CASE_TIMEOUT_MS: number = QueueLiveApp.LONGEST_HOUR_TURN_WAIT_MS + WORKERS_AND_READS_MS;
+/** The time a case with spawned workers may take. */
+const WORKER_CASE_TIMEOUT_MS: number = WORKERS_AND_READS_MS;
 
 /** The auth live app served in this process with its auth email queued, and the local mail server it sends to. */
 type QueuedMailApp = {
@@ -117,14 +117,10 @@ type JobTablesSnapshot = {
 /**
  * The auth live app served in this process, with every auth email
  * queued on the database connection and a local mail server as its
- * mailer. A case's workers may run across the
- * turn of the hour, where the framework's hourly prune is queued, so it
- * starts clear of that turn.
+ * mailer.
  */
 async function servedWithQueuedMail(caseName: string): Promise<QueuedMailApp>
 {
-    await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
     const server = await LocalSmtpServer.start();
     const { app, application } = await AuthLiveApp.serve(harness, {
         applicationName: `voltis-live-auth-mail-${caseName}`,

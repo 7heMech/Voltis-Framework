@@ -78,13 +78,8 @@ describe("QueueLiveApp", () =>
         // Run by the worker, not by this process under the sync driver.
         expect(notes[0]?.pid).toBe(worker.pid);
 
-        const finished = await harness.adminExecute(
-            `select count(*)::int as finished from ${harness.schemaName}.finished_jobs`
-        );
-        const waiting = await harness.adminExecute(`select count(*)::int as waiting from ${harness.schemaName}.jobs`);
-
-        expect(finished.rows[0]).toEqual({ finished: 1 });
-        expect(waiting.rows[0]).toEqual({ waiting: 0 });
+        expect(await QueueLiveApp.applicationRowCount(harness, "finished_jobs")).toBe(1);
+        expect(await QueueLiveApp.applicationRowCount(harness, "jobs")).toBe(0);
     }, 60_000);
 
     liveTest("applicationRowsOf() reads the jobs on the application's queues, the default one and a named one, with the columns and in the order asked for, and leaves out a job on the framework's own queue", async () =>
@@ -104,11 +99,11 @@ describe("QueueLiveApp", () =>
         // An application cannot queue a job on the framework's own queue, so
         // one of its rows is moved there by hand.
         await harness.adminExecute(
-            `update ${harness.qualifiedName("jobs")} set queue = $1 where payload ->> 'label' = 'framework'`,
+            `update ${QueueLiveApp.wholeTableOf(harness, "jobs")} set queue = $1 where payload ->> 'label' = 'framework'`,
             [QueueValueDomain.INTERNAL_QUEUE_NAME]
         );
 
-        const everyRow = await harness.adminExecute(`select count(*)::int as row_count from ${harness.qualifiedName("jobs")}`);
+        const everyRow = await harness.adminExecute(`select count(*)::int as row_count from ${QueueLiveApp.wholeTableOf(harness, "jobs")}`);
 
         expect(everyRow.rows).toEqual([{ row_count: 3 }]);
         expect(await QueueLiveApp.applicationRowsOf(harness, "jobs", {
@@ -119,6 +114,70 @@ describe("QueueLiveApp", () =>
             { label: "alpha", queue: "default" },
         ]);
         expect(await QueueLiveApp.applicationRowsOf(harness, "failed_jobs", { columns: ["id"], orderBy: "id" })).toEqual([]);
+        expect(await QueueLiveApp.applicationRowsOf(harness, "jobs", {
+            columns: ["payload ->> 'label' as label"],
+            where: "queue = $1",
+            parameters: ["reports"],
+            orderBy: "label",
+        })).toEqual([{ label: "beta" }]);
+    }, 30_000);
+
+    liveTest("applicationRowCount() and applicationRowsFrom() leave out a job on the framework's own queue, and a condition of the case's own cannot bring it back", async () =>
+    {
+        await harness.resetOwnSchemas();
+
+        const composedRoot = await QueueLiveApp.compose(harness, "voltis-live-queue-live-app-count");
+        const application = await LiveApp.boot(composedRoot);
+        const queues = await application.container.resolve(QueueManager);
+        const NoteJob = await QueueLiveApp.jobClass(composedRoot, "NoteJob");
+        const noteFile = joinPath(noteDirectory, "application-count.jsonl");
+
+        await (await queues.tableInstallerFor("database")).install();
+        await queues.push(NoteJob, { noteFile: noteFile, label: "alpha" }, { connection: "database" });
+        await queues.push(NoteJob, { noteFile: noteFile, label: "framework" }, { connection: "database" });
+        await harness.adminExecute(
+            `update ${QueueLiveApp.wholeTableOf(harness, "jobs")} set queue = $1 where payload ->> 'label' = 'framework'`,
+            [QueueValueDomain.INTERNAL_QUEUE_NAME]
+        );
+
+        expect(await QueueLiveApp.applicationRowCount(harness, "jobs")).toBe(1);
+        expect(await QueueLiveApp.applicationRowCount(harness, "jobs", { where: "payload ->> 'label' = $1", parameters: ["alpha"] })).toBe(1);
+        // A condition that would match every row still keeps to the
+        // application's rows: it is added to the queue's own, not in its place.
+        expect(await QueueLiveApp.applicationRowCount(harness, "jobs", { where: "true or queue = $1", parameters: [QueueValueDomain.INTERNAL_QUEUE_NAME] })).toBe(1);
+
+        const fromSource = await harness.adminExecute(
+            `select payload ->> 'label' as label from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")} as job where job.attempts = $1`,
+            [0]
+        );
+
+        expect(fromSource.rows).toEqual([{ label: "alpha" }]);
+    }, 30_000);
+
+    liveTest("stopWorkerOnce() stops a worker given no --max-jobs once what the case waits for has happened, and hands back its clean exit", async () =>
+    {
+        await harness.resetOwnSchemas();
+
+        const composedRoot = await QueueLiveApp.compose(harness, "voltis-live-queue-live-app-stop-once");
+        const application = await LiveApp.boot(composedRoot);
+        const queues = await application.container.resolve(QueueManager);
+        const NoteJob = await QueueLiveApp.jobClass(composedRoot, "NoteJob");
+        const noteFile = joinPath(noteDirectory, "stop-once.jsonl");
+
+        await (await queues.tableInstallerFor("database")).install();
+        await queues.push(NoteJob, { noteFile: noteFile, label: "stop once" }, { connection: "database" });
+
+        const worker = await QueueLiveApp.startWorker(composedRoot);
+        const exit = await QueueLiveApp.stopWorkerOnce(
+            worker,
+            async () => await QueueLiveApp.applicationRowCount(harness, "finished_jobs") === 1,
+            "the worker has finished the job"
+        );
+
+        expect(exit).toEqual({ exitCode: 0, signalCode: null });
+        expect(QueueLiveApp.notesIn(noteFile).map((note) => [note.label, note.pid])).toEqual([["stop once", worker.pid]]);
+        expect(QueueLiveApp.logLinesOf(worker).find((line) => line.message.startsWith("The queue worker stopped: "))?.context)
+            .toMatchObject({ reason: "stopped", jobsTaken: 1 });
     }, 30_000);
 
     liveTest("runWorkerUntilItExits() hands back the worker once it has taken the jobs it was told to take and exited with code 0", async () =>

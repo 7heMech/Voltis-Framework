@@ -5,7 +5,6 @@ import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { MailManager } from "@voltis/modules/Mail/MailManager";
 import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -95,7 +94,7 @@ async function bootMailApp(caseName: string): Promise<BootedMailApp>
     });
 
     await harness.adminExecuteRaw(
-        `truncate ${harness.qualifiedName("jobs")}, ${harness.qualifiedName("failed_jobs")}, ${harness.qualifiedName("finished_jobs")}`
+        `truncate ${QueueLiveApp.wholeTableOf(harness, "jobs")}, ${QueueLiveApp.wholeTableOf(harness, "failed_jobs")}, ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`
     );
 
     return {
@@ -152,8 +151,7 @@ async function storedNotes(): Promise<readonly string[]>
 async function notesSeenBy(transaction: DatabaseTransaction): Promise<readonly string[]>
 {
     const rows = await transaction.select(
-        `select payload #>> '{mail,props,note}' as note from ${harness.qualifiedName("jobs")} where queue <> $1 order by note`,
-        [QueueValueDomain.INTERNAL_QUEUE_NAME]
+        `select payload #>> '{mail,props,note}' as note from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")} as application_rows order by note`
     );
 
     return rows.map((row) => String(row["note"]));

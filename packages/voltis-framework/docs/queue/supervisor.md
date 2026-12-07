@@ -47,7 +47,7 @@ Manage them with
 | `--workers=<n>` | How many workers to keep running. Defaults to 1 |
 | `--connection=<name>` | The queue connection the workers take jobs from. Defaults to the default connection |
 | `--queue=<names>` | The queues the workers take jobs from, as a comma list in priority order. Defaults to every queue |
-| `--max-jobs=<n>` | Recycles each worker once it has taken this many jobs. The framework's own jobs count too, and the worker that replaces one takes the app's next job ([Workers — The `voltis` queue](./workers.md#the-voltis-queue)) |
+| `--max-jobs=<n>` | Recycles each worker once it has taken this many jobs from its queues. A job on the framework's own queue is not counted ([Workers — The `voltis` queue](./workers.md#the-voltis-queue)) |
 | `--max-seconds=<n>` | Recycles each worker once it has run this many seconds, after its running job |
 | `--entry=<path>` | The entry file to run, relative to the app root. Defaults to `main.ts` |
 | `--dist` | Runs the compiled bundle, `dist/main.compiled.js`, instead of `main.ts` |

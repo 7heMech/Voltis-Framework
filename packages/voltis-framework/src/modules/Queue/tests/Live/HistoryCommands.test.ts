@@ -784,7 +784,7 @@ describe("HistoryCommands", () =>
             }
 
             await harness.adminExecute(
-                `update ${harness.schemaName}.failed_jobs set failed_at = 'infinity'::timestamptz where id = $1`,
+                `update ${QueueLiveApp.wholeTableOf(harness, "failed_jobs")} set failed_at = 'infinity'::timestamptz where id = $1`,
                 [TestJobEnvelopes.idAt(2)]
             );
 
@@ -1523,7 +1523,7 @@ describe("HistoryCommands", () =>
         {
             const app = await bootApp({ installTables: true, queueConfigFile: "queue-finished-jobs-off.ts" });
 
-            await harness.adminExecuteRaw(`drop table ${harness.schemaName}.finished_jobs`);
+            await harness.adminExecuteRaw(`drop table ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`);
 
             const run = await runCommand(app.composedRoot, ["queue:stats", "--connection=database"]);
 
@@ -1708,7 +1708,7 @@ describe("HistoryCommands", () =>
         {
             const app = await bootApp({ installTables: true });
 
-            await harness.adminExecuteRaw(`drop table ${harness.schemaName}.failed_jobs`);
+            await harness.adminExecuteRaw(`drop table ${QueueLiveApp.wholeTableOf(harness, "failed_jobs")}`);
 
             const run = await runCommand(app.composedRoot, ["queue:install-tables", "--connection=database"]);
 

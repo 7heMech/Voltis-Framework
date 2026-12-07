@@ -209,14 +209,14 @@ async function jobRows(): Promise<readonly Readonly<Record<string, unknown>>[]>
     return await rowsOf(
         `select id, job, reserved_by, attempts, reserved_until is not null as has_lease,
             started_at is not null as has_started, last_error
-        from ${harness.qualifiedName("jobs")} order by created_at, id`
+        from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")} order by created_at, id`
     );
 }
 
 async function failedRows(): Promise<readonly Readonly<Record<string, unknown>>[]>
 {
     return await rowsOf(
-        `select id, job, failure_kind, error_class, error_message, attempts from ${harness.qualifiedName("failed_jobs")} order by id`
+        `select id, job, failure_kind, error_class, error_message, attempts from ${QueueLiveApp.applicationRowsFrom(harness, "failed_jobs")} order by id`
     );
 }
 
@@ -316,7 +316,7 @@ describe("queue:work processes", () =>
             // Another worker takes the row while the job blocks the main
             // thread, so the job is no longer reserved by the first worker.
             const handOver = await harness.adminExecute(
-                `update ${harness.qualifiedName("jobs")} set reserved_by = $1, reserved_until = now() + interval '1 minute'`,
+                `update ${QueueLiveApp.wholeTableOf(harness, "jobs")} set reserved_by = $1, reserved_until = now() + interval '1 minute'`,
                 [OTHER_WORKER_ID]
             );
 
@@ -353,7 +353,7 @@ describe("queue:work processes", () =>
 
             // The other worker's lease lapses, so a worker reclaims the job,
             // which has attempts left.
-            await harness.adminExecute(`update ${harness.qualifiedName("jobs")} set reserved_until = now() - interval '1 second'`);
+            await harness.adminExecute(`update ${QueueLiveApp.wholeTableOf(harness, "jobs")} set reserved_until = now() - interval '1 second'`);
 
             const rescuer = await QueueLiveApp.startWorker(app.composedRoot, ["--max-jobs=1"]);
 

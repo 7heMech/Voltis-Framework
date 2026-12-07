@@ -36,7 +36,7 @@ export class QueueStartCommand extends QueueLaunchCommand
         .option("queue", {
             description: "The queues the workers take jobs from, as a comma list in priority order (default: every queue)",
         })
-        .option("max-jobs", { description: "Recycle each worker once it has taken this many jobs" })
+        .option("max-jobs", { description: "Recycle each worker once it has taken this many jobs from its queues (the framework's own jobs are not counted)" })
         .option("max-seconds", { description: "Recycle each worker once it has run this many seconds, after its running job" })
         .option("entry", { description: "Entry file to run, relative to the app root (default: main.ts)." })
         .flag("dist", { description: "Run the compiled bundle at dist/main.compiled.js instead of main.ts." })

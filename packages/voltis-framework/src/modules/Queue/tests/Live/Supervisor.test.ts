@@ -417,7 +417,7 @@ function plannedRestartDelayMsOf(slot: WorkerSlotSnapshot): number
 async function jobRows(): Promise<readonly Readonly<Record<string, unknown>>[]>
 {
     return (await harness.adminExecute(
-        `select id, job, reserved_by, attempts from ${harness.qualifiedName("jobs")} order by created_at, id`
+        `select id, job, reserved_by, attempts from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")} order by created_at, id`
     )).rows;
 }
 
@@ -434,9 +434,7 @@ async function waitForEmptyJobsTable(): Promise<void>
 
 async function failedRowCount(): Promise<number>
 {
-    const result = await harness.adminExecute(`select count(*)::int as row_count from ${harness.qualifiedName("failed_jobs")}`);
-
-    return (result.rows[0] as { readonly row_count: number }).row_count;
+    return await QueueLiveApp.applicationRowCount(harness, "failed_jobs");
 }
 
 beforeAll(async () =>

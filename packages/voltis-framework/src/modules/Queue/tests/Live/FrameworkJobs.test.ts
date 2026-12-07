@@ -286,15 +286,15 @@ async function refusePruning(): Promise<void>
             raise exception '${REFUSAL_TEXT}';
         end
         $$;
-        drop trigger if exists refuse_prune on ${harness.qualifiedName("finished_jobs")};
-        create trigger refuse_prune before delete on ${harness.qualifiedName("finished_jobs")}
+        drop trigger if exists refuse_prune on ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")};
+        create trigger refuse_prune before delete on ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}
             for each statement execute function ${harness.qualifiedName("refuse_prune")}();
     `);
 }
 
 async function allowPruning(): Promise<void>
 {
-    await harness.adminExecuteRaw(`drop trigger if exists refuse_prune on ${harness.qualifiedName("finished_jobs")}`);
+    await harness.adminExecuteRaw(`drop trigger if exists refuse_prune on ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`);
 }
 
 /** The warnings the booted app logged on the `Queue` channel that say pruning has fallen behind. */
@@ -434,7 +434,7 @@ describe("FrameworkJobs", () =>
 
             const queuedPrunes = await harness.adminExecute(
                 `select kind, queue, job, payload is null as payload_is_sql_null, attempts, max_attempts, timeout_ms
-                from ${harness.qualifiedName("jobs")}`
+                from ${QueueLiveApp.wholeTableOf(harness, "jobs")}`
             );
             const record = await harness.adminExecute(
                 `select to_char(last_run_due_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as due_at
@@ -587,7 +587,7 @@ describe("FrameworkJobs", () =>
             {
                 await lockHolder.executeRaw("begin");
                 await lockHolder.execute({
-                    text: `select id from ${harness.qualifiedName("finished_jobs")} order by finished_at limit 1 for update`,
+                    text: `select id from ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")} order by finished_at limit 1 for update`,
                     parameters: [],
                 });
 
@@ -733,8 +733,12 @@ describe("FrameworkJobs", () =>
 
             try
             {
-                failingWorker = await QueueLiveApp.startWorker(app.composedRoot, ["--max-jobs=1"]);
-                expect(await failingWorker.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
+                failingWorker = await QueueLiveApp.startWorker(app.composedRoot);
+                expect(await QueueLiveApp.stopWorkerOnce(
+                    failingWorker,
+                    async () => await countOf("failed_jobs") === 1,
+                    "the worker has failed the prune"
+                )).toEqual({ exitCode: 0, signalCode: null });
             }
             finally
             {
@@ -789,9 +793,13 @@ describe("FrameworkJobs", () =>
             })]);
             expect(await countOf("failed_jobs")).toBe(0);
 
-            const retryingWorker = await QueueLiveApp.startWorker(app.composedRoot, ["--max-jobs=1"]);
+            const retryingWorker = await QueueLiveApp.startWorker(app.composedRoot);
 
-            expect(await retryingWorker.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
+            expect(await QueueLiveApp.stopWorkerOnce(
+                retryingWorker,
+                async () => await countOf("finished_jobs", `id = '${pruneJobId}'`) === 1,
+                "the worker has run the retried prune"
+            )).toEqual({ exitCode: 0, signalCode: null });
             expect(await countOf("finished_jobs", `job = '${SEEDED_JOB_KEY}'`)).toBe(0);
             expect(await countOf("finished_jobs", `id = '${pruneJobId}' and kind = 'framework'`)).toBe(1);
             expect(await countOf("jobs")).toBe(0);
@@ -814,9 +822,13 @@ describe("FrameworkJobs", () =>
                 backoff: { kind: "fixed", everyMs: Duration.ofMinutes(10).toMilliseconds() },
             }));
 
-            const worker = await QueueLiveApp.startWorker(app.composedRoot, ["--max-jobs=1"]);
+            const worker = await QueueLiveApp.startWorker(app.composedRoot);
 
-            expect(await worker.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
+            expect(await QueueLiveApp.stopWorkerOnce(
+                worker,
+                async () => await countOf("jobs", "attempts = 1 and reserved_by is null") === 1,
+                "the worker has put the job it does not know back on its queue"
+            )).toEqual({ exitCode: 0, signalCode: null });
 
             const [retiredJob] = await rowsOf("jobs");
 

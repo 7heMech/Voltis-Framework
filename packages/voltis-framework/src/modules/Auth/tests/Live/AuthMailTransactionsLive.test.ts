@@ -6,7 +6,6 @@ import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
 import { Passwords } from "@voltis/modules/Auth/Passwords";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
 import type { ComposedAuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
 import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
@@ -55,8 +54,8 @@ const OTHER_CONNECTION: string = "secondary";
 /** Room for a case's boot, its worker's start and exit, and its own reads. */
 const WORKER_AND_READS_MS: number = 60_000;
 
-/** The time a case with a spawned worker may take: the wait for the turn of the hour at its longest, and the case's own work. */
-const WORKER_CASE_TIMEOUT_MS: number = QueueLiveApp.LONGEST_HOUR_TURN_WAIT_MS + WORKER_AND_READS_MS;
+/** The time a case with a spawned worker may take. */
+const WORKER_CASE_TIMEOUT_MS: number = WORKER_AND_READS_MS;
 
 /** The time a case that spawns no worker may take: its boot and its own reads. */
 const IN_PROCESS_CASE_TIMEOUT_MS: number = 30_000;
@@ -108,8 +107,7 @@ async function queuedAuthEmails(): Promise<readonly QueuedAuthMailJob[]>
 async function queuedAuthEmailsSeenBy(transaction: DatabaseTransaction): Promise<readonly QueuedAuthMailJob[]>
 {
     const rows = await transaction.select(
-        `select job, payload from ${harness.qualifiedName("jobs")} where queue <> $1 order by created_at, id`,
-        [QueueValueDomain.INTERNAL_QUEUE_NAME]
+        `select job, payload from ${QueueLiveApp.applicationRowsFrom(harness, "jobs")} as application_rows order by created_at, id`
     );
 
     return rows.map((row) => ({ job: String(row["job"]), payload: row["payload"] as Readonly<Record<string, unknown>> }));
@@ -186,8 +184,6 @@ describe("A queued auth email asked for inside a transaction — it stands or fa
             }],
         ] as const satisfies readonly (readonly [string, AuthMailKind, boolean, EmailAsker])[])("%s inside such a transaction that rolls back: the job written inside it never exists, so a worker sends only the email asked for after it", async (_call, kind, needsVerifiedAddress, askFor) =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const booted = await bootWithQueuedMail(`rollback-${kind}`);
             const adaId = await AuthLiveApp.createUser({ email: "ada@example.test", password: null, emailVerified: needsVerifiedAddress });
 
@@ -215,8 +211,6 @@ describe("A queued auth email asked for inside a transaction — it stands or fa
     {
         liveTest("the job is held until that transaction's COMMIT, so neither its session nor another connection sees it inside, and once the COMMIT stands it is stored and a worker sends the email", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const booted = await bootWithQueuedMail("held-committed");
             const adaId = await AuthLiveApp.createUser({ email: "ada@example.test", password: null, emailVerified: false });
 

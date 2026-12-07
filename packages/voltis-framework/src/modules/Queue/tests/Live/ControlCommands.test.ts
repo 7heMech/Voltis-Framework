@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import { QueueStartCheck } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
 import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
 import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
@@ -25,6 +24,7 @@ import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/Sub
 import { DetachedQueueReaper } from "@voltis/modules/Testing/Internal/Queue/DetachedQueueReaper";
 import { QueueInstanceFiles } from "@voltis/modules/Testing/Internal/Queue/QueueInstanceFiles";
 import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobRowTable } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQueueSnapshots";
 
 /**
@@ -396,21 +396,13 @@ function noteFileFor(caseName: string): string
 }
 
 /**
- * How many of the application's own rows the test file's schema's
- * `tableName` holds, read on the harness's own connection. The rows on
- * the framework's own queue are left out: this file's default queue
- * connection is a database one, so the Auth module schedules its hourly
- * prune on it, and a worker running as an hour begins queues that job
- * there, which is not what any case in this file counts.
+ * How many of the application's rows the test file's schema's `table`
+ * holds, read on the harness's own connection; the rows on the
+ * framework's own queue are left out (`QueueLiveApp.applicationRowCount()`).
  */
-async function rowCountOf(tableName: string): Promise<number>
+async function rowCountOf(table: JobRowTable): Promise<number>
 {
-    const result = await harness.adminExecute(
-        `select count(*)::int as row_count from ${harness.schemaName}.${tableName} where queue <> $1`,
-        [QueueValueDomain.INTERNAL_QUEUE_NAME]
-    );
-
-    return (result.rows[0] as { readonly row_count: number }).row_count;
+    return await QueueLiveApp.applicationRowCount(harness, table);
 }
 
 /**

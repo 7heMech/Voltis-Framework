@@ -432,9 +432,7 @@ async function waitForFailedJobs(count: number): Promise<void>
 {
     await waitUntil(async () =>
     {
-        const failedJobs = await harness.adminExecute(`select count(*)::int as failed_jobs from ${harness.qualifiedName("failed_jobs")}`);
-
-        return failedJobs.rows[0]?.["failed_jobs"] === count;
+        return await QueueLiveApp.applicationRowCount(harness, "failed_jobs") === count;
     }, `the failed jobs table holds ${count} row(s)`, MAIL_WAIT_MS);
 }
 

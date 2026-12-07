@@ -238,6 +238,19 @@ async function seedRowsEitherSideOfEachBoundary(): Promise<void>
     }
 }
 
+/**
+ * How many rows the finished jobs table holds, the framework's own jobs
+ * among them: in the prune's case, the prune is the one job a worker runs.
+ */
+async function finishedJobCount(): Promise<number>
+{
+    const result = await harness.adminExecute(
+        `select count(*)::int as row_count from ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`
+    );
+
+    return (result.rows[0] as { readonly row_count: number }).row_count;
+}
+
 /** The label of every row left in auth's tables of links and codes, sorted. */
 async function remainingRowLabels(): Promise<readonly string[]>
 {
@@ -379,15 +392,20 @@ describe("the prune of expired links and codes, by the database's clock", () =>
             [pruneEntries[0]?.taskKey ?? null, PRUNE_JOB_KEY]
         );
 
-        const worker = await QueueLiveApp.startWorker(app.composedRoot, QueueLiveApp.ONE_JOB_THEN_EXIT);
+        const worker = await QueueLiveApp.startWorker(app.composedRoot);
 
-        expect(await worker.waitForExit(WORKER_EXIT_WAIT_MS)).toEqual({ exitCode: 0, signalCode: null });
+        expect(await QueueLiveApp.stopWorkerOnce(
+            worker,
+            async () => await finishedJobCount() === 1,
+            "the worker has run the prune",
+            WORKER_EXIT_WAIT_MS
+        )).toEqual({ exitCode: 0, signalCode: null });
         expect(QueueLiveApp.logLinesOf(worker)
             .filter((line) => line.message.includes(CAUGHT_UP_LOG_FRAGMENT))
             .map((line) => line.context["job"])).toEqual(["PruneAuthTokensJob"]);
         expect(await remainingRowLabels()).toEqual(ROWS_SHORT_OF_THEIR_BOUNDARY);
 
-        const finishedJobs = await harness.adminExecute(`select kind, queue, job, attempts from ${harness.qualifiedName("finished_jobs")}`);
+        const finishedJobs = await harness.adminExecute(`select kind, queue, job, attempts from ${QueueLiveApp.wholeTableOf(harness, "finished_jobs")}`);
 
         expect(finishedJobs.rows).toEqual([{ kind: "framework", queue: QueueValueDomain.INTERNAL_QUEUE_NAME, job: PRUNE_JOB_KEY, attempts: 1 }]);
     }, QueueLiveApp.LONGEST_HOUR_TURN_WAIT_MS + WORKER_READY_WAIT_MS + WORKER_EXIT_WAIT_MS + BOOT_AND_READS_MS);

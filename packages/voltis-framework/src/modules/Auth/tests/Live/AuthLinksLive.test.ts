@@ -568,8 +568,6 @@ describe("auth's mailed links, against Postgres", () =>
 
         liveTest("two reset requests at once with auth mail queued both answer 204 and queue a job each, and the two workers that run the jobs send one mail and make one link", async () =>
         {
-            await QueueLiveApp.waitUntilClearOfTheHourTurn();
-
             const linksCase = await AuthLiveApp.serveWithLocalMailServer(harness, "voltis-live-auth-links-gap-queued", { queuesMail: true });
             const adaId = await madeUser(linksCase.application, "ada@example.test", { hasPassword: true, emailVerified: true });
             const answers = await Promise.all([

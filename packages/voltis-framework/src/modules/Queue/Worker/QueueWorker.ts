@@ -228,7 +228,17 @@ export class QueueWorker
     private runningAttempt: RunningAttempt | null = null;
     private endPause: (() => void) | null = null;
     private consecutiveOutages: number = 0;
+
+    /**
+     * The jobs taken from the application's queues, and the rows taken that
+     * could not run, which `--max-jobs` counts. A job on the framework's own
+     * queue is counted apart, in {@link frameworkJobsTaken}, since the worker
+     * runs those beside the jobs it was started for.
+     */
     private jobsTaken: number = 0;
+
+    /** The jobs taken from the framework's own queue, such as the hourly prunes, which `--max-jobs` does not count. */
+    private frameworkJobsTaken: number = 0;
     private startedAtMs: number | null = null;
 
     public constructor(
@@ -486,6 +496,7 @@ export class QueueWorker
             connection: this.options.connectionName,
             reason: ending.reason,
             jobsTaken: this.jobsTaken,
+            frameworkJobsTaken: this.frameworkJobsTaken,
             runtimeMs: runtimeMs,
             ...(ending.reason === "job-outlived-timeout" ? { job: ending.jobName, jobId: ending.jobId } : {}),
         });
@@ -588,7 +599,7 @@ export class QueueWorker
                     continue;
                 case "reserved":
                 {
-                    this.jobsTaken += 1;
+                    this.countTakenJob(reservation.reservation);
 
                     const nextStep = await this.handleReservation(reservation.reservation);
 
@@ -601,6 +612,24 @@ export class QueueWorker
                 }
             }
         }
+    }
+
+    /**
+     * Counts a job the worker took: on the framework's own queue apart from
+     * the rest, so `--max-jobs` counts only the jobs of the queues the worker
+     * was started for, and a framework job queued on an application's queue,
+     * such as a queued mail, counts as that queue's.
+     */
+    private countTakenJob(reservation: JobReservation): void
+    {
+        if (reservation.envelope.queue === QueueValueDomain.INTERNAL_QUEUE_NAME)
+        {
+            this.frameworkJobsTaken += 1;
+
+            return;
+        }
+
+        this.jobsTaken += 1;
     }
 
     private recycleDue(): QueueWorkerEnding | null

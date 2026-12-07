@@ -53,7 +53,7 @@ export class QueueWorkCommand extends Command
             description: "The queues to take jobs from, as a comma list in priority order (default: every queue)",
         })
         .option("max-jobs", {
-            description: "Exit after taking this many jobs, for whatever runs the worker to start a fresh one",
+            description: "Exit after taking this many jobs from its queues, for whatever runs the worker to start a fresh one (the framework's own jobs are not counted)",
         })
         .option("max-seconds", {
             description: "Exit after running this many seconds, once the running job has finished",

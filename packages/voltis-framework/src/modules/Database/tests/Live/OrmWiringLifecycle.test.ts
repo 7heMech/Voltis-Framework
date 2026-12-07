@@ -9,6 +9,7 @@ import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/P
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { Application } from "@voltis/modules/System/Application";
 
 /**
@@ -115,10 +116,14 @@ async function storedWiki(): Promise<{ readonly pages: readonly unknown[]; reado
 
 /**
  * The error-level records the booted app logged whose message, or
- * reported error, carries `phrase`.
+ * reported error, carries `phrase`, read once the logger has written
+ * every record logged so far: a record logged before a response was sent
+ * can still be on its way to the transport when the response arrives.
  */
-function errorRecordsCarrying(capturedLogs: CapturingTransport, phrase: string): readonly unknown[]
+async function errorRecordsCarrying(capturedLogs: CapturingTransport, phrase: string): Promise<readonly unknown[]>
 {
+    await flushTestLogger();
+
     return capturedLogs.records().filter((record) => record.level === LogLevel.ERROR
         && (record.message.includes(phrase) || String(record.context["error"] ?? "").includes(phrase)));
 }
@@ -211,7 +216,7 @@ describe("the ORM through a booted application against voltis_test", () => {
             // ended: rewriting it reads and writes its fields, and the first
             // of those is refused — nothing of the page reaches this request.
             expect(rewrite.status).toBe(500);
-            expect(errorRecordsCarrying(capturedLogs, "belongs to a request that has ended")).toHaveLength(1);
+            expect(await errorRecordsCarrying(capturedLogs, "belongs to a request that has ended")).toHaveLength(1);
             expect((await storedWiki()).pages).toEqual([{ id: String(written.body.id), slug: "news", body: "Kept", version: 1 }]);
         });
 
@@ -269,7 +274,7 @@ describe("the ORM through a booted application against voltis_test", () => {
             }
 
             // The detail went to the log, where the app's operators read it.
-            expect(errorRecordsCarrying(capturedLogs, "voltis_live_orm_wiki_pages_slug_key")).toHaveLength(1);
+            expect(await errorRecordsCarrying(capturedLogs, "voltis_live_orm_wiki_pages_slug_key")).toHaveLength(1);
             expect((await storedWiki()).pages).toHaveLength(1);
         });
     });
@@ -319,7 +324,7 @@ describe("the ORM through a booted application against voltis_test", () => {
 
             expect(captured.result).toEqual({ status: 200, body: { exitCode: 1 } });
             expect(captured.stderr).toContain(`ManualTransactionOpenError: ${refusal}`);
-            expect(errorRecordsCarrying(capturedLogs, refusal)).toHaveLength(1);
+            expect(await errorRecordsCarrying(capturedLogs, refusal)).toHaveLength(1);
             expect(await storedWiki()).toEqual({ pages: [], revisions: [] });
         });
 
@@ -338,7 +343,7 @@ describe("the ORM through a booted application against voltis_test", () => {
 
             expect(captured.result).toEqual({ status: 200, body: { exitCode: 1 } });
             expect(captured.stderr).toContain(`UnitOfWorkUnavailableError: ${refusal}`);
-            expect(errorRecordsCarrying(capturedLogs, refusal)).toHaveLength(1);
+            expect(await errorRecordsCarrying(capturedLogs, refusal)).toHaveLength(1);
             // The route's commit wrote its revision, and no page: the
             // command's staging never reached the route's unit of work.
             expect(await storedWiki()).toEqual({ pages: [], revisions: [{ slug: "unscoped", note: "imported" }] });
