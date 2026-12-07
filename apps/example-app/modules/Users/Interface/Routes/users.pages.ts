@@ -2,9 +2,9 @@
  * The addresses of the users module's pages. The server's routes and the
  * Vue router both read them from here, so each address is written once.
  *
- * Five of them are also written in config/auth.ts, under `pages`, where
- * the framework reads them: it sends a browser to one, or puts one in an
- * email. Change an address here and there together.
+ * config/auth.ts reads the ones the framework needs from here, under
+ * `pages`: it sends a browser to one, or puts one in an email. So an
+ * address is changed here, and nowhere else.
  *
  * The browser's code imports this file, so it is part of the browser's
  * code and imports nothing the server runs on.

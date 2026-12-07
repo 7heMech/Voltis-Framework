@@ -71,7 +71,17 @@ A resource answers each of these:
 - **It catches a forgotten load, when it is typed to the named load.** A row read without `with(...)` has no relation property at all, so `json()` would send the post without its author and say nothing. `PostResource` is typed to a post with its author loaded, so shaping a post read without that load fails to compile. See [Typing a resource to a load](#typing-a-resource-to-a-load).
 - **It keeps cycles out.** Inside a request one row is one object, so related rows loaded both ways refer to each other, and `json()` refuses a value that refers back to itself with `ResponseCycleError` ([Response — what `json()` refuses](./response.md#what-json-refuses)). `toJson()` builds new objects, and a resource nested inside it builds its own, so as long as it names its fields and nests a resource for each related row, the output holds no cycle.
 
-The input need not be a row. A resource shapes whatever its type argument names: a row, a row with relations loaded, a DTO from the application layer, or a domain object. The example app's `CalendarEventResource` shapes a `CalendarEventDTO`.
+The input need not be a row. A resource shapes whatever its type argument names: a row, a row with relations loaded, or a DTO from the application layer. The example app's `CalendarEventResource` shapes a `CalendarEventDTO`.
+
+### Choosing a resource's input
+
+Pick the input by where the controller got its data:
+
+- **A table's row, on the tier-1 path,** where a controller works on a table repository and hands the rows it reads straight to the resource.
+- **A DTO a query handler answers, on the tier-2 path,** where a controller asks a handler and the handler answers from a read model. The resource shapes the DTO, and never reaches into the domain behind it.
+- **`AuthUser`, for a user auth hands out,** such as `context.user`. It is already a read-only copy of the user's row without the password hash, so a DTO of it would copy the same fields again. The starter kit's `UserResource` takes one ([Authentication](../../auth/the-users-table.md#the-user-auth-hands-out)).
+
+A domain object, such as an aggregate a handler loaded, is shaped by a DTO first, never sent through a resource as it is: the DTO is what the application layer promises its callers, and the domain stays free to change behind it ([Module structure](../../architecture/module-structure.md)). [Data and forms](../../frontend/data-and-forms.md#one-endpoint-file-by-file) shows one endpoint's files together, with the plain JSON type a resource returns.
 
 ---
 
@@ -349,3 +359,4 @@ The message says "a promise" for any thenable it refuses. `resourceName` names t
 - [Page objects](../../pagination/page-objects.md) — the page kinds `page()` keeps, and `through()`, which it maps with.
 - [Generators](../../console/generators.md) — `create:resource`, its `--table` option and its refusals.
 - [Exception handling](../exception-handling.md) — mapping `ResourceError` to a handler of your own.
+- [Data and forms](../../frontend/data-and-forms.md#one-endpoint-file-by-file) — a resource, its JSON type, and the request beside it, for a Vue page.

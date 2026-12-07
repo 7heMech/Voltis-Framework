@@ -6,11 +6,15 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
  * One of the framework's own jobs: it deletes the reset links, magic
- * links and verification codes that have expired. The Auth module
- * schedules it hourly, once, on the queue connection
- * `auth.prune.queueConnection` names when that connection has the
- * database driver, so however many workers serve it, one of them prunes
- * each hour. `bun voltis auth:prune` runs the same prune by hand.
+ * links and verification codes that have expired, and the changes of
+ * email address that waited `auth.emailChange.pendingExpiry` without
+ * being confirmed. The Auth module schedules it hourly, once, on the
+ * queue connection `auth.prune.queueConnection` names, or on the default
+ * connection of `config/queue.ts` when that setting is `null`, provided
+ * the connection has the database driver, so however many workers serve
+ * it, one of them prunes each hour. On a connection with any other
+ * driver it is not scheduled. `bun voltis auth:prune` runs the same
+ * prune by hand.
  *
  * It goes on the framework's own queue, which every worker serves. It
  * gets one attempt: the next run deletes what a failed or interrupted

@@ -40,7 +40,8 @@ If failure is uncommon, unrecoverable, or only meaningful at the framework bound
     | Failure category | Base class | Examples |
     | --- | --- | --- |
     | Business rule violation (a *domain invariant* was broken) | extend `DomainException` | `InsufficientStockException`, `InvariantViolatedException` |
-    | Application-layer coordination failure (a command/query/orchestration step couldn't proceed) | extend `AppException` | `UserAlreadyRegisteredException`, `PaymentDeclinedException` |
+    | Application-layer coordination failure (a command/query/orchestration step couldn't proceed) | extend `AppException` | `InvitationAlreadyAcceptedException`, `PaymentDeclinedException` |
+    | A framework refusal answered as a failed check of one field (the input was well-formed, but what it names cannot be accepted) | extend `ValidationException` | `EmailTakenException`, `InvalidCredentialsException`, `IncorrectPasswordException` (from `voltis/auth`) |
     | Library / framework / mechanism failure (a parser, validator, lookup, or framework primitive couldn't do its mechanical job) | extend `Error` directly via a module-level base | `ConfigKeyMissingError`, `ValidationException`, `DateTimeError` |
 
     **The third row is the one most likely to be missed.** Parse failures, missing config keys, invalid input shapes, malformed strings, an identifier the mechanism itself does not recognise (a time zone name `InvalidZoneError` refuses) — these are not "business errors" and **must not** be forced into `DomainException` / `AppException`. A record the caller asked for that does not exist (a post, an account) is not a mechanism failure: the lookup worked, so its error is an application outcome and extends `AppException`. Each framework/library module should expose its own module-level base extending `Error` (e.g. `DateTimeError`, `ValidationException`) and define its specific errors as subclasses of that base.

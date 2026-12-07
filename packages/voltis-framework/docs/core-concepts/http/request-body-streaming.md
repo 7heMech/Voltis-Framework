@@ -60,6 +60,8 @@ The buffered path runs every body through the input pipeline — [input transfor
 
 Everything that is **not** the body's content still applies in full: query and route-parameter accessors and validation, header reads, content negotiation, cookies, middleware — and the [size limits below](#request-size-limits-when-streaming). You are opting the body's *content* out of the pipeline, nothing else.
 
+**A streamed-body route in the web group gets its CSRF token in the `X-CSRF-Token` header.** The CSRF check reads a form's `_token` field only by reading the whole body, so a client that streams its body to such a route sends the token in the header, as the [browser client](../../frontend/client.md) does ([CSRF protection](../../session/csrf.md#a-route-that-reads-its-body-as-a-stream)).
+
 Validating streamed content is the consumer's job, in one of two shapes:
 
 - **Validate as you go** — enforce invariants per chunk or per parsed unit as bytes arrive (a running hash to verify against a declared checksum, a format check per record).

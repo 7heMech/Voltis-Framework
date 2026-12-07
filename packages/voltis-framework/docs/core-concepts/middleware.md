@@ -36,15 +36,15 @@ import {
     type MiddlewareNext,
 } from "voltis/http";
 
-export class GlobalAuthMiddleware extends Middleware
+export class RequireTenantMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        const authorizationHeader = context.request.header("Authorization");
+        const tenantSlug = context.request.header("X-Tenant");
 
-        if (authorizationHeader === null)
+        if (tenantSlug === null)
         {
-            return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
+            return context.response.text("The X-Tenant header is required.", HttpStatus.BAD_REQUEST);
         }
 
         return next();
@@ -222,13 +222,13 @@ This is the single most important gotcha in the middleware contract. Any middlew
 Use class references by default:
 
 ```typescript
-app.middleware(GlobalAuthMiddleware);
+app.middleware(RequireTenantMiddleware);
 ```
 
 You can also pass a prepared instance when you want preconfigured state:
 
 ```typescript
-app.middleware(new GlobalAuthMiddleware());
+app.middleware(new RequireTenantMiddleware());
 ```
 
 Middleware whose constructor declares **service dependencies** does not need a prepared instance — keep the class reference and the container injects them at resolution time (see [Middleware Parameters](./middleware-params.md)).
@@ -249,14 +249,14 @@ Use:
 - `app.afterMiddleware(...)` for middleware registered in the outbound response portion of the onion
 
 ```typescript
-// Illustrative — RequestLoggerMiddleware, GlobalAuthMiddleware and ResponseLogMiddleware are your own middleware classes
+// Illustrative — RequestLoggerMiddleware, RequireTenantMiddleware and ResponseLogMiddleware are your own middleware classes
 import { App } from "voltis/system";
 
 const app = new App({
     basePath: import.meta.dir,
 });
 
-app.middleware(RequestLoggerMiddleware, GlobalAuthMiddleware);
+app.middleware(RequestLoggerMiddleware, RequireTenantMiddleware);
 app.afterMiddleware(ResponseLogMiddleware);
 ```
 
@@ -282,7 +282,7 @@ Each route method returns a `RouteDefinitionBuilder`, which lets you attach rout
 router.get("/dashboard", (context) => {
     return context.response.text("Dashboard");
 })
-    .middleware(GlobalAuthMiddleware)
+    .middleware(RequireTenantMiddleware)
     .afterMiddleware(ResponseLogMiddleware);
 ```
 
@@ -291,7 +291,7 @@ To remove matching middleware from a specific route, use `withoutMiddleware(...)
 ```typescript
 router.get("/public", (context) => {
     return context.response.text("Public");
-}).withoutMiddleware(GlobalAuthMiddleware);
+}).withoutMiddleware(RequireTenantMiddleware);
 ```
 
 Route exclusions apply to the final middleware stack for that route. That includes:
@@ -300,7 +300,7 @@ Route exclusions apply to the final middleware stack for that route. That includ
 - inherited group middleware
 - route-specific middleware
 
-For class-based middleware, exclusions match by class identity. This means `withoutMiddleware(GlobalAuthMiddleware)` works whether that middleware was registered as `GlobalAuthMiddleware` or `new GlobalAuthMiddleware()`.
+For class-based middleware, exclusions match by class identity. This means `withoutMiddleware(RequireTenantMiddleware)` works whether that middleware was registered as `RequireTenantMiddleware` or `new RequireTenantMiddleware()`.
 
 ---
 
@@ -310,7 +310,7 @@ Route groups can register middleware inside the group callback:
 
 ```typescript
 router.group("/admin", (group) => {
-    group.middleware(AdminAuthMiddleware);
+    group.middleware(HttpGroup.Web, HttpGroup.Auth, RequireAdminMiddleware);
     group.afterMiddleware(AdminAuditMiddleware);
 
     group.get("/users", (context) => {
@@ -329,10 +329,10 @@ You can also remove inherited middleware for an entire nested subtree:
 
 ```typescript
 router.group("/admin", (group) => {
-    group.middleware(AdminAuthMiddleware);
+    group.middleware(HttpGroup.Web, HttpGroup.Auth, RequireAdminMiddleware);
 
     group.group("/public", (publicGroup) => {
-        publicGroup.withoutMiddleware(AdminAuthMiddleware);
+        publicGroup.withoutMiddleware(RequireAdminMiddleware);
 
         publicGroup.get("/status", (context) => {
             return context.response.text("OK");
@@ -358,12 +358,12 @@ import {
 } from "voltis/http";
 import { App } from "voltis/system";
 
-class GlobalAuthMiddleware extends Middleware
+class RequireTenantMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         const middlewareTrail = context.get<string[]>("middlewareTrail") ?? [];
-        middlewareTrail.push("global-auth");
+        middlewareTrail.push("require-tenant");
         context.set("middlewareTrail", middlewareTrail);
 
         return next();
@@ -384,7 +384,7 @@ const app = new App({
     basePath: import.meta.dir,
 });
 
-app.middleware(GlobalAuthMiddleware);
+app.middleware(RequireTenantMiddleware);
 app.afterMiddleware(GlobalLogMiddleware);
 
 app.routes((router) => {
@@ -392,7 +392,7 @@ app.routes((router) => {
         return context.response.json({
             trail: context.get<string[]>("middlewareTrail") ?? [],
         });
-    }).withoutMiddleware(GlobalAuthMiddleware);
+    }).withoutMiddleware(RequireTenantMiddleware);
 
     router.get("/dashboard", (context) => {
         return context.response.json({
@@ -404,7 +404,7 @@ app.routes((router) => {
 
 In this example:
 
-- `/public` removes `GlobalAuthMiddleware` from the global before stack for that route
+- `/public` removes `RequireTenantMiddleware` from the global before stack for that route
 - `GlobalLogMiddleware` still runs because it is not excluded
 - unmatched requests still run the full global middleware stack, because there is no matched route to provide route-level exclusions
 
@@ -575,8 +575,10 @@ This is useful for:
 
 - request tracing
 - timing information
-- authentication state
+- the current tenant
 - middleware communication that should stay scoped to one request
+
+The signed-in user is not kept here: it is `context.user`, which the web group loads ([Protecting routes](../auth/protecting-routes.md)).
 
 ---
 
@@ -586,8 +588,8 @@ If middleware throws and the error is not handled inside the middleware itself, 
 
 Use early responses for expected control flow such as:
 
-- authentication failures
-- authorization failures
+- a request missing what the route needs, such as a header
+- a feature switched off for this visitor
 - validation blocking
 
 Reserve thrown errors for unexpected failures.

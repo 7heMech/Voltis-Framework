@@ -1,6 +1,6 @@
 # Sessions
 
-HTTP forgets a visitor between requests. A session remembers them: a value one request stores, such as the items in a basket or a notice for the next page, is there on the requests that follow. It also holds the user a visitor is signed in as, once the coming authentication module has signed them in.
+HTTP forgets a visitor between requests. A session remembers them: a value one request stores, such as the items in a basket or a notice for the next page, is there on the requests that follow. It also holds the user a visitor is signed in as, once the [Auth module](../auth/index.md) has signed them in.
 
 A Voltis session lives in the database. The visitor's browser holds only an opaque ID, in an encrypted cookie, and the table holds only that ID's hash. Values are read and written through typed keys a module declares, never by string.
 
@@ -19,6 +19,7 @@ A Voltis session lives in the database. The visitor's browser holds only an opaq
 | List a user's signed-in devices | `await sessions.listForUser(userId)`, on an injected `SessionManager` |
 | Sign one of their devices out | `await sessions.revokeForUser(userId, sessionId)` |
 | Make a route's requests take turns | `.middleware(SessionLockMiddleware)` |
+| Refuse a forged request | `VerifyCsrfTokenMiddleware`, which the web group already runs |
 | Remove expired sessions by hand | `bun voltis session:prune` |
 
 ---
@@ -31,13 +32,13 @@ Sessions are on in every new app. Create the table they are stored in, once per 
 bun voltis session:install-table
 ```
 
-Every route in the web group has a session: the shared module puts `SessionMiddleware` first in `HttpGroup.Web`.
+Every route in the web group has a session: the shared module puts `SessionMiddleware` first in `HttpGroup.Web`, then the CSRF check, then the loader of the signed-in user.
 
 ```typescript
 // shared/SharedModule.ts (abridged)
 public override middleware({ group }: MiddlewareRegistrationContext): void
 {
-    group.add(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware]);
+    group.add(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware, LoadAuthenticatedUserMiddleware]);
 }
 ```
 
@@ -96,7 +97,8 @@ The first `put()` stores the session and sends its cookie. Every later request f
 - **An ID the server did not issue is never adopted,** and the ID changes whenever the session's user does. See [Security](./security.md#session-fixation).
 - **Expiry is decided by the server,** on every request, and the cookie never outlives the session. See [Security](./security.md#expiry).
 - **The cookie is always encrypted and `HttpOnly`.** The boot fails in any configuration that would send it plain. See [Security](./security.md#the-cookie).
-- **A page for one visitor is never stored by a shared cache.** Every response is private unless your code declares it public, and one that sets a cookie or used the session can never be made public. See [Caching](../core-concepts/http/caching.md#a-response-for-one-visitor-is-never-shared).
+- **A page for one visitor is never stored by a shared cache.** Every response is private unless your code declares it public, and one that sets a cookie, used the session, carries the session's CSRF token or loaded the signed-in user can never be made public. See [Caching](../core-concepts/http/caching.md#a-response-for-one-visitor-is-never-shared).
+- **A request that can change something is accepted only from the application's own pages,** carrying the session's CSRF token. See [CSRF protection](./csrf.md).
 - **A session is saved once per request,** as the response is finalised, on the error path too, and never inside a database transaction. See [Storage and saving](./storage-and-saving.md).
 - **Two requests in parallel keep each other's changes** when they change different values. See [Concurrency and the lock](./concurrency-and-the-lock.md).
 - **A revoked session stops working on its next request,** even one already running. See [Managing sessions](./managing-sessions.md#revoking).
@@ -118,14 +120,13 @@ config/
   session.ts               ← every session setting, written out
 ```
 
-`voltis/session` exports `SessionSchema`, the two middleware, `SessionManager`, the session's events, its errors and the types they are written against.
+`voltis/session` exports `SessionSchema`, its middleware (`SessionMiddleware`, `SessionLockMiddleware` and `VerifyCsrfTokenMiddleware`), `SessionManager`, the session's events, its errors and the types they are written against.
 
 ---
 
 ## What it is not yet
 
-- **Not authentication.** The session can hold a user, and keeps the guarantees signing in needs, but signing users in and out is the authentication module's job. *Coming soon.* See [Users and devices](./users-and-devices.md#user-binding).
-- **Not for a front end on another origin.** The CSRF middleware lets only the application's own pages change something, so a front end served from a sibling subdomain or another site cannot. *Not yet implemented.* See [Security](./security.md#a-front-end-on-another-origin).
+- **Not for a front end on another origin.** The CSRF middleware lets only the application's own pages change something, so a front end served from a sibling subdomain or another site cannot. *Not yet implemented.* See [CSRF protection](./csrf.md#a-front-end-on-another-origin).
 - **Database-backed only.** A Redis store is *Not yet implemented*.
 - **No testing helper.** A helper that gives an application's tests a session is *Coming soon*. See [Testing](./testing.md).
 
@@ -141,8 +142,9 @@ config/
 6. [Storage and saving](./storage-and-saving.md) — the table, the one save per request, and what a save does when requests overlap.
 7. [Concurrency and the lock](./concurrency-and-the-lock.md) — `SessionLockMiddleware`, for a route whose requests must take turns.
 8. [Security](./security.md) — what the session defends against, and what it does not do.
-9. [Session events](./events.md) — the events the session dispatches, and listening to them.
-10. [Configuration](./configuration.md) — every setting in `config/session.ts`, and the boot's checks.
-11. [Commands and pruning](./commands-and-pruning.md) — `session:install-table`, `session:prune`, `session:revoke` and the scheduled prune.
-12. [Testing](./testing.md) — testing code that uses the session, today.
-13. [Errors](./errors.md) — the `SessionError` family and what each error means.
+9. [CSRF protection](./csrf.md) — the check on every request that can change something, and the session's token.
+10. [Session events](./events.md) — the events the session dispatches, and listening to them.
+11. [Configuration](./configuration.md) — every setting in `config/session.ts`, and the boot's checks.
+12. [Commands and pruning](./commands-and-pruning.md) — `session:install-table`, `session:prune`, `session:revoke` and the scheduled prune.
+13. [Testing](./testing.md) — testing code that uses the session, today.
+14. [Errors](./errors.md) — the `SessionError` family and what each error means.

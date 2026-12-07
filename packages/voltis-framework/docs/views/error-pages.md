@@ -51,7 +51,7 @@ export class NotFoundView extends View<ErrorViewProps>
 | Prop | Holds |
 | --- | --- |
 | `status` | The response's status |
-| `message` | What went wrong, without the status: `Not Found`, `Internal Server Error`, or the thrown exception's own message when the client may see it |
+| `message` | What went wrong, without the status: `Not Found`, `Internal Server Error`, or, for an `HttpException`, its `clientMessage`, which is its own message unless it was given one for the client ([What the client is told](../core-concepts/exceptions.md#what-the-client-is-told)) |
 | `fieldErrors` | Each field's messages for a failed validation, and empty for every other error |
 | `requestId` | The [request's id](../core-concepts/http/request.md#the-requests-id), for a visitor to quote when reporting the failure; `null` when `http.requestId.errorResponses` or `http.requestId.enabled` is off |
 

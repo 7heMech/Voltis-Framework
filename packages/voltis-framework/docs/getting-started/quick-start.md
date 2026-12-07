@@ -172,5 +172,6 @@ The value is escaped for where it sits, so a name holding `<script>` is shown as
 - [Running your app](./running-your-app.md) — how to develop with Voltis, and how to run an app in production.
 - [Project structure](./project-structure.md) — every folder and file of a new app.
 - [The front end](../frontend/index.md) — building the Vue application.
+- [Authentication quick start](../auth/quick-start.md) — signing people in, with the starter kit a new app already holds.
 - [Views](../views/index.md) — pages rendered on the server.
 - [Module structure](../architecture/module-structure.md) — a module's layers, for the code behind a page.

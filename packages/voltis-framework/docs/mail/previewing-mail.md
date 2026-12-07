@@ -103,7 +103,8 @@ Why it is built this way:
 
 ## What to watch
 
-- **A preview can hold a working link.** Its links are built as they would be for the real mail, so a preview of a password reset or a sign-in mail holds a link that works. Keep a preview page away from visitors: answer it only in development, as the example app's demo does, or behind a check of the app's own.
+- **A preview can hold a working link.** Links a mail class builds itself are built as they would be for the real mail, so a preview of a mail with a signed link of the app's own holds a link that works. Keep a preview page away from visitors: answer it only in development, as the example app's demo does, or behind a check of the app's own.
+- **An auth mail's preview holds no working link.** An auth mail class makes no link or code itself: it is handed them in its props, so a preview shows the link or code you pass it, which works nowhere ([Auth mail](../auth/auth-mail.md)).
 - **A preview reads files as a send does,** so a preview of a mail with large attachments reads them all.
 - **An image the mail links, rather than embeds, is blocked** by the frame's policy above, which allows only `data:` images. Add the image's host to `img-src` on the frame's route to see it.
 - **A preview's HTML is larger than the email's own:** each embedded image is written into it in full, as base64 text about a third larger than the file.

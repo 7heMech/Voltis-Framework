@@ -161,6 +161,11 @@ export class RequestAuth
         return actingUser === null ? null : actingUser.id;
     }
 
+    /**
+     * Whether the session has a signed-in user of its own. It is `true`
+     * while that user is signed in as another user too, since the
+     * session is still theirs.
+     */
     public get isAuthenticated(): boolean
     {
         return this.sessionUser !== null;

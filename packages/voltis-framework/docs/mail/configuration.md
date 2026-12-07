@@ -181,7 +181,7 @@ The `log` mailer sends nothing. It writes each mail to the app's log, on the `Ma
 
 - **The whole mail is written:** the sender, every recipient list, the subject, the headers and both bodies. A link in a mail can be followed straight from the log, which is what makes it useful for working on sign-up and password-reset mail.
 - **A file is named, never written out:** each attachment as its name, media type and size, and an embedded image with its content id.
-- **It is for development and tests only.** A mail's body can hold signed links, a password reset among them, and this mailer writes them to the log. In production the boot warns when the default mailer uses it ([What the boot checks](#what-the-boot-checks)).
+- **It is for development and tests only.** A mail's body can hold links that work only once or for a short time, such as a password reset link or a magic sign-in link, and this mailer writes them to the log. In production the boot warns when the default mailer uses it ([What the boot checks](#what-the-boot-checks)).
 
 ### `smtp`
 

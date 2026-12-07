@@ -98,13 +98,13 @@ A form that passes is answered with a redirect too, here with a notice, so a rel
 | `this.csrfMetaTag()` | The `csrf-token` meta tag, for a page whose scripts send requests of their own |
 
 - **A field's name and its path.** A field named with brackets, `address[city]`, is read by its path with dots: `this.old('address.city')`, `this.errors('address.city')`. The first of a list is `tags.0`.
-- **What `old()` gives.** Text for a field that held text, a number or a boolean; an empty string for a field that was not submitted, or that held a list or a group of fields. Password fields and uploaded files are never flashed, so they always read as empty: never write `value="${ this.old('password') }"` expecting it back.
+- **What `old()` gives.** Text for a field that held text, a number or a boolean; an empty string for a field that was not submitted, or that held a list or a group of fields. By default, a field whose name contains `password` or `token` is not flashed, nor is an uploaded file, so each always reads as empty: never write `value="${ this.old('password') }"` expecting it back ([Flash data and redirects](../session/flash-data-and-redirects.md#errors-and-input-for-a-form)).
 - **They read the session,** so the route must run the session middleware, as `HttpGroup.Web` does in a new app. On a route without it, each throws `SessionNotStartedError`, naming `context.session`. Reading the session also keeps the response out of shared caches, which a page carrying a visitor's input must be.
 - **A required field the form sends empty** is worded as required. A new app's input transform turns an empty field into `null`, and one `required` message covers a field that is missing and one sent empty.
 
 ### The CSRF token
 
-`this.csrfInputField()` writes the session's CSRF token in a hidden field named `_token`. Put it inside every form that changes something: the web group's [CSRF middleware](../session/security.md#csrf) refuses a form sent without it. `this.csrfMetaTag()` writes the same token in the `<head>`, where the [browser client](../frontend/client.md) reads it and sends it back as `X-CSRF-Token`. Each call writes the token in a new disguise, so the two never hold the same text:
+`this.csrfInputField()` writes the session's CSRF token in a hidden field named `_token`. Put it inside every form that changes something: the web group's [CSRF check](../session/csrf.md) refuses a form sent without it. `this.csrfMetaTag()` writes the same token in the `<head>`, where the [browser client](../frontend/client.md) reads it and sends it back as `X-CSRF-Token`. Each call writes the token in a new disguise, so the two never hold the same text:
 
 ```typescript
 html`
@@ -115,7 +115,7 @@ html`
 `
 ```
 
-Reading the token stores the session when it had none. A form sent after its session has ended is sent back to its page with a message under `_token`, which `this.errors('_token')` reads ([Session security](../session/security.md#csrf)).
+Reading the token stores the session when it had none. A form sent after its session has ended is sent back to its page with a message under `_token`, which `this.errors('_token')` reads ([CSRF protection — A form left open too long](../session/csrf.md#a-form-left-open-too-long)).
 
 ---
 
@@ -180,7 +180,7 @@ A handler that answers a script's `PUT`, `PATCH` or `DELETE` with a redirect giv
 
 - [Exception handling](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) — the redirect back, as the default handler applies it.
 - [Form requests](../validation/form-requests.md) — the request class a form's input is validated against.
-- [Flash data and redirects](../session/flash-data-and-redirects.md) — what is flashed, and why a password never is.
+- [Flash data and redirects](../session/flash-data-and-redirects.md) — what is flashed, and why a password is not, by default.
 - [Redirects](../core-concepts/redirects.md) — `context.redirect`, `back()` and flashing data across a redirect.
 - [Request — A form naming another method](../core-concepts/http/request.md#a-form-naming-another-method) — `method` and `sentMethod`, and which to read for what.
-- [Session security — CSRF](../session/security.md#csrf) — the token the form carries, and checking it.
+- [CSRF protection](../session/csrf.md) — the token the form carries, and checking it.

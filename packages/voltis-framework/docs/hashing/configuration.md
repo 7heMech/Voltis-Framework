@@ -23,6 +23,11 @@ export const hashingConfig: HashingConfigShape = {
     // and pin — rotating invalidates every existing password hash.
     pepper: env<string>('APP_HASH_PEPPER', ''),
 
+    // true rewrites every password into Unicode NFKC before it is hashed
+    // or checked, so a password typed on two devices is one password.
+    // Decide it before the first password is stored.
+    normalisePasswords: true,
+
     argon2id: {
         memoryCost: 65536,    // KiB; OWASP minimum is 19456.
         timeCost: 3,          // Iterations.
@@ -129,6 +134,7 @@ PBKDF2's floor is digest-specific because SHA-512 needs fewer iterations than SH
 | Key                              | Requirement              | Why                                                                                                              |
 | -------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `hashing.scrypt.cost`            | must be a power of two   | The PHC scrypt format encodes `cost` as `log2(N)`; `node:crypto.scrypt` also rejects non-PoT values at runtime. |
+| `hashing.normalisePasswords`     | `true` or `false`, when present | A value such as `"false"` would otherwise read as on. Left out, it is `true`. |
 
 Argon2id static-config floor (memory / time / parallelism) is intentionally not in either table — Argon2id's security minimum is enforced inside `Calibrator` (see [Calibration](./calibration.md)), and the userland template ships well above any plausible floor.
 
@@ -157,7 +163,8 @@ scrypt's `N` (cost) is implicitly bounded by the existing `log2N ≤ 31` check; 
 | Config key                                                  | Effect                                                                                          |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `hashing.default`                                           | Picks the algorithm `Hash.make()` produces. `Hash.needsRehash()` also flags every stored hash from a different algorithm for upgrade. |
-| `hashing.pepper`                                            | Applied via HMAC-SHA512 to every plaintext before any driver runs. Empty string disables the layer. |
+| `hashing.normalisePasswords`                                | Whether `Hash.make()` and `Hash.verify()` normalise a password to Unicode NFKC first. A call's `{ normalise: false }` overrides it for that call ([Passwords](./passwords.md#a-password-is-normalised-before-it-is-hashed)). Changing it after passwords are stored stops some of them verifying. |
+| `hashing.pepper`                                            | Applied via HMAC-SHA512 to every password, after it is normalised, before any driver runs. Empty string disables the layer. |
 | `hashing.argon2id.{memoryCost,timeCost}`                    | Work-factor settings for Argon2id `Hash.make()`.                                                   |
 | `hashing.argon2id.calibrate.{enabled,targetMs,maxMemoryMb}` | Controls the opt-in per-host Argon2id calibration loop that runs on boot.                       |
 | `hashing.bcrypt.rounds`                                     | bcrypt cost factor. Each `+1` doubles work.                                                     |
@@ -178,13 +185,13 @@ const stored = await Hash.make('password');
 
 // Constructor injection — when explicit dependency wiring is preferred
 import { HashManager } from 'voltis/hashing';
-export class AuthService
+export class PinChecker
 {
     public constructor(private readonly hashManager: HashManager) {}
 
-    public async login(plaintext: string, storedHash: string): Promise<boolean>
+    public async matches(submittedPin: string, storedHash: string): Promise<boolean>
     {
-        return await this.hashManager.verify(plaintext, storedHash);
+        return await this.hashManager.verify(submittedPin, storedHash);
     }
 }
 ```

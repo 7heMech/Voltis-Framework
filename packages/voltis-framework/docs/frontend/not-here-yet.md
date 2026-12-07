@@ -26,7 +26,7 @@ An app whose `app.url` holds a path, `https://example.com/shop`, has its links a
 
 `voltis/client` calls the app's own server only, and the session's cookie reaches only the app's own site, so a front end served from another domain, or an API on another origin, cannot use them.
 
-**Today:** serve the front end from the app itself, or from a sibling subdomain of the same domain, which the session works across ([CORS](../core-concepts/http/cors.md)). Call another service with `fetch()`.
+**Today:** serve the front end from the app's own origin. A sibling subdomain of the same domain is another origin, so a request from it that would change something is refused by the CSRF check ([CSRF protection — A front end on another origin](../session/csrf.md#a-front-end-on-another-origin)). Signing in from another site is on the authentication section's [Not here yet](../auth/not-here-yet.md). Call another service with `fetch()`.
 
 ## Response types taken from the server's routes
 
@@ -38,7 +38,7 @@ A call names the type of what it reads, `client.get<CalendarEventJson>(…)`, an
 
 The client reads a whole JSON answer, so it cannot read a [streamed response](../core-concepts/http/streaming.md) or [server-sent events](../core-concepts/http/server-sent-events.md).
 
-**Today:** read a stream with `fetch()` or `EventSource` in the page itself, sending the CSRF token from the `csrf-token` meta tag with a `POST` by hand, and calling only the app's own paths. The example app's streaming demo (`modules/Streaming/resources/`) does exactly that.
+**Today:** read a stream with `fetch()` or `EventSource` in the page itself, calling only the app's own paths. An `EventSource` sends a `GET`, which needs no token. A stream started with a `POST` sends the CSRF token in the `X-CSRF-Token` header: read it from the `csrf-token` meta tag, which the client writes once an answer has carried a token, or, in a page whose shell holds none, as a new app's pages do, ask `GET /data/csrf-token` first and read its answer's `X-CSRF-Token` header ([CSRF protection — How a page gets the token](../session/csrf.md#how-a-page-gets-the-token)). The example app's streaming demo (`modules/Streaming/resources/`) reads its streams this way.
 
 ## Creating an app without a front end
 

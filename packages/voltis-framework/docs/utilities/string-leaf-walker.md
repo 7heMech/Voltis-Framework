@@ -48,7 +48,7 @@ export class UppercaseStrings implements InputTransform
 }
 ```
 
-Add the class to your kernel's `inputTransforms` list and it runs over every request body, before your handler. Reach for the walker whenever a transform is genuinely "do X to every string"; guard and reshape by hand only when the transform cares about *specific* keys (see [Writing your own transform](../core-concepts/http/input-transforms.md#writing-your-own-transform)).
+Add the class to your kernel's `inputTransforms` list and it runs over every request body, before your handler. Reach for the walker whenever a transform is "do X to every string", one that leaves some fields alone included: the key and the path it passes say where each string sits, as `TrimStrings` uses them to leave a password field as it was typed. Reshape by hand only when the transform changes the structure itself (see [Writing your own transform](../core-concepts/http/input-transforms.md#writing-your-own-transform)).
 
 ## The safety contract
 

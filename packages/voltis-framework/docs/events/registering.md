@@ -3,19 +3,19 @@
 Each module wires its own reactions to events in its `events()` hook. There is no event map in `config/`, and no global listener list: the module that reacts says so, beside its other wiring.
 
 ```typescript
-// modules/Accounts/AccountsModule.ts
+// modules/Orders/OrdersModule.ts
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 import type { EventRegistrar } from 'voltis/events';
 
-import { PasswordChangedEvent } from '@modules/Accounts/Application/Events/PasswordChangedEvent';
-import { UserRegisteredEvent } from '@modules/Accounts/Application/Events/UserRegisteredEvent';
-import { AccountAuditTrail } from '@modules/Accounts/Application/Listeners/AccountAuditTrail';
-import { CreateDefaultTeam } from '@modules/Accounts/Application/Listeners/CreateDefaultTeam';
-import { SendSecurityNotice } from '@modules/Accounts/Application/Listeners/SendSecurityNotice';
-import { SendWelcomeEmail } from '@modules/Accounts/Application/Listeners/SendWelcomeEmail';
+import { OrderDeliveredEvent } from '@modules/Orders/Application/Events/OrderDeliveredEvent';
+import { OrderShippedEvent } from '@modules/Orders/Application/Events/OrderShippedEvent';
+import { AskForReview } from '@modules/Orders/Application/Listeners/AskForReview';
+import { OrderAuditTrail } from '@modules/Orders/Application/Listeners/OrderAuditTrail';
+import { SendShippingNotice } from '@modules/Orders/Application/Listeners/SendShippingNotice';
+import { UpdateSalesFigures } from '@modules/Orders/Application/Listeners/UpdateSalesFigures';
 
-export class AccountsModule extends Module
+export class OrdersModule extends Module
 {
     public register(_container: ServiceContainer): void
     {
@@ -23,9 +23,9 @@ export class AccountsModule extends Module
 
     public override events(events: EventRegistrar): void
     {
-        events.listen(PasswordChangedEvent, SendSecurityNotice);
-        events.listen(UserRegisteredEvent, [SendWelcomeEmail, CreateDefaultTeam]);
-        events.subscribe(AccountAuditTrail);
+        events.listen(OrderShippedEvent, SendShippingNotice);
+        events.listen(OrderDeliveredEvent, [AskForReview, UpdateSalesFigures]);
+        events.subscribe(OrderAuditTrail);
     }
 }
 ```

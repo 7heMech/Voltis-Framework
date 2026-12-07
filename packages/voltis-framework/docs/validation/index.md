@@ -26,7 +26,7 @@ It is designed for the common modern shape: a Form Request class describes the s
 ## A quick tour
 
 ```typescript
-// modules/User/Interface/Requests/CreateUserRequest.ts
+// modules/Users/Interface/Requests/CreateUserRequest.ts
 import { RequestValidation, v } from 'voltis/validation';
 
 export class CreateUserRequest extends RequestValidation
@@ -34,18 +34,18 @@ export class CreateUserRequest extends RequestValidation
     public override schema()
     {
         return v.schema({
-            email:           v.string().required().email(),
-            password:        v.string().required().min(12),
-            passwordConfirm: v.string().required().equalTo(v.ref('password')),
-            role:            v.enum(['admin', 'user'] as const).default('user'),
-            tags:            v.array(v.string().required().min(2)).optional().max(10).unique(),
+            email:                v.string().required().email(),
+            password:             v.string().required().min(12),
+            passwordConfirmation: v.string().required().equalTo(v.ref('password')),
+            role:                 v.enum(['admin', 'user'] as const).default('user'),
+            tags:                 v.array(v.string().required().min(2)).optional().max(10).unique(),
         });
     }
 
     public override messages(): Record<string, string>
     {
         return {
-            'passwordConfirm.equalTo': 'Password confirmation does not match.',
+            'passwordConfirmation.equalTo': 'Password confirmation does not match.',
         };
     }
 }
@@ -54,36 +54,30 @@ export class CreateUserRequest extends RequestValidation
 In a controller:
 
 ```typescript
-// modules/User/Interface/Controllers/UserController.ts
-// Illustrative — CreateUserAction and its CreateUserHandler are your own
-import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
-import { CreateUserAction } from '@modules/User/Application/Actions/CreateUser/CreateUserAction';
-import { CreateUserHandler } from '@modules/User/Application/Actions/CreateUser/CreateUserHandler';
-import { CreateUserRequest } from '@modules/User/Interface/Requests/CreateUserRequest';
+// Illustrative — modules/Users/Interface/Controllers/AdminUsersController.ts, where role and tags are columns of your own users table
+import { Auth } from 'voltis/auth';
+import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
+import { CreateUserRequest } from '@modules/Users/Interface/Requests/CreateUserRequest';
 
-export class UserControllerDefinition extends Controller
+export class AdminUsersControllerDefinition extends Controller
 {
-    public constructor(private readonly createUser: CreateUserHandler)
-    {
-        super();
-    }
-
     public async store(context: Context): Promise<HttpResponse>
     {
-        // `data` is typed as { email, password, passwordConfirm, role, tags? }
+        // `data` is typed as { email, password, passwordConfirmation, role, tags? }
         // automatically — no casts, no schemas duplicated in TypeScript.
         const data = await context.request.validate(CreateUserRequest);
 
-        await this.createUser.handle(new CreateUserAction(data));
+        // Each field passed by name: the confirmation was only checked.
+        const user = await Auth.createUser({ email: data.email, password: data.password, role: data.role, tags: data.tags ?? [] });
 
-        return context.response.json({ created: true });
+        return context.response.json({ id: user.id }, HttpStatus.CREATED);
     }
 }
 
-export const UserController = bindController(UserControllerDefinition);
+export const AdminUsersController = bindController(AdminUsersControllerDefinition);
 ```
 
-Response on a valid payload — `data` flows straight to your handler.
+On a valid payload, `data` holds the checked fields, and the controller passes `Auth.createUser()` each one by name ([Creating and deleting users](../auth/creating-and-deleting-users.md)).
 
 Response on an invalid payload (422 Unprocessable Entity), for a request that wants JSON; any other request gets an HTML error page listing the same fields and messages ([Negotiated rendering](../core-concepts/exception-handling.md#negotiated-rendering-json-vs-html)):
 
@@ -93,7 +87,7 @@ Response on an invalid payload (422 Unprocessable Entity), for a request that wa
     "message": "422 The given data was invalid.",
     "errors": {
         "email":           ["The email field is required."],
-        "passwordConfirm": ["Password confirmation does not match."],
+        "passwordConfirmation": ["Password confirmation does not match."],
         "tags.2":          ["Must be at least 2 characters."]
     }
 }

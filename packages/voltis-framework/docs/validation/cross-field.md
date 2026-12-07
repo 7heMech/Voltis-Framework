@@ -18,8 +18,8 @@ The rule of thumb: **if it's a comparison between two specific fields, use `v.re
 import { v } from 'voltis/validation';
 
 v.schema({
-    password:        v.string().required().min(8),
-    passwordConfirm: v.string().required().equalTo(v.ref('password')),
+    password:             v.string().required().min(8),
+    passwordConfirmation: v.string().required().equalTo(v.ref('password')),
 
     startDate: v.localDate().required(),
     endDate:   v.localDate().required().after(v.ref('startDate')),
@@ -121,7 +121,7 @@ Custom messages can re-use `:reference` (or just write the field name directly):
 
 ```typescript
 // In RequestValidation.messages():
-'passwordConfirm.equalTo': 'Passwords do not match.',
+'passwordConfirmation.equalTo': 'Passwords do not match.',
 'endDate.after':           'The end date must be after :reference.',
 ```
 

@@ -12,8 +12,9 @@ function makeCsrfToken(context: RouteContext): HttpResponse
 /**
  * The route the browser's client asks for the session's CSRF token.
  *
- * The app's pages open outside the web group, so that they open before
- * the app has a database, and the shell they start in carries no token.
+ * The users module's pages open outside the web group, so that they
+ * open before the app has a database, and the shell they start in
+ * carries no token.
  * Before the first request that needs one, the client asks here: its
  * csrfTokenPath option, in shared/resources/client.ts, names this route.
  * The route is in the web group, so the session's token comes back in

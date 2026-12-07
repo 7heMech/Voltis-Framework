@@ -122,7 +122,7 @@ These are never done while signed in as another user, and throw `ImpersonationAc
 
 - signing in, with `authenticate()`, `establishSession()` or a magic link;
 - changing a password, with `context.auth.changePassword()`;
-- changing an email address, with any of the calls on [Changing an email address](./changing-an-email-address.md).
+- changing an email address: asking for a change, confirming it, sending its code again and cancelling it ([Changing an email address](./changing-an-email-address.md)). Reading the change that waits is allowed.
 
 `RefuseWhileImpersonatingMiddleware` refuses a route of your own the same way.
 

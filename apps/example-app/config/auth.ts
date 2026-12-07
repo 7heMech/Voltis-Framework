@@ -18,23 +18,30 @@ export const authConfig: AuthConfigShape = {
      */
     pages: {
         /**
-         * The sign-in page. A visitor who is not signed in, and opens a
-         * page that needs a signed-in user, is sent here.
+         * The sign-in page. A browser that asks for a page on a route
+         * that needs a signed-in user, with nobody signed in, is sent
+         * here by the server. This app's pages are Vue pages whose
+         * routes sit outside every group, so for them the router's guard
+         * in shared/resources/auth.ts sends the visitor here instead.
          */
         signIn: usersPages.signIn,
 
         /**
-         * Where a signed-in user is sent when they open a page that is
-         * only for visitors who are not signed in, such as the sign-in or
-         * sign-up page.
+         * Where the server sends a signed-in user's browser when it asks
+         * for a page on a route that is only for visitors who are not
+         * signed in (one with RequireGuestMiddleware). This app's sign-in
+         * and sign-up pages are Vue pages whose routes sit outside every
+         * group, so the server never sends a browser here from them.
          */
         home: usersPages.home,
 
         /**
          * The page that asks a user to verify their email address, where
-         * they type their code in. A signed-in user whose address is not
-         * verified is sent here when they open a page that needs a
-         * verified address.
+         * they type their code in. The verification email links to it. A
+         * browser that asks for a page on a route that needs a verified
+         * address, while the signed-in user's is not, is sent here by the
+         * server. For this app's Vue pages, the router's guard in
+         * shared/resources/auth.ts does it instead.
          */
         verifyEmail: usersPages.verifyEmail,
 
@@ -92,7 +99,7 @@ export const authConfig: AuthConfigShape = {
         /**
          * How long a change of email address a user asked for waits to
          * be confirmed before it is dropped, counted from when its
-         * newest code was sent. Its code works for the shorter time
+         * newest code was asked for. Its code works for the shorter time
          * above, and the user can have a new one sent while it waits.
          */
         pendingExpiry: Duration.ofDays(2),
@@ -152,7 +159,11 @@ export const authConfig: AuthConfigShape = {
     prune: {
         /**
          * The queue connection the hourly removal of expired links and
-         * codes is scheduled on. null takes the default one.
+         * codes, and of changes of address that waited too long, is
+         * scheduled on, when it has the database driver. On a connection
+         * with any other driver nothing is scheduled, and the removal is
+         * run by hand with `bun voltis auth:prune`. null takes the
+         * default one.
          */
         queueConnection: null,
     },

@@ -15,7 +15,7 @@ import type { AuthSetupJson, AuthSetupStepJson } from '@modules/Users/Interface/
  * the page shows for anything about those tables.
  *
  * TODO (before launch): once sign-in is set up, delete this file with
- * the set-up guide. AuthSetup.vue, in modules/Users/resources/pages/,
+ * the set-up guide. AuthSetupGuide.vue, in modules/Users/resources/pages/,
  * lists every piece.
  */
 export class AuthSetupResource extends Resource<AuthInstallationStatus>

@@ -77,11 +77,11 @@ The boot refuses a `__Host-` or `__Secure-` name that would be sent without `Sec
 A response built for one visitor must never be stored by a shared cache, such as a CDN or a proxy, which would hand it, and any cookie it sets, to the next visitor.
 
 - **Every response is private unless your code declares it public.** One with no `Cache-Control` of its own leaves as `private, no-cache`.
-- **A response that sets any cookie, or that used the session, is never shared,** whatever cache headers your code gave it: `public` and `s-maxage` are removed, `private` is added, and the CDN-only cache headers are removed.
+- **A response that sets any cookie, used the session, carries the session's CSRF token or loaded the signed-in user is never shared,** whatever cache headers your code gave it: `public` and `s-maxage` are removed, `private` is added, and the CDN-only cache headers are removed.
 - **A response that carries the session's own cookie leaves as `private, no-store`.**
-- **A response that used the session carries `Vary: Cookie`,** so a browser cache keeps one copy per cookie.
+- **A response that used the session, or carries its CSRF token, carries `Vary: Cookie`,** so a browser cache keeps one copy per cookie.
 
-What no header can do: stop a CDN rule that ignores the origin's headers, such as "cache everything". Such a rule must leave out every route that sets a cookie or uses the session. [Caching](../core-concepts/http/caching.md#a-response-for-one-visitor-is-never-shared) covers this in full, with the patterns that keep public pages cacheable.
+What no header can do: stop a CDN rule that ignores the origin's headers, such as "cache everything". Such a rule must leave out every route that sets a cookie or uses the session, which is every route in the web group. [Caching](../core-concepts/http/caching.md#a-response-for-one-visitor-is-never-shared) covers this in full, with the patterns that keep public pages cacheable.
 
 ---
 
@@ -89,8 +89,8 @@ What no header can do: stop a CDN rule that ignores the origin's headers, such a
 
 A front end served from another origin, such as `app.example.com` calling `api.example.com`, cannot yet use the session for anything that changes something. *Not yet implemented*: sessions for a front end on another origin.
 
-- **On the same site,** the same host or a sibling subdomain, the browser sends the session's cookie, so a request that only reads works with `credentials: 'include'` and `cors.credentials` on in `config/cors.ts` ([CORS and sessions](../core-concepts/http/cors.md#cors-and-sessions)). A request that would change something is refused by the [CSRF middleware](#csrf), which lets through only the application's own pages: a sibling subdomain is another origin, and its scripts could otherwise act with the visitor's session. Serve the front end from the application's own origin, as a new app's Vue front end is.
-- **On another site,** the browser leaves a `SameSite=Lax` cookie off its requests, so it cannot use the session at all. A front end on another site will sign in with API tokens instead, which are *Coming soon*.
+- **On the same site,** the same host or a sibling subdomain, the browser sends the session's cookie, so a request that only reads works with `credentials: 'include'` and `cors.credentials` on in `config/cors.ts` ([CORS and sessions](../core-concepts/http/cors.md#cors-and-sessions)). A request that would change something is refused by the [CSRF check](./csrf.md), which lets through only the application's own pages: a sibling subdomain is another origin, and its scripts could otherwise act with the visitor's session. Serve the front end from the application's own origin, as a new app's Vue front end is.
+- **On another site,** the browser leaves a `SameSite=Lax` cookie off its requests, so it cannot use the session at all. A front end on another site would sign in with API tokens, which are [not here yet](../auth/not-here-yet.md).
 - **In development,** `localhost` and `127.0.0.1` are different sites, so a front end and an API opened under one each are on different sites ([CORS — In development](../core-concepts/http/cors.md#in-development)).
 
 ---
@@ -109,29 +109,14 @@ A row in the session table may have been edited by hand, or written by code othe
 
 ## CSRF
 
-A cross-site request forgery makes a victim's browser send a request, with its cookies, that the victim never meant to. `SameSite=Lax` already keeps the session's cookie off most of them. `VerifyCsrfTokenMiddleware`, from `voltis/session`, covers the rest, and a new app's web group runs it on every route:
+A cross-site request forgery makes a visitor's browser send a request, with its cookies, that the visitor never meant to. `SameSite=Lax` already keeps the session's cookie off most of them. `VerifyCsrfTokenMiddleware` covers the rest, and a new app's web group runs it on every route, after `SessionMiddleware`.
 
-```typescript
-// shared/SharedModule.ts (abridged)
-group.add(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware]);
-```
+- **`GET`, `HEAD` and `OPTIONS` pass,** so a route that changes something is never a `GET`.
+- **Every other request is checked twice:** it must come from one of the application's own pages, judged from the `Sec-Fetch-Site` header, or from an `Origin` header compared with `app.url`'s origin and never with the `Host` header; and it must carry the session's token, in the `X-CSRF-Token` header or a form's `_token` field.
+- **The session owns the token,** which is replaced when the session's user changes and when the session is invalidated. Every answer carries the current one, and the browser client keeps it.
+- **A refused request changes nothing,** and is answered with a `403`, or, for a form left open until its session ended, sent back to its page with a message.
 
-`GET`, `HEAD` and `OPTIONS` pass. Every other request, judged by the method it is handled as, goes through two checks:
-
-- **Where it came from.** The browser says so itself, in the `Sec-Fetch-Site` header, or, where it sends none, the `Origin` header, which must name `app.url`'s origin. A request a page of any other origin sent, a sibling subdomain included, is refused with a `403` whose code is `csrf_cross_site_request` and whose message is "The request was sent from another site, so it was refused." Nothing is stored for it, and its answer carries no token.
-- **The token.** It is read from the `X-CSRF-Token` header, or, when the request has no such header and its body is a form, from the form's `_token` field. It is never read from a JSON body. A request with no token, or one that is not the session's, is refused with a `403` whose code is `csrf_token_mismatch`. The answer says only that the token was missing ("The request has no CSRF token. Reload the page and try again.") or invalid ("The request's CSRF token is invalid or has expired. Reload the page and try again."). The exception's own message, which explains why and what to do next, stays on the server, for the log and the application's handlers.
-
-The session owns the token:
-
-- **`session.csrfToken()`** returns the token, made on its first call, which stores the session. The session keeps one token, and each call returns it in a new disguise, so the text differs every time and nothing about the token can be learnt from the size of a compressed page.
-- **`session.verifyCsrfToken(candidate)`** answers whether `candidate` is the token, in any of its disguises. The comparison takes the same time whatever the candidate, so it leaks nothing about the token.
-- **The token is replaced** when the session's user changes and when the session is invalidated.
-- **A view writes it for you:** `csrfInputField()` writes the hidden `_token` field a form posts, and `csrfMetaTag()` the `csrf-token` meta tag a page's scripts read ([Views — Forms](../views/forms.md#the-csrf-token)).
-- **Every answer carries the current token** in an `X-CSRF-Token` header, when the session has one and the request did not come from another site. The [browser client](../frontend/client.md) keeps it, so a page's scripts need no code for the token. No CORS list may expose that header: naming it in `exposedHeaders` fails the boot.
-
-A page left open until its session ended still holds the old token. Its next request is refused, but as one of the application's own pages it is given a new token with the refusal: the browser client sends the request once more with it, and a form is sent back to its page with a message under `_token`.
-
-A route another program calls, such as a webhook or an API, has no session and no page to carry a token, so it belongs in a group without this middleware, as a new app's API group is. With `session.enabled` off, the middleware checks only where a request came from.
+[CSRF protection](./csrf.md) covers it in full: which requests are checked, the token and how a page gets it, the refusals, routes a script calls, and finding why requests are refused.
 
 ---
 
@@ -141,12 +126,13 @@ A route another program calls, such as a webhook or an API, has no session and n
 - **It does not limit how many sessions a user has.** List them and revoke the ones you no longer want with `SessionManager`.
 - **It does not encrypt the values stored in the table.** The cookie is encrypted; the payload is a plain `jsonb` document. Keep secrets you would not store in your database out of the session.
 - **It does not cap a session's size.** Keep large data in tables of your own and store their ids.
-- **It does not sign users in.** That is the authentication module's job, *Coming soon* ([User binding](./users-and-devices.md#user-binding)).
+- **It does not sign users in.** That is the [Auth module](../auth/index.md)'s job: it puts the signed-in user in the session, and the session keeps the guarantees signing in needs ([User binding](./users-and-devices.md#user-binding)).
 
 ---
 
 ## Related
 
+- [CSRF protection](./csrf.md) — the check on every request that can change something, in full.
 - [Views — Forms](../views/forms.md#the-csrf-token) — the view helpers that write the session's CSRF token into a form and into the page's `<head>`.
 - [Caching](../core-concepts/http/caching.md) — the private default, the shared-cache guard, and caching public pages at a CDN.
 - [Cookies](../core-concepts/http/cookies.md) — the cookie jar, its encryption, and `hostOnly()`.
@@ -154,3 +140,4 @@ A route another program calls, such as a webhook or an API, has no session and n
 - [Storage and saving](./storage-and-saving.md) — the fenced writes that make rotation and revocation final.
 - [Configuration](./configuration.md) — every setting this page names.
 - [Deployment](../deployment/config-and-env-in-production.md) — the session's lines on the production checklist.
+- [Staying secure](../security/staying-secure.md) — quick tips for keeping a Voltis app secure.

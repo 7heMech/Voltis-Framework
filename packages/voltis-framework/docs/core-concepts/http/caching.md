@@ -13,7 +13,7 @@ This page covers `response.etag(...)`, the `response.isNotModified(...)` / `resp
 - `response.etag(value, { weak? })` — set an `ETag` validator from an opaque value (quotes added for you).
 - `response.cacheControl(directives)` — set `Cache-Control` from a [`CacheControl`](#cache-control--responsecachecontrol) builder; `response.noStore()` is the shortcut for the common "never store this" case. A response that sets none leaves as `private, no-cache`.
 - `response.cdnCacheControl(directives)` — cache at a CDN alone, through `CDN-Cache-Control` ([Caching pages at a CDN](#caching-pages-at-a-cdn)).
-- `response.forbidSharedCaching()` — mark a response personalised in a way the framework cannot see, so no shared cache may store it. A response that sets a cookie or used the session is marked by itself.
+- `response.forbidSharedCaching()` — mark a response personalised in a way the framework cannot see, so no shared cache may store it. A response that sets a cookie, read or wrote the session, carries the session's CSRF token or loaded the signed-in user is marked by itself.
 - `response.isNotModified(request)` — a pure predicate: does the client's cached copy match this response's validators (so a `304` is allowed)? Pass `{ convertToNotModified: true }` to also rewrite the response into a `304` in the same call.
 - `response.notModified()` — rewrite the response into a `304 Not Modified` (clears the body, strips representation headers, keeps validators).
 - These are **manual primitives**. The framework does not yet auto-generate ETags or auto-handle conditional requests in a middleware — that is [not yet implemented](#whats-not-in-the-framework-yet).
@@ -172,15 +172,23 @@ return context.response.html(page).cdnCacheControl(CacheControl.public().maxAge(
 
 ### A response for one visitor is never shared
 
-A response that sets any cookie, or that read or wrote the session, can never be stored by a shared cache, whatever cache headers your code gave it: a shared cache that stored it would hand one visitor's cookie or data to the next. As the response is finalised, the framework:
+A response built for one visitor can never be stored by a shared cache, whatever cache headers your code gave it: a shared cache that stored it would hand one visitor's cookie or data to the next. A response is built for one visitor when:
+
+- it sets any cookie;
+- its request read or wrote the session;
+- it carries the session's CSRF token, in its `X-CSRF-Token` header;
+- its route loaded the signed-in user, as every route in the web group does, a guest's request included;
+- your code marked it with `response.forbidSharedCaching()`.
+
+As the response is finalised, the framework:
 
 - removes `public`, `s-maxage` and `proxy-revalidate` from its `Cache-Control`, and adds `private`;
 - removes every header a CDN reads in place of `Cache-Control`: `CDN-Cache-Control` and each vendor's form of it, `Surrogate-Control`, `Edge-Control` and `X-Accel-Expires`;
-- logs a warning on the `HTTP` channel, once per route, naming the route.
+- logs a warning on the `HTTP` channel, once per route, naming the route, when your code had declared the response cacheable by shared caches.
 
-A response that carries the session's own cookie leaves as `private, no-store`, and one that used the session carries `Vary: Cookie` ([Sessions — Security](../../session/security.md#caching)). For a response personalised some other way, such as by an `Authorization` header, call `response.forbidSharedCaching()` to give it the same protection. The mark cannot be taken back, and an error rendered in the response's place keeps it.
+A response that carries the session's own cookie leaves as `private, no-store`, and one that used the session, or carries its CSRF token, carries `Vary: Cookie` ([Sessions — Security](../../session/security.md#caching)). For a response personalised some other way, such as by an `Authorization` header, call `response.forbidSharedCaching()` to give it the same protection. The mark cannot be taken back, and an error rendered in the response's place keeps it.
 
-No header can stop a CDN that is configured to ignore the origin's cache headers, so a "cache everything" rule at the CDN must leave out every route that sets a cookie or uses the session.
+No header can stop a CDN that is configured to ignore the origin's cache headers, so a "cache everything" rule at the CDN must leave out every route that sets a cookie or runs the session or auth middleware, which is every route in the web group.
 
 A few behaviours worth knowing:
 
@@ -197,11 +205,11 @@ A site with public pages, such as articles anyone can read, can cache them at it
 
 ### What the guard narrows, and what it leaves alone
 
-The guard narrows a response only when it **sets** a cookie (a `Set-Cookie` header), when its request **used the session**, or when its route **loads the signed-in user**. It leaves alone:
+The guard narrows a response only when it **sets** a cookie (a `Set-Cookie` header), when its request **used the session** or it **carries the session's CSRF token**, when its route **loads the signed-in user**, or when your code **marked it** with `forbidSharedCaching()`. It leaves alone:
 
 - **Cookies the browser sends.** An analytics, theme or consent cookie arriving with a request does not make the page private.
 - **A guest who only reads, on a route that loads no user.** A visitor with no session gets none from reading pages: no cookie is sent, and nothing is narrowed. A route in the web group is different: `LoadAuthenticatedUserMiddleware` marks every response of such a route private, a guest's included, since what the route answers can depend on who asked.
-- **One cache entry for everyone.** `Vary: Cookie` is added only when the session was used, so a page that never touches the session keeps a single entry at the CDN for every visitor.
+- **One cache entry for everyone.** `Vary: Cookie` is added only when the session was used or its token sent, so a page that never touches the session keeps a single entry at the CDN for every visitor.
 
 ### Why no cookie may be cached, whatever it holds
 
@@ -222,11 +230,17 @@ return context.response
     .cdnCacheControl(CacheControl.public().maxAge(300));
 ```
 
-When a page you meant to be cacheable sets a cookie or uses the session, the framework narrows it and logs a warning on the `HTTP` channel naming its route, once per route, so the log shows which page stopped being cacheable and why.
+When a page you meant to be cacheable turns out to be built for one visitor, the framework narrows it and logs a warning on the `HTTP` channel naming its route, once per route, so the log shows which page stopped being cacheable:
+
+```
+A response declared cacheable by shared caches was built for one visitor, so its cache headers were narrowed to private: it set a cookie, read the session, carried the session's CSRF token, loaded the signed-in user, or was marked with forbidSharedCaching(). …
+```
+
+A page that shows who is signed in, such as an account name in its header, can still be cached at a CDN: the page is the same for everyone, and its script asks a route in the web group for the user. [Authentication recipes — A public page cached at a CDN](../../auth/recipes.md#a-public-page-cached-at-a-cdn) shows it, with what cannot be done.
 
 ### What sits outside the framework
 
-A CDN rule that ignores the origin's headers, such as "cache everything", or one that strips `Set-Cookie` so it can cache the body, overrides everything above. Such rules are the CDN operator's choice, and no header the framework sends can make them safe: leave every route that sets a cookie or uses the session out of them.
+A CDN rule that ignores the origin's headers, such as "cache everything", or one that strips `Set-Cookie` so it can cache the body, overrides everything above. Such rules are the CDN operator's choice, and no header the framework sends can make them safe: leave every route that sets a cookie or runs the session or auth middleware, which is every route in the web group, out of them.
 
 ---
 
@@ -271,4 +285,5 @@ These are programmer errors — they signal a bad value passed at the call site 
 - [Production builds](../../deployment/production-builds.md) — the minification rules; `CacheControl` and `EntityTag` are minification-safe value types.
 - [Optimistic locking](../../database/orm/optimistic-locking.md) — a row's version as the validator for unsafe writes: `versionOf()` into an `ETag`, `expectVersion()` against the `If-Match` that comes back.
 - [Sessions — Security](../../session/security.md#caching) — why a response that used the session is never shared, and the session cookie's own `no-store`.
+- [Authentication recipes — A public page cached at a CDN](../../auth/recipes.md#a-public-page-cached-at-a-cdn) — a public page on a site with signed-in users.
 - [Cookies](./cookies.md) — the cookies whose `Set-Cookie` makes a response private.

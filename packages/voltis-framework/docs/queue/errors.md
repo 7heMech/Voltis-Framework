@@ -207,7 +207,7 @@ A refusal at a run is an ordinary failed attempt, which goes through the job's e
 |---|---|
 | Import | `voltis/job` |
 | `code` | `"job-payload-invalid"` |
-| Fields | `path: string` — where in the payload or the event, such as `payload.user.tags[2]` or `UserRegisteredEvent.user`, never the value; `reason: JobPayloadRefusalReason`; `kind` — `"job"` for a job's payload, `"listener"` for an event queued for a listener |
+| Fields | `path: string` — where in the payload or the event, such as `payload.user.tags[2]` or `OrderShippedEvent.order`, never the value; `reason: JobPayloadRefusalReason`; `kind` — `"job"` for a job's payload, `"listener"` for an event queued for a listener |
 | Fires when | A job's payload, or an event bound for a queued listener, holds what the queue cannot carry, at the push, or at the dispatch for an event, before any of its listeners runs. The reasons marked *on the way back* are met at a run, when a worker reads a stored payload; `dangerous-key` can be met either way |
 
 ```

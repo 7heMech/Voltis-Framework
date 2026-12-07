@@ -258,11 +258,18 @@ const LONGEST_NEXT_PATH_IN_BYTES = 2048;
  * - it holds no backslash, which a browser reads as a slash;
  * - it holds no control character, since a browser removes a tab or a
  *   line break from an address before reading it;
+ * - it is well-formed text, with no lone surrogate, which has no UTF-8
+ *   form;
  * - it is at most 2,048 bytes long.
  */
 function isPathInsideTheApp(candidate: unknown): candidate is string
 {
     if (typeof candidate !== 'string' || candidate.startsWith('/') === false || candidate.startsWith('//'))
+    {
+        return false;
+    }
+
+    if (candidate.isWellFormed() === false)
     {
         return false;
     }

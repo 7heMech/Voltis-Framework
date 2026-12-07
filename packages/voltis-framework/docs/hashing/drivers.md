@@ -40,7 +40,7 @@ const legacyHash = user.passwordHash; // "$2b$12$…"
 await Hash.verify(submittedPassword, legacyHash); // → true
 ```
 
-There's no special "migration mode" to enable, no dual-writes to maintain, and no global cutover date. Old rows continue to verify under their original algorithm, and pairing `Hash.verify` with `Hash.needsRehash` lets the auth layer upgrade each user's hash silently on their next login. See [Password hashing → transparent rehash-on-verify](./passwords.md#the-transparent-rehash-on-verify-pattern) for the full pattern.
+There's no special "migration mode" to enable, no dual-writes to maintain, and no global cutover date. Old rows continue to verify under their original algorithm, and pairing `Hash.verify` with `Hash.needsRehash` lets the Auth module upgrade each user's hash silently on their next sign-in, which it does with no code of yours. See [Password hashing → transparent rehash-on-verify](./passwords.md#the-transparent-rehash-on-verify-pattern) for the full pattern.
 
 ---
 
@@ -182,7 +182,7 @@ The inner digest is encoded in the algorithm tag itself rather than as a separat
 | Regulated environment that mandates scrypt                      | scrypt       |
 | FIPS 140-2 / 140-3 compliance                                   | PBKDF2       |
 
-Switching the `default` in config affects new hashes immediately; existing rows continue to verify against their stored algorithm until `needsRehash` triggers a rehash on the user's next login.
+Switching the `default` in config affects new hashes immediately; existing rows continue to verify against their stored algorithm until `needsRehash` triggers a rehash on the user's next sign-in.
 
 ---
 

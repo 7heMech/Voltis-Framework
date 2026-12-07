@@ -21,6 +21,13 @@ On every route the session middleware runs on. In a new app that is every route 
 router.get('/basket', BasketController.show).middleware(SessionMiddleware);
 ```
 
+A route outside the group that can change something names the CSRF check too, after the session's middleware, or the server warns about it as it starts ([CSRF protection](./csrf.md)):
+
+```typescript
+// Illustrative — a route file's registration function
+router.post('/basket/items', BasketController.add).middleware(SessionMiddleware, VerifyCsrfTokenMiddleware);
+```
+
 `context.session` throws `SessionNotStartedError` where no session was started, and its `reason` says why:
 
 - `no-session-middleware`: the route has no session middleware.

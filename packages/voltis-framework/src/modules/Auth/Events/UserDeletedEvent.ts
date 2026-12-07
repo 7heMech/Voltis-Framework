@@ -7,8 +7,9 @@ import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId"
  *
  * A framework event: listen to it in a module's `events()` hook. It is
  * dispatched once the delete stands, so after the COMMIT when the call
- * ran inside a transaction, and after the user's sessions were revoked.
- * It carries the user's id, never the row, which is gone.
+ * ran inside a transaction, after the attempt to revoke the user's
+ * sessions, whether or not that succeeded, since the user is gone
+ * either way. It carries the user's id, never the row, which is gone.
  */
 export class UserDeletedEvent extends FrameworkEvent
 {

@@ -136,7 +136,9 @@ Whether an app asks for a verified address straight after sign-up, or only where
 
 ## An admin-only route
 
-The framework has no roles or permissions yet. Until it does, an admin-only route is a middleware of your app's own that reads a column of your users table, as the example app's does:
+> **Coming soon:** roles, policies and guards, the framework's own way to say what a signed-in user may do. Until they are here, a middleware of your app's own, as below, is the recommended way to keep a route to admins ([Not here yet](./not-here-yet.md#roles-policies-and-guards)).
+
+An admin-only route is a middleware of your app's own that reads a column of your users table, as the example app's does:
 
 ```typescript
 // modules/Users/Interface/Middleware/RequireAdminMiddleware.ts
@@ -201,4 +203,5 @@ Every response of a route in the web group is private to caches, since the signe
 - [Email verification](./email-verification.md) — the ways to ask for a verified address.
 - [Signing in as another user](./signing-in-as-another-user.md) — what is refused while it lasts.
 - [Middleware groups](../core-concepts/middleware-groups.md) — how groups work in general.
+- [CSRF protection](../session/csrf.md) — the check the web group runs on every request that can change something.
 - [Pages and routing](../frontend/pages-and-routing.md) — a Vue page's route and its `meta`.

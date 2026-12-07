@@ -15,7 +15,8 @@ export class EmailVerificationControllerDefinition extends Controller
     public static readonly displayName: string = 'EmailVerificationController';
 
     /**
-     * The "send me a new code" button posts here. The answer says what
+     * The verify page's "Send me a code" and "Send a new code" buttons
+     * post here. The answer says what
      * happened, so the page can: `requested`, `too-soon` when a code
      * was sent a moment ago, `already-verified`, or `send-failed` when
      * the email is sent inside the request and the mail server could

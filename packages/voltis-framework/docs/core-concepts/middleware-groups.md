@@ -110,9 +110,9 @@ Voltis ships three built-in group keys under `HttpGroup`:
 
 | Key | Intended use |
 |-----|-------------|
-| `HttpGroup.Web` | Browser-facing routes — the shipped shared module starts the [session](../session/index.md) here (`SessionMiddleware`) and then checks every request that would change something for the session's [CSRF token](../session/security.md#csrf) (`VerifyCsrfTokenMiddleware`), both from `voltis/session` |
-| `HttpGroup.Api` | Routes another program calls, with no session and so no CSRF check. The shipped shared module registers it with nothing in it, for an app to add its own middleware to. Voltis's own API layer is *Not yet implemented*: it is post-MVP work |
-| `HttpGroup.Auth` | Authentication — application-level authentication check |
+| `HttpGroup.Web` | Browser-facing routes — the shipped shared module starts the [session](../session/index.md) here (`SessionMiddleware`), checks every request that would change something for the session's [CSRF token](../session/csrf.md) (`VerifyCsrfTokenMiddleware`), both from `voltis/session`, and then loads the [signed-in user](../auth/protecting-routes.md) (`LoadAuthenticatedUserMiddleware`, from `voltis/auth`), so every route in it can read `context.user` |
+| `HttpGroup.Api` | Routes another program calls, with no session and so no CSRF check. The shipped shared module registers it with nothing in it, for an app to add its own middleware to. Voltis's own API layer, with API tokens, is [not here yet](../auth/not-here-yet.md) |
+| `HttpGroup.Auth` | Routes that need a signed-in user — the shipped shared module puts `RequireAuthenticatedUserMiddleware` here, which refuses a visitor who is not signed in and does nothing else. It goes beside the web group, never in its place: `[HttpGroup.Web, HttpGroup.Auth]` |
 
 Import `HttpGroup` from `voltis/http`:
 
@@ -127,27 +127,53 @@ import { HttpGroup } from 'voltis/http';
 ```typescript
 // shared/SharedModule.ts
 import { Module } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
+import { LoadAuthenticatedUserMiddleware, RequireAuthenticatedUserMiddleware } from 'voltis/auth';
 import { SessionMiddleware, VerifyCsrfTokenMiddleware } from 'voltis/session';
-import { AuthMiddleware } from '@shared/Interface/Middleware/AuthMiddleware';
 
 export class SharedModule extends Module
 {
+    public register(_container: ServiceContainer): void
+    {
+    }
+
     public override middleware({ group }: MiddlewareRegistrationContext): void
     {
         // The session starts first, so every route in the group can read
-        // context.session. The CSRF check comes after it.
-        group.add(HttpGroup.Web,  [SessionMiddleware, VerifyCsrfTokenMiddleware]);
+        // context.session. The CSRF check comes after it, then the
+        // signed-in user is loaded.
+        group.add(HttpGroup.Web,  [SessionMiddleware, VerifyCsrfTokenMiddleware, LoadAuthenticatedUserMiddleware]);
 
         // No session, and so no CSRF check. It holds nothing yet.
         group.add(HttpGroup.Api,  []);
-        group.add(HttpGroup.Auth, [AuthMiddleware]);
+
+        // Refuses a visitor who is not signed in. It goes beside the web
+        // group: [HttpGroup.Web, HttpGroup.Auth].
+        group.add(HttpGroup.Auth, [RequireAuthenticatedUserMiddleware]);
     }
 }
 ```
 
 Feature modules consume `HttpGroup` keys on their routes but never re-register them.
+
+### Why a protected route names both groups
+
+The web group loads the signed-in user, and the auth group requires one. A route that needs a signed-in user names both, `[HttpGroup.Web, HttpGroup.Auth]`. The auth group on its own has no user to check, so it throws `AuthNotStartedError`, a `500`: a route whose web group was forgotten fails loudly rather than opening ([Protecting routes](../auth/protecting-routes.md)).
+
+A route that keeps a session and can change something, without the CSRF check, is named in a warning on the `Session` channel as the server starts, since another site could send it with a visitor's session ([CSRF protection](../session/csrf.md#where-it-runs)).
+
+### Middleware of your own for a whole group
+
+To run a middleware of your own on every route of a group, write it as a class of your app's, and add it to the group in `shared/SharedModule.ts`'s `middleware()` hook, after the framework's:
+
+```typescript
+// shared/SharedModule.ts, in middleware()
+group.add(HttpGroup.Web, [SessionMiddleware, VerifyCsrfTokenMiddleware, LoadAuthenticatedUserMiddleware, RecordLastSeenMiddleware]);
+```
+
+A middleware placed after `LoadAuthenticatedUserMiddleware` can read `context.user`.
 
 ---
 
@@ -156,7 +182,7 @@ Feature modules consume `HttpGroup` keys on their routes but never re-register t
 A group's definition can include other group keys. When the key is applied to a route, Voltis recursively expands the nested group at compile time, producing a flat middleware list.
 
 ```typescript
-// CalendarAdmin expands to: SessionMiddleware, VerifyCsrfTokenMiddleware, CalendarAdminMiddleware
+// CalendarAdmin expands to: SessionMiddleware, VerifyCsrfTokenMiddleware, LoadAuthenticatedUserMiddleware, CalendarAdminMiddleware
 group.add(CalendarMiddlewareGroup.CalendarAdmin, [
     HttpGroup.Web,           // includes everything in the Web group
     CalendarAdminMiddleware, // then adds calendar-specific admin middleware
@@ -210,7 +236,7 @@ Keys can be applied to a single route using the fluent builder:
 
 ```typescript
 router.get('/admin/dashboard', CalendarController.index)
-    .middleware(HttpGroup.Auth, CalendarMiddlewareAlias.CalendarAuth);
+    .middleware(HttpGroup.Web, HttpGroup.Auth, CalendarMiddlewareAlias.CalendarAuth);
 ```
 
 ---

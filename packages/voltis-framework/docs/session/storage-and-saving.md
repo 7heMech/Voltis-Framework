@@ -58,6 +58,8 @@ This is what stops someone holding a session's old ID from writing into it after
 
 It is also what makes revoking final: a request of a revoked session that is still running cannot store the session again.
 
+One write is not fenced: a sign-out's delete, made by `invalidate()`. It deletes the row by its id alone, so it ends the session even when another request gave the session a new ID meanwhile. A session the [Auth module](../auth/signing-in-and-out.md#why-a-session-was-signed-out) ends because it is out of date, after a password reset or a change of address made elsewhere, is deleted only if no other request has replaced it or holds its lock meanwhile, so that sign-out never undoes another request's sign-in.
+
 ---
 
 ## The activity write

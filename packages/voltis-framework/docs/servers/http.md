@@ -45,6 +45,15 @@ const port = config<number>('app.port');
 
 You will rarely need to read these directly — the framework picks them up during `app.boot()` to wire the listener, and userland code should not need to touch them again at runtime.
 
+## What the server checks as it starts
+
+Before it accepts a request, the server checks its routes against the session and auth, as they will be served:
+
+- **A route that keeps a session and can change something without the CSRF check** is named in a warning on the `Session` channel ([CSRF protection](../session/csrf.md#where-it-runs)).
+- **A route that loads the signed-in user, in an app that never called `Auth.configure()`,** stops the server with `AuthNotConfiguredError`, as does an auth mail class the container cannot build, or an empty `app.url` in an app whose auth mail carries links ([Setting up authentication](../auth/setting-up.md)).
+
+[Application boot — During `run()`](../system/application-boot.md#during-run) lists every step.
+
 ## Reading the bound address
 
 After `app.run()` binds the listener, the address it bound to is available on the `Application`:

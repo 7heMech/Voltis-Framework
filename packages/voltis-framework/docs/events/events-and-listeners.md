@@ -9,12 +9,15 @@ An event is a small class saying that something happened. A listener is applicat
 An application event extends the app's shared base, lives in the module's `Application/Events/`, and is named with an `Event` suffix:
 
 ```typescript
-// modules/Accounts/Application/Events/PasswordChangedEvent.ts
+// modules/Orders/Application/Events/OrderShippedEvent.ts
 import { ApplicationEvent } from '@shared/Application/Events/ApplicationEvent';
 
-export class PasswordChangedEvent extends ApplicationEvent
+export class OrderShippedEvent extends ApplicationEvent
 {
-    public constructor(public readonly userId: number)
+    public constructor(
+        public readonly orderId: number,
+        public readonly trackingNumber: string
+    )
     {
         super();
     }
@@ -39,34 +42,37 @@ Keep rows and entities out of an event. A row or an entity belongs to the reques
 A listener extends the app's shared `Listener`, lives in the module's `Application/Listeners/`, is named for what it does, and declares `handle()`, typed to the event it hears:
 
 ```typescript
-// modules/Accounts/Application/Listeners/SendSecurityNotice.ts
+// modules/Orders/Application/Listeners/SendShippingNotice.ts
 import { MailManager } from 'voltis/mail';
 
 import { Listener } from '@shared/Application/Listeners/Listener';
-import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
-import type { PasswordChangedEvent } from '@modules/Accounts/Application/Events/PasswordChangedEvent';
-import { SecurityNoticeMail } from '@modules/Accounts/Application/Mail/SecurityNoticeMail';
+import type { CustomerContactReadModelInterface } from '@modules/Orders/Application/Contracts/CustomerContactReadModelInterface';
+import type { OrderShippedEvent } from '@modules/Orders/Application/Events/OrderShippedEvent';
+import { ShippingNoticeMail } from '@modules/Orders/Application/Mail/ShippingNoticeMail';
 
-export class SendSecurityNotice extends Listener
+export class SendShippingNotice extends Listener
 {
     public constructor(
-        private readonly contacts: UserContactReadModelInterface,
+        private readonly contacts: CustomerContactReadModelInterface,
         private readonly mail: MailManager
     )
     {
         super();
     }
 
-    public async handle(event: PasswordChangedEvent): Promise<void>
+    public async handle(event: OrderShippedEvent): Promise<void>
     {
-        const contact = await this.contacts.forUser(event.userId);
+        const contact = await this.contacts.forOrder(event.orderId);
 
-        await this.mail.to(contact.email).queue(SecurityNoticeMail, { name: contact.name });
+        await this.mail.to(contact.email).queue(ShippingNoticeMail, {
+            name: contact.name,
+            trackingNumber: event.trackingNumber,
+        });
     }
 }
 ```
 
-The event carries the user's id, so the listener reads the address it needs from it, and queues the mail rather than sending it there: a queued mail goes only if the transaction around the dispatch stands, and a `send()` inside a transaction is refused ([Mail and transactions](../mail/mail-and-transactions.md)).
+The event carries the order's id, so the listener reads the address it needs from it, and queues the mail rather than sending it there: a queued mail goes only if the transaction around the dispatch stands, and a `send()` inside a transaction is refused ([Mail and transactions](../mail/mail-and-transactions.md)).
 
 - **`handle()` may be synchronous or asynchronous.** A promise it returns is awaited before the next listener runs.
 - **The container resolves the class for each delivery,** with its constructor's dependencies, so a listener is transient unless your module binds it otherwise. It may inject anything the container can resolve, a request-scoped service included ([Where deliveries run](./where-deliveries-run.md#the-scope-a-listener-runs-in)).
@@ -81,33 +87,33 @@ The event carries the user's id, so the listener reads the address it needs from
 A listener class declaring `queued = true` runs on the queue instead of inside the dispatch. Its turn in the order queues one delivery of the event, and a queue worker resolves the listener and calls `handle()` later, in a request scope of its own. It is registered with `listen()` as any listener is:
 
 ```typescript
-// modules/Accounts/Application/Listeners/SendWelcomeEmail.ts
+// modules/Orders/Application/Listeners/AskForReview.ts
 import { Duration } from 'voltis/datetime';
 import { MailManager } from 'voltis/mail';
 
 import { Listener } from '@shared/Application/Listeners/Listener';
-import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
-import type { UserRegisteredEvent } from '@modules/Accounts/Application/Events/UserRegisteredEvent';
-import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
+import type { CustomerContactReadModelInterface } from '@modules/Orders/Application/Contracts/CustomerContactReadModelInterface';
+import type { OrderDeliveredEvent } from '@modules/Orders/Application/Events/OrderDeliveredEvent';
+import { ReviewRequestMail } from '@modules/Orders/Application/Mail/ReviewRequestMail';
 
-export class SendWelcomeEmail extends Listener
+export class AskForReview extends Listener
 {
     public static override queued = true;
-    public static override delay = Duration.ofMinutes(5);
+    public static override delay = Duration.ofDays(3);
 
     public constructor(
-        private readonly contacts: UserContactReadModelInterface,
+        private readonly contacts: CustomerContactReadModelInterface,
         private readonly mail: MailManager
     )
     {
         super();
     }
 
-    public async handle(event: UserRegisteredEvent): Promise<void>
+    public async handle(event: OrderDeliveredEvent): Promise<void>
     {
-        const contact = await this.contacts.forUser(event.userId);
+        const contact = await this.contacts.forOrder(event.orderId);
 
-        await this.mail.to(contact.email).send(WelcomeMail, { name: contact.name });
+        await this.mail.to(contact.email).send(ReviewRequestMail, { name: contact.name });
     }
 }
 ```
@@ -121,7 +127,7 @@ The listener is itself queued, so it sends the mail with `send()`, from the work
 - **Its class and the event's are found again by name in development.** A worker loads both from a key stored with the delivery, and in development finds a class by its name, so a queued listener, or an event one hears, whose class name another class under `modules/` or `shared/` also has is refused: the listener when the app boots, the event at the dispatch, before any listener runs. A production build finds each class by identity and accepts them. Keep these class names unique across modules ([Jobs](../queue/jobs.md)).
 - **Only application events are queued.** A queued listener registered for a domain event fails the boot (`queued-domain-event`), and a domain event reaching one through a base class is refused with [`QueuedDomainEventError`](./errors.md#queueddomaineventerror). A queued listener registered for a [framework event](./dispatching.md#framework-events), such as one of the session's, fails the boot too (`queued-framework-event`); one a framework event reaches through a base class is left out of that event's delivery, which is logged once per event class. Publish the domain event as an application event, and queue on that. A queued listener registered for a [framework event](./dispatching.md#framework-events) fails the boot too (`queued-framework-event`), and a framework event that would reach one through a base class is not delivered to it, which is logged once.
 - **A failed delivery is retried** while it has attempts left, and then lands with the queue's failed jobs. On a sync connection it has one attempt: its failure is rethrown to the dispatch, as a listener's is, or, when it ran at a COMMIT, reported. A queued listener has no `failed()` hook, and no `exceptionHandler` of its own, so the mappings on `bootstrap/JobKernel.ts` are the first to decide a failed delivery ([Failures and retries](../queue/failures-and-retries.md)).
-- **A delivery shows in the queue's commands as a job does,** named by the listener's module and class (`Accounts:SendWelcomeEmail`), in the queue's tables, `queue:stats`, `queue:failed` and `queue:retry` ([Inspecting the queue](../queue/inspecting-the-queue.md)).
+- **A delivery shows in the queue's commands as a job does,** named by the listener's module and class (`Orders:AskForReview`), in the queue's tables, `queue:stats`, `queue:failed` and `queue:retry` ([Inspecting the queue](../queue/inspecting-the-queue.md)).
 
 ---
 
@@ -131,13 +137,13 @@ A listener can be a closure, for a reaction too small to deserve a class:
 
 ```typescript
 // Illustrative — in a module's events() hook
-events.listen(PasswordChangedEvent, async (event) =>
+events.listen(OrderShippedEvent, async (event) =>
 {
-    log().channel('Accounts').info('Password changed', { userId: event.userId });
+    log().channel('Orders').info('Order shipped', { orderId: event.orderId });
 });
 ```
 
-`event` is typed from the event class. A closure takes no dependencies, since nothing resolves it, and the boot has nothing to check for it. In a failure's message it is named by where it was registered: `The closure modules/Accounts/AccountsModule.ts registered (registration 2)`.
+`event` is typed from the event class. A closure takes no dependencies, since nothing resolves it, and the boot has nothing to check for it. In a failure's message it is named by where it was registered: `The closure modules/Orders/OrdersModule.ts registered (registration 2)`.
 
 ---
 
@@ -147,11 +153,11 @@ events.listen(PasswordChangedEvent, async (event) =>
 
 ```typescript
 // Illustrative — in a module's events() hook
-events.listen(PasswordChangedEvent, SendSecurityNotice);
-events.listen(UserRegisteredEvent, [SendWelcomeEmail, CreateDefaultTeam]);
-events.listen(UserRegisteredEvent, async (event) =>
+events.listen(OrderShippedEvent, SendShippingNotice);
+events.listen(OrderDeliveredEvent, [AskForReview, UpdateSalesFigures]);
+events.listen(OrderDeliveredEvent, async (event) =>
 {
-    await metrics.count('users.registered');
+    await metrics.count('orders.delivered');
 });
 ```
 
@@ -184,22 +190,25 @@ Prefer listeners that do not depend on each other's order. When one must follow 
 Listening to a class hears every event that extends it. Give related events an abstract base of your own:
 
 ```typescript
-// modules/Accounts/Application/Events/AccountEvent.ts
+// modules/Orders/Application/Events/OrderEvent.ts
 import { ApplicationEvent } from '@shared/Application/Events/ApplicationEvent';
 
-export abstract class AccountEvent extends ApplicationEvent
+export abstract class OrderEvent extends ApplicationEvent
 {
-    public abstract readonly userId: number;
+    public abstract readonly orderId: number;
 }
 ```
 
 ```typescript
-// modules/Accounts/Application/Events/PasswordChangedEvent.ts
-import { AccountEvent } from '@modules/Accounts/Application/Events/AccountEvent';
+// modules/Orders/Application/Events/OrderShippedEvent.ts
+import { OrderEvent } from '@modules/Orders/Application/Events/OrderEvent';
 
-export class PasswordChangedEvent extends AccountEvent
+export class OrderShippedEvent extends OrderEvent
 {
-    public constructor(public readonly userId: number)
+    public constructor(
+        public readonly orderId: number,
+        public readonly trackingNumber: string
+    )
     {
         super();
     }
@@ -208,8 +217,8 @@ export class PasswordChangedEvent extends AccountEvent
 
 ```typescript
 // Illustrative — in a module's events() hook
-events.listen(AccountEvent, RecordAccountAudit);          // hears every AccountEvent
-events.listen(PasswordChangedEvent, SendSecurityNotice);  // runs first: the event's own class comes first
+events.listen(OrderEvent, RecordOrderHistory);           // hears every OrderEvent
+events.listen(OrderShippedEvent, SendShippingNotice);     // runs first: the event's own class comes first
 ```
 
 The same walk reaches the shared `ApplicationEvent`, so a listener registered for it hears every application event of the app.
@@ -223,7 +232,7 @@ The same walk reaches the shared `ApplicationEvent`, so a listener registered fo
 ```typescript
 // Illustrative — in a module's events() hook
 events.listen(OrderPlacedEvent, (event) => event.orderId);   // event is an OrderPlacedEvent
-events.listen(OrderPlacedEvent, SendSecurityNotice);         // does not compile: its handle() takes a PasswordChangedEvent
+events.listen(OrderPlacedEvent, SendShippingNotice);         // does not compile: its handle() takes an OrderShippedEvent
 ```
 
 A `handle()` that takes a base of the event compiles, as it should: it accepts everything the event is.

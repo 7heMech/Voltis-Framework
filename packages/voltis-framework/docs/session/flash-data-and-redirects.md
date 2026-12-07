@@ -65,7 +65,7 @@ Input that cannot be stored once those are removed, such as a field named `__pro
 |---|---|---|
 | `with(key, value)` | `value` under a schema's key | `context.session.get(key)` |
 | `withErrors(errors)` | an `ErrorBag`, or messages by field | `context.session.errors()` |
-| `withInput(input)` | the input, without passwords or files | `context.session.oldInput()` |
+| `withInput(input)` | the input, by default without passwords, tokens or files | `context.session.oldInput()` |
 
 `withInput()` takes the input, because reading a request's body is asynchronous and a redirect is not: pass `await context.request.body.all()`.
 
@@ -141,5 +141,5 @@ The form itself, a view that shows the notice, marks each field's errors with `t
 - [Session schemas](./schemas.md) — declaring the keys `with()` and `flash()` take.
 - [Messages and errors](../validation/messages-and-errors.md#the-errorbag) — the `ErrorBag` `withErrors()` takes.
 - [Configuration](./configuration.md#flashed-input) — `session.input.neverFlashContaining` and `session.input.neverFlash`.
-- [Security](./security.md#flashed-input) — why flashed input never holds a password or a file.
+- [Security](./security.md#flashed-input) — why flashed input holds no password, no token and no file by default.
 - [Exception handling — A failed form validation is redirected back](../core-concepts/exception-handling.md#a-failed-form-validation-is-redirected-back) — the redirect, with errors and input flashed, that the framework makes for a browser's form.

@@ -74,7 +74,7 @@ Each is a `Duration` of a fixed length: never months or years, never negative, a
 | `cookie.path` | `'/'` | The path the browser sends the cookie for. Must start with `/` |
 | `cookie.domain` | `null` | `null` sends the cookie to the host that set it and no other. A domain sends it to that domain's every subdomain |
 | `cookie.secure` | `'auto'` | `'auto'` marks the cookie `Secure` in production and on any request that arrived over HTTPS. `true` marks it always, `false` never |
-| `cookie.sameSite` | `'lax'` | `'lax'` or `'strict'`. `'none'` is not offered: the CSRF middleware refuses another site's requests that would change something ([Security](./security.md#a-front-end-on-another-origin)) |
+| `cookie.sameSite` | `'lax'` | `'lax'` or `'strict'`. `'none'` is not offered: the CSRF check refuses another site's requests that would change something ([CSRF protection](./csrf.md#a-front-end-on-another-origin)) |
 | `cookie.expireOnClose` | `false` | `true` makes the cookie end when the browser closes. `false` keeps it until the session's own deadline |
 
 The cookie is checked against the cookie jar's own rules at boot, so a combination a browser would refuse fails the boot, not the first response:
@@ -125,6 +125,8 @@ The prune is scheduled only on a connection with the `database` driver, where a 
 An app with no database, or one that keeps no state between requests, sets `enabled: false`. Then:
 
 - `SessionMiddleware` and `SessionLockMiddleware` pass every request through untouched, so routes in the web group work as before;
+- `VerifyCsrfTokenMiddleware` judges only where a request came from, since there is no session to hold a token, and the server does not warn about routes without it ([CSRF protection](./csrf.md#what-else-it-changes));
+- everyone is a guest: `context.user` is `null`, and signing in throws the session's own error ([Setting up authentication](../auth/setting-up.md));
 - `context.session` throws `SessionNotStartedError` with the reason `sessions-disabled`;
 - the prune is not scheduled;
 - `SessionManager` and the `session:*` commands still work, on a table that exists.

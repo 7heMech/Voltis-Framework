@@ -30,9 +30,10 @@ export abstract class Auth
     public static readonly displayName: string = "Auth";
 
     /**
-     * Tells the framework which table is the app's users table, and
-     * which of its mail classes is each of auth's emails. Called once,
-     * in the `boot()` of the module that declares the table.
+     * Tells the framework which table is the app's users table, which
+     * of its mail classes is each of auth's emails, and, with
+     * `allowImpersonationWhen`, who may sign in as another user. Called
+     * once, in the `boot()` of the module that declares the table.
      */
     public static configure(declaration: AuthDeclaration): void
     {

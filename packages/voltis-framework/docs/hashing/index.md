@@ -2,7 +2,7 @@
 
 Voltis ships a first-party Hashing module with two distinct surfaces:
 
-- **`Hash`** — password hashing. Slow, one-way, auth-oriented. Backed by a driver registry (Argon2id default, plus bcrypt, scrypt, PBKDF2) with built-in pepper, transparent rehash-on-verify, and optional per-host work-factor calibration.
+- **`Hash`** — password hashing. Slow, one-way, auth-oriented. Backed by a driver registry (Argon2id default, plus bcrypt, scrypt, PBKDF2) with a password normalised to Unicode NFKC, built-in pepper, transparent rehash-on-verify, and optional per-host work-factor calibration. The [Auth module](../auth/index.md) hashes and checks users' passwords through it.
 - **`Hasher`** — general-purpose hashing. Fast, deterministic, integrity-oriented. SHA-256/384/512, BLAKE2b, BLAKE3, HMAC, secure random, and a dedicated token-generation API.
 
 Both are static facades — `Hash.make(plaintext)`, `Hasher.sha256(data)` — so they're ergonomic at every call site. The engine behind `Hash` is also DI-injectable as `HashManager` when explicit wiring is preferred.

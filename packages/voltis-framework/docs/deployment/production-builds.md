@@ -129,6 +129,18 @@ A file the app reads from disk when it sends mail is deployed too: an attachment
 
 ---
 
+## Deploys and files that are gone
+
+A deploy replaces the front end's built files, while browsers may still hold pages that name the old ones. What each part of the front end does across a deploy:
+
+- **The shell is never cached.** The HTML page the Vue application starts in is sent `private, no-cache`, so every load asks the server for it, and a load after a deploy gets the shell that names the new files. A CDN in front of the app must not be set to cache it.
+- **The built files under `public/build/` are cached for a year** (`public, max-age=31536000, immutable`), and their names change whenever their content does. A load or a reload after a deploy names new files, so nothing has to be done to make a browser fetch them ([Static files](../core-concepts/http/static-files.md#the-headers-a-file-is-sent-with)).
+- **A tab opened before the deploy still names the old files.** The build removes them, and the starter kit loads each page's code the first time someone goes to that page, so the first visit to a page that tab has not opened yet would find its file gone. The kit loads that page afresh from the server instead, at most once in ten seconds; a file still missing after that shows the banner that asks the person to reload ([Building with Vue — Errors no code caught](../frontend/building-with-vue.md#errors-no-code-caught)).
+- **Ship the build and the server together, and restart the server,** which reads the build's manifest as it starts.
+- **An old tab runs the old front end until it reloads,** and its calls reach the new server. A route or a JSON shape the old pages use keeps working for one deploy, or those pages show their failure message.
+
+---
+
 ## Console commands and the production bundle
 
 The production bundle is **argv-aware**: `bun dist/main.compiled.js <command>` dispatches any console command (`key:rotate`, `list`, your own commands), and no arguments means `serve`. The console runtime therefore ships inside the bundle — but the third-party libraries behind its **interactive decoration** (the banner, spinners, progress bars, task lists, and interactive prompts) deliberately do not.
@@ -305,6 +317,7 @@ A new app's `package.json` has these:
 
 - [Running your app](../getting-started/running-your-app.md) — which command to run in development and which in production.
 - [Assets and Vite](../frontend/assets-and-vite.md) — the front end `voltis build` builds first, and the manifest the server reads.
+- [Building with Vue](../frontend/building-with-vue.md#errors-no-code-caught) — what the starter kit does with a page whose code a deploy removed.
 - [Static files](../core-concepts/http/static-files.md) — `public/`, which the bundle does not hold and the server reads from disk.
 - [Detached server management](../console/detached-server.md) — running the built bundle as a managed background process via `server:start --dist`.
 - [Config and env in production](./config-and-env-in-production.md) — where `config/*.ts` and `.env` files must live for a production deployment.

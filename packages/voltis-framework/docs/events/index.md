@@ -39,7 +39,7 @@ The names of the first two never collide, so a module that publishes one as the 
 
 | You want to | Write | Listeners run |
 |---|---|---|
-| Announce something now | `await this.dispatch(new PasswordChangedEvent(userId))` | Before the call resolves, even inside an open transaction |
+| Announce something now | `await this.dispatch(new OrderShippedEvent(orderId, trackingNumber))` | Before the call resolves, even inside an open transaction |
 | Record a fact on an aggregate | `order.addDomainEvent(new OrderPlaced(...))`, from a method or factory of `Order` | Once the commit that writes the order stands |
 | Announce something once a commit stands | `await this.commit({ events: [new ReportSentEvent(id)] })` | Once that commit stands: after the outermost COMMIT, inside a transaction |
 | Announce something once a transaction stands | `await this.transactional(work, { events: (result) => [...] })` | After its outermost COMMIT |

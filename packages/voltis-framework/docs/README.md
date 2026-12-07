@@ -33,7 +33,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Choosing an approach](./frontend/choosing-an-approach.md) — a Vue SPA (the default), server-rendered views, both, no front end, or a front end of your own
 - [Pages and routing](./frontend/pages-and-routing.md) — a page's route on each side, the pages file, the fallback route, not-found pages and page titles
 - [Data and forms](./frontend/data-and-forms.md) — `/data` and `/action`, the types both sides share, a form and its `422` messages, `InputMatchesRequest`
-- [The browser client](./frontend/client.md) — `voltis/client`: its methods, what it hands back and throws, cancelling, a page of rows, and why it calls the app's own server only
+- [The browser client](./frontend/client.md) — `voltis/client`: its methods, what it hands back and throws, the CSRF token and `csrfTokenPath`, a lost sign-in and an address that is not verified, how long a call waits, cancelling, a page of rows, and why it calls the app's own server only
 - [What browser code may import](./frontend/browser-and-server-code.md) — the server files the browser reads, the build's and the type-check's guards, and the three tsconfig files
 - [Assets and Vite](./frontend/assets-and-vite.md) — `vite.config.ts` and the `voltis()` plugin, `assets()`, development and a build, the content security policy, and deploying
 - [Building with Vue](./frontend/building-with-vue.md) — what Voltis recommends for a Vue front end: where things live, thin pages, `v-html` and a visitor's HTML
@@ -119,7 +119,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Overview](./logging/index.md) — levels, channels, the `log()` helper, and the configuration file
 - [Transports](./logging/transports.md) — console, file, rotating-file, null, and writing your own
 - [Formatters](./logging/formatters.md) — pretty vs JSON, custom formatters
-- [Processors](./logging/processors.md) — env, memory, request-id, introspection, timestamp
+- [Processors](./logging/processors.md) — env, memory, request-id, user-id, introspection, timestamp
 - [Request logging](./logging/request-logging.md) — the `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 
 ---
@@ -141,9 +141,9 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Overview](./hashing/index.md) — the two surfaces (`Hash` for passwords, `Hasher` for general purpose) and how the module fits together
 - [Configuration](./hashing/configuration.md) — `config/hashing.ts`, env vars, where each value is used, and the static-facade vs constructor-injection choice
-- [Password hashing](./hashing/passwords.md) — the `Hash` facade in depth: `make`, `verify`, `needsRehash`, `inspect`, `driver()`, and the transparent rehash-on-verify pattern
+- [Password hashing](./hashing/passwords.md) — the `Hash` facade in depth: `make`, `verify`, a password normalised to Unicode NFKC and the `normalise` option, `needsRehash`, `inspect`, `driver()`, and the transparent rehash-on-verify pattern
 - [Drivers](./hashing/drivers.md) — the four built-in password drivers (Argon2id, bcrypt, scrypt, PBKDF2), choosing one, PHC wire formats, and the `HashDriver` contract
-- [Pepper](./hashing/pepper.md) — application-wide HMAC-SHA256 pre-hash, rotation semantics, generating and storing the value, and why it sidesteps bcrypt's 72-byte truncation
+- [Pepper](./hashing/pepper.md) — application-wide HMAC-SHA512 pre-hash, rotation semantics, generating and storing the value, and why it sidesteps bcrypt's 72-byte truncation
 - [Calibration](./hashing/calibration.md) — opt-in per-host Argon2id tuning, how the scaling loop converges, and when it fails loud
 - [General-purpose hashing](./hashing/hasher.md) — the `Hasher` facade: digests + encodings, HMAC + timing-safe verify, HKDF key derivation, secure random, token generate/verify, BLAKE3 via `@noble/hashes`
 
@@ -241,7 +241,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Domain events](./events/domain-events.md) — recording one, its release at commit, `getAggregateId()`, and what withholds a release.
 - [Publishing](./events/publishing.md) — how modules react to each other: `publish()`, `from()`, publishers and the naming rule.
 - [Events after a commit](./events/events-after-a-commit.md) — `commit({ events })` and `transactional(work, { events })`: arrays and functions, the hook order, rollbacks and failures.
-- [Framework events](./events/framework-events.md) — every event the framework dispatches, the session's and the mail's, with a line on each and a link to its module's page.
+- [Framework events](./events/framework-events.md) — every event the framework dispatches, the session's, the mail's and auth's, with a line on each and a link to its module's page.
 - [Where deliveries run](./events/where-deliveries-run.md) — the scope a listener gets, what an event should carry, work that outlives its request, listeners that commit, boot and shutdown.
 - [Testing](./events/testing.md) — what an aggregate recorded, handlers with nothing booted, listeners, and a whole flow through a booted app.
 - [Errors](./events/errors.md) — the `EventsError` family, every refusal, and names in production builds.
@@ -254,16 +254,54 @@ This documentation covers how to use the framework, understand its architecture,
 - [Using the session](./session/using-the-session.md) — `context.session`: reading and writing values, the first write that stores a session, what a value may hold, and when the session closes.
 - [Session schemas](./session/schemas.md) — `SessionSchema.define()`, typed keys and stored keys, `storedAs`, where schemas live, and changing a value's shape across a deploy with `former()`.
 - [Flash data and redirects](./session/flash-data-and-redirects.md) — `flash()`, `reflash()` and `keep()`, flashed errors and input, the redirect helpers, and a form round trip.
-- [Users and devices](./session/users-and-devices.md) — a session's id, user, instants and device, `regenerate()`, a "your devices" page, and the user-binding primitives authentication builds on.
+- [Users and devices](./session/users-and-devices.md) — a session's id, user, instants and device, `regenerate()`, a "your devices" page, and the user-binding primitives the Auth module builds on.
 - [Managing sessions](./session/managing-sessions.md) — `SessionManager` outside a request: listing a user's sessions, revoking, the transaction rule, and pruning.
 - [Storage and saving](./session/storage-and-saving.md) — the table, the one save per request, the merge by key, fenced writes, the activity write, and when a save does not happen.
 - [Concurrency and the lock](./session/concurrency-and-the-lock.md) — `SessionLockMiddleware`: when a route needs it, the wait, the `503`, and the lease.
-- [Security](./session/security.md) — the ID and its hash, session fixation, expiry, the cookie and a `__Host-` name, caching, CSRF, and what the session does not do.
+- [Security](./session/security.md) — the ID and its hash, session fixation, expiry, the cookie and a `__Host-` name, caching, CSRF in brief, and what the session does not do.
+- [CSRF protection](./session/csrf.md) — `VerifyCsrfTokenMiddleware`: which requests are checked, where a request came from, the token and how a page gets it, the refusals, routes a script calls, and finding why requests are refused.
 - [Session events](./session/events.md) — the session's framework events, their fields, when they are dispatched, and listening to them.
 - [Configuration](./session/configuration.md) — `config/session.ts` annotated, turning sessions off, and everything the boot checks.
 - [Commands and pruning](./session/commands-and-pruning.md) — `session:install-table`, `session:prune`, `session:revoke` and the scheduled prune.
 - [Testing](./session/testing.md) — keeping the session at the edge, testing a listener of a session event, and a whole flow through a booted app.
 - [Errors](./session/errors.md) — the `SessionError` family, every code, and the errors other modules raise for sessions.
+
+---
+
+## Authentication
+
+- [Overview](./auth/index.md) — what the Auth module gives an app, `context.auth` and `Auth`, the guarantees, what is not here yet, and the reading order.
+- [Quick start](./auth/quick-start.md) — from a new app to signed-in users, and a page of your own that needs one.
+- [Setting up](./auth/setting-up.md) — `config/auth.ts`, `Auth.configure()`, the middleware groups, installing the tables, `Auth.installationStatus()`, what the server checks as it starts, and pruning.
+- [The starter kit](./auth/starter-kit.md) — the Users module a new app holds: its pages, routes, requests, mail and client, and making it your own.
+- [Protecting routes](./auth/protecting-routes.md) — the web and auth groups, `context.user`, a guest's answer, guest-only, verified-only and admin-only routes, and Vue pages.
+- [The users table](./auth/the-users-table.md) — `userColumns()`, the `AuthTypes` block, what `Auth.configure()` checks, soft deletes, columns of your own, and the user auth hands out.
+- [Signing in and out](./auth/signing-in-and-out.md) — `authenticate()`, a failed sign-in, `establishSession()`, signing out, the page asked for, and why a session was signed out.
+- [Creating and deleting users](./auth/creating-and-deleting-users.md) — `Auth.createUser()`, sign-up, an account made for someone else, `Auth.deleteUser()`, removing a user from an app, and the finders.
+- [Passwords](./auth/passwords.md) — reset links, first-password links, changing a password, and setting or checking one from your own code.
+- [Magic links](./auth/magic-links.md) — another way to sign in, sent only to a verified address.
+- [Email verification](./auth/email-verification.md) — the typed code, sending and checking it, its states, and when to ask for a verified address.
+- [Changing an email address](./auth/changing-an-email-address.md) — the person's own change and its code, the change that waits, and an admin's change.
+- [Auth mail](./auth/auth-mail.md) — your own mail classes for auth's emails, and how each is sent.
+- [Signing in as another user](./auth/signing-in-as-another-user.md) — the rule, read-only mode, what is refused, and how it ends.
+- [Streams and signed-in users](./auth/streams.md) — a stream that ends with its session, and the recheck.
+- [Auth and transactions](./auth/auth-and-transactions.md) — every call against the transactions around it, and work its request did not await.
+- [Events](./auth/events.md) — every auth event, its fields, and listening to them.
+- [Configuration](./auth/configuration.md) — `config/auth.ts` annotated, and the checks and warnings as the server starts.
+- [Errors](./auth/errors.md) — the auth exceptions and errors, with their codes and answers.
+- [Security](./auth/security.md) — what the module guarantees, what stays yours to do, and the risks it accepts.
+- [Going to production](./auth/going-to-production.md) — the checklist for an app that signs users in.
+- [Recipes](./auth/recipes.md) — hiding whether an address has an account, repeated failed sign-ins, a robot check, and a public page cached at a CDN.
+- [Server-rendered sign-in pages](./auth/server-rendered-pages.md) — sign-in, sign-up and reset as views.
+- [Testing](./auth/testing.md) — testing code that uses auth, today.
+- [Not here yet](./auth/not-here-yet.md) — what a reader may expect that is not built yet, with what to do today.
+
+---
+
+## Security
+
+- [Staying secure](./security/staying-secure.md) — quick tips for keeping a Voltis app secure: before you deploy, requests and forms, sessions, users and sign-in, output and errors, and data and logs.
+- The security pages of each section: [Authentication — Security](./auth/security.md), [Sessions — Security](./session/security.md), [CSRF protection](./session/csrf.md), [Security headers](./core-concepts/http/security-headers.md), [Escaping](./views/escaping.md) and [Sanitising HTML](./views/sanitising-html.md).
 
 ---
 
@@ -321,7 +359,7 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)
 - [ByteSize](./utilities/byte-size.md) — IEC binary units to plain byte counts (`ByteSize.mebibytes(16)` → `16777216`) for size settings like `http.maxBodySize`, plus the `isPositiveByteCount()` predicate
-- [StringLeafWalker](./utilities/string-leaf-walker.md) — applies a per-leaf function to every string in a nested plain-object / array structure (`StringLeafWalker.walk(value, leaf => …)`); prototype-pollution safe, skips File / Date, the primitive behind the built-in input transforms
+- [StringLeafWalker](./utilities/string-leaf-walker.md) — applies a per-leaf function to every string in a nested plain-object / array structure (`StringLeafWalker.walk(value, (leaf, key, path) => …)`), with each string's key and path; prototype-pollution safe, skips File / Date, the primitive behind the built-in input transforms
 - [BracketKeyExpander](./utilities/bracket-key-expander.md) — expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays (`BracketKeyExpander.expand(entries)`); prototype-pollution safe, dense index-ordered arrays, two DoS limits, the engine behind HTTP input expansion
 - [PromiseSettlement](./utilities/promise-settlement.md) — bounded waiting on a promise (`settledWithin` / `fulfilledWithin`) with leak-free timers, an explicit choice of what a rejection means, and fail-loud window validation
 - [PrototypeSafeJson](./utilities/prototype-safe-json.md) — the one answer to JSON prototype pollution: `parse()` for untrusted text, `sanitise()` for already-parsed structures; own `__proto__` / `constructor.prototype` keys rejected loudly or stripped, the guard behind the database's json / jsonb reads

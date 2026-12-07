@@ -57,6 +57,8 @@ A listener that queues a job, as [Session events](./events.md#listening) shows, 
 
 What the session does across requests, such as storing a value on one and reading it on the next, a sign-in rotating the ID, or a revocation ending a session, is tested by serving the app and driving it as a browser does, keeping the session cookie between requests. It needs a database with the session table installed.
 
+A `POST` with no CSRF token is refused, as it would be from another site, so the test first asks for the token, as a page does. A new app's `GET /data/csrf-token` answers with the session's cookie and the token ([CSRF protection](./csrf.md)):
+
 ```typescript
 // Illustrative — a test that serves the app over a socket; createApplication is from @bootstrap/App
 const application = createApplication(appRoot);
@@ -64,8 +66,14 @@ const application = createApplication(appRoot);
 await application.boot();
 application.run();
 
-const first = await fetch(`${application.serverUrl}/cart/coupon`, { method: 'POST' });
-const cookie = first.headers.getSetCookie()[0]!.split(';')[0]!;   // 'user_session=…'
+const tokenAnswer = await fetch(`${application.serverUrl}/data/csrf-token`);
+const cookie = tokenAnswer.headers.getSetCookie()[0]!.split(';')[0]!;   // 'user_session=…'
+const csrfToken = tokenAnswer.headers.get('X-CSRF-Token')!;
+
+await fetch(`${application.serverUrl}/cart/coupon`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken },
+});
 
 const second = await fetch(`${application.serverUrl}/cart/coupon`, { headers: { Cookie: cookie } });
 

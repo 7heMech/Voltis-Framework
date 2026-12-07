@@ -86,6 +86,18 @@ A session cannot store cart.items[0].addedAt: it is a Date, which would come bac
 
 `reason` is a [`PlainDataCodec` refusal reason](../utilities/plain-data-codec.md#refusal-reasons), such as `date` or `class-instance`. [What a value may hold](./using-the-session.md#what-a-value-may-hold) lists the rules.
 
+### `SessionReservedKeyError`
+
+| | |
+|---|---|
+| `code` | `"session-key-reserved"` |
+| Fields | `storedKey: string` |
+| Fires when | `context.session` is handed a key whose stored name begins with `$`, which names one of the framework's own values, such as the CSRF token. A key `SessionSchema.define()` makes never has one, so this is a key built by hand |
+
+```
+The session key '$basket' cannot be used: a stored key that begins with '$' names one of the framework's own values. Declare the values a module keeps with SessionSchema.define(), and use the keys it hands back.
+```
+
 ### `SessionUserIdError`
 
 | | |
@@ -173,6 +185,7 @@ A context built by hand, such as in a test that creates its own HTTP kernel with
 | `session-not-started` | `SessionNotStartedError` |
 | `session-closed` | `SessionClosedError` |
 | `session-value-invalid` | `SessionValueError` |
+| `session-key-reserved` | `SessionReservedKeyError` |
 | `session-user-id-invalid` | `SessionUserIdError` |
 | `session-user-not-attached` | `SessionUserNotAttachedError` |
 | `session-in-transaction` | `SessionInTransactionError` |

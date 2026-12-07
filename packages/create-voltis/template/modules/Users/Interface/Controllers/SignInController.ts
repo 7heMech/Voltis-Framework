@@ -21,8 +21,8 @@ export class SignInControllerDefinition extends Controller
      * answered as a failed check of the email field.
      *
      * A code that could not be mailed does not fail the sign-up: the
-     * account is made and signed in by then, and the verify page's
-     * "send me a new code" button asks for another.
+     * account is made and signed in by then, and the verify page lets
+     * them ask for another.
      */
     public async signUp(context: Context): Promise<HttpResponse>
     {

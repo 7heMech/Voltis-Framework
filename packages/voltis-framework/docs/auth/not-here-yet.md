@@ -16,9 +16,9 @@ A signed-in user is kept in a session, behind a cookie, so only a browser on you
 
 **Today:** serve the front end from the app itself, which signs in through the session. Keep a route another program calls outside the web group ([Protecting routes — A route a script calls](./protecting-routes.md#a-route-a-script-calls)).
 
-## Policies, gates and roles
+## Roles, policies and guards
 
-There is no built-in way to say what a signed-in user may do: no roles, no permissions, no named abilities checked by policies.
+There is no built-in way to say what a signed-in user may do: no roles, no permissions, no policies or guards that check them.
 
 **Today:** keep such a route behind a middleware of your own that reads a column of your users table, as the example app's admin routes do ([Protecting routes — An admin-only route](./protecting-routes.md#an-admin-only-route)), and write the rule for signing in as another user the same way.
 

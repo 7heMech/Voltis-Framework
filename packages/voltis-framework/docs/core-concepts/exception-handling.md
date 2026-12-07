@@ -99,7 +99,7 @@ An error view is an ordinary view, a class extending `View` from `voltis/view`, 
 | Prop | Type | Holds |
 | --- | --- | --- |
 | `status` | `number` | The response's status |
-| `message` | `string` | What went wrong, without the status: `Not Found`, `Internal Server Error`, or the thrown exception's own message when the client may see it |
+| `message` | `string` | What went wrong, without the status: `Not Found`, `Internal Server Error`, or, for an `HttpException`, its `clientMessage`, which is its own message unless it was given one for the client ([What the client is told](./exceptions.md#what-the-client-is-told)) |
 | `fieldErrors` | `Readonly<Record<string, readonly string[]>>` | Each field's messages for a failed validation, and empty for every other error |
 | `requestId` | `string \| null` | [The request's id](./http/request.md#the-requests-id), for a visitor to quote when reporting the failure; `null` when [`http.requestId.errorResponses` or `http.requestId.enabled`](./http/request.md#request-id-settings) is off |
 
@@ -127,9 +127,13 @@ Every other request gets the `422`: a script that asks for JSON, a `fetch()` tha
 
 The redirect is a `303 See Other`, so the browser fetches the form's page with a `GET` whatever method the form was submitted with. It goes where [`context.redirect.back()`](./redirects.md#going-back) goes: to the page the `Referer` header names when that page is the application's own, and to `/` otherwise. A [`referrerPolicy`](./redirects.md#when-the-browser-does-not-say-which-page) that hides the path between your own pages therefore sends every one of these redirects to `/`. The response carries `Vary: Accept`, since the same URL answers a JSON client with the `422`.
 
-The input is flashed under the session's usual rule, so [password fields and uploaded files are left out](../session/flash-data-and-redirects.md). At most 64 KiB of input is flashed, measured as UTF-8 JSON; a larger submission, and input the session cannot hold, is sent back with its errors alone. A request whose body cannot be read is answered with the `422`.
+The input is flashed under the session's usual rule, so [password and token fields and uploaded files are left out](../session/flash-data-and-redirects.md#errors-and-input-for-a-form), by default. At most 64 KiB of input is flashed, measured as UTF-8 JSON; a larger submission, and input the session cannot hold, is sent back with its errors alone. A request whose body cannot be read is answered with the `422`.
 
 An app that maps `ValidationException` to a handler of its own still wins, as with every other exception.
+
+### A form left open too long is sent back too
+
+A form refused by the CSRF check for a token that is no longer the session's, most often because its page stayed open until the session ended, is sent back the same way, when the browser marked it as sent from one of the application's own pages: a `303` to the form's page, with the message *This page was open for too long before the form was sent. Please send it again.* under the `_token` field. What was typed is flashed back only when the request arrived with a stored session. Every other token refusal is answered with the `403` ([CSRF protection — A form left open too long](../session/csrf.md#a-form-left-open-too-long)).
 
 ### JSON response envelope
 
@@ -255,7 +259,7 @@ The same shape for an edit conflict, answering `StaleEntityError` in the applica
 
 ### Logging behaviour
 
-Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry. The exceptions are the refusals whose reason the client is not told, each recorded at debug level so a wrong setting can be found: a request the [CSRF middleware](../session/security.md#csrf) refused, with what the request said of where it came from, beside `app.url`'s origin; a request whose forwarded headers conflict, with what the edge proxy must send ([Trusted proxies](./http/trusted-proxies.md)); and a request for a host `http.trustedHosts` does not name, with the host ([Trusted hosts](./http/trusted-hosts.md)).
+Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry. The exceptions are the refusals whose reason the client is not told, each recorded at debug level so a wrong setting can be found: a request the [CSRF check](../session/csrf.md#finding-why-requests-are-refused) refused, with what the request said of where it came from, beside `app.url`'s origin; a request whose forwarded headers conflict, with what the edge proxy must send ([Trusted proxies](./http/trusted-proxies.md)); and a request for a host `http.trustedHosts` does not name, with the host ([Trusted hosts](./http/trusted-hosts.md)).
 
 When a 5xx exception is logged, the framework writes to the `HTTP` channel at `ERROR` level with full request context:
 

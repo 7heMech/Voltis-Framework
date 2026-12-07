@@ -44,9 +44,11 @@ carries the per-request [state map](../core-concepts/http/context.md). One
 1. **Open a per-request scope.** A fresh request-scoped instance store is
    created. Request-scoped services resolve into this store and nothing leaks
    between requests — see [Dependency injection](./dependency-injection.md).
-   The request runs inside the logger's request-id scope too, error handling
+   The request runs inside the logger's request frame too, error handling
    and finalisation included, so every record logged for it carries its
-   [id](../core-concepts/http/request.md#the-requests-id).
+   [id](../core-concepts/http/request.md#the-requests-id), and, once the
+   signed-in user is loaded, the user's id
+   ([Processors](../logging/processors.md#useridprocessor)).
 2. **Forwarded-header firewall.** When a trusted-proxy policy requires eager
    validation, conflicting `Forwarded` + `X-Forwarded-*` headers raise
    `ConflictingForwardedHeadersException` (400) and an untrusted `Host` raises
@@ -88,8 +90,11 @@ carries the per-request [state map](../core-concepts/http/context.md). One
      application has one, as a matched route is, with `Vary: Accept` added.
 9. **Finalise the response.** On every path, an error render included:
    - the request's session, if its route started one, is saved, its cookie
-     queued and its events dispatched — see
-     [Sessions — Storage and saving](../session/storage-and-saving.md#one-save-per-request);
+     queued and its events dispatched, and the session's CSRF token, when it
+     has one and the request did not come from another site, is written in
+     the `X-CSRF-Token` header — see
+     [Sessions — Storage and saving](../session/storage-and-saving.md#one-save-per-request)
+     and [CSRF protection](../session/csrf.md#how-a-page-gets-the-token);
    - the queued cookies are encrypted or signed and written as `Set-Cookie`
      headers;
    - the `Date` header is stamped from `Clock.now()` (unless the handler
@@ -97,8 +102,10 @@ carries the per-request [state map](../core-concepts/http/context.md). One
    - the `X-Request-Id` header is stamped with the request's id, unless the
      application set one or `http.requestId.responseHeader` is off;
    - the cache headers are settled: a response with no `Cache-Control` gets
-     `private, no-cache`, and one that sets a cookie or used the session is
-     made unstorable by shared caches — see
+     `private, no-cache`, and one built for one visitor (it sets a cookie,
+     used the session, carries its CSRF token, loaded the signed-in user, or
+     was marked with `forbidSharedCaching()`) is made unstorable by shared
+     caches — see
      [Caching](../core-concepts/http/caching.md#a-response-for-one-visitor-is-never-shared);
    - the [security headers](../core-concepts/http/security-headers.md) are
      stamped, the content security policy with the request's nonce in place of

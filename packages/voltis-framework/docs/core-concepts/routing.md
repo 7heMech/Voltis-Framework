@@ -169,7 +169,7 @@ Each route method returns a `RouteDefinitionBuilder` so you can chain route-spec
 
 ```typescript
 router.get("/dashboard", handler)
-    .middleware(AuthMiddleware)
+    .middleware(HttpGroup.Web, HttpGroup.Auth)
     .afterMiddleware(ResponseLogMiddleware);
 ```
 
@@ -446,7 +446,7 @@ Route groups can also apply middleware inside the group callback:
 
 ```typescript
 router.group("/admin", (group) => {
-    group.middleware(AdminAuthMiddleware);
+    group.middleware(HttpGroup.Web, HttpGroup.Auth, RequireAdminMiddleware);
     group.afterMiddleware(AdminAuditMiddleware);
 
     group.get("/users", handler);
@@ -477,7 +477,7 @@ Give a route a name with `.name(...)` so you can generate a URL to it — or che
 router.get("/users/:id", UserController.show).name("users.show");
 ```
 
-`.name(...)` chains on the route builder alongside `.middleware(...)` and friends, and is order-independent — `.middleware(AuthMiddleware).name("users.show")` and `.name("users.show").middleware(AuthMiddleware)` are equivalent. Like all builder methods, it must be called before the router compiles.
+`.name(...)` chains on the route builder alongside `.middleware(...)` and friends, and is order-independent — `.middleware(RequireAdminMiddleware).name("users.show")` and `.name("users.show").middleware(RequireAdminMiddleware)` are equivalent. Like all builder methods, it must be called before the router compiles.
 
 ### Group Name Prefixes
 
@@ -610,7 +610,7 @@ The fallback answers a request only when all of these hold:
 
 Every other unmatched request is answered as it would be without a fallback. A script's `fetch()`, an image, a stylesheet and an API client get the `404`, as JSON when they ask for it. A path that has routes for other methods keeps its [`405`](#method-not-allowed), so the fallback never hides one.
 
-**Where to register it.** `router.fallback(handler)` registers it with the global middleware alone. `group.fallback(handler)` gives it that group's middleware, which is how a page with no route of its own gets a session, so the shell can write the CSRF meta tag. The group may set middleware only: one with a prefix, a domain or a subdomain throws `ScopedFallbackRouteError`, since the fallback answers a page at any path and the group could not narrow it.
+**Where to register it.** `router.fallback(handler)` registers it with the global middleware alone. `group.fallback(handler)` gives it that group's middleware, which is how a page with no route of its own gets a session, so the shell can write the CSRF meta tag. A new app registers it with `router.fallback()`, outside every group, so its pages open with no database, and its browser client asks `/data/csrf-token` for the token instead ([Pages and routing — The session in the shell](../frontend/pages-and-routing.md#the-session-in-the-shell)). The group may set middleware only: one with a prefix, a domain or a subdomain throws `ScopedFallbackRouteError`, since the fallback answers a page at any path and the group could not narrow it.
 
 **What it is, and is not:**
 

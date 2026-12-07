@@ -70,6 +70,8 @@ const canonicalUsername = rawUsername.normalize("NFC");
 
 In practice that's **no _surprising_ transforms, not zero transforms**: the framework itself normalises where it helps — URL-decoding route parameters, stripping a trailing slash, accepting a base64url key — always transparently and documented.
 
+Passwords are the one case where the framework normalises text you send to NFKC: `Hash.make()` and `Hash.verify()` normalise a password before hashing or checking it, so a password typed on a phone's keyboard and on a desktop's matches however each composes its characters. It is on by default, with `hashing.normalisePasswords`, and a password holding a lone surrogate, which has no UTF-8 form, is refused by `Hash.make()` and never matches in `Hash.verify()` ([Passwords](../hashing/passwords.md)).
+
 ---
 
 ## Related

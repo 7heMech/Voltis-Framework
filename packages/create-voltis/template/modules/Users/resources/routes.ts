@@ -6,8 +6,9 @@ import { usersPages } from '@modules/Users/Interface/Routes/users.pages';
  * page-path file the server's routes read too. A page's component is loaded
  * when the page is first opened, so each page is its own file in the build.
  *
- * What a page needs of sign-in is said in its `meta`, which
- * shared/resources/auth.ts reads before the page opens:
+ * What a page needs of sign-in is said in its `meta`, which the router's
+ * guard in shared/resources/auth.ts and App.vue read before the page
+ * opens:
  *
  * - `usesAuth`: the page is part of signing in and works for a visitor.
  *   Until sign-in is set up, and while the server cannot say who is

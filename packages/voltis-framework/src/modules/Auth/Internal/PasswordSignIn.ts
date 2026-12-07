@@ -21,9 +21,9 @@ import type { HashManager } from "@voltis/modules/Hashing/HashManager";
  *   password has matched, guarded by the hash that was just verified,
  *   so a password set a moment before is never overwritten. That
  *   sign-in takes a little longer, which nothing can avoid.
- * - **The count is read with the hash,** in one statement, so the
- *   session is established under the count that belonged to the
- *   password that was checked.
+ * - **The sessions-invalidated stamp is read with the hash,** in one
+ *   statement, so the session is established under the stamp that
+ *   belonged to the password that was checked.
  */
 export class PasswordSignIn
 {

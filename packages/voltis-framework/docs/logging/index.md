@@ -148,7 +148,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Application` | Application boot/init/shutdown messages.      |
 | `Kernel`      | Module discovery, dependency map, route compilation. |
 | `Console`     | CLI command invocation, console exception reports. |
-| `HTTP`        | Request lifecycle, middleware errors.         |
+| `HTTP`        | Request lifecycle, middleware errors, and, at debug level, each request refused by the CSRF check or the forwarded-request firewall, with what the request sent ([CSRF protection](../session/csrf.md#finding-why-requests-are-refused)). |
 | `Router`      | Route resolution, redirect logic.             |
 | `Container`   | DI resolution events (debug only).            |
 | `Server`      | HTTP server lifecycle.                        |
@@ -157,10 +157,10 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Database`    | Boot health check, slow queries, pool maintenance and shutdown. |
 | `Queue`       | Queue workers starting and stopping, each job's start (debug) and finish, retries and failures, `failed()` hooks and job handlers that fail, scheduled runs, the queue supervisor and its workers, the `sync` driver's warnings, and jobs queued behind a COMMIT that could not be placed. |
 | `Events`      | An event whose check for objects the ORM handed out stopped at its limit (debug only), a framework event whose delivery failed, and queued listeners a framework event was not delivered to. |
-| `Session`     | A stored session or session value that could not be read back, a session started but never saved, a session lock that could not be released or that a request outlived, and, at debug level, a request sent two session cookies, changes not saved because the session's ID was rotated meanwhile, and a user agent that could not be read. |
+| `Session`     | A stored session or session value that could not be read back, a session started but never saved, a session lock that could not be released or that a request outlived, as the server starts the routes that keep a session and can change something with no CSRF check (at `warn`), and, at debug level, a request sent two session cookies, changes not saved because the session's ID was rotated meanwhile, a sign-out left to another request that replaced or locked the session, and a user agent that could not be read. |
 | `View`        | A URL a view wrote that was blocked, and replaced, because its scheme is not one a page may link to, or could not be read; and a Vite development server's address file that was ignored, so pages load the built front end. |
 | `Mail`        | Each mail the `log` mailer writes in place of sending it (at `info`), a mail the mail server refused for some of its recipients (at `warn`), a mail's outcome that could not be written to the mail history (at `error`; the mail itself is not affected), and, at boot in production, a default mailer that sends nothing or a mail server reached with no encryption (at `warn`). |
-| `Auth`        | A sign-in that failed, with a password or with a magic link, the address and the link's token left out (debug only). A session ended because the sessions-invalidated stamp it held is not a stamp, and a session's record of signing in as another user that was removed because it could not be read or names another impersonator (each at `warn`). The start and the end of signing in as another user, with both users' ids, the reason given and why it ended (at `info`), and an `allowImpersonationWhen` rule that threw (at `error`). A user's sessions that could not be revoked after a password change or a deletion, an auth email that could not be sent, made or queued, and a streamed response that could not be checked or ended (each at `error`). A queued auth email that was no longer due (debug only). A recheck of open streams that failed, and an hourly prune that found a table missing (each at `warn`). As the server starts: no default mail sender, auth emails sent inside the request, and, in production, an `app.url` that is not an `https` address in an app that signs users in or a recheck of open streams that is turned off (each at `warn`). |
+| `Auth`        | A sign-in that failed, with a password or with a magic link, the address and the link's token left out (debug only). A session ended because the sessions-invalidated stamp it held is not a stamp, and a session's record of signing in as another user that was removed because it could not be read or names another impersonator (each at `warn`). The start and the end of signing in as another user, with both users' ids, the reason given and why it ended (at `info`), and an `allowImpersonationWhen` rule that threw (at `error`). A user's sessions that could not be revoked after a password change or a deletion, an auth email that could not be sent, made or queued, and a streamed response that could not be checked or ended (each at `error`). A queued auth email that was no longer due (debug only). A recheck of open streams that failed, and an hourly prune that found a table missing (each at `warn`). As the server starts: no default mail sender, and, in production only, auth emails sent inside the request, an `app.url` that is not an `https` address in an app that signs users in, and a recheck of open streams that is turned off (each at `warn`). |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 
@@ -222,6 +222,7 @@ export const loggingConfig: LoggingConfigShape = {
         memory: false,
         env: true,
         requestId: true,
+        userId: true,
         timestamp: false,
     },
 
@@ -240,7 +241,7 @@ Voltis does **not** infer logging shape from `NODE_ENV` or similar alone. You de
 1. **Pick an environment flag** — most apps use `APP_ENV` (typed as `ApplicationEnvironment` in the scaffold) and derive a boolean such as `isDevelopment` or `isProduction`.
 2. **Set the global minimum level** — e.g. `debug` locally so verbose framework and app output is visible; `info` (or stricter) in production so `log().debug(...)` is dropped at the gate with almost no cost. Override per deploy with `LOG_LEVEL` if your `env.schema.ts` exposes it.
 3. **Split transports and formatters** — pretty console + JSON file in development (human-readable terminal, structured disk backup); JSON on both console and file in production so `stdout` and files are both safe for aggregators (Datadog, Loki, Elasticsearch, and so on). Adjust `rotation.maxFiles` on each `rotating-file` transport when retention should differ by environment (`0` means keep every archive — pruning is disabled; see [Rotating file](./transports.md#rotating-file)).
-4. **Tune processors** — expensive options such as `introspection` and `memory` are usually left `false` everywhere except short-lived debugging sessions; you can still branch them with `isDevelopment` if you prefer.
+4. **Tune processors** — expensive options such as `introspection` and `memory` are usually left `false` everywhere except short-lived debugging sessions; you can still branch them with `isDevelopment` if you prefer. `userId` puts the signed-in user's id on each record of their requests, which ties those records to a person ([Processors](./processors.md#useridprocessor)).
 5. **Framework noise** — optional `framework.level` (e.g. `warn` in production) quiets reserved channels (`HTTP`, `Router`, …) as a group while your own channels stay verbose.
 6. **Request logging** — `requests.enabled`, `exclude`, and optional `includeIp` can all be driven from the same `environment` variable. See [request logging](./request-logging.md).
 
@@ -282,6 +283,7 @@ Staging then gets the same 'verbose console / longer retention' shape as develop
 | Console vs file, pretty vs JSON | `transports[]` (often a ternary on `environment`) |
 | Archive retention | `rotation.maxFiles` (`0` = keep all archives, no pruning) |
 | Expensive metadata (stack, memory) | `processors.introspection`, `processors.memory` |
+| User ids on records, and how long logs that hold them are kept, by your privacy policy | `processors.userId`, `rotation.maxFiles` |
 | HTTP access lines and path skips | `requests` — [request-logging.md](./request-logging.md) |
 | Queue back-pressure | `queue.maxSize` |
 
@@ -400,7 +402,7 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 - [`fatal()` and the exit option](#fatal-and-the-exit-option) — sync write + optional process termination
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
-- [Processors](./processors.md) — env, memory, request-id, introspection, timestamp
+- [Processors](./processors.md) — env, memory, request-id, user-id, introspection, timestamp
 - [Request logging](./request-logging.md) — `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 - [Where state lives](../database/orm/where-state-lives.md) — why an object the ORM hands out belongs to its request, and what a log line can read of it
 - [Workers](../queue/workers.md) — the `Queue` channel's lines from a worker, the job id each job's lines carry, and `flush()` in long CPU work

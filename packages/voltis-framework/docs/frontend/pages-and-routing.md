@@ -38,7 +38,7 @@ export const calendarPages = {
 </template>
 ```
 
-**3. Its route for the Vue router,** in the module's `resources/routes.ts`, with the title the browser shows:
+**3. Its route for the Vue router,** in the module's `resources/routes.ts`, with what the page needs in its `meta`: the title the browser shows, and, for a page only a signed-in user sees, `requiresAuth: true` ([Route meta](#route-meta)):
 
 ```typescript
 // modules/Calendar/resources/routes.ts
@@ -68,14 +68,13 @@ const routes: PageRoute[] = [
 **4. Its route on the server,** answering the address with the shell:
 
 ```typescript
-// modules/Calendar/Interface/Routes/calendar.routes.ts
-router.group({ middleware: [HttpGroup.Web] }, (group) =>
-{
-    group.get(calendarPages.index, AppShellController.show).name('calendar.index');
-});
+// modules/Calendar/Interface/Routes/calendar.routes.ts, in registerCalendarRoutes(router)
+router.get(calendarPages.index, AppShellController.show).name('calendar.pages.index');
 ```
 
 A component loaded with `() => import(…)` is its own file in the build, loaded when the page is first opened.
+
+A new app registers its page routes outside every group, as here, so every page opens before the app has a database ([The session in the shell](#the-session-in-the-shell)). What a page reads and changes goes under `/data` and `/action`, on routes in the web group ([Data and forms](./data-and-forms.md)).
 
 ---
 
@@ -84,11 +83,8 @@ A component loaded with `() => import(…)` is its own file in the build, loaded
 Declare each page on the server, as above, and register the [fallback route](../core-concepts/routing.md#the-fallback-route) for every other address:
 
 ```typescript
-// shared/Interface/Routes/shell.routes.ts
-router.group({ middleware: [HttpGroup.Web] }, (group) =>
-{
-    group.fallback(AppShellController.showNotFound);
-});
+// shared/Interface/Routes/shell.routes.ts, in registerShellRoutes(router)
+router.fallback(AppShellController.showNotFound);
 ```
 
 - **A page's address answers `200`** with the shell, and Vue shows the page.
@@ -128,9 +124,9 @@ The server's page routes and the Vue router's routes are kept one to one, throug
 
 ### The session in the shell
 
-The shell writes the session's CSRF token, for `voltis/client` to send back, when its route has a session. So the page routes and the fallback go in a group that runs the session middleware, `HttpGroup.Web` in a new app.
+A new app's page routes and its fallback sit outside every group, so every page opens with no database, since sessions are stored in one, and the sign-in page can list what is left to set up. The shell such a page starts in carries no CSRF token. Before its first request that needs one, the [browser client](./client.md#the-csrf-token) asks `GET /data/csrf-token` for the token: `shared/Interface/Routes/csrf.routes.ts` registers that route in the web group, and the client's `csrfTokenPath` option names it.
 
-The starter registers them outside that group, so a new app runs with no database: sessions are stored in one. Once the app has its database and its sessions table (`bun voltis session:install-table`), move the page routes and the fallback into the web group, as the comment in `shared/Interface/Routes/shell.routes.ts` says.
+A page route in the web group instead answers with a shell that holds the session's token in its `csrf-token` meta tag, as the example app's calendar pages do, and needs the session table to open.
 
 ---
 
@@ -139,10 +135,8 @@ The starter registers them outside that group, so a new app runs with no databas
 The fallback route alone, answering every address with the shell and a `200`, and Vue's not-found page for an unknown address, keeps a single route list, Vue's:
 
 ```typescript
-router.group({ middleware: [HttpGroup.Web] }, (group) =>
-{
-    group.fallback(AppShellController.show);
-});
+// shared/Interface/Routes/shell.routes.ts, in registerShellRoutes(router)
+router.fallback(AppShellController.show);
 ```
 
 The cost: an unknown address answers `200`, which crawlers and monitoring read as a real page, and the server can check nothing before a page loads.
@@ -176,6 +170,70 @@ Calendar · Voltis example app
 
 A server-rendered page's title comes from its layout, as the example app's `SiteLayout` writes `${ title } · ${ app.name }`, so the two kinds of page read alike.
 
+---
+
+## Route meta
+
+Vue Router lets each route carry a `meta` object, read through `to.meta` before the page opens and through `useRoute().meta` once it has. Voltis makes it the one place a page's route says what the page needs: its title, and whether it needs someone signed in.
+
+**`PageRoute` types it.** `shared/resources/PageRoute.ts` declares the fields `meta` may hold, by adding them to Vue Router's own `RouteMeta` interface, and makes `meta` required, so a route with no title, or a declared field given a value of the wrong type, fails the front end's type-check. `RouteMeta` also accepts fields it does not declare, so a misspelt field is not caught: declare every field your code reads.
+
+```typescript
+// shared/resources/PageRoute.ts, abridged
+declare module 'vue-router'
+{
+    interface RouteMeta
+    {
+        title: string;
+        usesAuth?: boolean;
+        requiresAuth?: boolean;
+        requiresVerifiedEmail?: boolean;
+    }
+}
+```
+
+**A global guard reads it.** `router.beforeEach()` runs before every page opens, and can send the visitor elsewhere. The starter kit's guard, in `shared/resources/auth.ts`, reads the sign-in fields ([The starter kit — Who is signed in, and the router's guard](../auth/starter-kit.md#who-is-signed-in-and-the-routers-guard)):
+
+```typescript
+// Illustrative — the shape of the starter kit's guard
+router.beforeEach(async (to) =>
+{
+    if (to.meta.requiresAuth === true && auth.user === null)
+    {
+        return { path: usersPages.signIn, query: { next: to.fullPath } };
+    }
+
+    return true;
+});
+```
+
+**A field of your own** is added to the interface, then read where it is needed: in a guard, or in a component through `useRoute()`:
+
+```typescript
+// shared/resources/PageRoute.ts, in the RouteMeta interface
+/** The page uses the whole width of the window. */
+fullWidth?: boolean;
+```
+
+```vue
+<!-- shared/resources/App.vue, abridged -->
+<script setup lang="ts">
+import { RouterView, useRoute } from 'vue-router';
+
+const route = useRoute();
+</script>
+
+<template>
+    <div :class="{ 'full-width': route.meta.fullWidth === true }">
+        <RouterView />
+    </div>
+</template>
+```
+
+**A `meta` field decides only what the browser shows.** It runs in the visitor's browser, where it can be changed. What protects your data is the middleware on the server's routes, and a route left unmarked is still refused by the server ([Protecting routes](../auth/protecting-routes.md#vue-pages)).
+
+---
+
 ## Two not-found pages
 
 An app with a Vue front end has two pages that look alike:
@@ -194,3 +252,5 @@ Style them alike, so a visitor sees one not-found page.
 - [What browser code may import](./browser-and-server-code.md) — the pages file and the other server files the browser reads.
 - [Error pages](../views/error-pages.md) — the server's own error views.
 - [Assets and Vite](./assets-and-vite.md) — how the shell loads the front end.
+- [The browser client](./client.md#the-csrf-token) — how a page that opens with no token gets one.
+- [Protecting routes — Vue pages](../auth/protecting-routes.md#vue-pages) — the sign-in fields of a page's `meta`, and the server's routes behind them.

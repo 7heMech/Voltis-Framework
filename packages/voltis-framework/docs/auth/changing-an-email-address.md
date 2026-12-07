@@ -58,7 +58,7 @@ export class EmailChangeControllerDefinition extends Controller
 export const EmailChangeController = bindController(EmailChangeControllerDefinition);
 ```
 
-Every route behind these is in the web and auth groups, and each call is refused while signed in as another user (`ImpersonationActiveException`) and inside a database transaction.
+Every route behind these is in the web and auth groups. Each call that changes something is refused while signed in as another user (`ImpersonationActiveException`) and inside a database transaction. `pendingEmailChange()` only reads, so it answers in both, while signed in as another user with that user's waiting change.
 
 ### Asking for the change
 

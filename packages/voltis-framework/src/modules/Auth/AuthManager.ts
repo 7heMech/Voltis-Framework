@@ -43,7 +43,8 @@ import type { ChangeEmailOptions } from "@voltis/modules/Auth/Types/ChangeEmailO
  * - **Every user it hands out is a read-only copy** of the app's own
  *   row, without the password hash and the sessions-invalidated stamp.
  * - **The framework's own columns never come from input.** A new
- *   user's id, hash, verified state and count are set here alone.
+ *   user's id, hash, verified state and sessions-invalidated stamp are
+ *   set here alone.
  * - **A write may join the caller's transaction.** `createUser()` and
  *   `deleteUser()` join the one read-write transaction open on the
  *   users table's connection, so a rollback leaves no trace of them,

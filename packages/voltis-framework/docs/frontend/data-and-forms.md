@@ -129,7 +129,7 @@ async function createEvent(): Promise<void>
 - **`fieldErrors.title`** is typed from `CreateEventInput`, so a misspelt field name is a compile error. A nested field is read by its path: `fieldErrors['attendees.0.email']`.
 - **A required field sent empty** is worded with the field's `required` message, as a missing one is, since a new app's input transform turns an empty string into `null`.
 - **A date** travels as text: send an ISO 8601 instant with its offset, such as `new Date(localValue).toISOString()` for a `datetime-local` input.
-- Any answer outside `2xx` but the validation `422` is thrown, as `RequestFailedError`; wrap the call in `try` when the page shows such a failure.
+- **Any answer outside `2xx` but the validation `422` is thrown:** a `401` as `UnauthenticatedError`, once the client's `onUnauthenticated` has sent the page to sign in; a call the server did not answer within the client's time limit as `RequestTimedOutError`; any other as `RequestFailedError`. Wrap the call in `try` when the page shows such a failure ([The browser client — What is thrown](./client.md#what-is-thrown)).
 
 ### Checking the input type against the request
 
@@ -141,6 +141,91 @@ export type CreateEventInputMatchesRequest = InputMatchesRequest<CreateEventInpu
 ```
 
 When they drift apart, that line fails to compile, naming each field: one the input lacks, one the request does not validate, or one whose type the request does not accept. It compares every field, nested ones included, as JSON carries them, and does not compare whether a field is required. It is opt in. The rules are on [Form requests](../validation/form-requests.md#checking-a-browsers-input-type-against-the-request).
+
+---
+
+## One endpoint, file by file
+
+The starter kit's sign-up shows how one endpoint's files pair up: a request and its input type for what the browser sends, and a resource and its JSON type for what comes back.
+
+| File | Holds | Read by |
+| --- | --- | --- |
+| `Interface/Requests/SignUpRequest.ts` | The rules the input is validated against | The controller |
+| `Interface/Requests/SignUpInput.ts` | What the page sends, checked against the request | The page, and the request's `InputMatchesRequest` line |
+| `Interface/Resources/UserResource.ts` | How a user is shaped for the response | The controller |
+| `Interface/Resources/UserJson.ts` | What the response holds, which the resource returns | The page, and the resource |
+
+```typescript
+// modules/Users/Interface/Requests/SignUpInput.ts
+export type SignUpInput = {
+    readonly email: string;
+    readonly password: string;
+    readonly passwordConfirmation: string;
+    readonly firstName: string;
+    readonly lastName: string;
+};
+```
+
+```typescript
+// modules/Users/Interface/Resources/UserJson.ts
+export type UserJson = {
+    readonly id: number;
+    readonly email: string;
+    readonly firstName: string;
+    readonly lastName: string;
+    readonly isEmailVerified: boolean;
+};
+```
+
+```typescript
+// modules/Users/Interface/Resources/UserResource.ts
+import type { AuthUser } from 'voltis/auth';
+import { Resource } from 'voltis/http';
+import type { UserJson } from '@modules/Users/Interface/Resources/UserJson';
+
+export class UserResource extends Resource<AuthUser>
+{
+    public toJson(user: AuthUser): UserJson
+    {
+        return {
+            id: user.id,
+            email: user.email,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            isEmailVerified: user.emailVerifiedAt !== null,
+        };
+    }
+}
+```
+
+The page posts a `SignUpInput` and reads a `UserJson`:
+
+```typescript
+// modules/Users/resources/pages/SignUp.vue, in the page's script
+const response = await client.post<UserJson, SignUpInput>('/action/users/sign-up', input);
+```
+
+**What the resource takes.** `UserResource` takes an `AuthUser`, the read-only copy of a user that auth hands out, with no password hash ([Choosing a resource's input](../core-concepts/http/resources.md#choosing-a-resources-input)). A route that reads a table on the tier-1 path gives its resource the table's row, and one on the tier-2 path the DTO its query handler answers.
+
+**An answer built around a resource's output.** `GET /data/users/me` answers who is signed in as `{ user }`, which the controller builds around the resource's output, so the answer has a JSON type and no resource of its own: there is no field of its own to choose, only the resource's output to wrap.
+
+```typescript
+// modules/Users/Interface/Resources/CurrentUserJson.ts
+import type { UserJson } from '@modules/Users/Interface/Resources/UserJson';
+
+export type CurrentUserJson = {
+    readonly user: UserJson | null;
+};
+```
+
+```typescript
+// modules/Users/Interface/Controllers/UserController.ts, in me()
+const currentUser: CurrentUserJson = { user: UserResource.make(context.user) };
+
+return context.response.json(currentUser);
+```
+
+The type on `currentUser` makes the compiler hold the controller to what the page reads, as the resource's return type does for its own output.
 
 ---
 
@@ -181,6 +266,8 @@ Keeping pages and data at separate addresses is the recommended shape. An app th
 ## Related
 
 - [The browser client](./client.md) — every method, what it hands back and what it throws.
+- [Resources](../core-concepts/http/resources.md#choosing-a-resources-input) — choosing what a resource takes.
+- [Module structure](../architecture/module-structure.md) — DTOs, and the layers a resource's input comes from.
 - [Pages and routing](./pages-and-routing.md) — the pages the data is read for.
 - [Resources](../core-concepts/http/resources.md) — shaping what a `/data` route sends.
 - [Form requests](../validation/form-requests.md) — validating what a page sends, and `InputMatchesRequest`.

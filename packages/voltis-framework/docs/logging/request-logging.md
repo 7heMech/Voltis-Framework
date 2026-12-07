@@ -48,6 +48,8 @@ The `method` is the one the request was handled as. When [`http.allowMethodSpoof
   context={ method="PUT", path="/articles/7", status=200, durationMs=9, requestId="01H4PJK8...", sentMethod="POST" }
 ```
 
+A signed-in request's records, the request log's own included, also carry the id of the user it acted as, in `extra.userId`, and, while that user was signed in as another user, the id of the user behind them, in `extra.impersonatorId`. They are added by the `userId` processor, which is on by default ([Processors — `UserIdProcessor`](./processors.md#useridprocessor)).
+
 A 4xx (validation, auth, not-found) is logged as `WARN`:
 
 ```
@@ -153,7 +155,7 @@ When enabled, the record gains an `ip` field with the resolved client IP:
 
 ## Async-context propagation
 
-The HTTP kernel handles each request inside the logger's request-id scope, which means every `log().channel('...').info(...)` call made **for the request** automatically carries its id, at any depth: in middleware, in the handler, in an exception handler, and in the producer of a streamed response:
+The HTTP kernel handles each request inside the logger's request frame, which means every `log().channel('...').info(...)` call made **for the request** automatically carries its id, at any depth: in middleware, in the handler, in an exception handler, and in the producer of a streamed response:
 
 ```typescript
 // Illustrative — the Orders module's OrderController, with PlaceOrderHandler injected as placeOrder

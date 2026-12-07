@@ -5,17 +5,17 @@ import { SignUpRequest } from '@modules/Users/Interface/Requests/SignUpRequest';
 import { UserResource } from '@modules/Users/Interface/Resources/UserResource';
 
 /**
- * Signing up, in and out: all the account code this app has. Each
- * route is in the web group, so each request carries the session's CSRF
- * token, which a page's own script sends by itself through
- * voltis/client.
+ * Signing up, in and out. Each route is in the web group, so each
+ * request carries the session's CSRF token, which a page's own script
+ * sends by itself through voltis/client.
  *
- * With `curl`, read `csrfToken` from `GET /security/session` and send
- * it in the X-CSRF-Token header, with a cookie jar:
+ * With `curl`, keep the session's cookie in a jar, read the token from
+ * the X-CSRF-Token header of `GET /data/csrf-token`'s answer, and send
+ * it back in that header:
  *
- *     curl -c jar -b jar http://127.0.0.1:8080/security/session
- *     curl -c jar -b jar -X POST -H "X-CSRF-Token: <csrfToken>" -H "Content-Type: application/json" \
- *         -d '{"email":"ada@example.com","password":"correct horse 9!","firstName":"Ada","lastName":"Lovelace"}' \
+ *     curl -c jar -b jar -D - -o /dev/null http://127.0.0.1:8080/data/csrf-token
+ *     curl -c jar -b jar -X POST -H "X-CSRF-Token: <the token>" -H "Content-Type: application/json" \
+ *         -d '{"email":"ada@example.com","password":"correct horse 9!","passwordConfirmation":"correct horse 9!","firstName":"Ada","lastName":"Lovelace"}' \
  *         http://127.0.0.1:8080/action/users/sign-up
  *
  * Signing in and out give the session a new token, which each answer
@@ -31,8 +31,8 @@ export class SignInControllerDefinition extends Controller
      * answered as a failed check of the email field.
      *
      * A code that could not be mailed does not fail the sign-up: the
-     * account is made and signed in by then, and the verify page's
-     * "send me a new code" button asks for another.
+     * account is made and signed in by then, and the verify page lets
+     * them ask for another.
      */
     public async signUp(context: Context): Promise<HttpResponse>
     {

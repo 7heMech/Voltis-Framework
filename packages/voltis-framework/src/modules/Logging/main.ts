@@ -54,6 +54,7 @@ export { TimestampProcessor } from "@voltis/modules/Logging/Processors/Timestamp
 export { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
 export { MemoryProcessor } from "@voltis/modules/Logging/Processors/MemoryProcessor";
 export { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
+export { UserIdProcessor } from "@voltis/modules/Logging/Processors/UserIdProcessor";
 export { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
 
 // Middleware

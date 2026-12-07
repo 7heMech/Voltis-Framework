@@ -3,11 +3,12 @@ import type { RouteMeta, RouteRecordRaw } from 'vue-router';
 /**
  * What a page's route declares for it, read through to.meta: the title
  * the browser shows for the page, and whether the page needs to know who
- * is signed in. The three sign-in fields are read before the page opens,
- * by shared/resources/auth.ts, and by App.vue, which shows the set-up
- * steps, or that the page cannot load, in place of a page with any of
- * them while sign-in is not set up or the server cannot say who is
- * signed in.
+ * is signed in. Before the page opens, the router's guard in
+ * shared/resources/auth.ts reads `requiresAuth` and
+ * `requiresVerifiedEmail`, and App.vue reads all three sign-in fields: it
+ * shows the set-up steps, or that the page cannot load, in place of a
+ * page with any of them while sign-in is not set up or the server cannot
+ * say who is signed in.
  */
 declare module 'vue-router'
 {

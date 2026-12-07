@@ -19,7 +19,7 @@ export class AuthPruneCommand extends Command
 
     public static readonly signature = defineSignature("auth:prune");
 
-    public static readonly description = "Delete expired reset links, magic links and verification codes.";
+    public static readonly description = "Delete expired reset links, magic links and verification codes, and changes of email address that waited too long.";
 
     public async handle(): Promise<number>
     {

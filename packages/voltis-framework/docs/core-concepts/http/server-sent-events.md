@@ -174,6 +174,12 @@ An event stream never ends on its own — that is its design — so during a [gr
 
 Clients need no special handling: `EventSource` treats any stream end as a dropped connection and [reconnects automatically](#event-ids-and-reconnection) — after a rolling deploy, the reconnect lands on the replacement process, with `Last-Event-Id` carrying resume state if you [send ids](#event-ids-and-reconnection). The comment frame is invisible to `onmessage` handlers by design; it exists so proxies and raw-protocol consumers see an orderly end rather than a silent drop.
 
+## When the user's session ends
+
+An event stream of a signed-in user is ended when its session ends: the user signs out, is signed out everywhere, is deleted, or has the session revoked. The producer's `request.signal` aborts, a `: session ended` comment line is written, and the stream closes cleanly. `EventSource` reconnects by itself, and its new request, with no signed-in user behind it, is answered with a `401` on a route in the auth group, which stops it reconnecting ([Streams and signed-in users](../../auth/streams.md)).
+
+An event stream makes no request while it is open, so it does not keep its session alive: a user whose only activity is an open stream is signed out when the session's idle timeout passes.
+
 ## Errors
 
 | Error | Thrown when |
@@ -193,5 +199,6 @@ All extend `HttpStreamingError`, so `{ exceptions: [HttpStreamingError], handler
 - [Response](./response.md) — the buffered body helpers, status, and header API `eventStream()` composes with.
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — Bun's idle timeout, Nginx buffering and read timeouts, and the reverse-proxy deployment picture.
 - [Graceful shutdown](../../system/shutdown.md#draining-http-requests) — the drain that ends open event streams proactively, and the rest of the teardown sequence around it.
+- [Streams and signed-in users](../../auth/streams.md) — an event stream that ends with its session.
 - [Content Negotiation](./content-negotiation.md) — the `MediaType.EventStream` media type in the negotiation vocabulary.
 - [Using the session](../../session/using-the-session.md#the-session-closes-as-the-response-is-finalised) — why an event stream's producer reads nothing from the session.

@@ -3,9 +3,11 @@ import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 
 /**
  * Thrown while signed in as another user, for what is never done
- * then: signing in as anyone, changing the password, and any route
- * that carries `RefuseWhileImpersonatingMiddleware`. Answered with a
- * `403` whose code is `impersonating`.
+ * then: signing in as anyone, changing the password, asking for a
+ * change of email address, confirming it, sending its code again or
+ * cancelling it, and any route that carries
+ * `RefuseWhileImpersonatingMiddleware`. Answered with a `403` whose
+ * code is `impersonating`.
  */
 export class ImpersonationActiveException extends HttpException
 {

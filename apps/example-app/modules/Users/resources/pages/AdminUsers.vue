@@ -58,7 +58,7 @@ const FIRST_PASSWORD_LINK_OUTCOMES: Readonly<Record<CreatedUserJson['firstPasswo
     'requested': 'They have been emailed a link to choose their password.',
     'too-soon': 'A link was sent to them a moment ago, so no new one was sent.',
     'already-has-password': 'They already have a password, so no link was sent.',
-    'send-failed': 'The email with their link could not be sent. Create nothing again: ask for the link later.',
+    'send-failed': 'The email with their link could not be sent. Do not create them again: they can have a link sent with "Forgotten your password?" on the sign-in page.',
 };
 
 async function createUser(): Promise<void>

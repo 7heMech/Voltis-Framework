@@ -288,9 +288,11 @@ export class Context
     }
 
     /**
-     * The signed-in user of this request, or `null` for a guest: the
-     * app's own users row, read-only, without the password hash. It is
-     * read once, by the web group's middleware, as the request arrives.
+     * The user this request acts as, or `null` for a guest: the
+     * app's own users row, read-only, without the password hash and the
+     * sessions-invalidated stamp. While the signed-in user is signed in
+     * as another user, it is that other user. It is read once, by the
+     * web group's middleware, as the request arrives.
      *
      * It throws where `auth` throws: on a route outside the web group,
      * and on a Context built with no auth system.

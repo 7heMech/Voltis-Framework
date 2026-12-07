@@ -139,6 +139,6 @@ RFC 9110 §15.4.5 requires a `304` to carry the same `Vary` the full `200` would
 - [Caching and conditional requests](./caching.md) — `ETag`, `Cache-Control`, and the `304` path that preserves `Vary`.
 - [Content Negotiation](./content-negotiation.md) — `respondTo` / `.produces()` / `wantsJson`, the negotiation that auto-sets `Vary: Accept`.
 - [CORS](./cors.md) — sets `Vary: Origin` (and the preflight variants) so cross-origin responses cache correctly per origin.
-- [Sessions](../../session/index.md) — the session adds `Vary: Cookie` to every response whose request used it.
+- [Sessions](../../session/index.md) — the session adds `Vary: Cookie` to every response whose request used it, or that carries its CSRF token.
 - [Response](./response.md) — the full `context.response` builder that `vary()` / `getVary()` live on.
 - [Production builds](../../deployment/production-builds.md) — the minification rules; `VaryHeader` is a minification-safe value type.

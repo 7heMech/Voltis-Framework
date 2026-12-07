@@ -98,28 +98,32 @@ export class WelcomeMailView extends MailView<WelcomeMailViewProps>
 }
 ```
 
-A handler sends it through an injected `MailManager`:
+A listener sends it through an injected `MailManager`, when the Auth module reports a new user with its `UserCreatedEvent` ([Auth events](../auth/events.md)):
 
 ```typescript
-// modules/Accounts/Application/Actions/RegisterAccount/RegisterAccountHandler.ts
+// modules/Accounts/Application/Listeners/SendWelcomeMail.ts
+import type { UserCreatedEvent } from 'voltis/auth';
 import { MailManager } from 'voltis/mail';
 
-import { Handler } from '@shared/Application/Handlers/Handler';
+import { Listener } from '@shared/Application/Listeners/Listener';
+import type { UserContactReadModelInterface } from '@modules/Accounts/Application/Contracts/UserContactReadModelInterface';
 import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
-import type { RegisterAccountAction } from '@modules/Accounts/Application/Actions/RegisterAccount/RegisterAccountAction';
 
-export class RegisterAccountHandler extends Handler
+export class SendWelcomeMail extends Listener
 {
-    public constructor(private readonly mail: MailManager)
+    public constructor(
+        private readonly contacts: UserContactReadModelInterface,
+        private readonly mail: MailManager
+    )
     {
         super();
     }
 
-    public async handle(action: RegisterAccountAction): Promise<void>
+    public async handle(event: UserCreatedEvent): Promise<void>
     {
-        // …create the account and commit it first
+        const contact = await this.contacts.forUser(event.userId);
 
-        await this.mail.to(action.email).queue(WelcomeMail, { name: action.name });
+        await this.mail.to(contact.email).queue(WelcomeMail, { name: contact.name });
     }
 }
 ```

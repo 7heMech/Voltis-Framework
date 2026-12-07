@@ -21,7 +21,7 @@ A registration refused in an `events()` hook fails the boot, before the server a
 | Fires when | A module's `events()` hook makes a registration the event system refuses |
 
 ```
-modules/Accounts/AccountsModule.ts made an event registration the event system refuses: listen() was given no listeners for UserRegisteredEvent.
+modules/Orders/OrdersModule.ts made an event registration the event system refuses: listen() was given no listeners for OrderDeliveredEvent.
 ```
 
 | `reason` | Fires when |
@@ -57,7 +57,7 @@ modules/Accounts/AccountsModule.ts made an event registration the event system r
 | Fires when | A registrar kept past its module's `events()` hook is called after registration closed |
 
 ```
-modules/Accounts/AccountsModule.ts registered a listener after the registration window closed. Listeners are registered only inside a module's events() hook, which runs once while the application boots; a registrar kept and called later is refused, so the listeners every request sees never change while the application runs.
+modules/Orders/OrdersModule.ts registered a listener after the registration window closed. Listeners are registered only inside a module's events() hook, which runs once while the application boots; a registrar kept and called later is refused, so the listeners every request sees never change while the application runs.
 ```
 
 **Resolution:** register in the hook itself. A decision that depends on a setting can be made there, since the configuration is loaded by then.
@@ -89,7 +89,7 @@ The event dispatcher was connected to the queue twice. The Queue module connects
 A listener or subscriber class whose dependencies cannot be resolved fails the boot with the container's own graph errors, naming the class and the parameter. One it cannot place at all fails with `UnplaceableRootClassError`, which has a `reason` of `not-found` or `not-exported`:
 
 ```
-'SendWelcomeEmail' is resolved by the container at runtime, as an event listener or subscriber is, so the boot checks its dependencies, but its file does not export it, so a production build would not register it. Declare it as `export class SendWelcomeEmail` in a file under modules/ or shared/.
+'AskForReview' is resolved by the container at runtime, as an event listener or subscriber is, so the boot checks its dependencies, but its file does not export it, so a production build would not register it. Declare it as `export class AskForReview` in a file under modules/ or shared/.
 ```
 
 See [Service container — Boot-time validation](../core-concepts/service-container.md#boot-time-dependency-graph-validation).
@@ -151,7 +151,7 @@ SessionStartedEvent is a framework event, so application code cannot dispatch it
 | Fires when | An event is dispatched before every module's `events()` hook has run |
 
 ```
-UserRegisteredEvent was dispatched before every module's events() hook had run, so its listeners are not all registered yet. Events can be dispatched from a module's boot() onwards.
+OrderDeliveredEvent was dispatched before every module's events() hook had run, so its listeners are not all registered yet. Events can be dispatched from a module's boot() onwards.
 ```
 
 **Resolution:** dispatch from `boot()` or later.
@@ -165,7 +165,7 @@ UserRegisteredEvent was dispatched before every module's events() hook had run, 
 | Fires when | An event is dispatched or delivered after the Events module's shutdown hook has closed the dispatcher |
 
 ```
-UserRegisteredEvent was dispatched after the application shut its event dispatcher down. Shutdown callbacks and modules' shutdown() hooks run before the dispatcher closes, and may dispatch; work that outlives them may not.
+OrderDeliveredEvent was dispatched after the application shut its event dispatcher down. Shutdown callbacks and modules' shutdown() hooks run before the dispatcher closes, and may dispatch; work that outlives them may not.
 ```
 
 **Resolution:** await the work that dispatches before shutdown reaches it ([Where deliveries run](./where-deliveries-run.md#at-shutdown)).
@@ -248,7 +248,7 @@ A thrown value that is not an `Error` is described by its type, never its value:
 |---|---|
 | A listener class | `AwardLoyaltyPoints` |
 | A closure | `The closure modules/Orders/OrdersModule.ts registered (registration 2)` |
-| A subscriber's handler | `AccountEmails's handler for UserRegisteredEvent` |
+| A subscriber's handler | `OrderEmails's handler for OrderPlacedEvent` |
 | A publication, whose `from()` threw | `The publication of OrderPlaced as OrderPlacedEvent` |
 
 It follows the `afterCommitHookFailure` setting: logged by default, or riding `cause` on `AfterCommitHookError` under `"throw"` ([Events after a commit](./events-after-a-commit.md#when-a-delivery-fails)).

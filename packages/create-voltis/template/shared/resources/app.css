@@ -127,17 +127,6 @@ a {
     background: #FFFBEB;
 }
 
-.banner-strong {
-    color: #FFFFFF;
-    border-bottom-color: #1D4ED8;
-    background: #2563EB;
-}
-
-.banner-strong a,
-.banner-strong button {
-    color: inherit;
-}
-
 .banner-error {
     border-bottom-color: #FECACA;
     background: #FEF2F2;

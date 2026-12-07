@@ -47,7 +47,7 @@ bun voltis session:install-table     # the table sessions are kept in
 bun voltis users:install             # auth's tables, then this app's own columns of the users table
 ```
 
-`users:install` is the module's own command (`modules/Users/Interface/Commands/InstallUsersCommand.ts`). It runs the framework's `auth:install-tables`, which creates the users table with the columns auth needs, and then adds the columns `UsersTable.ts` declares beside them. Until both commands have run, the sign-in page shows what is left to do. With the `log` mailer, a verification code and every link the pages send are in the app's log.
+`users:install` is the module's own command (`modules/Users/Interface/Commands/InstallUsersCommand.ts`). It runs the framework's `auth:install-tables`, which creates the users table with the columns auth needs, and then adds the columns `UsersTable.ts` declares beside them. Until both commands have run, the sign-in page shows what is left to do. With the `log` mailer, a verification code and every link the pages send are in the app's log. The framework's [authentication documentation](../../packages/voltis-framework/docs/auth/index.md) covers each part, and [the starter kit](../../packages/voltis-framework/docs/auth/starter-kit.md) the pages this module shares with a new app.
 
 An admin is a user whose `is_admin` column is true. No page makes one, so set it by hand in the database:
 
@@ -128,7 +128,7 @@ bun run typecheck:resources   # type-checks the browser code and vite.config.ts
 - **What `dev` does not do.** It starts and restarts no queue worker: after a change to a job, restart workers by hand, with `bun voltis queue:restart`, or `Ctrl+C` and `bun voltis queue:work` again. Vite's keyboard shortcuts are off under it. One `dev` runs per directory, and not beside a server started with `serve` or `server:start`.
 - **Each page has a route on both sides.** `modules/Calendar/Interface/Routes/calendar.pages.ts` holds the pages' addresses; the server's routes answer each with the shell (`shared/Interface/Views/AppShellView.ts`), and the Vue router shows the page. An address with no route gets the shell with a `404`, from the fallback route in `shared/Interface/Routes/site.routes.ts`.
 - **The pages in the web group need the database.** The shell and the streaming demo write the session's CSRF token for their scripts to send, which stores the session, so `/calendar` and `/streaming` need the sessions table (`bun voltis session:install-table`).
-- **The users' pages open with no database.** Their page routes are outside the web group, so the sign-in page can show what is left to set up. The shell they are answered with carries no CSRF token, and the client gets one from the server's first answer that has one.
+- **The users' pages open with no database.** Their page routes are outside the web group, so the sign-in page can show what is left to set up. The shell they are answered with carries no CSRF token, so before its first request that needs one the client asks `GET /data/csrf-token` for it (its `csrfTokenPath` option, in `shared/resources/client.ts`).
 - **A content security policy is on** (`config/http.ts`): scripts and styles load from the app's own address, and an inline one only from a tag that carries the response's nonce.
 
 ### Installing, on the host and in the container

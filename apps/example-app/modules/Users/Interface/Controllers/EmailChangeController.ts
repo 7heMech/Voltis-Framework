@@ -12,8 +12,8 @@ import { UserResource } from '@modules/Users/Interface/Resources/UserResource';
  * when they type that code in. Until then the change waits, and the
  * account page can show it, have a new code sent, or cancel it.
  *
- * Every route is behind the auth group. None works while an admin is
- * signed in as the user, apart from reading the change that waits.
+ * Every route is behind the auth group. None works while someone is
+ * signed in as another user, apart from reading the change that waits.
  */
 export class EmailChangeControllerDefinition extends Controller
 {
@@ -74,7 +74,8 @@ export class EmailChangeControllerDefinition extends Controller
     }
 
     /**
-     * The "send me a new code" button posts here. A new code goes to
+     * The profile page's "Send a new code" button posts here, which
+     * reads "Try again" after a send that failed. A new code goes to
      * the address the waiting change is to, and no password is asked
      * for. The answer is the outcome alone: `requested`,
      * `nothing-pending`, `too-soon` or `send-failed`.
