@@ -7,7 +7,7 @@ Voltis is secure by default where it can be: cookies are encrypted, responses fo
 ## Before you deploy
 
 - **Set `APP_ENV=production`.** Cookies are then sent `Secure`, over HTTPS only, and the production warnings are turned on ([Cookies](../core-concepts/http/cookies.md)).
-- **Keep `APP_DEBUG` off.** The framework shows no stack trace or server detail in an error answer whatever it says, but your own code may read `app.debug`.
+- **Keep `APP_DEBUG` off.** Debug mode is for development, and a production server that boots with it on warns. An error answer never shows a stack trace or server detail, whatever it says.
 - **Set `app.url` to your real `https` address.** Links, redirects and the links in auth mail are built on it, never on the request's `Host` header, and the CSRF check compares a request's `Origin` with it ([URL generation](../core-concepts/url-generation.md), [CSRF protection](../session/csrf.md#where-the-request-came-from)).
 - **Set `TRUSTED_HOSTS` and `TRUSTED_PROXIES`.** The first refuses a request for a host you do not serve, and the second lets the client's real address and scheme through a proxy you run ([Trusted hosts](../core-concepts/http/trusted-hosts.md), [Trusted proxies](../core-concepts/http/trusted-proxies.md)).
 - **Keep the keys and the pepper secret, and out of the repository.** `APP_KEY` encrypts cookies, cursors and encrypted columns, and `APP_HASH_PEPPER` is part of every password hash: both belong in the server's environment ([Encryption — Configuration](../encryption/configuration.md), [Hashing — Pepper](../hashing/pepper.md)).

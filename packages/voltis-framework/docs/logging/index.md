@@ -145,7 +145,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 
 | Channel       | Used by                                       |
 |---------------|-----------------------------------------------|
-| `Application` | Application boot/init/shutdown messages.      |
+| `Application` | Application boot/init/shutdown messages, and a production boot with `app.debug` on (at `warn`). |
 | `Kernel`      | Module discovery, dependency map, route compilation. |
 | `Console`     | CLI command invocation, console exception reports. |
 | `HTTP`        | Request lifecycle, middleware errors, and, at debug level, each request refused by the CSRF check or the forwarded-request firewall, with what the request sent ([CSRF protection](../session/csrf.md#finding-why-requests-are-refused)). |

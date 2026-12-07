@@ -72,7 +72,9 @@ exists until `boot()` has run.
    `app.shutdown` block is resolved here too — a malformed timeout throws
    `InvalidShutdownTimeoutError` (see [Graceful shutdown](./shutdown.md#configuration)).
    The logger is then reconfigured from `config/logging.ts`, and CORS from
-   `config/cors.ts`.
+   `config/cors.ts`. A production app (`app.environment` is `production`)
+   that boots with `app.debug` on is warned about on the `Application`
+   channel, in every process it boots in: debug mode is for development.
 3. **Run each kernel definition's `boot()`** — the post-config hook on the
    userland kernels, before the system kernel takes over.
 4. **Build and boot the system kernel**, which performs the module-and-container
