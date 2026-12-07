@@ -15,11 +15,13 @@ export type AbstractTransportOptions = {
  * wiring; subclasses implement only the actual write semantics in
  * `writeFormattedRecord` / `writeFormattedRecordSync`.
  *
- * Every record passes through {@link LogMessageSanitiser} before reaching the
- * formatter, so injected newlines, ANSI escapes, and other control characters
- * in `record.message` cannot forge fake log entries or rewrite a tailing
- * terminal. This baseline protection applies to every built-in transport and
- * to any userland transport that extends this class.
+ * A formatter that declares `escapesUnsafeCharacters: true`, as both
+ * built-in formatters do, escapes every field it writes, and receives each
+ * record unchanged. For any other formatter, the record's `message` passes
+ * through {@link LogMessageSanitiser} first, so an injected line break, ANSI
+ * escape or bidi control in it cannot forge a log entry, rewrite a tailing
+ * terminal or reorder the displayed line. Every transport that extends this
+ * class, built-in or userland, applies this rule.
  */
 export abstract class AbstractTransport implements TransportContract
 {
@@ -36,28 +38,39 @@ export abstract class AbstractTransport implements TransportContract
 
     public async handle(record: LogRecord): Promise<void>
     {
-        const safeRecord = this.sanitiseRecord(record);
-        const formattedLine = this.formatter.format(safeRecord);
-        await this.writeFormattedRecord(safeRecord, formattedLine);
+        const recordToFormat = this.sanitiseMessageUnlessFormatterEscapes(record);
+        const formattedLine = this.formatter.format(recordToFormat);
+        await this.writeFormattedRecord(recordToFormat, formattedLine);
     }
 
     public handleSync(record: LogRecord): void
     {
-        const safeRecord = this.sanitiseRecord(record);
-        const formattedLine = this.formatter.format(safeRecord);
-        this.writeFormattedRecordSync(safeRecord, formattedLine);
+        const recordToFormat = this.sanitiseMessageUnlessFormatterEscapes(record);
+        const formattedLine = this.formatter.format(recordToFormat);
+        this.writeFormattedRecordSync(recordToFormat, formattedLine);
     }
 
-    private sanitiseRecord(record: LogRecord): LogRecord
+    /**
+     * Hands back the record itself when the formatter escapes its own
+     * output, or when the message holds no unsafe character, and otherwise
+     * a copy with the message escaped: the caller's record is never changed,
+     * since the other transports receive the same record.
+     */
+    private sanitiseMessageUnlessFormatterEscapes(record: LogRecord): LogRecord
     {
-        const safeMessage = LogMessageSanitiser.sanitise(record.message);
-
-        if (safeMessage === record.message)
+        if (this.formatter.escapesUnsafeCharacters === true)
         {
             return record;
         }
 
-        return { ...record, message: safeMessage };
+        const sanitisedMessage = LogMessageSanitiser.sanitise(record.message);
+
+        if (sanitisedMessage === record.message)
+        {
+            return record;
+        }
+
+        return { ...record, message: sanitisedMessage };
     }
 
     public flush(): Promise<void>

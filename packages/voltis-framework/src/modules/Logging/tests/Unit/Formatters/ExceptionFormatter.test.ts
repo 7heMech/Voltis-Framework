@@ -2,6 +2,39 @@ import { describe, expect, test } from "bun:test";
 
 import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
 
+/**
+ * How an error becomes the structured object the JSON formatter writes and
+ * the multi-line text the pretty formatter writes. Error messages often hold
+ * input from outside the process, so this file pins that a message spanning
+ * several lines never leaks into the stack frames, whatever the error's name
+ * and message were when its stack was read, and that the text form escapes
+ * every name, message and frame while the structured form keeps them as
+ * they are, for the JSON formatter to escape.
+ */
+
+const ESCAPE = String.fromCharCode(0x1B);
+const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202E);
+
+/** A message whose later lines would pass for stack frames if they leaked. */
+const MULTI_LINE_MESSAGE = "declined\n    at forged (evil.ts:1:1)\nFORGED FRAME";
+
+/** An error class that names itself in its constructor, as the framework's own errors do. */
+class NamedInConstructorError extends Error
+{
+    public constructor(message: string)
+    {
+        super(message);
+        this.name = "NamedInConstructorError";
+    }
+}
+
+function expectOnlyRealFrames(stackFrames: readonly string[]): void
+{
+    expect(stackFrames.length).toBeGreaterThan(0);
+    expect(stackFrames.some((frame) => frame.includes("forged") || frame.includes("FORGED"))).toBe(false);
+    expect(stackFrames.some((frame) => frame.includes("ExceptionFormatter.test.ts"))).toBe(true);
+}
+
 describe("ExceptionFormatter", () => {
     describe("toSerialisableObject", () => {
         test("returns a structured object with name, message, and a string-array stack", () => {
@@ -148,6 +181,141 @@ describe("ExceptionFormatter", () => {
             expect(rendered).toContain("Error: payment failed");
             expect(rendered).toContain("Caused by:");
             expect(rendered).toContain("Error: network down");
+        });
+    });
+
+    describe("stack frames of an error whose message spans several lines", () => {
+        test("a plain Error: the whole message is removed with the header", () => {
+            const serialised = new ExceptionFormatter().toSerialisableObject(new Error(MULTI_LINE_MESSAGE));
+
+            expectOnlyRealFrames(serialised.stack);
+            expect(serialised.message).toBe(MULTI_LINE_MESSAGE);
+        });
+
+        test("an error class that sets its name in its constructor", () => {
+            const serialised = new ExceptionFormatter().toSerialisableObject(new NamedInConstructorError(MULTI_LINE_MESSAGE));
+
+            expectOnlyRealFrames(serialised.stack);
+            expect(serialised.name).toBe("NamedInConstructorError");
+        });
+
+        test("an error renamed after construction, before its stack was read", () => {
+            const error = Object.assign(new Error(MULTI_LINE_MESSAGE), { name: "RenamedError" });
+
+            expectOnlyRealFrames(new ExceptionFormatter().toSerialisableObject(error).stack);
+        });
+
+        test("an error whose message changed after its stack was read: only the run of frames ending the stack is kept", () => {
+            // The stack's header still holds the old, multi-line message, so
+            // it no longer matches the error's name and message. Its line
+            // shaped like a frame is followed by a line that is not one, so
+            // it is not part of the run of frames that ends the stack.
+            const error = new Error(MULTI_LINE_MESSAGE);
+            expect(error.stack).toContain("FORGED FRAME");
+            error.message = "a different message";
+
+            expectOnlyRealFrames(new ExceptionFormatter().toSerialisableObject(error).stack);
+        });
+
+        test("an error with an empty message, whose header is its name alone", () => {
+            expectOnlyRealFrames(new ExceptionFormatter().toSerialisableObject(new Error("")).stack);
+        });
+
+        test("a stack that is only the header gives no frames", () => {
+            const error = new Error("declined");
+            error.stack = "Error: declined";
+
+            expect(new ExceptionFormatter().toSerialisableObject(error).stack).toEqual([]);
+        });
+
+        test("a stack with a trailing line break still gives its frames when it does not begin with the header", () => {
+            const error = new Error("declined");
+            error.stack = "SomethingElse: unrelated\n    at first (a.ts:1:1)\n    at second (b.ts:2:2)\n";
+
+            expect(new ExceptionFormatter().toSerialisableObject(error).stack).toEqual([
+                "first (a.ts:1:1)",
+                "second (b.ts:2:2)",
+            ]);
+        });
+
+        test("a stack with no frame line that does not begin with the header gives no frames", () => {
+            const error = new Error("declined");
+            error.stack = "SomethingElse: unrelated\nnot a frame";
+
+            expect(new ExceptionFormatter().toSerialisableObject(error).stack).toEqual([]);
+        });
+    });
+
+    describe("values that are not strings", () => {
+        test("coerces undefined, a symbol and a function thrown as a cause to text", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+
+            expect(exceptionFormatter.toSerialisableObject(undefined).message).toBe("undefined");
+            expect(exceptionFormatter.toSerialisableObject(Symbol("token")).message).toBe("Symbol(token)");
+
+            const withFunctionCause = new Error("outer", { cause: () => 1 });
+            expect(typeof exceptionFormatter.toSerialisableObject(withFunctionCause).cause?.message).toBe("string");
+            expect(() => exceptionFormatter.toMultilineString(withFunctionCause)).not.toThrow();
+        });
+
+        test("coerces an error's name and message to strings when code has assigned other values", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const error = new Error("declined");
+            (error as unknown as { name: unknown; message: unknown }).name = 7;
+            (error as unknown as { name: unknown; message: unknown }).message = 42;
+
+            const serialised = exceptionFormatter.toSerialisableObject(error);
+
+            expect(serialised.name).toBe("7");
+            expect(serialised.message).toBe("42");
+            expect(exceptionFormatter.toMultilineString(error).split("\n")[0]).toBe("7: 42");
+        });
+    });
+
+    describe("escaping", () => {
+        test("toMultilineString escapes a line break and an ANSI escape in the message, keeping one header line", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const error = new Error(`declined\nforged line${ESCAPE}[2K`);
+            const frameCount = exceptionFormatter.toSerialisableObject(error).stack.length;
+
+            const rendered = exceptionFormatter.toMultilineString(error, "    ");
+
+            expect(rendered.split("\n")[0]).toBe("Error: declined\\nforged line\\x1b[2K");
+            expect(rendered.split("\n")).toHaveLength(1 + frameCount);
+            expect(rendered).not.toContain(ESCAPE);
+        });
+
+        test("toMultilineString escapes the name and every cause's name and message", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const rootCause = Object.assign(new Error(`root${RIGHT_TO_LEFT_OVERRIDE}cause`), { name: `Root\nError` });
+            const wrapped = new Error("outer", { cause: rootCause });
+
+            const rendered = exceptionFormatter.toMultilineString(wrapped);
+
+            expect(rendered).toContain("Root\\nError: root\\u202ecause");
+            expect(rendered).not.toContain(RIGHT_TO_LEFT_OVERRIDE);
+        });
+
+        test("toMultilineString escapes each stack frame, so a frame cannot carry a terminal control", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const error = new Error("declined");
+            error.stack = `Error: declined\n    at forged${ESCAPE}[2K (a.ts:1:1)\n    at handler${RIGHT_TO_LEFT_OVERRIDE} (b.ts:2:2)`;
+
+            const rendered = exceptionFormatter.toMultilineString(error, "    ");
+
+            expect(rendered.split("\n")).toEqual([
+                "Error: declined",
+                "    at forged\\x1b[2K (a.ts:1:1)",
+                "    at handler\\u202e (b.ts:2:2)",
+            ]);
+        });
+
+        test("toSerialisableObject keeps the name and message as they are, for the JSON formatter to escape", () => {
+            const message = `declined\nforged line${ESCAPE}[2K${RIGHT_TO_LEFT_OVERRIDE}`;
+
+            const serialised = new ExceptionFormatter().toSerialisableObject(new Error(message));
+
+            expect(serialised.message).toBe(message);
         });
     });
 });

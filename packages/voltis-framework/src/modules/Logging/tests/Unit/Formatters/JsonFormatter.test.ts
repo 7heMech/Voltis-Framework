@@ -6,6 +6,30 @@ import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter"
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
+/**
+ * The JSON formatter's line shape, its expansion of errors and its handling
+ * of circular references, and its escaping. Its lines feed log aggregators
+ * and are read back with `JSON.parse`, so this file pins that each record is
+ * one line, that the line holds no character that could split it, drive a
+ * terminal or reorder how it is displayed, and that parsing it gives back
+ * every logged string exactly, never an escaped copy.
+ */
+
+const DEL = String.fromCharCode(0x7F);
+const C1_CSI = String.fromCharCode(0x9B);
+const LINE_SEPARATOR = String.fromCharCode(0x2028);
+const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029);
+const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202E);
+const RIGHT_TO_LEFT_ISOLATE = String.fromCharCode(0x2067);
+
+const ANY_UNSAFE_CHARACTER = /[\x00-\x08\x0A-\x1F\x7F-\x9F\u{2028}\u{2029}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u;
+
+/** A class whose readable name lives only in its `displayName`, as in a minified build. */
+class MangledName
+{
+    public static readonly displayName = "ReadableName";
+}
+
 describe("JsonFormatter", () => {
     describe("happy path", () => {
         test("emits one JSON object per record with ts, level, channel, message, context, extra", () => {
@@ -157,6 +181,28 @@ describe("JsonFormatter", () => {
             expect(parsed.context.self).toBe("[Circular: Object]");
         });
 
+        test("names the class by its own displayName, which survives a minified build", () => {
+            // In a minified build `.name` is a mangled single letter; the
+            // placeholder must read the class's own `displayName` instead.
+            const formatter = new JsonFormatter();
+            const instance = new MangledName() as MangledName & { self?: unknown };
+            instance.self = instance;
+
+            const parsed = JSON.parse(formatter.format(createTestLogRecord({ context: { instance: instance } })));
+
+            expect(parsed.context.instance.self).toBe("[Circular: ReadableName]");
+        });
+
+        test("names an object with no prototype 'Object' in the sentinel", () => {
+            const formatter = new JsonFormatter();
+            const bare: Record<string, unknown> = Object.create(null);
+            bare["self"] = bare;
+
+            const parsed = JSON.parse(formatter.format(createTestLogRecord({ context: { bare: bare } })));
+
+            expect(parsed.context.bare.self).toBe("[Circular: Object]");
+        });
+
         test("includes the constructor name in the sentinel so the dev can identify the type", () => {
             class HttpRequest { public path = "/checkout"; }
             const req = new HttpRequest() as unknown as Record<string, unknown>;
@@ -230,6 +276,73 @@ describe("JsonFormatter", () => {
             const parsed = JSON.parse(formatter.format(record));
             expect(parsed.context.ref).toEqual({ id: 42 });
             expect(parsed.extra.ref).toEqual({ id: 42 });
+        });
+    });
+
+    describe("escaping unsafe characters", () => {
+        test("JSON.parse gives back the logged message, line break included, never an escaped copy", () => {
+            const formatter = new JsonFormatter();
+            const record = createTestLogRecord({ message: "line1\nline2\rline3" });
+
+            const parsed = JSON.parse(formatter.format(record));
+
+            expect(parsed.message).toBe("line1\nline2\rline3");
+        });
+
+        test("writes the unsafe characters JSON.stringify leaves raw as \\u escapes, in every field", () => {
+            const formatter = new JsonFormatter();
+            const record = createTestLogRecord({
+                channel: `Auth${RIGHT_TO_LEFT_ISOLATE}`,
+                message: `Uploaded invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe`,
+                context: {
+                    [`key${C1_CSI}`]: `value${DEL}`,
+                    error: new Error(`declined${LINE_SEPARATOR}forged`),
+                },
+                extra: { note: `a${PARAGRAPH_SEPARATOR}b` },
+            });
+
+            const line = formatter.format(record);
+
+            expect(line).not.toMatch(ANY_UNSAFE_CHARACTER);
+            expect(line).toContain('"channel":"Auth\\u2067"');
+            expect(line).toContain('"message":"Uploaded invoice\\u202etxt.exe"');
+            expect(line).toContain('"key\\u009b":"value\\u007f"');
+            expect(line).toContain('"message":"declined\\u2028forged"');
+            expect(line).toContain('"note":"a\\u2029b"');
+        });
+
+        test("JSON.parse gives back every escaped string exactly as it was logged", () => {
+            const formatter = new JsonFormatter();
+            const channel = `Auth${RIGHT_TO_LEFT_ISOLATE}`;
+            const message = `Uploaded invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe`;
+            const key = `key${C1_CSI}`;
+            const errorMessage = `declined${LINE_SEPARATOR}forged`;
+            const record = createTestLogRecord({
+                channel: channel,
+                message: message,
+                context: { [key]: `value${DEL}`, error: new Error(errorMessage) },
+            });
+
+            const parsed = JSON.parse(formatter.format(record));
+
+            expect(parsed.channel).toBe(channel);
+            expect(parsed.message).toBe(message);
+            expect(parsed.context[key]).toBe(`value${DEL}`);
+            expect(parsed.context.error.message).toBe(errorMessage);
+        });
+
+        test("the stack array of an error whose message spans several lines holds only real frames", () => {
+            const formatter = new JsonFormatter();
+            const record = createTestLogRecord({
+                context: { error: new Error("declined\n    at forged (evil.ts:1:1)\nanother forged line") },
+            });
+
+            const parsed = JSON.parse(formatter.format(record));
+            const stackFrames: string[] = parsed.context.error.stack;
+
+            expect(stackFrames.length).toBeGreaterThan(0);
+            expect(stackFrames.some((frame) => frame.includes("forged"))).toBe(false);
+            expect(stackFrames.some((frame) => frame.includes("JsonFormatter.test.ts"))).toBe(true);
         });
     });
 });

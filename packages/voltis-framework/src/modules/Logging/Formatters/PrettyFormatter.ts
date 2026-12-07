@@ -6,6 +6,7 @@ import { type IanaTimeZone, type Instant } from "voltis/datetime";
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
 const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
@@ -54,12 +55,21 @@ export type PrettyFormatterOptions = {
  * a multi-line context block and a fully expanded stack trace when an `Error`
  * is attached to `record.context.error`. Colours are produced via `chalk`,
  * which honours `NO_COLOR`, `--color=...`, and TTY detection automatically.
+ *
+ * Every field that can hold a logged string (the message, the channel, each
+ * context and extra key and value, and the exception block) is escaped with
+ * {@link LogMessageSanitiser} before `chalk` colours it, so a logged string
+ * cannot forge a line, drive the terminal or reorder the displayed line,
+ * while the colours `chalk` adds still reach the terminal.
  */
 export class PrettyFormatter implements FormatterContract
 {
     private static readonly LEVEL_COLUMN_WIDTH = 6;
     private static readonly DEFAULT_CHANNEL_COLUMN_WIDTH = 12;
     private static readonly DEFAULT_BRAND = "[Voltis]";
+    private static readonly UNSERIALISABLE_VALUE = "[unserialisable]";
+
+    public readonly escapesUnsafeCharacters: boolean = true;
 
     private readonly channelColumnWidth: number;
     private readonly brand: string | null;
@@ -79,9 +89,10 @@ export class PrettyFormatter implements FormatterContract
     {
         const colouredTimestamp = chalk.gray(this.renderTimestamp(record.timestamp));
         const colouredBrand = this.brand !== null ? chalk.magenta(this.brand) : "";
-        const colouredChannel = chalk.cyan(`[${record.channel}]`.padEnd(this.channelColumnWidth + 2));
+        const channel = LogMessageSanitiser.sanitise(record.channel);
+        const colouredChannel = chalk.cyan(`[${channel}]`.padEnd(this.channelColumnWidth + 2));
         const colouredLevel = this.colouriseLevel(record.level, record.levelName.padEnd(PrettyFormatter.LEVEL_COLUMN_WIDTH));
-        const colouredMessage = this.colouriseMessage(record.level, record.message);
+        const colouredMessage = this.colouriseMessage(record.level, LogMessageSanitiser.sanitise(record.message));
 
         const headerSegments: string[] = [colouredTimestamp];
 
@@ -142,7 +153,9 @@ export class PrettyFormatter implements FormatterContract
 
     private renderInlineRecord(label: string, source: Readonly<Record<string, unknown>>): string
     {
-        const renderedEntries = Object.entries(source).map(([key, value]) => `${key}=${this.renderInlineValue(value)}`);
+        const renderedEntries = Object.entries(source).map(
+            ([key, value]) => `${LogMessageSanitiser.sanitise(key)}=${this.renderInlineValue(value)}`
+        );
 
         return `${label}={ ${renderedEntries.join(", ")} }`;
     }
@@ -154,11 +167,6 @@ export class PrettyFormatter implements FormatterContract
             return String(value);
         }
 
-        if (typeof value === "string")
-        {
-            return JSON.stringify(value);
-        }
-
         if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint")
         {
             return String(value);
@@ -166,11 +174,20 @@ export class PrettyFormatter implements FormatterContract
 
         try
         {
-            return JSON.stringify(value);
+            // `JSON.stringify` returns `undefined` for a function or a
+            // symbol, though its declared return type is `string`.
+            const serialisedValue: string | undefined = JSON.stringify(value);
+
+            if (serialisedValue === undefined)
+            {
+                return PrettyFormatter.UNSERIALISABLE_VALUE;
+            }
+
+            return LogMessageSanitiser.sanitiseJson(serialisedValue);
         }
         catch
         {
-            return "[unserialisable]";
+            return PrettyFormatter.UNSERIALISABLE_VALUE;
         }
     }
 

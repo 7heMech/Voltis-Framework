@@ -1,3 +1,5 @@
+import chalk from "chalk";
+
 import { Instant, InvalidZoneError } from "voltis/datetime";
 import type { IanaTimeZone } from "voltis/datetime";
 
@@ -5,7 +7,52 @@ import { describe, expect, test } from "bun:test";
 
 import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+/**
+ * The terminal formatter's layout, timestamps, colours and exception block,
+ * and the escaping that keeps it safe to show any logged string. The pretty
+ * format is what a developer watches in a terminal, so a field that wrote an
+ * injected line break or ANSI escape raw could forge a log line or rewrite
+ * the screen; this file pins that every field written from the record (the
+ * message, the channel, each context and extra key and value, and every
+ * error in the exception block) is escaped before chalk colours it.
+ */
+
+const ESCAPE = String.fromCharCode(0x1B);
+const DEL = String.fromCharCode(0x7F);
+const C1_CSI = String.fromCharCode(0x9B);
+const LINE_SEPARATOR = String.fromCharCode(0x2028);
+const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202E);
+
+/** A value that would forge a log line and clear the terminal line, if written raw. */
+const INJECTED_VALUE = `harmless\n2026-05-08 10:00:00 [Voltis] [Auth]         INFO   forged entry${ESCAPE}[2K`;
+const INJECTED_VALUE_ESCAPED = "harmless\\n2026-05-08 10:00:00 [Voltis] [Auth]         INFO   forged entry\\x1b[2K";
+
+/**
+ * Each field written from the record: a record that puts a given value
+ * there, and how that field writes ESC visibly (a context value is written
+ * through `JSON.stringify`, which writes ESC as `\u001b`).
+ */
+const INJECTABLE_FIELDS: ReadonlyArray<readonly [string, (value: string) => LogRecord, string]> = [
+    ["the message", (value) => createTestLogRecord({ message: value }), "\\x1b"],
+    ["the channel", (value) => createTestLogRecord({ channel: value }), "\\x1b"],
+    ["a context key", (value) => createTestLogRecord({ context: { [value]: 1 } }), "\\x1b"],
+    ["an extra key", (value) => createTestLogRecord({ extra: { [value]: 1 } }), "\\x1b"],
+    ["a context value", (value) => createTestLogRecord({ context: { note: value } }), "\\u001b"],
+    ["an error's message", (value) => createTestLogRecord({ context: { error: new Error(value) } }), "\\x1b"],
+    [
+        "an error's name",
+        (value) => createTestLogRecord({ context: { error: Object.assign(new Error("boom"), { name: value }) } }),
+        "\\x1b",
+    ],
+    [
+        "a cause's message",
+        (value) => createTestLogRecord({ context: { error: new Error("outer", { cause: new Error(value) }) } }),
+        "\\x1b",
+    ],
+];
 
 /**
  * Strip ANSI escape sequences from a chalk-coloured string. Chalk auto-detects
@@ -429,6 +476,109 @@ describe("PrettyFormatter", () => {
             const lines = stripped.split("\n");
 
             expect(lines.some((line) => line.trim().startsWith("at "))).toBe(false);
+        });
+    });
+
+    describe("escaping unsafe characters", () => {
+        test.each(INJECTABLE_FIELDS)("an injected line break in %s does not add a line", (_field, recordWith) => {
+            // The same record with a harmless value is the baseline: an
+            // injected line break must not change how many lines it spans.
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+
+            const harmlessLineCount = formatter.format(recordWith("harmless")).split("\n").length;
+            const injectedOutput = stripAnsiEscapeSequences(formatter.format(recordWith(INJECTED_VALUE)));
+
+            expect(injectedOutput.split("\n")).toHaveLength(harmlessLineCount);
+        });
+
+        test.each(INJECTABLE_FIELDS)("an injected ANSI escape in %s is written as visible text", (_field, recordWith, visibleEscape) => {
+            // The stripping helper would also remove a raw `ESC[2K`, so the
+            // escaped text must be present, and the raw sequence absent from
+            // the unstripped output.
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+
+            const output = formatter.format(recordWith(INJECTED_VALUE));
+
+            expect(stripAnsiEscapeSequences(output)).toContain(`forged entry${visibleEscape}[2K`);
+            expect(output).not.toContain(`${ESCAPE}[2K`);
+        });
+
+        test("writes the whole escaped message on the header line", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({ channel: "Auth", message: INJECTED_VALUE });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.endsWith(`INFO   ${INJECTED_VALUE_ESCAPED}`)).toBe(true);
+        });
+
+        test("escapes before chalk colours the line, so chalk's own escapes still reach the terminal", () => {
+            // With colour forced on, the warning colour must wrap the escaped
+            // text: escaping after colouring would turn chalk's escapes into
+            // text too.
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({ level: LogLevel.WARN, message: `alert${ESCAPE}[2K` });
+            const previousLevel = chalk.level;
+            chalk.level = 1;
+
+            try
+            {
+                const output = formatter.format(record);
+
+                expect(output).toContain(`${ESCAPE}[33malert\\x1b[2K${ESCAPE}[39m`);
+            }
+            finally
+            {
+                chalk.level = previousLevel;
+            }
+        });
+
+        test("escapes a bidi override and a line separator in the message as \\u escapes", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({ message: `Uploaded invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe${LINE_SEPARATOR}` });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped).toContain("Uploaded invoice\\u202etxt.exe\\u2028");
+        });
+
+        test("escapes DEL, a C1 control and a bidi override in a context value, which JSON.stringify leaves raw", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({
+                context: { note: `a${C1_CSI}b${RIGHT_TO_LEFT_OVERRIDE}c${DEL}` },
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped).toContain('note="a\\u009bb\\u202ec\\u007f"');
+        });
+
+        test("renders a function or a symbol in context as [unserialisable], since JSON has no form for either", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({
+                context: { callback: () => 1, token: Symbol("token") },
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.split("\n")[1]).toBe("  context={ callback=[unserialisable], token=[unserialisable] }");
+        });
+
+        test("renders a record with no unsafe characters exactly as written, tab and printable Unicode included", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createTestLogRecord({
+                channel: "Shop",
+                message: "Commande\tpassée 日本語 🚀 مرحبا",
+                context: { city: "Zürich" },
+                timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped).toBe(
+                "2026-05-01T08:36:03.638Z [Voltis] [Shop]         INFO   Commande\tpassée 日本語 🚀 مرحبا\n"
+                + '  context={ city="Zürich" }'
+            );
         });
     });
 });

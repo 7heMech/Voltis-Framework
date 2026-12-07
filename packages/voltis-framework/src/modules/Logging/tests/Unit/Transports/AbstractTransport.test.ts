@@ -6,8 +6,34 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
+/**
+ * The shared base every built-in transport extends: its defaults, its
+ * hand-off from formatter to write, and the one escaping rule it applies.
+ * A formatter that escapes its own output must receive each record exactly
+ * as logged, or its JSON would hold doubly escaped text; any other formatter
+ * must receive a record whose message is already escaped, or a userland
+ * formatter could write an injected line break raw. This file pins both
+ * sides of that rule on the asynchronous and synchronous paths.
+ */
+
+const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202E);
+
+/** A formatter that writes the message as it receives it and escapes nothing itself. */
 class StubFormatter implements FormatterContract
 {
+    public readonly escapesUnsafeCharacters: boolean = false;
+
+    public format(record: LogRecord): string
+    {
+        return `${record.levelName}|${record.message}`;
+    }
+}
+
+/** The same output, from a formatter that declares it escapes its own output. */
+class EscapingStubFormatter implements FormatterContract
+{
+    public readonly escapesUnsafeCharacters: boolean = true;
+
     public format(record: LogRecord): string
     {
         return `${record.levelName}|${record.message}`;
@@ -98,7 +124,7 @@ describe("AbstractTransport", () => {
         });
     });
 
-    describe("log injection defence", () => {
+    describe("log injection defence, for a formatter that does not escape its own output", () => {
         test("handle sanitises injected newlines in record.message before the formatter sees it", async () => {
             // A user-controlled value flows into the message — without sanitisation
             // the second line would be written as a forged log entry.
@@ -124,6 +150,15 @@ describe("AbstractTransport", () => {
             expect(transport.syncWrites[0]?.line).toBe("INFO|boot\\rfaked");
         });
 
+        test("handle escapes a bidi override in record.message before the formatter sees it", async () => {
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            const record = createTestLogRecord({ message: `invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe` });
+
+            await transport.handle(record);
+
+            expect(transport.asyncWrites[0]?.line).toBe("INFO|invoice\\u202etxt.exe");
+        });
+
         test("does not mutate the caller's original LogRecord", async () => {
             // Sanitisation must be non-destructive — processors and other
             // transports later in the fan-out must still see the original
@@ -146,6 +181,31 @@ describe("AbstractTransport", () => {
             await transport.handle(record);
 
             expect(transport.asyncWrites[0]?.record).toBe(record);
+        });
+    });
+
+    describe("a formatter that escapes its own output", () => {
+        test("handle hands it the record unchanged, unsafe message included", async () => {
+            // The formatter is trusted to escape every field itself; escaping
+            // the message first would leave an already escaped copy in, say,
+            // a JSON line, which then no longer parses back to the message.
+            const transport = new TestTransport({ formatter: new EscapingStubFormatter() });
+            const record = createTestLogRecord({ message: "login failed\nforged line" });
+
+            await transport.handle(record);
+
+            expect(transport.asyncWrites[0]?.record).toBe(record);
+            expect(transport.asyncWrites[0]?.line).toBe("INFO|login failed\nforged line");
+        });
+
+        test("handleSync hands it the record unchanged on the synchronous path too", () => {
+            const transport = new TestTransport({ formatter: new EscapingStubFormatter() });
+            const record = createTestLogRecord({ message: "boot\rfaked" });
+
+            transport.handleSync(record);
+
+            expect(transport.syncWrites[0]?.record).toBe(record);
+            expect(transport.syncWrites[0]?.line).toBe("INFO|boot\rfaked");
         });
     });
 });

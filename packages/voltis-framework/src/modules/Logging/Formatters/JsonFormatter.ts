@@ -1,5 +1,7 @@
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
+import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
 /**
@@ -10,16 +12,29 @@ import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
  *
  * Output is a single line — newlines are appended by the transport.
  *
+ * No field is escaped before the record is serialised: `JSON.stringify`
+ * escapes the C0 controls itself, and the serialised line is then passed
+ * through `LogMessageSanitiser.sanitiseJson()`, which writes the unsafe
+ * characters `JSON.stringify` leaves raw (DEL, the C1 controls, the bidi
+ * controls, the line and paragraph separators) as `\uNNNN` escapes. So the
+ * line holds no character that could split it, drive a terminal or reorder
+ * how it is displayed, and `JSON.parse(line)` gives back every string that
+ * was logged exactly as it was logged.
+ *
  * Circular object references are replaced with a descriptive sentinel string
  * (e.g. `"[Circular: Request]"`) rather than throwing — a `WeakSet` of
  * already-visited objects is threaded through the recursive traversal to detect
- * cycles before they exhaust the call stack. The constructor name is included
- * in the sentinel so developers can identify which type of object created the
- * cycle. `context` and `extra` each get their own `WeakSet` so a shared object
- * that legitimately appears in both fields is not falsely flagged.
+ * cycles before they exhaust the call stack. The class name is included in the
+ * sentinel so developers can identify which type of object created the cycle;
+ * it is read with `readConstructorName()`, so a class's own `displayName` is
+ * shown in a minified build. `context` and `extra` each get their own `WeakSet`
+ * so a shared object that legitimately appears in both fields is not falsely
+ * flagged.
  */
 export class JsonFormatter implements FormatterContract
 {
+    public readonly escapesUnsafeCharacters: boolean = true;
+
     private readonly exceptionFormatter: ExceptionFormatter;
 
     public constructor()
@@ -43,7 +58,7 @@ export class JsonFormatter implements FormatterContract
             extra: this.serialiseContextMap(record.extra, new WeakSet<object>()),
         };
 
-        return JSON.stringify(serialisable);
+        return LogMessageSanitiser.sanitiseJson(JSON.stringify(serialisable));
     }
 
     private serialiseContextMap(
@@ -78,7 +93,9 @@ export class JsonFormatter implements FormatterContract
         // context value.
         if (seen.has(value))
         {
-            const typeName = Object.getPrototypeOf(value)?.constructor?.name ?? "Object";
+            // An object made with `Object.create(null)` has no prototype,
+            // and so no constructor to name.
+            const typeName = readConstructorName(Object.getPrototypeOf(value)?.constructor ?? Object);
             return `[Circular: ${typeName}]`;
         }
 

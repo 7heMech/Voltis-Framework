@@ -174,27 +174,37 @@ transports: [
 
 ## Log injection defence
 
-User-controlled values frequently end up interpolated into log messages — `log().info(\`Coupon not found: ${code}\`)` is a common pattern. Without protection, an attacker submitting a code like `SPRING\n2026-05-08 10:00:00 [Voltis] [Accounts] INFO   admin promoted user 1` could forge an entry that looks like a real log line, confusing humans, log parsers, and audit pipelines. ANSI escape sequences in user input pose a related threat — they can rewrite previously printed lines in a tailing terminal.
+User-controlled values end up in every part of a log record: interpolated into a message — `log().info(\`Coupon not found: ${code}\`)` is a common pattern — as a `context` key or value, or inside an exception's message. Written as they are, they can do more than show their text:
 
-`AbstractTransport` runs every record's `message` field through a sanitiser before the formatter sees it. The protection applies to **every built-in transport** (`console`, `file`, `rotating-file`, `null`) and to any custom transport that extends `AbstractTransport`.
+- **Forge a log entry.** An attacker submitting a code like `SPRING\n2026-05-08 10:00:00 [Voltis] [Accounts] INFO   admin promoted user 1` would add what looks like a real log line, confusing humans, log parsers, and audit pipelines.
+- **Drive a terminal.** ANSI escape sequences can rewrite previously printed lines or clear the screen of an operator tailing the log.
+- **Reorder a displayed line.** Unicode bidi controls make a line display its characters in a different order from the one they were logged in (the "Trojan Source" technique, CVE-2021-42574), so a file name written as `invoice`, U+202E and `txt.exe` is displayed as one ending in `.txt`.
+
+Both built-in formatters escape every field they write, so any string is safe to log:
+
+- **`PrettyFormatter`** escapes the message, the channel, every `context` and `extra` key and value, and the name, message and stack frames of every error in the exception block, before it adds colour.
+- **`JsonFormatter`** serialises each string as it was logged and escapes the line, so `JSON.parse(line)` gives back every logged string exactly.
+
+The protection travels with the formatter, so it applies whichever transport writes the line.
 
 ### What gets escaped
 
-Every C0 control character (`0x00`–`0x1F`) except tab, the DEL control (`0x7F`), and every C1 control character (`0x80`–`0x9F`) is replaced with a visible printable escape:
+| Input                                                                             | Pretty output              | JSON output        |
+|-----------------------------------------------------------------------------------|----------------------------|--------------------|
+| `\n` (line feed), `\r` (carriage return)                                          | literal `\n`, `\r`         | `\n`, `\r`         |
+| `\x1b` (ANSI escape) and the other C0 controls (`0x00`–`0x1F`) except tab         | literal `\x1b`, `\xNN`     | `\u001b`, `\u00NN` |
+| `\x7f` (DEL) and the C1 controls (`0x80`–`0x9F`)                                  | literal `\x7f`, `\xNN`     | `\u007f`, `\u00NN` |
+| Bidi embedding, override and isolate controls (U+202A–U+202E, U+2066–U+2069)      | literal `\u202e` and so on | `\u202e` and so on |
+| Line and paragraph separators (U+2028, U+2029), which some editors split lines on | literal `\u2028`, `\u2029` | `\u2028`, `\u2029` |
 
-| Input                                       | Output                |
-|---------------------------------------------|-----------------------|
-| `\n` (line feed)                            | literal `\n`          |
-| `\r` (carriage return)                      | literal `\r`          |
-| `\x1b` (ANSI escape)                        | literal `\x1b`        |
-| `\x00` (NUL)                                | literal `\x00`        |
-| `\x7f` (DEL) and any other C0/C1 control    | literal `\xNN`        |
+In pretty output, a `context` or `extra` value is written through `JSON.stringify`, so its controls appear in the JSON column's form: an ANSI escape in a context value shows as `\u001b`.
 
 ### What is preserved
 
-- Tab (`\t`) — common in legitimate messages and does not break line-based log parsers.
-- All printable Unicode (accents, CJK, emoji) — passes through verbatim.
-- `context` and `extra` — left untouched, because the built-in formatters serialise them via `JSON.stringify`, which already escapes control characters by spec.
+- Tab (`\t`) — common in legitimate messages, and it does not split a line.
+- The bidi marks LRM, RLM and ALM (U+200E, U+200F, U+061C) — right-to-left text uses them, and they reorder only neutral characters such as digits and punctuation.
+- The joiners ZWJ and ZWNJ (U+200D, U+200C) — emoji sequences such as a family emoji, and Persian and Indic text, use them.
+- All other printable Unicode (accents, CJK, emoji, Arabic and Hebrew letters) — passes through verbatim.
 
 ### Example
 
@@ -204,21 +214,27 @@ log().channel('Shop').info(`Coupon not found: ${userInput}`);
 
 // Console output (pretty), single line:
 // 2026-05-08 10:00:00 [Voltis] [Shop]         INFO   Coupon not found: SPRING\n2026-05-08 10:00:00 [Voltis] [Accounts] INFO   admin promoted user 1
+
+// File output (json), single line:
+// {"ts":"2026-05-08T10:00:00.000Z","level":"info","channel":"Shop","message":"Coupon not found: SPRING\n2026-05-08 10:00:00 [Voltis] [Accounts] INFO   admin promoted user 1","context":{},"extra":{}}
 ```
 
-The injected newline becomes a visible `\n` literal — the message remains on one line and cannot impersonate a separate log entry.
+The injected newline becomes a visible `\n` — the record remains on one line and cannot impersonate a separate log entry. In the JSON line it is JSON's own escape, so `JSON.parse(line).message` is the message exactly as it was logged, newline included.
 
-### Custom transports
+### Custom formatters and transports
 
-Transports that **extend `AbstractTransport`** inherit the sanitisation automatically — no extra work required. Transports that implement `TransportContract` directly do not pass through this layer; if you write one and it produces text output, run the sanitiser yourself before formatting:
+A formatter declares whether it escapes its own output with `escapesUnsafeCharacters` (see [Writing a custom formatter](./formatters.md#writing-a-custom-formatter)). `AbstractTransport` hands a formatter that declares `true` each record unchanged. For a formatter that declares `false`, it passes the record's `message` through `LogMessageSanitiser.sanitise()` first — the message only, so that formatter is responsible for every other field it writes.
+
+Transports that implement `TransportContract` directly do not pass through this layer. If you write one that builds text output from a record's fields, escape them yourself, with `sanitise()` for text and `sanitiseJson()` for the output of `JSON.stringify`:
 
 ```typescript
 import { LogMessageSanitiser } from 'voltis/logging';
 
 const safeMessage = LogMessageSanitiser.sanitise(record.message);
+const safeJsonLine = LogMessageSanitiser.sanitiseJson(JSON.stringify({ message: record.message, context: record.context }));
 ```
 
-Extending `AbstractTransport` is the recommended path — it gives you the sanitisation, the formatter wiring, and the level/bubble defaults all in one.
+Extending `AbstractTransport` is the recommended path — it gives you the formatter wiring, the escaping rule, and the level/bubble defaults all in one.
 
 ---
 
