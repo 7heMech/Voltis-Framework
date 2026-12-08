@@ -846,7 +846,7 @@ A global handler can live in **two places**, depending on how broadly its concer
 | App-wide (cross-cutting) | `shared/Interface/Exceptions/<Name>ExceptionHandler.ts` | The handler is not tied to any one module — e.g. `ValidationException` should look the same regardless of which module threw it, or you want a single audit-log handler for the whole app. |
 | Module-scoped | `modules/<Module>/Interface/Exceptions/<Name>ExceptionHandler.ts` | The handler is meaningful only in the context of one module's domain — e.g. a `CalendarSyncException` family that exists inside the Calendar module and only the Calendar module knows how to render. The handler still mounts globally, but its code lives next to the module that owns the exception family. |
 
-```
+```tree
 shared/
   Interface/
     Exceptions/
@@ -987,7 +987,7 @@ export class AdminControllerDefinition extends AuthenticatedControllerDefinition
 
 Place exception handler files inside the controller's `Exceptions/` directory:
 
-```
+```tree
 modules/Calendar/Interface/Controllers/
   CalendarController.ts
   Exceptions/

@@ -12,13 +12,17 @@ This page is the reference for what goes in each layer, which layer may import w
 
 The Orders module is a tier-2 module that fills every layer. The tree lists the folders a module commonly holds, with the files Orders has in them:
 
-```
+```tree
 modules/Orders/
   OrdersModule.ts                       ← the module entry point, discovered at boot
   config/                               ← the module's config defaults, returned from its config() hook
   Domain/
-    Entities/Order.ts  OrderLine.ts     ← aggregate roots and the entities they own
-    ValueObjects/Sku.ts  Money.ts       ← immutable values that validate themselves
+    Entities/                           ← aggregate roots and the entities they own
+      Order.ts
+      OrderLine.ts
+    ValueObjects/                       ← immutable values that validate themselves
+      Sku.ts
+      Money.ts
     Events/OrderPlaced.ts               ← domain events the roots record
     Exceptions/
       EmptyOrderException.ts            ← business-rule violations
@@ -48,14 +52,18 @@ modules/Orders/
         OrderConfirmationMailView.ts    ← mail views: an email's HTML body
   Infrastructure/
     Persistence/
-      Schema/OrdersTable.ts  OrderLinesTable.ts   ← the table() declarations
+      Schema/                           ← the table() declarations
+        OrdersTable.ts
+        OrderLinesTable.ts
       OrderRepository.ts                ← implements OrderRepositoryInterface
       OrderSummaryReadModel.ts          ← implements OrderSummaryReadModelInterface
       InMemoryOrderRepository.ts        ← an in-memory implementation, for a handler's unit test
     Services/                           ← adapters, clients and exporters
     Providers/OrdersServiceProvider.ts  ← binds each contract to its implementation
   Interface/
-    Controllers/OrderController.ts      ← calls the handlers
+    Controllers/
+      OrderController.ts                ← calls the handlers
+      Exceptions/                       ← the controllers' exception handlers
     Requests/PlaceOrderRequest.ts       ← validates the body
     Routes/
       orders.routes.ts
@@ -78,18 +86,24 @@ modules/Orders/
 
 A tier-1 module needs far less. The Blog module persists its tables through a table repository, injected straight into its controller, so it has no domain classes, contracts or provider:
 
-```
+```tree
 modules/Blog/
   BlogModule.ts
   Application/
     Exceptions/PostSlugTakenException.ts
   Infrastructure/
     Persistence/
-      Schema/PostsTable.ts  CommentsTable.ts  TagsTable.ts  PostTagsTable.ts
+      Schema/
+        PostsTable.ts
+        CommentsTable.ts
+        TagsTable.ts
+        PostTagsTable.ts
       PostRepository.ts
   Interface/
     Controllers/PostController.ts
-    Requests/StorePostRequest.ts  UpdatePostRequest.ts
+    Requests/
+      StorePostRequest.ts
+      UpdatePostRequest.ts
     Resources/PostResource.ts
     Routes/blog.routes.ts
 ```
@@ -138,12 +152,14 @@ How the outside world reaches the module: controllers, routes, form requests, re
 
 ## Which layer may import which
 
-```
-Interface  ──→  Application  ──→  Domain
-                     ↑
-Infrastructure ──────┘  (implements Application's contracts; maps rows to and from domain objects)
+Each arrow points from a layer to a layer it may import. The dotted arrow is the tier-1 path, described below the table.
 
-Interface  ──→  Infrastructure   (tier 1 only: a table repository, or a Schema/ declaration)
+```mermaid
+flowchart LR
+  Interface --> Application --> Domain
+  Infrastructure -->|"implements its contracts"| Application
+  Infrastructure -->|"maps rows to and from domain objects"| Domain
+  Interface -.->|"tier 1 only: a table repository or a Schema/ declaration"| Infrastructure
 ```
 
 | Layer | Builds on | Never imports |
@@ -405,7 +421,7 @@ The word names two unrelated things, and the structure keeps them apart:
 
 "Command" means one thing in a Voltis app: a console command, in `Interface/Commands/`, extending the shared `ConsoleCommand`. An intent to change state is an **action**, in `Application/Actions/<Name>/`, carried out by its handler. Keeping the words apart keeps the layers apart: a console command is an interface, like a controller, and it delegates to the same handlers a controller calls. A **job**, in `Application/Jobs/`, is neither: it is application work the queue runs later, not a way in.
 
-```
+```tree
 Interface/Commands/ImportOrdersCommand.ts   ← reads a file from the command line
 Application/Actions/PlaceOrder/             ← the state change it asks for
 ```

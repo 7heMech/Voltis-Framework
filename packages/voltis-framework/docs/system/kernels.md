@@ -11,7 +11,7 @@ Userland writes one class per channel — `HttpKernel`, `JobKernel`, `ConsoleKer
 
 A freshly scaffolded Voltis app has this shape under `bootstrap/`:
 
-```
+```tree
 bootstrap/
   App.ts            ← creates the App and registers the kernels
   HttpKernel.ts     ← HTTP channel definition

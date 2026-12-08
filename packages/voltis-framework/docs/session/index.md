@@ -107,7 +107,7 @@ The first `put()` stores the session and sends its cookie. Every later request f
 
 ## Where the files live
 
-```
+```tree
 modules/Cart/
   Interface/
     Session/

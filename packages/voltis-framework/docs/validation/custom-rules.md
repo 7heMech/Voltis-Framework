@@ -69,7 +69,7 @@ Key points:
 
 By convention, custom rules live alongside the module that owns them, inside the `Infrastructure` layer:
 
-```
+```tree
 modules/
   Shipping/
     Infrastructure/

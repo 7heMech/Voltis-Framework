@@ -184,7 +184,7 @@ The listener runs before the handler's `commit()` resolves, with the order's row
 
 ## Where the files live
 
-```
+```tree
 modules/Orders/
   OrdersModule.ts                 ← events(): what this module reacts to and publishes
   Domain/

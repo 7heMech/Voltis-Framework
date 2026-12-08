@@ -4,7 +4,7 @@ A Voltis app is a folder of feature modules, a `shared/` folder of what those mo
 
 This page walks the top level of an app and what a new app starts with. How one module is organised inside — its layers, and which may import which — is on [Module structure](../architecture/module-structure.md).
 
-```
+```tree
 my-app/
   main.ts               ← the entry point
   bootstrap/            ← creates the app and its per-channel kernels
@@ -52,7 +52,7 @@ my-app/
 
 A module is a folder under `modules/` holding exactly one `*Module.ts`, named after the folder by convention, whose class extends `Module` from `voltis/system`:
 
-```
+```tree
 modules/
   Blog/
     BlogModule.ts                         ← discovered at boot
@@ -129,21 +129,29 @@ A module uses only the folders it needs. A module that reads and writes a few ta
 
 `shared/` holds what belongs to no single module:
 
-```
+```tree
 shared/
   SharedModule.ts                 ← the shared module, discovered like a feature module
   Domain/
-    Entity.ts  AggregateRoot.ts  ValueObject.ts  DomainEvent.ts
+    Entity.ts
+    AggregateRoot.ts
+    ValueObject.ts
+    DomainEvent.ts
   Application/
-    Events/ApplicationEvent.ts  Events/Publisher.ts
+    Events/
+      ApplicationEvent.ts
+      Publisher.ts
     Handlers/Handler.ts
-    Listeners/Listener.ts  Listeners/Subscriber.ts
+    Listeners/
+      Listener.ts
+      Subscriber.ts
     Services/Service.ts
     Jobs/Job.ts
     Mail/MailMessage.ts
   Infrastructure/
     Persistence/
-      TableRepository.ts  AggregateRepository.ts
+      TableRepository.ts
+      AggregateRepository.ts
       Schema/                     ← tables no single module owns
   Interface/
     Commands/ConsoleCommand.ts
@@ -154,7 +162,12 @@ shared/
     Routes/shell.routes.ts        ← the fallback route
     Routes/csrf.routes.ts         ← the route the browser's client asks for a CSRF token
   resources/                      ← the browser code the modules share
-    main.ts  App.vue  router.ts  client.ts  PageRoute.ts  app.css
+    main.ts
+    App.vue
+    router.ts
+    client.ts
+    PageRoute.ts
+    app.css
     auth.ts                       ← who is signed in, and the router's guard
     UncaughtErrors.ts             ← what happens to an error no code caught
     components/                   ← components several modules' pages use
@@ -217,7 +230,7 @@ export class PostRepository extends TableRepository<typeof posts>
 
 A new app is created from the template in `packages/create-voltis/template/`. Beside the bootstrap files, the `config/` files and the shared bases above, it ships two modules: `Welcome`, the front page, in the shape every module takes, and `Users`, the [starter kit](../auth/starter-kit.md), with the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address. The `Welcome` module:
 
-```
+```tree
 modules/
   Welcome/
     WelcomeModule.ts

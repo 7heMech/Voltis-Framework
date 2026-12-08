@@ -27,7 +27,7 @@ This keeps your domain logic portable, testable, and free of framework coupling.
 
 A domain exception signals a business rule violation. Extend `DomainException` from `voltis/exceptions`:
 
-```
+```tree
 modules/Catalogue/
   Domain/
     Exceptions/
@@ -105,7 +105,7 @@ Nor does it hold a repository. The domain layer never imports a repository or it
 
 Application exceptions signal coordination failures at the application layer. Extend `AppException` from `voltis/exceptions`:
 
-```
+```tree
 modules/Catalogue/
   Application/
     Exceptions/

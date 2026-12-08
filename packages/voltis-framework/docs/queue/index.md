@@ -100,7 +100,7 @@ QUEUE_CONNECTION=database bun voltis queue:work
 
 ## Where the files live
 
-```
+```tree
 bootstrap/
   JobKernel.ts                      ← the job channel's exception handler mappings
 config/

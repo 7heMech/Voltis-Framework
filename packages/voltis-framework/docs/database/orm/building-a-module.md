@@ -10,7 +10,7 @@ Each step does one thing and links to the page that owns it; this page teaches t
 
 The tier-1 module, once every step below is done:
 
-```
+```tree
 modules/Blog/
   BlogModule.ts
   Application/
@@ -1231,7 +1231,7 @@ public override events(events: EventRegistrar): void
 
 ## Tier 2, whole
 
-```
+```tree
 modules/Blog/
   BlogModule.ts
   Domain/

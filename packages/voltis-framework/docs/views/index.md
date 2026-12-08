@@ -45,7 +45,7 @@ A Vue single-page application is how Voltis builds a front end by default, and [
 
 **`resources/` is everything the browser runs; `Interface/Views/` is everything the server renders.**
 
-```
+```tree
 modules/Shop/
   Interface/
     Views/

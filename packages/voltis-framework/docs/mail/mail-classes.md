@@ -310,7 +310,7 @@ The framework calls each method once for each mail.
 
 ## Where mail classes live
 
-```
+```tree
 shared/Application/Mail/
   MailMessage.ts                 ← the app's base for mail classes
   Views/
@@ -320,7 +320,8 @@ modules/Accounts/Application/Mail/
   WelcomeMail.ts                 ← a mail class, <Name>Mail
   Views/
     WelcomeMailView.ts           ← its mail view, <Name>MailView
-    Layouts/, Components/        ← the module's own, when it has any
+    Layouts/                     ← the module's own mail layouts, when it has any
+    Components/                  ← the module's own mail components, when it has any
 ```
 
 Mail is sent from handlers, listeners and jobs, which belong to the application layer and cannot import the interface layer, so mail classes and their views sit under `Application/`, not beside a page's views in `Interface/Views/`.

@@ -37,7 +37,7 @@ How Voltis recommends building a Vue front end. A new app's starter kit and the 
 
 In a module's `resources/` folder:
 
-```
+```tree
 modules/Calendar/resources/
   routes.ts                   ← the module's pages, for the Vue router
   pages/

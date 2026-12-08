@@ -10,7 +10,7 @@ The class-based pattern keeps validation off the controller and makes the schema
 
 By convention, request classes live alongside the controller they serve, inside the module's `Interface` layer:
 
-```
+```tree
 modules/
   Calendar/
     Interface/

@@ -2,12 +2,12 @@
 
 `public/` is the one folder of an app a browser can request a file from. A file there is served at its path under the folder, with no route to write: `public/img/logo.png` is `/img/logo.png`, and `public/robots.txt` is `/robots.txt`.
 
-```
+```tree
 public/
-  favicon.ico          → /favicon.ico
-  robots.txt           → /robots.txt
-  img/logo.png         → /img/logo.png
-  build/…              → /build/… (the front end's build, which voltis build writes)
+  favicon.ico          ← served at /favicon.ico
+  robots.txt           ← served at /robots.txt
+  img/logo.png         ← served at /img/logo.png
+  build/               ← served under /build/: the front end's build, which voltis build writes
 ```
 
 Nothing under `modules/`, `shared/`, `config/` or any other folder is reachable by URL, whatever the path a request names. Browser code under a `resources/` folder reaches the browser only through the front end's build, which writes it to `public/build/` (see [Assets and Vite](../../frontend/assets-and-vite.md)).

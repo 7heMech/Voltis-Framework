@@ -107,6 +107,30 @@ Every userland example teaches where code goes as much as what it does: a reader
 - **A fragment without a path comment still keeps its calls in the right layer:** no `db()` inside a handler, and no `Infrastructure/` import in a listener.
 - **When sweeping a page,** read every example's path comment and imports against the dependency table in the app-structure rules, then compile it through `GeneratedStubTypeChecker` under that same path.
 
+## Folder trees and diagrams
+
+A folder tree is plain text in a code block tagged `tree`. GitHub shows a code block whose tag it does not know as plain text, so the tree reads as it always has, and the documentation site can find exactly these blocks and show each one as an interactive tree. The text stays the source: a change to it is one line in a diff, and AI tools read it as they read any text. Every tree is written in one format, so that the site's conversion stays simple:
+
+```tree
+modules/Orders/
+  OrdersModule.ts                   ← discovered at boot
+  Domain/
+    Entities/
+      Order.ts                      ← the aggregate root
+      OrderLine.ts
+  Interface/
+    Routes/orders.routes.ts
+  …                                 ← the folders this page does not need
+```
+
+- **Two spaces for each level**, never tabs, and never box-drawing characters (`├──`, `└──`): with them, adding a last item changes the line above it too.
+- **A folder ends in `/`.** A folder may share a line with the one file shown in it (`Routes/orders.routes.ts`), but never with two: each file has a line of its own.
+- **A note follows `←`.** In one block the notes line up in one column, wide enough for most names. A name longer than that pushes its own note further right, and the other lines stay where they are, so adding a long name changes one line, not the whole block.
+- **`…` stands for what the tree leaves out**, with a note saying what, when that helps the reader.
+- **The main trees are written out in full, never shortened:** the app's top level, `shared/` and a module, folder by folder, on `getting-started/project-structure.md`, and a module with its files on `architecture/module-structure.md`. A page about one topic, such as mail or the queue, shows the part of the tree that topic needs. When a folder moves, every tree that shows it is updated in the same change, so search the docs for the folder's name.
+
+A diagram of how things relate, such as the path a request takes or which layer may import which, is a Mermaid block (a code block tagged `mermaid`). GitHub draws it, and it is still text in a diff. A folder tree is never drawn in Mermaid, since a tree of more than a few folders comes out too large to read, and neither a tree nor a diagram is ever an image, since a change to a picture cannot be read in a diff.
+
 ## Writing style
 
 Documentation should be:

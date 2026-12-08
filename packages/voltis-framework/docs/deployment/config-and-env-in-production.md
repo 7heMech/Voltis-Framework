@@ -14,12 +14,13 @@ They remain on disk and are loaded at runtime using the same mechanism as develo
 
 Here is what your production server needs:
 
-```
+```tree
 /your-app/
   dist/
     main.compiled.js      ← the bundle you run
   config/                 ← deploy EVERY file, exactly as your app ships them
     app.ts
+    auth.ts
     console.ts
     cors.ts
     database.ts

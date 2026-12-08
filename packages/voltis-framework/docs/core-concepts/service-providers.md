@@ -79,7 +79,7 @@ Override `boot()` only when you need it. The default implementation is a no-op s
 
 Service providers live inside the module they belong to, under `Infrastructure/Providers/`, beside the implementations they bind:
 
-```
+```tree
 modules/Calendar/
   Infrastructure/
     Providers/

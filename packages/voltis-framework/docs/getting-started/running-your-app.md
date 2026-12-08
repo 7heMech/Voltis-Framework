@@ -74,7 +74,7 @@ Build on the machine, or in the image, at the same absolute path the app runs fr
 
 The server needs, beside the bundle:
 
-```
+```tree
 dist/main.compiled.js    ← the server
 public/                  ← the files it serves, the front end's build in public/build/ among them
 config/                  ← every config file, which the bundle does not hold
@@ -117,7 +117,7 @@ writes it to `public/build/`, minified, as `bun run build` does, and builds noth
 
 **Ship the app's root** as it is in development:
 
-```
+```tree
 main.ts
 bootstrap/
 modules/

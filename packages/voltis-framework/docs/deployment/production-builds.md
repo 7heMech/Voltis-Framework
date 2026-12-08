@@ -106,7 +106,7 @@ bun dist/main.compiled.js
 
 After `voltis build --minify`:
 
-```
+```tree
 dist/
   main.compiled.js      ← the deployable bundle (3–10 MB depending on app size)
 

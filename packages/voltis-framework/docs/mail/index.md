@@ -169,7 +169,7 @@ MAIL_FROM_ADDRESS=hello@your-domain.example
 
 ## Where the files live
 
-```
+```tree
 shared/
   Application/
     Mail/

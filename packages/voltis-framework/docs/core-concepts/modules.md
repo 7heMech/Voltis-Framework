@@ -24,14 +24,14 @@ Voltis auto-discovers module files at boot. You do not need to manually import o
 
 At startup, Voltis scans two locations for module entry files:
 
-```
+```tree
 modules/<ModuleName>/<Prefix>Module.ts       ← feature modules
 shared/<Prefix>Module.ts                     ← shared module
 ```
 
 For example:
 
-```
+```tree
 modules/
   Calendar/
     CalendarModule.ts    ← discovered

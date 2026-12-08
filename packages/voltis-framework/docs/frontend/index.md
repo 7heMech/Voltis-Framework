@@ -12,7 +12,7 @@ Voltis is built to work with Vue 3 and TypeScript, and that is what we recommend
 
 **`resources/` is everything the browser runs; `Interface/Views/` is everything the server renders.**
 
-```
+```tree
 modules/Calendar/
   Interface/
     Routes/

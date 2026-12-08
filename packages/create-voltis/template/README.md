@@ -2,14 +2,32 @@
 
 A new Voltis application: a TypeScript server on Bun, with a Vue front end built by Vite, and a starter kit for signing people in.
 
-<!-- TODO: link each page named below once the documentation site exists. -->
+<!-- TODO: link the documentation site, and each of its pages named below, once the site is live. -->
 
-## What it holds
+## How it is laid out
 
-- **`modules/Welcome/`** — the front page, a Vue page that reads its data from the server.
-- **`modules/Users/`** — the starter kit: the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address.
-- **`shared/`** — what every module shares: the base classes, the middleware groups, the Vue application's shell, its router and its client.
-- **`config/`** — every setting, one file per area, each written out with its default.
+```tree
+main.ts               ← the entry point: serves the app, or runs a console command
+bootstrap/            ← creates the app and its kernels
+config/               ← every setting, one file per area
+env.schema.ts         ← the environment variables the app reads, checked when it starts
+modules/              ← one folder per feature
+  Welcome/            ← the front page
+  Users/              ← the starter kit for signing people in
+shared/               ← what every module shares
+public/               ← files served as they are, such as the favicon
+storage/              ← files the app writes as it runs, such as logs
+vite.config.ts        ← the front end's build
+…                     ← package.json, .env.example and the TypeScript settings
+```
+
+- **`modules/`** holds one folder per feature, with everything the feature owns inside it, in layers: `Domain/` for its business rules, `Application/` for what it does, `Infrastructure/` for its tables and the other systems it talks to, `Interface/` for its routes, controllers and commands, and `resources/` for its Vue pages. A feature uses only the layers it needs. The app finds each module when it starts, so adding one never means editing a central list.
+  - **`Welcome/`** is the front page, a Vue page that reads its data from the server.
+  - **`Users/`** is the starter kit: the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address.
+- **`shared/`** is what every module shares: the base classes, the middleware groups, the Vue application's shell, its router and its client.
+- **`config/`** holds every setting, one file per area, each written out with its default. Keep every file, even for a feature you do not use yet: the app reads them all when it starts, and does not start if one is missing.
+
+The documentation's **Project structure** and **Module structure** pages go through each folder in full.
 
 ## Running it
 
