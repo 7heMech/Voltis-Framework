@@ -470,4 +470,72 @@ describe("LogValueNormaliser", () => {
             expect(LogValueNormaliser.normaliseRecord(context)).toEqual({ id: 1, self: "[Circular: Object]" });
         });
     });
+
+    describe("telling a written error from a plain object", () => {
+        test.each([
+            ["an error given to normaliseThrown", () => LogValueNormaliser.normaliseThrown(new Error("boom"))],
+            ["a value that is no error, given to normaliseThrown", () => LogValueNormaliser.normaliseThrown("just text")],
+            ["an error at the top of a record", () => LogValueNormaliser.normaliseRecord({ error: new Error("boom") })["error"]],
+            ["an error nested in a list", () => (LogValueNormaliser.normalise([new Error("boom")]) as readonly unknown[])[0]],
+            ["an error's cause", () => LogValueNormaliser.normaliseThrown(new Error("outer", { cause: new Error("inner") })).cause],
+            ["a cause that is no error", () => LogValueNormaliser.normaliseThrown(new Error("outer", { cause: "text" })).cause],
+            ["an error an AggregateError gathers", () => LogValueNormaliser.normaliseThrown(new AggregateError([new Error("one")], "all")).errors?.[0]],
+        ])("isSerialisedException() is true for %s", (_case, write) => {
+            expect(LogValueNormaliser.isSerialisedException(write())).toBe(true);
+        });
+
+        test("isSerialisedException() is true for the placeholder a circular cause chain is written as", () => {
+            const first = new Error("first");
+            const second = new Error("second", { cause: first });
+
+            first.cause = second;
+
+            const circularCause = LogValueNormaliser.normaliseThrown(first).cause?.cause;
+
+            expect(circularCause?.name).toBe("CircularCause");
+            expect(LogValueNormaliser.isSerialisedException(circularCause)).toBe(true);
+        });
+
+        test.each([
+            ["a plain object with an error's keys", { name: "Error", message: "boom", stack: [] }],
+            ["a live Error", new Error("boom")],
+            ["null", null],
+            ["undefined", undefined],
+            ["a string", "Error: boom"],
+            ["a number", 1],
+            ["a list", []],
+            ["an empty object", {}],
+        ])("isSerialisedException() is false for %s", (_case, value) => {
+            expect(LogValueNormaliser.isSerialisedException(value)).toBe(false);
+        });
+
+        test("the mark is never written: it is no key of the error, and its JSON holds nothing more", () => {
+            const serialised = LogValueNormaliser.normaliseThrown(Object.assign(new Error("boom"), { code: "E1" }));
+
+            expect(Object.keys(serialised)).toEqual(["name", "message", "properties", "stack"]);
+            expect(Object.keys(JSON.parse(JSON.stringify(serialised)))).toEqual(["name", "message", "properties", "stack"]);
+            expect(Object.getOwnPropertySymbols(serialised).every((symbol) => Object.prototype.propertyIsEnumerable.call(serialised, symbol) === false)).toBe(true);
+        });
+
+        test("a copy made by spreading a written error is no longer recognised, until it is marked", () => {
+            const copy: SerialisedException = { ...LogValueNormaliser.normaliseThrown(new Error("boom")) };
+
+            expect(LogValueNormaliser.isSerialisedException(copy)).toBe(false);
+            expect(LogValueNormaliser.markAsSerialisedException(copy)).toBe(copy);
+            expect(LogValueNormaliser.isSerialisedException(copy)).toBe(true);
+        });
+
+        test("marking a written error a second time changes nothing and does not throw", () => {
+            const serialised = LogValueNormaliser.normaliseThrown(new Error("boom"));
+
+            expect(LogValueNormaliser.markAsSerialisedException(serialised)).toBe(serialised);
+            expect(LogValueNormaliser.isSerialisedException(serialised)).toBe(true);
+        });
+
+        test("a written record read back through the normaliser keeps each error's fields", () => {
+            const written = LogValueNormaliser.normaliseRecord({ error: Object.assign(new Error("boom"), { code: "E1" }), count: 2 });
+
+            expect(LogValueNormaliser.normaliseRecord(written)).toEqual(written);
+        });
+    });
 });

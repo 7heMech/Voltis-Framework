@@ -7,6 +7,7 @@ import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigu
 import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
 import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
@@ -1164,6 +1165,169 @@ describe("LoggerConfigurator", () => {
                 const droppedAfter = queue.droppedCount();
                 expect(droppedAfter - droppedBefore).toBeGreaterThan(0);
             });
+        });
+    });
+
+    describe("apply — masking", () => {
+        const HIDDEN = LogSecretMasker.HIDDEN_VALUE;
+
+        /** What one fatal record's context reaches a transport as, under the masking config given. */
+        function contextWrittenUnder(masking: unknown, context: Readonly<Record<string, unknown>>, message: string = "m"): {
+            readonly message: string | undefined;
+            readonly context: unknown;
+        }
+        {
+            const logger = buildLogger();
+            const transport = new CapturingTransport();
+
+            new LoggerConfigurator({ applicationBasePath: "/app" }).apply(
+                logger,
+                makeMinimalConfig(masking === undefined ? {} : { masking: masking } as Partial<LoggingConfigShape>)
+            );
+            logger.setTransports([transport]).setProcessors([]);
+            logger.fatal(message, context);
+
+            return { message: transport.writtenRecords()[0]?.message, context: transport.writtenRecords()[0]?.context };
+        }
+
+        function refusalOf(masking: unknown): LoggerError
+        {
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            return FailureCapture.thrown(
+                () => configurator.apply(buildLogger(), makeMinimalConfig({ masking: masking } as Partial<LoggingConfigShape>)),
+                LoggerError
+            );
+        }
+
+        test("with no masking block, masking is on with the framework's own lists and secrets inside text are replaced", () => {
+            const written = contextWrittenUnder(
+                undefined,
+                { token: "tok_1", newPassword: "hunter2", resetToken: "kept", note: "Bearer abc.def.ghi" },
+                "password=hunter2"
+            );
+
+            expect(written.context).toEqual({ token: HIDDEN, newPassword: HIDDEN, resetToken: "kept", note: `Bearer ${HIDDEN}` });
+            expect(written.message).toBe(`password=${HIDDEN}`);
+        });
+
+        test("an empty masking block gives the same defaults as none", () => {
+            expect(contextWrittenUnder({}, { token: "tok_1", newPassword: "hunter2" }).context).toEqual({
+                token: HIDDEN,
+                newPassword: HIDDEN,
+            });
+        });
+
+        test("enabled: false writes every value as it was logged", () => {
+            const written = contextWrittenUnder({ enabled: false }, { token: "tok_1", newPassword: "hunter2" }, "password=hunter2");
+
+            expect(written.context).toEqual({ token: "tok_1", newPassword: "hunter2" });
+            expect(written.message).toBe("password=hunter2");
+        });
+
+        test("enabled: true is the same as leaving it out", () => {
+            expect(contextWrittenUnder({ enabled: true }, { token: "tok_1" }).context).toEqual({ token: HIDDEN });
+        });
+
+        test("fields.named replaces the framework's list: only the names the app wrote are hidden by name", () => {
+            const written = contextWrittenUnder({ fields: { named: ["pin"] } }, { pin: "1234", token: "tok_1", newPassword: "hunter2" });
+
+            // `newPassword` is still hidden: fields.containing was left out, so its default applies.
+            expect(written.context).toEqual({ pin: HIDDEN, token: "tok_1", newPassword: HIDDEN });
+        });
+
+        test("fields.containing replaces the framework's list: 'password' is no longer a contained word", () => {
+            const written = contextWrittenUnder(
+                { fields: { containing: ["token"] } },
+                { resetToken: "tok_1", newPassword: "hunter2", secret: "s1" }
+            );
+
+            // `secret` is still hidden: fields.named was left out, so its default applies.
+            expect(written.context).toEqual({ resetToken: HIDDEN, newPassword: "hunter2", secret: HIDDEN });
+        });
+
+        test("empty lists hide no field by name, and secrets inside text are still replaced", () => {
+            const written = contextWrittenUnder(
+                { fields: { named: [], containing: [] } },
+                { token: "tok_1", password: "hunter2", upstream: "https://api:s3cret@pay.example" }
+            );
+
+            expect(written.context).toEqual({ token: "tok_1", password: "hunter2", upstream: `https://api:${HIDDEN}@pay.example` });
+        });
+
+        test("hideSecretsInText: false leaves text as it is, and fields are still hidden by name", () => {
+            const written = contextWrittenUnder(
+                { hideSecretsInText: false },
+                { token: "tok_1", upstream: "https://api:s3cret@pay.example" },
+                "password=hunter2"
+            );
+
+            expect(written.context).toEqual({ token: HIDDEN, upstream: "https://api:s3cret@pay.example" });
+            expect(written.message).toBe("password=hunter2");
+        });
+
+        test("applying a config again replaces the rules of the one before", () => {
+            const logger = buildLogger();
+            const transport = new CapturingTransport();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({ masking: { enabled: false } }));
+            configurator.apply(logger, makeMinimalConfig({ masking: { fields: { named: ["pin"], containing: [] } } }));
+            logger.setTransports([transport]).setProcessors([]);
+            logger.fatal("m", { pin: "1234", token: "tok_1" });
+
+            expect(transport.writtenRecords()[0]?.context).toEqual({ pin: HIDDEN, token: "tok_1" });
+        });
+
+        test.each([
+            ["the text 'yes'", "yes"],
+            ["the number 1", 1],
+            ["null", null],
+            ["a list", [true]],
+        ])("enabled set to %s is refused, naming the setting", (_kind, value) => {
+            expect(refusalOf({ enabled: value }).message).toBe("logging.masking.enabled must be true or false.");
+        });
+
+        test.each([
+            ["the text 'false'", "false"],
+            ["the number 0", 0],
+            ["null", null],
+        ])("hideSecretsInText set to %s is refused, naming the setting", (_kind, value) => {
+            expect(refusalOf({ hideSecretsInText: value }).message).toBe("logging.masking.hideSecretsInText must be true or false.");
+        });
+
+        test("fields.named that is one name, not a list, is refused naming the setting", () => {
+            expect(refusalOf({ fields: { named: "token" } }).message).toContain("logging.masking.fields.named must be a list of field names");
+        });
+
+        test("fields.containing holding an empty word is refused naming the setting, since it would hide every field", () => {
+            const refusal = refusalOf({ fields: { containing: ["password", ""] } });
+
+            expect(refusal.message).toContain("logging.masking.fields.containing");
+            expect(refusal.message).toContain("names no field");
+        });
+
+        test("a list that cannot be read is refused even when masking is turned off", () => {
+            const refusal = refusalOf({ enabled: false, fields: { named: [42] } });
+
+            expect(refusal.message).toContain("logging.masking.fields.named");
+            expect(refusal.message).toContain("names no field");
+        });
+
+        test("a refused masking block leaves the logger's earlier rules in place", () => {
+            const logger = buildLogger();
+            const transport = new CapturingTransport();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({ masking: { fields: { named: ["pin"], containing: [] } } }));
+            FailureCapture.thrown(
+                () => configurator.apply(logger, makeMinimalConfig({ masking: { enabled: "no" } } as unknown as Partial<LoggingConfigShape>)),
+                LoggerError
+            );
+            logger.setTransports([transport]).setProcessors([]);
+            logger.fatal("m", { pin: "1234" });
+
+            expect(transport.writtenRecords()[0]?.context).toEqual({ pin: HIDDEN });
         });
     });
 });

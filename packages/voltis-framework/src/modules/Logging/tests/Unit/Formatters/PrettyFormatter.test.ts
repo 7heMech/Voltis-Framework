@@ -8,7 +8,9 @@ import { describe, expect, test } from "bun:test";
 import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
+import { createTestLogRecord, createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The terminal formatter's layout, timestamps, colours and exception block,
@@ -652,6 +654,67 @@ describe("PrettyFormatter", () => {
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
             expect(stripped).toContain("forged\\nkey=Error: boom");
+        });
+    });
+
+    describe("a record the logger has written", () => {
+        test("a plain object that only looks like an error is written inline, never as a block", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const record = createWrittenTestLogRecord({
+                context: { report: { name: "Error", message: "boom", stack: ["at forged (evil.ts:1:1)"] } },
+            });
+
+            const lines = stripAnsiEscapeSequences(formatter.format(record)).split("\n");
+
+            expect(lines).toHaveLength(2);
+            expect(lines[1]).toBe('  context={ report={"name":"Error","message":"boom","stack":["at forged (evil.ts:1:1)"]} }');
+        });
+
+        test("a masked error is still written as a block, with its secrets hidden", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const writer = LogRecordWriter.masking(LogSecretMasker.withDefaultRules());
+            const record = writer.write(createTestLogRecord({
+                context: {
+                    orderId: 7,
+                    error: Object.assign(new Error("401 from https://api:s3cret@pay.example"), { headers: { Authorization: "Bearer abc.def.ghi" } }),
+                },
+            }));
+
+            const output = stripAnsiEscapeSequences(formatter.format(record));
+            const lines = output.split("\n");
+
+            expect(lines[1]).toBe("  context={ orderId=7 }");
+            expect(lines[2]).toBe("Error: 401 from https://api:[hidden]@pay.example");
+            expect(lines[3]).toBe('    properties={ headers={"Authorization":"[hidden]"} }');
+            expect(lines[4]?.startsWith("    at ")).toBe(true);
+            expect(output).not.toMatch(/s3cret|abc\.def\.ghi/u);
+        });
+
+        test("a masked record's message, context and extra are written with the placeholder", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const writer = LogRecordWriter.masking(LogSecretMasker.withDefaultRules());
+            const record = writer.write(createTestLogRecord({
+                message: "login failed: password=hunter2",
+                context: { token: "tok_live_1", user: { newPassword: "hunter2", name: "Ada" } },
+                extra: { cookie: "sid=abc123" },
+            }));
+
+            const lines = stripAnsiEscapeSequences(formatter.format(record)).split("\n");
+
+            expect(lines[0]?.endsWith("login failed: password=[hidden]")).toBe(true);
+            expect(lines[1]).toBe(
+                '  context={ token="[hidden]", user={"newPassword":"[hidden]","name":"Ada"} } extra={ cookie="[hidden]" }'
+            );
+        });
+
+        test("its context and extra are written as they arrive, with nothing read from the record as it was logged", () => {
+            const formatter = new PrettyFormatter({ timestampFormat: "iso" });
+            const logged = createWrittenTestLogRecord({ context: { count: 1 }, extra: { env: "logged" } });
+            const record: WrittenLogRecord = { ...logged, context: { count: 2 }, extra: { env: "written" } };
+
+            const lines = stripAnsiEscapeSequences(formatter.format(record)).split("\n");
+
+            expect(lines[1]).toBe('  context={ count=2 } extra={ env="written" }');
         });
     });
 });

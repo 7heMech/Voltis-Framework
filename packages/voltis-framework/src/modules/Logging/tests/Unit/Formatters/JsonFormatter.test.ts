@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
+import { createTestLogRecord, createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The JSON formatter's line shape, its expansion of errors and its handling
@@ -382,6 +384,48 @@ describe("JsonFormatter", () => {
             const parsed = JSON.parse(formatter.format(createWrittenTestLogRecord({ context: { error: failure } })));
 
             expect(parsed.context.error.properties).toEqual({ code: "ECONNREFUSED", syscall: "connect" });
+        });
+    });
+
+    describe("a record the logger has written", () => {
+        test("its context and extra are written as they arrive, with nothing read from the record as it was logged", () => {
+            // The written values differ from the logged ones here, which only
+            // a record built by hand can do: the line must hold the written ones.
+            const logged = createWrittenTestLogRecord({ context: { count: 1 }, extra: { env: "logged" } });
+            const record = { ...logged, context: { count: 2 }, extra: { env: "written" } };
+            const parsed = JSON.parse(new JsonFormatter().format(record));
+
+            expect(parsed.context).toEqual({ count: 2 });
+            expect(parsed.extra).toEqual({ env: "written" });
+        });
+
+        test("a masked record's line holds the placeholder and none of the secrets", () => {
+            const writer = LogRecordWriter.masking(LogSecretMasker.withDefaultRules());
+            const record = writer.write(createTestLogRecord({
+                message: "login failed: password=hunter2",
+                context: {
+                    token: "tok_live_1",
+                    error: Object.assign(new Error("401 from https://api:s3cret@pay.example"), { headers: { Authorization: "Bearer abc.def.ghi" } }),
+                },
+                extra: { cookie: "sid=abc123" },
+            }));
+            const line = new JsonFormatter().format(record);
+            const parsed = JSON.parse(line);
+
+            expect(line).not.toMatch(/hunter2|tok_live_1|s3cret|abc\.def\.ghi|sid=abc123/u);
+            expect(parsed.message).toBe("login failed: password=[hidden]");
+            expect(parsed.context.token).toBe("[hidden]");
+            expect(parsed.context.error.message).toBe("401 from https://api:[hidden]@pay.example");
+            expect(parsed.context.error.properties).toEqual({ headers: { Authorization: "[hidden]" } });
+            expect(parsed.extra).toEqual({ cookie: "[hidden]" });
+        });
+
+        test("the line holds only the record's own fields: neither the way back to the logged record nor an error's mark", () => {
+            const record = createWrittenTestLogRecord({ context: { error: new Error("boom") } });
+            const parsed = JSON.parse(new JsonFormatter().format(record));
+
+            expect(Object.keys(parsed)).toEqual(["ts", "level", "channel", "message", "context", "extra"]);
+            expect(Object.keys(parsed.context.error)).toEqual(["name", "message", "stack"]);
         });
     });
 });

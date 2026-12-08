@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -23,7 +23,7 @@ class StubFormatter implements FormatterContract
 {
     public readonly escapesUnsafeCharacters: boolean = false;
 
-    public format(record: LogRecord): string
+    public format(record: WrittenLogRecord): string
     {
         return `${record.levelName}|${record.message}`;
     }
@@ -34,7 +34,7 @@ class EscapingStubFormatter implements FormatterContract
 {
     public readonly escapesUnsafeCharacters: boolean = true;
 
-    public format(record: LogRecord): string
+    public format(record: WrittenLogRecord): string
     {
         return `${record.levelName}|${record.message}`;
     }
@@ -42,16 +42,16 @@ class EscapingStubFormatter implements FormatterContract
 
 class TestTransport extends AbstractTransport
 {
-    public readonly asyncWrites: Array<{ record: LogRecord; line: string }> = [];
-    public readonly syncWrites: Array<{ record: LogRecord; line: string }> = [];
+    public readonly asyncWrites: Array<{ record: WrittenLogRecord; line: string }> = [];
+    public readonly syncWrites: Array<{ record: WrittenLogRecord; line: string }> = [];
 
-    protected override writeFormattedRecord(record: LogRecord, formattedLine: string): Promise<void>
+    protected override writeFormattedRecord(record: WrittenLogRecord, formattedLine: string): Promise<void>
     {
         this.asyncWrites.push({ record: record, line: formattedLine });
         return Promise.resolve();
     }
 
-    protected override writeFormattedRecordSync(record: LogRecord, formattedLine: string): void
+    protected override writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void
     {
         this.syncWrites.push({ record: record, line: formattedLine });
     }
@@ -159,7 +159,7 @@ describe("AbstractTransport", () => {
             expect(transport.asyncWrites[0]?.line).toBe("INFO|invoice\\u202etxt.exe");
         });
 
-        test("does not mutate the caller's original LogRecord", async () => {
+        test("does not mutate the caller's original WrittenLogRecord", async () => {
             // Sanitisation must be non-destructive — processors and other
             // transports later in the fan-out must still see the original
             // message exactly as the developer dispatched it.
@@ -206,6 +206,34 @@ describe("AbstractTransport", () => {
 
             expect(transport.syncWrites[0]?.record).toBe(record);
             expect(transport.syncWrites[0]?.line).toBe("INFO|boot\rfaked");
+        });
+    });
+
+    describe("the written record a transport is handed", () => {
+        test("the copy made to escape the message still reaches the record as it was logged, and holds the same context and extra", async () => {
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            const record = createWrittenTestLogRecord({ message: "line one\nline two", context: { orderId: 7 }, extra: { env: "test" } });
+
+            await transport.handle(record);
+            transport.handleSync(record);
+
+            for (const written of [transport.asyncWrites[0]?.record, transport.syncWrites[0]?.record])
+            {
+                expect(written).not.toBe(record);
+                expect(written?.message).toBe("line one\\nline two");
+                expect(written?.asLogged()).toBe(record.asLogged());
+                expect(written?.context).toBe(record.context);
+                expect(written?.extra).toBe(record.extra);
+            }
+        });
+
+        test("a record whose message needs no escaping is handed on as the very same record", async () => {
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            const record = createWrittenTestLogRecord({ message: "nothing to escape" });
+
+            await transport.handle(record);
+
+            expect(transport.asyncWrites[0]?.record).toBe(record);
         });
     });
 });
