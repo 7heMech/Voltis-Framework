@@ -52,7 +52,7 @@ function contextOfEveryKind(): Record<string, unknown>
         missing: undefined,
         bytes: Buffer.from("ab"),
         callback: retryPayment,
-        token: Symbol("token"),
+        marker: Symbol("marker"),
         pending: Promise.resolve(1),
         money: new Money(5, "GBP"),
         failure: Object.assign(new Error("connect refused"), { code: "ECONNREFUSED", errno: -61 }),
@@ -114,7 +114,7 @@ describe("Every value reaches the log (integration)", () => {
             missing: "[undefined]",
             bytes: { "@class": "Buffer", length: 2, values: [97, 98] },
             callback: "[Function: retryPayment]",
-            token: "Symbol(token)",
+            marker: "Symbol(marker)",
             pending: "[Promise]",
             money: { "@class": "Money", amount: 5, currency: "GBP" },
         });

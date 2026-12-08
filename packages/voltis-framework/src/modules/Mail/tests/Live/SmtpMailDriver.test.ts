@@ -10,7 +10,7 @@ import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportErr
 import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { createTestLogRecord, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createWrittenTestLogRecord, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 import type { ReceivedMail } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
@@ -262,7 +262,7 @@ describe("SmtpMailDriver — whether a refusal is permanent", () =>
     {
         const refused = await refusalOf(["ada@example.test"], (server) => server.refuseRecipient("ada@example.test"));
 
-        const logged = JSON.parse(new JsonFormatter().format(createTestLogRecord({ context: { error: refused } })));
+        const logged = JSON.parse(new JsonFormatter().format(createWrittenTestLogRecord({ context: { error: refused } })));
         const causeProperties: Record<string, unknown> = logged.context.error.cause.properties ?? {};
 
         expect(Object.keys(logged.context.error.properties)).not.toContain("rejectedAddresses");

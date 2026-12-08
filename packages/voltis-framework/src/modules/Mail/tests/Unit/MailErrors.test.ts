@@ -8,7 +8,7 @@ import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachment
 import { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
 import { UnqueueableMailReason } from "@voltis/modules/Mail/Enums/UnqueueableMailReason";
 import { InvalidMailAddressError } from "@voltis/modules/Mail/Errors/InvalidMailAddressError";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { InvalidMailClassError } from "@voltis/modules/Mail/Errors/InvalidMailClassError";
 import { InvalidMailHeaderError } from "@voltis/modules/Mail/Errors/InvalidMailHeaderError";
 import { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
@@ -138,7 +138,7 @@ describe("the Mail module's errors — what each one carries for code that catch
     {
         const refused = new InvalidMailAddressError("to", "ada@example.test", "it is not one.");
 
-        const line = new JsonFormatter().format(createTestLogRecord({ context: { error: refused } }));
+        const line = new JsonFormatter().format(createWrittenTestLogRecord({ context: { error: refused } }));
 
         expect(line).not.toContain("ada@example.test");
         expect(JSON.parse(line).context.error.properties).toMatchObject({ field: "to" });

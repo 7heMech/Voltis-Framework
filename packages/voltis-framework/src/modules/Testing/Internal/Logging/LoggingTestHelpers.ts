@@ -6,7 +6,8 @@ import { Instant } from "voltis/datetime";
 
 import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
 import type { Logger } from "@voltis/modules/Logging/Logger";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { LogRecord, WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import {
     getGlobalLogger,
@@ -49,6 +50,13 @@ export type CapturedLogEntry = {
  * In-memory transport that captures every record it receives. Pass a fresh
  * instance into {@link installCapturingLogger} when a test needs to assert
  * what the framework actually logged.
+ *
+ * `records()` holds each record as the log call made it, with the values
+ * the call passed (an `Error` is the object that was thrown) and nothing
+ * masked, so a suite asserts on what the code under test logged.
+ * `writtenRecords()` holds the same records as the logger wrote them for
+ * the transports, each value in its plain form and its secrets hidden: for
+ * a suite about what reaches an output.
  */
 export class CapturingTransport implements TransportContract
 {
@@ -56,26 +64,39 @@ export class CapturingTransport implements TransportContract
     public readonly bubble: boolean = true;
 
     private readonly capturedRecords: LogRecord[] = [];
+    private readonly capturedWrittenRecords: WrittenLogRecord[] = [];
 
     public records(): readonly LogRecord[]
     {
         return this.capturedRecords;
     }
 
+    public writtenRecords(): readonly WrittenLogRecord[]
+    {
+        return this.capturedWrittenRecords;
+    }
+
     public clear(): void
     {
         this.capturedRecords.length = 0;
+        this.capturedWrittenRecords.length = 0;
     }
 
-    public handle(record: LogRecord): Promise<void>
+    public handle(record: WrittenLogRecord): Promise<void>
     {
-        this.capturedRecords.push(record);
+        this.capture(record);
         return Promise.resolve();
     }
 
-    public handleSync(record: LogRecord): void
+    public handleSync(record: WrittenLogRecord): void
     {
-        this.capturedRecords.push(record);
+        this.capture(record);
+    }
+
+    private capture(record: WrittenLogRecord): void
+    {
+        this.capturedRecords.push(record.asLogged());
+        this.capturedWrittenRecords.push(record);
     }
 
     public flush(): Promise<void>
@@ -207,6 +228,18 @@ export function createTestLogRecord(overrides: Partial<LogRecord> = {}): LogReco
         timestamp: overrides.timestamp ?? Instant.fromIso("2026-05-01T08:36:04.182Z"),
         extra: overrides.extra ?? {},
     };
+}
+
+/**
+ * Build a {@link WrittenLogRecord}, the record a formatter, a transport
+ * and a rotation strategy receive, from the same defaults and overrides as
+ * {@link createTestLogRecord}: its values are written as the logger writes
+ * them, and nothing is masked, so a test of how a value is formatted reads
+ * the value it passed. A suite about masking builds its own writer.
+ */
+export function createWrittenTestLogRecord(overrides: Partial<LogRecord> = {}): WrittenLogRecord
+{
+    return LogRecordWriter.withoutMasking().write(createTestLogRecord(overrides));
 }
 
 /**

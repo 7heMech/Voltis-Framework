@@ -18,11 +18,11 @@ import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownVa
  * it, an owned array included, so a log call never throws for it. A
  * class instance that holds an owned object through its own enumerable
  * properties, such as a page of rows or a `Result` holding a row, is
- * captured as a plain copy of those properties too, since the
- * formatters read them when they write the record. An `Error` is kept
+ * captured as a plain copy of those properties too, since they are
+ * read when the logger writes the record. An `Error` is kept
  * as it is unless it holds an owned object through its own enumerable
  * properties, its `cause` or an `AggregateError`'s `errors`, all of which
- * the formatters write: then it is captured as a copy of itself, of the
+ * a log writes: then it is captured as a copy of itself, of the
  * same class, with its name, message, stack and log details, and those
  * values copied as the context's other values are. The keys are the ones the Database module's
  * `RequestOwnedObjectMarker` defines, read through the same `Symbol.for`
@@ -182,7 +182,7 @@ export class LogContextCapture
                 continue;
             }
 
-            if ("value" in propertyDescriptor && LogContextCapture.isWrittenByFormatters(propertyKey, propertyDescriptor))
+            if ("value" in propertyDescriptor && LogContextCapture.isWrittenToTheLog(propertyKey, propertyDescriptor))
             {
                 propertyDescriptor.value = LogContextCapture.copyValue(propertyDescriptor.value, copiesMade);
             }
@@ -193,15 +193,15 @@ export class LogContextCapture
         return errorCopy;
     }
 
-    /** Whether the formatters write an error's own property: an enumerable one, its `cause` or its gathered `errors`. */
-    private static isWrittenByFormatters(propertyKey: string | symbol, propertyDescriptor: PropertyDescriptor): boolean
+    /** Whether a log writes an error's own property: an enumerable one, its `cause` or its gathered `errors`. */
+    private static isWrittenToTheLog(propertyKey: string | symbol, propertyDescriptor: PropertyDescriptor): boolean
     {
         return propertyDescriptor.enumerable === true || propertyKey === "cause" || propertyKey === "errors";
     }
 
     /**
-     * Whether an object reaches one a request owns through the values the
-     * formatters write of it, at any depth: its own enumerable properties,
+     * Whether an object reaches one a request owns through the values a
+     * log writes of it, at any depth: its own enumerable properties,
      * and an error's `cause` and gathered `errors` besides. The marker
      * answers without the owning request's check, so asking never reads a
      * value.

@@ -3,7 +3,7 @@ import { basename, dirname, extname, join as joinPath } from "node:path";
 
 import type { Instant } from "voltis/datetime";
 
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import type {
     RotationContext,
     RotationDecision,
@@ -51,7 +51,7 @@ export class SizeRotationStrategy implements RotationStrategy
         this.maxFiles = options.maxFiles ?? SizeRotationStrategy.DEFAULT_MAX_FILES;
     }
 
-    public decide(_record: LogRecord, context: RotationContext): RotationDecision
+    public decide(_record: WrittenLogRecord, context: RotationContext): RotationDecision
     {
         if (context.bytesWrittenSinceOpen < this.maxBytes)
         {

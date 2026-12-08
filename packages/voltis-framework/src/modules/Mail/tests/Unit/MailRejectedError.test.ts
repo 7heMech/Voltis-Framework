@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The error a refused mail is thrown as. Whether the refusal is final is
@@ -44,7 +44,7 @@ describe("MailRejectedError — in a log", () =>
 {
     test("a logged refusal writes the mailer, the reply code and whether it is permanent, never the refused addresses", () =>
     {
-        const line = new JsonFormatter().format(createTestLogRecord({ context: { error: refusal(550, true) } }));
+        const line = new JsonFormatter().format(createWrittenTestLogRecord({ context: { error: refusal(550, true) } }));
 
         expect(line).not.toContain("ada@example.test");
         expect(JSON.parse(line).context.error.properties).toMatchObject({ mailerName: "smtp", responseCode: 550, isPermanent: true });

@@ -11,7 +11,7 @@ import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/Rotati
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
 import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import { RotationLock } from "@voltis/modules/Logging/Transports/Rotation/RotationLock";
 import type {
     RotationContext,
@@ -25,7 +25,7 @@ import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSup
 import { FileStamps } from "@voltis/modules/Testing/Internal/FileSystem/FileStamps";
 import {
     createTempLogDirectory,
-    createTestLogRecord,
+    createWrittenTestLogRecord,
     removeTempLogDirectory,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
@@ -241,7 +241,7 @@ class StrategyWithStepAtDecision implements RotationStrategy
         this.stepAtDecision = step;
     }
 
-    public decide(record: LogRecord, context: RotationContext): RotationDecision
+    public decide(record: WrittenLogRecord, context: RotationContext): RotationDecision
     {
         this.runStepIfDue();
 
@@ -297,7 +297,7 @@ describe("RotatingFileTransport sharing one log file", () => {
     /** Writes `message`, stamped with the framework clock's now, on `writePath`. */
     async function writeLine(transport: RotatingFileTransport, writePath: WritePath, message: string): Promise<void>
     {
-        const record = createTestLogRecord({ message: message, timestamp: Clock.now() });
+        const record = createWrittenTestLogRecord({ message: message, timestamp: Clock.now() });
 
         if (writePath === "sync")
         {

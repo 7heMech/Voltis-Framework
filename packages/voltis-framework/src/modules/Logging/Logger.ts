@@ -11,6 +11,8 @@ import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { LogQueue } from "@voltis/modules/Logging/LogQueue";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
 import type { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
 import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
@@ -45,7 +47,7 @@ export type FatalOptions = {
  *
  * Phase 1 of the bootstrap creates a Logger with sensible defaults so framework
  * startup messages (which run before config loads) can use it immediately.
- * Phase 2 calls `setTransports`, `setProcessors`, `setLevel`,
+ * Phase 2 calls `setTransports`, `setProcessors`, `setRecordWriter`, `setLevel`,
  * `setDefaultChannel`, and `setFrameworkLevel` to reconfigure the same instance
  * from `config('logging.*')`. Mutation is preferred over replacement so any class
  * that has already grabbed a Logger reference keeps working.
@@ -62,6 +64,7 @@ export class Logger implements LoggerContract
     private processors: readonly ProcessorContract[];
     private requestIdProcessor: RequestIdProcessor | null;
     private readonly channelCache: Map<string, ChannelLogger>;
+    private recordWriter: LogRecordWriter;
     private logQueue: LogQueue;
 
     public constructor(options: LoggerOptions)
@@ -74,6 +77,10 @@ export class Logger implements LoggerContract
         this.processors = options.processors;
         this.requestIdProcessor = null;
         this.channelCache = new Map<string, ChannelLogger>();
+        // Until the logging config is applied, a record's secrets are
+        // hidden by the rules a new app starts with, so a record logged
+        // while the app boots is masked too.
+        this.recordWriter = LogRecordWriter.masking(LogSecretMasker.withDefaultRules());
         this.logQueue = this.createQueue(options.queueMaxSize);
     }
 
@@ -261,6 +268,18 @@ export class Logger implements LoggerContract
         return this;
     }
 
+    /**
+     * Replaces the writer every record passes through before it reaches a
+     * transport, which holds the masking rules. Called by
+     * {@link LoggerConfigurator.apply} with the rules `logging.masking`
+     * declares.
+     */
+    public setRecordWriter(recordWriter: LogRecordWriter): this
+    {
+        this.recordWriter = recordWriter;
+        return this;
+    }
+
     public setQueueMaxSize(maxSize: number): this
     {
         this.logQueue.resize(this.resolveEffectiveQueueMaxSize(maxSize));
@@ -400,9 +419,9 @@ export class Logger implements LoggerContract
             // string; it is written as its text, so the record still reaches
             // every transport.
             message: LogValueNormaliser.toText(message),
-            // Captured now: the queue formats the record later, and a
-            // value changed or a request-owned object read by then would
-            // show the wrong thing, or refuse the read.
+            // Captured now: the record is written later, as the queue
+            // drains, and a value changed or a request-owned object read
+            // by then would show the wrong thing, or refuse the read.
             context: LogContextCapture.capture(context ?? {}),
             timestamp: Clock.now(),
             extra: {},
@@ -423,6 +442,10 @@ export class Logger implements LoggerContract
 
     private async processQueuedRecord(record: LogRecord): Promise<void>
     {
+        // Written once, here, for every transport: each receives the same
+        // record, its values readable and its secrets hidden.
+        const writtenRecord = this.recordWriter.write(record);
+
         for (const transport of this.transports)
         {
             if (record.level < transport.minimumLevel)
@@ -432,7 +455,7 @@ export class Logger implements LoggerContract
 
             try
             {
-                await transport.handle(record);
+                await transport.handle(writtenRecord);
             }
             catch (transportError)
             {
@@ -452,6 +475,8 @@ export class Logger implements LoggerContract
 
     private dispatchToTransportsSync(record: LogRecord): void
     {
+        const writtenRecord = this.recordWriter.write(record);
+
         for (const transport of this.transports)
         {
             if (record.level < transport.minimumLevel)
@@ -461,7 +486,7 @@ export class Logger implements LoggerContract
 
             try
             {
-                transport.handleSync(record);
+                transport.handleSync(writtenRecord);
             }
             catch (transportError)
             {

@@ -97,6 +97,36 @@ export type LoggingQueueConfig = {
     readonly maxSize: number;
 };
 
+export type LoggingMaskingFieldsConfig = {
+    /**
+     * A field is hidden when its name is one of these, compared without
+     * regard to case and with every `_` and `-` left out, so `api_key`
+     * also names `apiKey` and `API-KEY`. Left out, the framework's own
+     * list applies (`LogSecretMasker.DEFAULT_NAMED_FIELDS`).
+     */
+    readonly named?: readonly string[];
+    /**
+     * A field is hidden when its name contains one of these words,
+     * compared the same way: the stricter rule. Left out, the framework's
+     * own list applies (`LogSecretMasker.DEFAULT_FIELDS_CONTAINING`).
+     */
+    readonly containing?: readonly string[];
+};
+
+export type LoggingMaskingConfig = {
+    /** Whether a record's secrets are hidden before it reaches any transport. On when left out. */
+    readonly enabled?: boolean;
+    /** The field names whose values are hidden, at any depth of a record. */
+    readonly fields?: LoggingMaskingFieldsConfig;
+    /**
+     * Whether the secrets written inside text are replaced too: a
+     * password in an address, a `name=value` or JSON pair with a hidden
+     * field's name, a credential header's line, and a `Bearer` or `Basic`
+     * credential. On when left out.
+     */
+    readonly hideSecretsInText?: boolean;
+};
+
 export type LoggingRequestsConfig = {
     readonly enabled: boolean;
     /**
@@ -157,4 +187,5 @@ export type LoggingConfigShape = {
     readonly processors?: LoggingProcessorsConfig;
     readonly queue?: LoggingQueueConfig;
     readonly requests?: LoggingRequestsConfig;
+    readonly masking?: LoggingMaskingConfig;
 };

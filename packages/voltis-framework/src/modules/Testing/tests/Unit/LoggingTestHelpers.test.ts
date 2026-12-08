@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import {
+    CapturingTransport,
+    createTestLogRecord,
+    createWrittenTestLogRecord,
     enableRequestIdsOnTestLogger,
     errorsCapturedBy,
+    flushTestLogger,
     installCapturingLogger,
     recordsCapturedOnChannel,
     warningsCapturedBy,
@@ -13,6 +19,12 @@ import {
  * What a suite reads back from the capturing logger. A record reaches
  * the transport only once the logger flushes, so each read flushes first:
  * a suite that logs and reads at once never races the logger's queue.
+ *
+ * The capturing transport keeps each record twice: as the log call made
+ * it, which is what most suites assert on, and as the logger wrote it for
+ * the transports, with its secrets hidden. This file pins which reader
+ * gives which, and the record `createWrittenTestLogRecord()` builds for a
+ * formatter's or a transport's test.
  */
 
 const loggerRestorers: (() => void)[] = [];
@@ -116,5 +128,117 @@ describe("the capturing logger's readers", () => {
         log().channel("Database").error("on another channel");
 
         expect(await recordsCapturedOnChannel(transport, "Queue")).toEqual([]);
+    });
+});
+
+describe("the capturing transport's two views of a record", () => {
+    test("records() holds each record as the log call made it: live values, and nothing masked", async () => {
+        const transport = installLogger();
+        const thrown = new RangeError("out of range");
+
+        log().error("failed: password=hunter2", { token: "tok_1", error: thrown });
+        await flushTestLogger();
+
+        expect(transport.records()).toHaveLength(1);
+        expect(transport.records()[0]?.message).toBe("failed: password=hunter2");
+        expect(transport.records()[0]?.context["token"]).toBe("tok_1");
+        expect(transport.records()[0]?.context["error"]).toBe(thrown);
+    });
+
+    test("writtenRecords() holds the same records as the transports receive them: plain values, with secrets hidden", async () => {
+        const transport = installLogger();
+
+        log().error("failed: password=hunter2", { token: "tok_1", error: new RangeError("out of range") });
+        await flushTestLogger();
+
+        const written = transport.writtenRecords()[0];
+
+        expect(transport.writtenRecords()).toHaveLength(1);
+        expect(written?.message).toBe("failed: password=[hidden]");
+        expect(written?.context["token"]).toBe("[hidden]");
+        expect(LogValueNormaliser.isSerialisedException(written?.context["error"])).toBe(true);
+        expect(written?.asLogged()).toBe(transport.records()[0]);
+    });
+
+    test("the two views hold the same records in the same order, from the queued path and the synchronous one", async () => {
+        const transport = installLogger();
+
+        log().info("first");
+        log().fatal("second, written at once");
+        log().warn("third");
+        await flushTestLogger();
+
+        expect(transport.records().map((record) => record.message)).toEqual(["second, written at once", "first", "third"]);
+        expect(transport.writtenRecords().map((record) => record.asLogged())).toEqual([...transport.records()]);
+    });
+
+    test("clear() empties both views", async () => {
+        const transport = installLogger();
+
+        log().info("to be cleared");
+        await flushTestLogger();
+        transport.clear();
+
+        expect(transport.records()).toEqual([]);
+        expect(transport.writtenRecords()).toEqual([]);
+    });
+
+    test("a transport handed a written record directly captures it and the record it was written from", () => {
+        const transport = new CapturingTransport();
+        const record = createWrittenTestLogRecord({ message: "handed over" });
+
+        transport.handleSync(record);
+
+        expect(transport.writtenRecords()).toEqual([record]);
+        expect(transport.records()).toEqual([record.asLogged()]);
+    });
+});
+
+describe("createWrittenTestLogRecord()", () => {
+    test("builds a record with the same defaults as createTestLogRecord()", () => {
+        const logged = createTestLogRecord();
+        const written = createWrittenTestLogRecord();
+
+        expect(written.level).toBe(logged.level);
+        expect(written.levelName).toBe(logged.levelName);
+        expect(written.channel).toBe(logged.channel);
+        expect(written.message).toBe(logged.message);
+        expect(written.timestamp.equals(logged.timestamp)).toBe(true);
+        expect(written.context).toEqual({});
+        expect(written.extra).toEqual({});
+    });
+
+    test("takes the same overrides, and writes each value in the plain form a log writes", () => {
+        const written = createWrittenTestLogRecord({
+            level: LogLevel.ERROR,
+            channel: "Billing",
+            message: "refused",
+            context: { when: new Date(0), error: new Error("boom") },
+            extra: { seen: new Set(["a"]) },
+        });
+
+        expect(written.level).toBe(LogLevel.ERROR);
+        expect(written.channel).toBe("Billing");
+        expect(written.message).toBe("refused");
+        expect(written.context["when"]).toBe("1970-01-01T00:00:00.000Z");
+        expect(LogValueNormaliser.isSerialisedException(written.context["error"])).toBe(true);
+        expect(written.extra).toEqual({ seen: { "@class": "Set", values: ["a"] } });
+    });
+
+    test("masks nothing, so a test of how a value is formatted reads the value it passed", () => {
+        const written = createWrittenTestLogRecord({
+            message: "password=hunter2",
+            context: { token: "tok_1", note: "Bearer abc.def.ghi" },
+        });
+
+        expect(written.message).toBe("password=hunter2");
+        expect(written.context).toEqual({ token: "tok_1", note: "Bearer abc.def.ghi" });
+    });
+
+    test("reaches the record it was written from, holding the overrides as they were passed", () => {
+        const thrown = new Error("boom");
+        const written = createWrittenTestLogRecord({ context: { error: thrown } });
+
+        expect(written.asLogged().context["error"]).toBe(thrown);
     });
 });

@@ -1,6 +1,6 @@
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 /**
  * Discards every record it receives. Useful in tests that want to silence
@@ -15,12 +15,12 @@ export class NullTransport implements TransportContract
     public readonly minimumLevel: LogLevel = LogLevel.SILENT;
     public readonly bubble: boolean = true;
 
-    public handle(_record: LogRecord): Promise<void>
+    public handle(_record: WrittenLogRecord): Promise<void>
     {
         return Promise.resolve();
     }
 
-    public handleSync(_record: LogRecord): void
+    public handleSync(_record: WrittenLogRecord): void
     {
         // intentional no-op
     }

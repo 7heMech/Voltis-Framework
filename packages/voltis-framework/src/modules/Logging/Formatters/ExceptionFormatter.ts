@@ -42,6 +42,16 @@ export class ExceptionFormatter
         return this.renderSerialised(LogValueNormaliser.normaliseThrown(error), "", indent);
     }
 
+    /**
+     * An error the logger has already written, as the same lines of text
+     * `toMultilineString` gives a thrown one. The pretty formatter calls
+     * it for each error at the top of a written record's context.
+     */
+    public writtenErrorToMultilineString(serialised: SerialisedException, indent: string = "  "): string
+    {
+        return this.renderSerialised(serialised, "", indent);
+    }
+
     private renderSerialised(serialised: SerialisedException, headerIndent: string, bodyIndent: string): string
     {
         const name = LogMessageSanitiser.sanitise(serialised.name);

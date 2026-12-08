@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { FileIdentity } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 export type FileTransportOptions = AbstractTransportOptions & {
     /**
@@ -71,12 +71,12 @@ export class FileTransport extends AbstractTransport
         });
     }
 
-    protected override async writeFormattedRecord(_record: LogRecord, formattedLine: string): Promise<void>
+    protected override async writeFormattedRecord(_record: WrittenLogRecord, formattedLine: string): Promise<void>
     {
         await this.appendLine(formattedLine);
     }
 
-    protected override writeFormattedRecordSync(_record: LogRecord, formattedLine: string): void
+    protected override writeFormattedRecordSync(_record: WrittenLogRecord, formattedLine: string): void
     {
         this.appendLineSync(formattedLine);
     }

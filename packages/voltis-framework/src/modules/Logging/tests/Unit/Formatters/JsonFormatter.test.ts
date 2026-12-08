@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
+import { createTestLogRecord, createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The JSON formatter's line shape, its expansion of errors and its handling
@@ -34,7 +36,7 @@ describe("JsonFormatter", () => {
     describe("happy path", () => {
         test("emits one JSON object per record with ts, level, channel, message, context, extra", () => {
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 level: LogLevel.INFO,
                 channel: "Billing",
                 message: "Charged invoice",
@@ -60,7 +62,7 @@ describe("JsonFormatter", () => {
             // The transport contract is "one record per line"; if the formatter
             // emitted a multi-line string the file format would break.
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 message: "multi\nline\nmessage",
                 context: { stack: "line1\nline2" },
             });
@@ -73,7 +75,7 @@ describe("JsonFormatter", () => {
         test("level field is always lowercase (Datadog/Loki/ES default convention)", () => {
             const formatter = new JsonFormatter();
 
-            const record = createTestLogRecord({ level: LogLevel.WARN });
+            const record = createWrittenTestLogRecord({ level: LogLevel.WARN });
 
             const parsed = JSON.parse(formatter.format(record));
 
@@ -86,7 +88,7 @@ describe("JsonFormatter", () => {
             // The whole point of structured logging — log aggregators can
             // index `context.error.name` etc. instead of regex-matching strings.
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { error: new Error("payment declined") },
             });
 
@@ -103,7 +105,7 @@ describe("JsonFormatter", () => {
             // Domain code sometimes attaches multiple causes as an array:
             // `context: { causes: [error1, error2] }` — both must serialise.
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { causes: [new Error("first"), new Error("second")] },
             });
 
@@ -119,7 +121,7 @@ describe("JsonFormatter", () => {
             // `context: { request: { error: ... } }` — a real shape from
             // RequestLoggingMiddleware's error path.
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { request: { error: new Error("deep") } },
             });
 
@@ -136,7 +138,7 @@ describe("JsonFormatter", () => {
             const rootCause = new Error("root");
             const wrapped = new Error("outer", { cause: rootCause });
 
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { error: wrapped },
             });
 
@@ -151,7 +153,7 @@ describe("JsonFormatter", () => {
 
         test("preserves primitives and null verbatim — only Errors get expansion", () => {
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { count: 7, active: true, missing: null, label: "hello" },
             });
 
@@ -172,7 +174,7 @@ describe("JsonFormatter", () => {
             const obj: Record<string, unknown> = { name: "self-ref" };
             obj["self"] = obj;
 
-            const record = createTestLogRecord({ context: obj });
+            const record = createWrittenTestLogRecord({ context: obj });
 
             expect(() => formatter.format(record)).not.toThrow();
 
@@ -188,7 +190,7 @@ describe("JsonFormatter", () => {
             const instance = new MangledName() as MangledName & { self?: unknown };
             instance.self = instance;
 
-            const parsed = JSON.parse(formatter.format(createTestLogRecord({ context: { instance: instance } })));
+            const parsed = JSON.parse(formatter.format(createWrittenTestLogRecord({ context: { instance: instance } })));
 
             expect(parsed.context.instance.self).toBe("[Circular: ReadableName]");
         });
@@ -198,7 +200,7 @@ describe("JsonFormatter", () => {
             const bare: Record<string, unknown> = Object.create(null);
             bare["self"] = bare;
 
-            const parsed = JSON.parse(formatter.format(createTestLogRecord({ context: { bare: bare } })));
+            const parsed = JSON.parse(formatter.format(createWrittenTestLogRecord({ context: { bare: bare } })));
 
             expect(parsed.context.bare.self).toBe("[Circular: Object]");
         });
@@ -209,7 +211,7 @@ describe("JsonFormatter", () => {
             req["self"] = req;
 
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({ context: { req } });
+            const record = createWrittenTestLogRecord({ context: { req } });
 
             expect(() => formatter.format(record)).not.toThrow();
 
@@ -223,7 +225,7 @@ describe("JsonFormatter", () => {
             const child: Record<string, unknown> = { name: "child", parent };
             parent["child"] = child;
 
-            const record = createTestLogRecord({ context: { tree: parent } });
+            const record = createWrittenTestLogRecord({ context: { tree: parent } });
 
             expect(() => formatter.format(record)).not.toThrow();
 
@@ -238,7 +240,7 @@ describe("JsonFormatter", () => {
             const arr: unknown[] = [1, 2];
             arr.push(arr);
 
-            const record = createTestLogRecord({ context: { list: arr } });
+            const record = createWrittenTestLogRecord({ context: { list: arr } });
 
             expect(() => formatter.format(record)).not.toThrow();
 
@@ -257,7 +259,7 @@ describe("JsonFormatter", () => {
             obj["self"] = obj;
             (err as unknown as Record<string, unknown>)["ctx"] = obj; // Error → obj → Error cycle
 
-            expect(() => formatter.format(createTestLogRecord({ context: obj }))).not.toThrow();
+            expect(() => formatter.format(createWrittenTestLogRecord({ context: obj }))).not.toThrow();
         });
 
         test("does not falsely flag an object that appears in both context and extra", () => {
@@ -266,7 +268,7 @@ describe("JsonFormatter", () => {
             const formatter = new JsonFormatter();
             const shared = { id: 42 };
 
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { ref: shared },
                 extra: { ref: shared },
             });
@@ -282,7 +284,7 @@ describe("JsonFormatter", () => {
     describe("escaping unsafe characters", () => {
         test("JSON.parse gives back the logged message, line break included, never an escaped copy", () => {
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({ message: "line1\nline2\rline3" });
+            const record = createWrittenTestLogRecord({ message: "line1\nline2\rline3" });
 
             const parsed = JSON.parse(formatter.format(record));
 
@@ -291,7 +293,7 @@ describe("JsonFormatter", () => {
 
         test("writes the unsafe characters JSON.stringify leaves raw as \\u escapes, in every field", () => {
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: `Auth${RIGHT_TO_LEFT_ISOLATE}`,
                 message: `Uploaded invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe`,
                 context: {
@@ -317,7 +319,7 @@ describe("JsonFormatter", () => {
             const message = `Uploaded invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe`;
             const key = `key${C1_CSI}`;
             const errorMessage = `declined${LINE_SEPARATOR}forged`;
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: channel,
                 message: message,
                 context: { [key]: `value${DEL}`, error: new Error(errorMessage) },
@@ -333,7 +335,7 @@ describe("JsonFormatter", () => {
 
         test("the stack array of an error whose message spans several lines holds only real frames", () => {
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { error: new Error("declined\n    at forged (evil.ts:1:1)\nanother forged line") },
             });
 
@@ -349,7 +351,7 @@ describe("JsonFormatter", () => {
     describe("writing every kind of value", () => {
         test("a bigint nested anywhere in context or extra is written as its digits, and never loses the record", () => {
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { order: { lines: [{ id: 9007199254740993n }] } },
                 extra: { sequence: 7n },
             });
@@ -362,7 +364,7 @@ describe("JsonFormatter", () => {
 
         test("a Date, a URL and a Map are written readably, never as an empty object", () => {
             const formatter = new JsonFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { at: new Date(0), link: new URL("https://example.com/a"), lookup: new Map([["a", 1]]) },
             });
 
@@ -379,9 +381,51 @@ describe("JsonFormatter", () => {
             const formatter = new JsonFormatter();
             const failure = Object.assign(new Error("connect refused"), { code: "ECONNREFUSED", syscall: "connect" });
 
-            const parsed = JSON.parse(formatter.format(createTestLogRecord({ context: { error: failure } })));
+            const parsed = JSON.parse(formatter.format(createWrittenTestLogRecord({ context: { error: failure } })));
 
             expect(parsed.context.error.properties).toEqual({ code: "ECONNREFUSED", syscall: "connect" });
+        });
+    });
+
+    describe("a record the logger has written", () => {
+        test("its context and extra are written as they arrive, with nothing read from the record as it was logged", () => {
+            // The written values differ from the logged ones here, which only
+            // a record built by hand can do: the line must hold the written ones.
+            const logged = createWrittenTestLogRecord({ context: { count: 1 }, extra: { env: "logged" } });
+            const record = { ...logged, context: { count: 2 }, extra: { env: "written" } };
+            const parsed = JSON.parse(new JsonFormatter().format(record));
+
+            expect(parsed.context).toEqual({ count: 2 });
+            expect(parsed.extra).toEqual({ env: "written" });
+        });
+
+        test("a masked record's line holds the placeholder and none of the secrets", () => {
+            const writer = LogRecordWriter.masking(LogSecretMasker.withDefaultRules());
+            const record = writer.write(createTestLogRecord({
+                message: "login failed: password=hunter2",
+                context: {
+                    token: "tok_live_1",
+                    error: Object.assign(new Error("401 from https://api:s3cret@pay.example"), { headers: { Authorization: "Bearer abc.def.ghi" } }),
+                },
+                extra: { cookie: "sid=abc123" },
+            }));
+            const line = new JsonFormatter().format(record);
+            const parsed = JSON.parse(line);
+
+            expect(line).not.toMatch(/hunter2|tok_live_1|s3cret|abc\.def\.ghi|sid=abc123/u);
+            expect(parsed.message).toBe("login failed: password=[hidden]");
+            expect(parsed.context.token).toBe("[hidden]");
+            expect(parsed.context.error.message).toBe("401 from https://api:[hidden]@pay.example");
+            expect(parsed.context.error.properties).toEqual({ headers: { Authorization: "[hidden]" } });
+            expect(parsed.extra).toEqual({ cookie: "[hidden]" });
+        });
+
+        test("the line holds only the record's own fields: neither the way back to the logged record nor an error's mark", () => {
+            const record = createWrittenTestLogRecord({ context: { error: new Error("boom") } });
+            const parsed = JSON.parse(new JsonFormatter().format(record));
+
+            expect(Object.keys(parsed)).toEqual(["ts", "level", "channel", "message", "context", "extra"]);
+            expect(Object.keys(parsed.context.error)).toEqual(["name", "message", "stack"]);
         });
     });
 });

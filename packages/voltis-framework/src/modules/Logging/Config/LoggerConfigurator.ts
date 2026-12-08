@@ -8,6 +8,8 @@ import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter"
 import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import type { Logger } from "@voltis/modules/Logging/Logger";
+import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
 import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
 import { LogLevel, parseLogLevelName } from "@voltis/modules/Logging/LogLevel";
 import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
@@ -37,6 +39,9 @@ const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 
 /** Whether records carry the ids of the user a request acts as when `logging.processors.userId` is left out. */
 const DEFAULT_USER_ID_PROCESSOR_ENABLED: boolean = true;
+
+/** Whether a record's secrets are hidden when `logging.masking.enabled` is left out. */
+const DEFAULT_MASKING_ENABLED: boolean = true;
 
 export type LoggerConfiguratorOptions = {
     /**
@@ -142,6 +147,8 @@ export class LoggerConfigurator
 
         const processors = this.buildProcessors(configShape);
         logger.setProcessors(processors);
+
+        logger.setRecordWriter(this.buildRecordWriter(configShape));
 
         const channelLevels = new Map<string, LogLevel>();
         for (const channel of configShape.channels)
@@ -402,6 +409,49 @@ export class LoggerConfigurator
         throw new LoggerError(
             `Unknown rotation strategy '${strategyName}'. Valid strategies are: daily, size.`
         );
+    }
+
+    /**
+     * The writer every record passes through before it reaches a
+     * transport, holding the masking rules `logging.masking` declares. A
+     * setting of the wrong kind, or a field list holding an entry that
+     * names no field, fails here with a `LoggerError`, when the config is
+     * applied, and not at the first record.
+     */
+    private buildRecordWriter(configShape: LoggingConfigShape): LogRecordWriter
+    {
+        const maskingConfig = configShape.masking ?? {};
+        const maskingEnabled = this.readMaskingSwitch(maskingConfig.enabled, "logging.masking.enabled", DEFAULT_MASKING_ENABLED);
+        const masksSecretsInText = this.readMaskingSwitch(
+            maskingConfig.hideSecretsInText,
+            "logging.masking.hideSecretsInText",
+            LogSecretMasker.DEFAULT_MASKS_SECRETS_IN_TEXT
+        );
+
+        // Built even when masking is off, so a field list that cannot be
+        // read fails the boot whichever way the switch is set.
+        const secretMasker = new LogSecretMasker({
+            namedFields: maskingConfig.fields?.named ?? LogSecretMasker.DEFAULT_NAMED_FIELDS,
+            fieldsContaining: maskingConfig.fields?.containing ?? LogSecretMasker.DEFAULT_FIELDS_CONTAINING,
+            masksSecretsInText: masksSecretsInText,
+        });
+
+        return maskingEnabled ? LogRecordWriter.masking(secretMasker) : LogRecordWriter.withoutMasking();
+    }
+
+    private readMaskingSwitch(configured: unknown, settingName: string, valueWhenLeftOut: boolean): boolean
+    {
+        if (configured === undefined)
+        {
+            return valueWhenLeftOut;
+        }
+
+        if (typeof configured !== "boolean")
+        {
+            throw new LoggerError(`${settingName} must be true or false.`);
+        }
+
+        return configured;
     }
 
     private buildFormatter(formatName: "pretty" | "json", timestampZone: IanaTimeZone): FormatterContract

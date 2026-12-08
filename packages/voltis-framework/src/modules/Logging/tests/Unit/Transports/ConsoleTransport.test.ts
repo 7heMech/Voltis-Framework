@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 const originalConsoleLog = console.log;
 const originalConsoleError = console.error;
@@ -25,9 +25,9 @@ describe("ConsoleTransport", () => {
 
             const transport = new ConsoleTransport({ formatter: new JsonFormatter() });
 
-            await transport.handle(createTestLogRecord({ level: LogLevel.DEBUG, message: "debug-line" }));
-            await transport.handle(createTestLogRecord({ level: LogLevel.INFO,  message: "info-line" }));
-            await transport.handle(createTestLogRecord({ level: LogLevel.NOTICE, message: "notice-line" }));
+            await transport.handle(createWrittenTestLogRecord({ level: LogLevel.DEBUG, message: "debug-line" }));
+            await transport.handle(createWrittenTestLogRecord({ level: LogLevel.INFO,  message: "info-line" }));
+            await transport.handle(createWrittenTestLogRecord({ level: LogLevel.NOTICE, message: "notice-line" }));
 
             expect(stdoutWrites.some((line) => line.includes("debug-line"))).toBe(true);
             expect(stdoutWrites.some((line) => line.includes("info-line"))).toBe(true);
@@ -46,9 +46,9 @@ describe("ConsoleTransport", () => {
 
             const transport = new ConsoleTransport({ formatter: new JsonFormatter() });
 
-            await transport.handle(createTestLogRecord({ level: LogLevel.WARN,  message: "warn-line" }));
-            await transport.handle(createTestLogRecord({ level: LogLevel.ERROR, message: "error-line" }));
-            await transport.handle(createTestLogRecord({ level: LogLevel.FATAL, message: "fatal-line" }));
+            await transport.handle(createWrittenTestLogRecord({ level: LogLevel.WARN,  message: "warn-line" }));
+            await transport.handle(createWrittenTestLogRecord({ level: LogLevel.ERROR, message: "error-line" }));
+            await transport.handle(createWrittenTestLogRecord({ level: LogLevel.FATAL, message: "fatal-line" }));
 
             expect(stderrWrites.some((line) => line.includes("warn-line"))).toBe(true);
             expect(stderrWrites.some((line) => line.includes("error-line"))).toBe(true);
@@ -65,8 +65,8 @@ describe("ConsoleTransport", () => {
 
             const transport = new ConsoleTransport({ formatter: new JsonFormatter() });
 
-            transport.handleSync(createTestLogRecord({ level: LogLevel.INFO, message: "sync-info" }));
-            transport.handleSync(createTestLogRecord({ level: LogLevel.FATAL, message: "sync-fatal" }));
+            transport.handleSync(createWrittenTestLogRecord({ level: LogLevel.INFO, message: "sync-info" }));
+            transport.handleSync(createWrittenTestLogRecord({ level: LogLevel.FATAL, message: "sync-fatal" }));
 
             expect(stdoutWrites.some((line) => line.includes("sync-info"))).toBe(true);
             expect(stderrWrites.some((line) => line.includes("sync-fatal"))).toBe(true);
@@ -82,7 +82,7 @@ describe("ConsoleTransport", () => {
 
             const transport = new ConsoleTransport({ formatter: new JsonFormatter() });
 
-            await transport.handle(createTestLogRecord({
+            await transport.handle(createWrittenTestLogRecord({
                 channel: "Server",
                 message: "ready",
                 timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),

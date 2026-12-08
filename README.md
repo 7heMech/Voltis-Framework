@@ -44,7 +44,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/mail/` — sending email (mail classes, mail views and designing an email, attachments and embedded images, queueing and retries, mail and transactions, mail events, the mail history, previewing, configuration and SMTP providers, going to production, testing, errors)
 - `docs/pagination/` — pagination module (paginating requests, the JSON envelope, page objects, links and URLs, configuration, errors)
 - `docs/config/` — configuration
-- `docs/logging/` — logging module
+- `docs/logging/` — logging module (levels and channels, transports, formatters, processors, hiding secrets in every record, request logging)
 - `docs/validation/` — validation module
 - `docs/hashing/` — password hashing and general-purpose hashing (`Hash`, `Hasher`)
 - `docs/encryption/` — symmetric encryption (`Lockbox`), signing, key rotation, AAD, per-purpose keys, drivers
@@ -75,6 +75,7 @@ Above the module-local tiers sits a third, **global feature-test tier** at `pack
 
 Run the current internal framework test scripts from the repository root:
 
+- `bun run test:full` - every tier in one run: the module-local suite and the feature tier, each with its slow cases, then every live tier; it leaves out the type-check and the build smoke test, and needs the live tiers' PostgreSQL database
 - `bun run test:all` - run all module-local tests (Unit + Integration under `src/modules`), their files in parallel; note this does **not** include the feature tier
 - `bun run test:all:serial` - the same module-local tests in one process, one file after another, for a failure that depends on the order of files
 - `bun run test:changed` - only the module-local test files a change reaches through its imports, in parallel

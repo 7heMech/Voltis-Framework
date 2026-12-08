@@ -53,6 +53,7 @@ Voltis is secure by default where it can be: cookies are encrypted, responses fo
 
 - **Hash passwords through `Hash`, with a pepper,** and decide `hashing.normalisePasswords` before the first password is stored. The Auth module does both for users' passwords ([Hashing — Passwords](../hashing/passwords.md)).
 - **Encrypt what must be encrypted at rest** with an encrypted column ([Encrypted columns](../database/query-builder/encrypted-columns.md)).
+- **Keep log masking on, and add your own secret field names to it.** Every record has its passwords, tokens and credential headers hidden before it is written; a field of your app's that holds a secret under its own name needs adding to the list ([Hiding secrets](../logging/masking.md)).
 - **Decide how long logs are kept.** A signed-in user's id is on each record of their requests, which ties those records to a person ([Processors](../logging/processors.md#useridprocessor)).
 
 ## What Voltis does not do for you yet

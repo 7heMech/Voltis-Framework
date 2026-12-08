@@ -12,7 +12,7 @@ import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViol
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 const translator = new PgErrorTranslator();
 
@@ -564,7 +564,7 @@ describe("PgErrorTranslator", () => {
                 internalQuery: `insert into users values ('${rowValue}')`,
             });
 
-            const line = new JsonFormatter().format(createTestLogRecord({ context: { error: translateQuery(original) } }));
+            const line = new JsonFormatter().format(createWrittenTestLogRecord({ context: { error: translateQuery(original) } }));
             const logged = JSON.parse(line);
 
             expect(line).not.toContain(rowValue);

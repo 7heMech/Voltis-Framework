@@ -3,7 +3,7 @@ import { basename, dirname, extname, join as joinPath } from "node:path";
 
 import type { IanaTimeZone, Instant } from "voltis/datetime";
 
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import type {
     RotationContext,
     RotationDecision,
@@ -42,7 +42,7 @@ export class DailyRotationStrategy implements RotationStrategy
         this.maxFiles = options.maxFiles ?? DailyRotationStrategy.DEFAULT_MAX_FILES;
     }
 
-    public decide(_record: LogRecord, context: RotationContext): RotationDecision
+    public decide(_record: WrittenLogRecord, context: RotationContext): RotationDecision
     {
         const openDayKey = this.dayKey(context.openTimestamp);
         const currentDayKey = this.dayKey(context.currentTimestamp);

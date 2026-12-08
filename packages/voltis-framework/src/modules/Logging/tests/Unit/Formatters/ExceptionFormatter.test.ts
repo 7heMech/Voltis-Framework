@@ -348,4 +348,47 @@ describe("ExceptionFormatter", () => {
             expect(rendered).toContain("    Error: second refund");
         });
     });
+
+    describe("an error the logger has already written", () => {
+        test("is given the same lines of text as the thrown error it was written from", () => {
+            const formatter = new ExceptionFormatter();
+            const error = new AggregateError(
+                [new Error("first refund"), new NamedInConstructorError("second refund")],
+                "payment failed",
+                { cause: Object.assign(new Error("gateway timeout"), { code: "ETIMEDOUT" }) }
+            );
+
+            expect(formatter.writtenErrorToMultilineString(formatter.toSerialisableObject(error), "    ")).toBe(
+                formatter.toMultilineString(error, "    ")
+            );
+        });
+
+        test("uses the same default indent as toMultilineString", () => {
+            const formatter = new ExceptionFormatter();
+            const error = Object.assign(new Error("boom"), { code: "E1" });
+
+            expect(formatter.writtenErrorToMultilineString(formatter.toSerialisableObject(error))).toBe(formatter.toMultilineString(error));
+        });
+
+        test("escapes an injected line break and terminal control in a written error's name and message", () => {
+            const formatter = new ExceptionFormatter();
+            const rendered = formatter.writtenErrorToMultilineString({
+                name: `Forged\nName${ESCAPE}[2K`,
+                message: `first line\nFORGED ENTRY${RIGHT_TO_LEFT_OVERRIDE}`,
+                stack: [`frame${ESCAPE}[2K`],
+            });
+
+            expect(rendered.split("\n")).toHaveLength(2);
+            expect(rendered).not.toContain(ESCAPE);
+            expect(rendered).not.toContain(RIGHT_TO_LEFT_OVERRIDE);
+            expect(rendered).toContain("Forged\\nName");
+            expect(rendered).toContain("first line\\nFORGED ENTRY");
+        });
+
+        test("writes a written error with no stack frames, no details and no cause as its header alone", () => {
+            const rendered = new ExceptionFormatter().writtenErrorToMultilineString({ name: "Refused", message: "no card", stack: [] });
+
+            expect(rendered).toBe("Refused: no card");
+        });
+    });
 });

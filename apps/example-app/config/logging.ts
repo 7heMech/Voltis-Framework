@@ -117,6 +117,49 @@ export const loggingConfig: LoggingConfigShape = {
         timestamp: false,
     },
 
+    // Hides secrets in every log record before it reaches any transport, so
+    // a field logged by mistake, or an error a library threw with a
+    // request's credentials on it, is never written. A hidden value is
+    // written as [hidden]. Applies to a record's context and extra at any
+    // depth, to an error's details and causes, and to the message.
+    masking: {
+        // Turn off only where logs never leave a developer's own machine.
+        enabled: true,
+
+        fields: {
+            // A field is hidden when its name is one of these. Names are
+            // compared ignoring case, "_" and "-", so 'api_key' also hides
+            // apiKey and API-KEY. Add your app's own secret field names.
+            named: [
+                'token',
+                'secret',
+                'authorization',
+                'proxy-authorization',
+                'cookie',
+                'set-cookie',
+                'api_key',
+                'x-api-key',
+                'access_token',
+                'refresh_token',
+                'client_secret',
+            ],
+
+            // A field is hidden when its name contains one of these words.
+            // This is the stricter rule: 'password' also hides newPassword,
+            // password_confirmation and passwordChangedAt. Move a word here
+            // from the list above to hide every field that mentions it:
+            // 'token' would also hide resetToken, and tokenCount.
+            containing: ['password'],
+        },
+
+        // Also replaces secrets written inside text: the password in an
+        // address (https://user:password@host, postgres://app:password@db),
+        // the value of a name=value pair or a JSON pair whose name is hidden
+        // above (?api_key=..., "token": "..."), what follows Authorization:,
+        // Cookie: or Set-Cookie: on its line, and a Bearer or Basic credential.
+        hideSecretsInText: true,
+    },
+
     // Internal async queue that decouples log call sites from transport I/O.
     // Records are enqueued synchronously and drained on the next event-loop
     // tick. Increase maxSize if your app produces large bursts of log output
