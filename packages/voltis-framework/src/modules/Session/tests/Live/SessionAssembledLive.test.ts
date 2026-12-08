@@ -5,6 +5,7 @@ import type { Application } from "@voltis/modules/System/Application";
 import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 import type { SessionLiveAnswer, SessionLiveRequest } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
@@ -107,9 +108,16 @@ beforeEach(async () =>
 
 afterAll(async () =>
 {
-    await LiveApp.shutdownAll();
-    resetFrameworkGlobals();
-    await harness.stop();
+    try
+    {
+        await LiveApp.shutdownAll();
+    }
+    finally
+    {
+        resetFrameworkGlobals();
+        await FixtureComposer.removeAll();
+        await harness.stop();
+    }
 });
 
 describe("a browser's session over a real socket", () =>

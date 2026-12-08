@@ -215,11 +215,23 @@ beforeEach(async () =>
 
 afterAll(async () =>
 {
-    await SubprocessApp.terminateAll();
-    await LiveApp.shutdownAll();
-    resetFrameworkGlobals();
-    await FixtureComposer.removeAll();
-    await harness.stop();
+    try
+    {
+        await SubprocessApp.terminateAll();
+    }
+    finally
+    {
+        try
+        {
+            await LiveApp.shutdownAll();
+        }
+        finally
+        {
+            resetFrameworkGlobals();
+            await FixtureComposer.removeAll();
+            await harness.stop();
+        }
+    }
 });
 
 describe("views and a stored session over a real socket", () =>
