@@ -158,12 +158,12 @@ bun voltis auth:install-tables
 
 ```
 Created: public.users, public.reset_tokens, public.magic_login_links, public.email_verification_codes.
-Your users table's declaration also names these columns, which 'public.users' does not have yet: first_name, last_name. They are your app's own columns, and this command creates only the ones auth needs. Voltis has no migrations yet, so for now add each one to the table yourself, with a statement such as:
+Your users table's declaration also names these columns, which 'public.users' does not have yet: first_name, last_name. They are your app's own columns, and this command creates only the ones auth needs. Add each one with a migration in database/migrations/, which `bun voltis db:migrate` runs, holding a statement such as:
     ALTER TABLE public.users ADD COLUMN first_name <its type>;
 Then run this command again: it lists any column that is still missing.
 ```
 
-- **It creates the users table with auth's columns,** your `timestamps()` and `softDeletes()` columns, and its key, and leaves the columns of your own for you to add, as it says. The starter kit's `users:install` runs this command, then adds the kit's own columns, so a new app needs only that one ([The starter kit](./starter-kit.md#installing-the-kits-tables)).
+- **It creates the users table with auth's columns,** your `timestamps()` and `softDeletes()` columns, and its key, and leaves the columns of your own for a migration to add, as it says ([Migrations](../database/migrations.md)). The starter kit's `users:install` runs this command, then adds the kit's own columns, so a new app needs only that one ([The starter kit](./starter-kit.md#installing-the-kits-tables)).
 - **The tables of links and codes** refer to the users table, and a user's rows go with them when the user is deleted for good. Their names are settings ([Configuration](./configuration.md)).
 - **`--print` prints the SQL** and runs none of it, for an app that wants to read or apply it itself. It begins with `create extension if not exists citext`, the type the `email` column is.
 - **It never changes a table that is there already.** A table of another shape under one of the names fails the command with `AuthTableMismatchError`, and nothing is created. A users table declared in a schema of its own is refused too: create it yourself.
@@ -171,7 +171,7 @@ Then run this command again: it lists any column that is still missing.
 
 The session table is the session module's, installed by `bun voltis session:install-table` ([Commands and pruning](../session/commands-and-pruning.md)).
 
-Both commands stand in for migrations, which Voltis does not have yet. Once it does, migrations create these tables, and the commands go.
+Both commands are the starting point for these tables, and a column you add after them comes from a migration ([Migrations](../database/migrations.md)). Full migrations, planned for after the MVP, are planned to create these tables too, and the commands go then.
 
 ---
 

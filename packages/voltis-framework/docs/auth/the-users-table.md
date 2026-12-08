@@ -132,10 +132,14 @@ Change auth's own columns through auth's calls, never by writing them: the addre
 
 ## Adding a column of your own
 
-A column of your own is declared beside auth's, as `firstName` and `lastName` are above. Voltis has no migrations yet, so the database is changed by hand:
+A column of your own is declared beside auth's, as `firstName` and `lastName` are above. The install commands are the table's starting point: `auth:install-tables` creates it with auth's columns, and the starter kit's `users:install` adds the kit's own. A column you add after that is added by a migration, in the same commit as its declaration ([Migrations](../database/migrations.md)):
 
-- **With the starter kit,** add the column to `OWN_COLUMNS_SQL` in `modules/Users/Interface/Commands/InstallUsersCommand.ts`, and run `bun voltis users:install` again ([The starter kit](./starter-kit.md#installing-the-kits-tables)).
-- **Without it,** `bun voltis auth:install-tables` prints the `ALTER TABLE` statement for each column it finds missing, to run yourself.
+```sql
+-- database/migrations/0004_add_users_phone.sql
+alter table users add column phone text;
+```
+
+`bun voltis db:migrate` runs it, in development and on each deploy. Without the starter kit, `bun voltis auth:install-tables` lists each declared column the table lacks, with the `ALTER TABLE` statement to put in a migration.
 
 A table that already holds users refuses a `not null` column with no default, since their rows would have nothing in it. Give the column a default, or let it be `null`.
 

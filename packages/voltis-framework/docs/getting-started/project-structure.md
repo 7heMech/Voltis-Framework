@@ -9,6 +9,8 @@ my-app/
   main.ts               ← the entry point
   bootstrap/            ← creates the app and its per-channel kernels
   config/               ← the framework's settings, one file per area
+  database/
+    migrations/         ← the app's migrations: plain SQL files db:migrate runs
   env.schema.ts         ← the environment variables the app reads, typed and validated
   modules/              ← one folder per feature
   shared/               ← the bases, wiring and tables the modules share
@@ -34,6 +36,7 @@ my-app/
 | `bootstrap/ConsoleKernel.ts` | The console channel's declarations: commands from outside the scanned folders, console exception handlers and command aliases ([Console](../console/index.md)). |
 | `bootstrap/JobKernel.ts` | The job channel's kernel: how a job's failure is answered, through its exception handler mappings ([Failures and retries](../queue/failures-and-retries.md)). |
 | `config/` | The framework's settings, one file per area — `app.ts`, `auth.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts`, `mail.ts`, `queue.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
+| `database/migrations/` | The app's migrations: plain SQL files, one per change to its own tables, which `bun voltis db:migrate` runs, the basic support the MVP ships until full migrations land ([Migrations](../database/migrations.md)). |
 | `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |

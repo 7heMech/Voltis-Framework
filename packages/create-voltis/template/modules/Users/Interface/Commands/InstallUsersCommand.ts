@@ -17,9 +17,11 @@ import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
  * It can run again safely: a table or a column that is already there is
  * left as it is.
  *
- * Voltis has no migrations yet. Until it has, this command is where a
- * column you add to UsersTable.ts is added to the database: write it
- * into OWN_COLUMNS_SQL below, and run the command again.
+ * This command is the users table's starting point. A column you add
+ * to UsersTable.ts later is added by a migration in database/migrations/,
+ * which `bun voltis db:migrate` runs, not by OWN_COLUMNS_SQL below, so
+ * every change to the table after its start is in one ordered history
+ * that runs on each deploy.
  */
 export class InstallUsersCommand extends ConsoleCommand
 {

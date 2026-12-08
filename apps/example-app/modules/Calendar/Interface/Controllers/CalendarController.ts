@@ -1,6 +1,5 @@
 import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
 import { config } from 'voltis/config';
-import { db } from 'voltis/database';
 import { Duration } from 'voltis/datetime';
 import type { IanaTimeZone } from 'voltis/datetime';
 import { v } from 'voltis/validation';
@@ -9,7 +8,6 @@ import { CreateEventAction } from '@modules/Calendar/Application/Actions/CreateE
 import { CreateEventHandler } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventHandler';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { SyncCalendarJob } from '@modules/Calendar/Application/Jobs/SyncCalendarJob';
-import { calendarEventsCreateStatement } from '@modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable';
 import { CalendarControllerExceptionHandler } from '@modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler';
 import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
 import { CalendarEventResource } from '@modules/Calendar/Interface/Resources/CalendarEventResource';
@@ -144,12 +142,6 @@ export class CalendarControllerDefinition extends Controller
         // is fully typed from the schema declared inside
         // `CreateEventRequest.schema()` — no `as` casts at the call site.
         const data = await context.request.validate(CreateEventRequest);
-
-        // Demo bootstrap only, the DatabaseDemo way: `create table if not
-        // exists` keeps the route runnable on an empty database, until
-        // migrations ship. It runs after validation, so a refused body
-        // never reaches the database.
-        await db().statement(calendarEventsCreateStatement());
 
         // The event's date is when it starts, read in the app's time zone:
         // calendar_events.date is a timestamp without one.

@@ -89,6 +89,10 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     // schema:validate imports the app's schema files bootless, and
     // reports a file that needs a booted app rather than booting one.
     ["schema:validate", FrameworkCommandTier.Bootless],
+    // The app's migrations run on the connections config/database.ts
+    // declares, so the command needs the booted application. It is the
+    // basic support the MVP ships, replaced when full migrations land.
+    ["db:migrate", FrameworkCommandTier.Application],
 ]);
 
 /** The bootless tier never has a container or application to offer. */

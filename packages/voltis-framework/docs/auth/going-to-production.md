@@ -11,7 +11,7 @@ What to set and check before real people sign in to your app. The general [produ
 - [ ] **A real mailer, and `MAIL_FROM_ADDRESS` on your app's own domain,** so auth emails are delivered and not marked as spam ([Mail — Going to production](../mail/going-to-production.md)).
 - [ ] **The session cookie is named `__Host-user_session`,** in `config/session.ts`, which a browser only accepts over `https`, from the app's own host, for the whole site ([Session security](../session/security.md)).
 - [ ] **A robot check guards the public forms,** since nothing yet limits how often they are used ([Recipes — A robot check on the public forms](./recipes.md#a-robot-check-on-the-public-forms)).
-- [ ] **The tables are installed** on the production database, with `users:install` or `auth:install-tables`, and installed again after a deploy that adds a column of your own.
+- [ ] **The tables are installed** on the production database, with `users:install` or `auth:install-tables`, and the app's migrations have run after them with `db:migrate`, which add any column of your own ([Migrations — Deploying a release with migrations](../database/migrations.md#deploying-a-release-with-migrations)).
 - [ ] **Something prunes expired links and codes:** a queue worker on a `database` connection, which runs the hourly prune, or `bun voltis auth:prune` from cron ([Setting up — Pruning](./setting-up.md#pruning)).
 - [ ] **`hashing.normalisePasswords` is decided** before the first password is stored. Changing it later stops some stored passwords from matching ([Hashing passwords](../hashing/passwords.md)).
 - [ ] **Your logs' retention suits user ids.** With `logging.processors.userId` on, every record of a signed-in request names its user ([Processors](../logging/processors.md)).

@@ -78,6 +78,7 @@ The server needs, beside the bundle:
 dist/main.compiled.js    ← the server
 public/                  ← the files it serves, the front end's build in public/build/ among them
 config/                  ← every config file, which the bundle does not hold
+database/migrations/     ← the app's migrations, which db:migrate reads on the server
 env.schema.ts
 .env                     ← or the variables set by the environment
 storage/                 ← writable: logs and the running server's files
@@ -86,6 +87,8 @@ storage/                 ← writable: logs and the running server's files
 Ship `dist/` and `public/` from the same build: the server reads the front end's manifest from `public/build/` as it starts, and a manifest it cannot read stops it. The full list, and the deployment checklist, are on [Config and env in production](../deployment/config-and-env-in-production.md).
 
 ### Run
+
+When the release adds migrations, run them before it starts, since its code expects the new tables: back up the database, see what will run with `bun dist/main.compiled.js db:migrate --dry-run`, then run `bun dist/main.compiled.js db:migrate` ([Migrations — Deploying a release with migrations](../database/migrations.md#deploying-a-release-with-migrations)).
 
 From the app's root, with `APP_ENV=production` set in `.env` or the environment, in one of these ways:
 
@@ -123,6 +126,7 @@ bootstrap/
 modules/
 shared/
 config/                  ← every config file
+database/migrations/     ← the app's migrations, which db:migrate reads on the server
 env.schema.ts
 tsconfig.json            ← Bun reads the app's @modules/* and other aliases from it
 package.json
@@ -180,7 +184,17 @@ bun run build          # the bundle and the front end
 bunx vite build        # the front end alone, to run the source
 ```
 
-and restart the server straight after, since the running server keeps the manifest it read as it started, and the build replaces the files that manifest names. For a server and workers started in the background ([Detached server management](../console/detached-server.md), [The supervisor](../queue/supervisor.md)):
+When the release adds migrations, run them now, after the build and before the restart, since the new code expects the new tables. Back up the database first, then see what will run, then run them ([Migrations — Deploying a release with migrations](../database/migrations.md#deploying-a-release-with-migrations)):
+
+```bash
+bun voltis db:migrate --dry-run
+```
+
+```bash
+bun voltis db:migrate
+```
+
+Then restart the server as soon as the build and any migrations are done, since the running server keeps the manifest it read as it started, and the build replaces the files that manifest names. For a server and workers started in the background ([Detached server management](../console/detached-server.md), [The supervisor](../queue/supervisor.md)):
 
 ```bash
 bun voltis server:restart      # add --dist for the bundle

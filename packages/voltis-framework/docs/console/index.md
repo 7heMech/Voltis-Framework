@@ -59,6 +59,7 @@ bun voltis email:send 42 -Q priority --dry-run
 - [Configuration](./configuration.md) — `config/console.ts`, the `CONSOLE_*` environment variables, the userland `ConsoleKernel` fields, and the global flags every command accepts.
 - [Generators](./generators.md) — `create:command`, `create:controller`, `create:facade`, `create:middleware`, `create:request`, `create:table`, `create:repository`, and `create:resource`: what each writes, the refusals, and writing your own.
 - [Validating schemas](../database/schema/validating-schemas.md) — `schema:validate`: the app's `table()` declarations checked against each other, bootless and from source.
+- [Migrations](../database/migrations.md) — `db:migrate`, which runs the app's migrations in `database/migrations/` that have not run on the database yet: the basic support the MVP ships, until full migrations land.
 - [Key management](./key-management.md) — `key:generate` and `key:rotate`, and the guarantees of the `.env` editor behind them.
 - [`voltis dev`](./dev.md) — the command to develop with: what restarts the server, the Vite development server beside it, the browser's reload, stopping, and running it in a container or on macOS.
 - [Serve and production](./serve-and-production.md) — `voltis serve`, the two dispatch tiers, running commands from a compiled production bundle, and boot-log suppression.

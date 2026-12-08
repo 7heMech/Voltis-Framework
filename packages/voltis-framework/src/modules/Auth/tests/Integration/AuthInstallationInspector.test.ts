@@ -219,7 +219,8 @@ describe("Auth.installationStatus() — the tables", () =>
         expect(missingOf(status)).toEqual([{
             gap: AuthInstallationGap.UsersTableColumns,
             summary: "The users table 'users' lacks columns its declaration has: first_name, last_name. They are the app's own, " +
-                "which auth:install-tables does not create: add them to the database.",
+                "which auth:install-tables does not create: add them with the app's own install command or a migration in " +
+                "database/migrations/.",
             command: null,
         }]);
     });

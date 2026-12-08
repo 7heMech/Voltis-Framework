@@ -156,6 +156,7 @@ If boot stops with a `*ConfigMissingError` — for example `AppConfigMissingErro
 
 An app that signs users in also works through [Authentication — Going to production](../auth/going-to-production.md), and [Staying secure](../security/staying-secure.md) gathers the tips that keep any Voltis app secure. Before going live, confirm the following:
 
+- [ ] **The app's migrations have run.** `database/migrations/` ships beside `dist/`, and before the new release starts the database is backed up, `db:migrate --dry-run` shows what will run, and `bun dist/main.compiled.js db:migrate` runs it (`bun voltis db:migrate` when running the source). See [Migrations — Deploying a release with migrations](../database/migrations.md#deploying-a-release-with-migrations).
 - [ ] **If you run the source instead of a bundle:** the front end is built with `bunx vite build` into the `public/build/` you ship, and the app's dependencies are installed on the server with `bun install --production`. See [Running your app — Running the source instead](../getting-started/running-your-app.md#running-the-source-instead).
 - [ ] **For a bundle:** build with `bun voltis build --minify` from the **same absolute path** the app will run from on the server.
 - [ ] **For a bundle:** `dist/main.compiled.js` is present on the server.

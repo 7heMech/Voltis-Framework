@@ -323,7 +323,8 @@ export class AuthInstallationInspector
         return [{
             gap: AuthInstallationGap.UsersTableColumns,
             summary: `The users table '${usersTableName}' lacks columns its declaration has: ${missingOwnColumns.join(", ")}. ` +
-                "They are the app's own, which auth:install-tables does not create: add them to the database.",
+                "They are the app's own, which auth:install-tables does not create: add them with the app's own " +
+                "install command or a migration in database/migrations/.",
             command: null,
         }];
     }

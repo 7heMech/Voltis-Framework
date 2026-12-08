@@ -586,7 +586,7 @@ export class Application
         return this.registeredJobExceptionHandlers;
     }
 
-    /** Register shorthand → full command name aliases (e.g. `{ migrate: "db:migrate" }`). */
+    /** Register shorthand → full command name aliases (e.g. `{ sync: "calendar:sync" }`). */
     public consoleCommandAliases(aliases: Readonly<Record<string, string>>): this
     {
         if (this.booted)

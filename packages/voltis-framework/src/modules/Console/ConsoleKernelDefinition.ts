@@ -21,7 +21,7 @@ import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
  * - `exceptionHandlers` — console-channel exception handler mappings,
  *   the exact analogue of the HTTP kernel's field.
  * - `aliases` — shorthand → full command name (e.g.
- *   `{ migrate: "db:migrate" }`).
+ *   `{ sync: "calendar:sync" }`).
  *
  * The framework owns `register()` so userland never has to know which
  * fluent methods on `Application` correspond to which declared field.

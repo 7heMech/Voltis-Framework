@@ -46,7 +46,7 @@ This app's own user columns are in place: first_name, last_name.
 Sign-in is set up.
 ```
 
-Both commands can be run again: a table that is already there is left as it is. They stand in for migrations, which Voltis does not have yet ([Setting up — Installing the tables](./setting-up.md#installing-the-tables)).
+Both commands can be run again: a table that is already there is left as it is. They are the starting point: a column you add to the users table later, and your own tables, come from migrations, which `bun voltis db:migrate` runs after them ([Migrations](../database/migrations.md)).
 
 ---
 

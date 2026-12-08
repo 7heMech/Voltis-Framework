@@ -168,13 +168,13 @@ describe("Application — console surface", () => {
             const application = createApplication();
 
             const returnValue = application
-                .consoleCommandAliases({ migrate: "db:migrate" })
-                .consoleCommandAliases({ migrate: "db:run", fresh: "db:fresh" });
+                .consoleCommandAliases({ sync: "calendar:sync" })
+                .consoleCommandAliases({ sync: "calendar:resync", export: "calendar:export" });
 
             expect(returnValue).toBe(application);
             expect(readConsoleRegistrationState(application).registeredConsoleAliases).toEqual({
-                migrate: "db:run",
-                fresh: "db:fresh",
+                sync: "calendar:resync",
+                export: "calendar:export",
             });
         });
 
@@ -211,7 +211,7 @@ describe("Application — console surface", () => {
             })).toThrow(
                 "Cannot register console exception handlers after the application has booted."
             );
-            expect(() => application.consoleCommandAliases({ migrate: "db:migrate" })).toThrow(
+            expect(() => application.consoleCommandAliases({ sync: "calendar:sync" })).toThrow(
                 "Cannot register console command aliases after the application has booted."
             );
             expect(() => application.disableConsoleCommandDiscovery()).toThrow(

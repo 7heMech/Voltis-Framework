@@ -230,7 +230,7 @@ Sign-in is set up.
 
 It can run again: a table or a column that is already there is left as it is. When it is done, it lists anything `Auth.installationStatus()` still reports, such as the session table.
 
-**Adding a column of your own,** until Voltis has migrations, means declaring it in `UsersTable.ts` and adding it to `OWN_COLUMNS_SQL` in `InstallUsersCommand.ts`, then running the command again. A table that already holds users refuses a `not null` column with no default, since their rows would have nothing in it: give the column a default, or let it be `null` ([The users table](./the-users-table.md#adding-a-column-of-your-own)).
+**Adding a column of your own** means declaring it in `UsersTable.ts` and adding it with a migration in `database/migrations/`, which `bun voltis db:migrate` runs ([Migrations](../database/migrations.md)). `users:install` is the table's starting point, so `OWN_COLUMNS_SQL` stays as the kit wrote it. A table that already holds users refuses a `not null` column with no default, since their rows would have nothing in it: give the column a default, or let it be `null` ([The users table](./the-users-table.md#adding-a-column-of-your-own)).
 
 ---
 

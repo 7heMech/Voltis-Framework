@@ -11,15 +11,17 @@ import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
  * First it runs the framework's own `auth:install-tables`, which
  * creates the users table with the columns auth needs, and auth's
  * tables for its links and codes. That command creates none of this
- * app's own columns, so the second step adds them: the two names and
- * isAdmin, as UsersTable.ts declares them.
+ * app's own columns, so the second step adds them: the two names, as
+ * UsersTable.ts declares them.
  *
  * It can run again safely: a table or a column that is already there is
  * left as it is.
  *
- * Voltis has no migrations yet. Until it has, this command is where a
- * column you add to UsersTable.ts is added to the database: write it
- * into OWN_COLUMNS_SQL below, and run the command again.
+ * This command is the users table's starting point. A column you add
+ * to UsersTable.ts later is added by a migration in database/migrations/,
+ * which `bun voltis db:migrate` runs, not by OWN_COLUMNS_SQL below, so
+ * every change to the table after its start is in one ordered history
+ * that runs on each deploy.
  */
 export class InstallUsersCommand extends ConsoleCommand
 {
@@ -38,8 +40,7 @@ export class InstallUsersCommand extends ConsoleCommand
     private static readonly OWN_COLUMNS_SQL: string =
         'alter table users ' +
         'add column if not exists first_name text not null, ' +
-        'add column if not exists last_name text not null, ' +
-        'add column if not exists is_admin boolean not null default false';
+        'add column if not exists last_name text not null';
 
     public async handle(): Promise<number>
     {
@@ -58,7 +59,7 @@ export class InstallUsersCommand extends ConsoleCommand
         await db().statement(InstallUsersCommand.OWN_COLUMNS_SQL);
 
         this.io.success('Auth\'s tables are in place: the users table, and the tables for its links and codes.');
-        this.io.success('This app\'s own user columns are in place: first_name, last_name, is_admin.');
+        this.io.success('This app\'s own user columns are in place: first_name, last_name.');
 
         const status = await Auth.installationStatus();
 

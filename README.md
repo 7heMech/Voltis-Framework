@@ -318,7 +318,7 @@ The documentation lives in this repository, beside the framework's code, in [`pa
 
 ### Data and background work
 
-- [Database](./packages/voltis-framework/docs/database/index.md) — PostgreSQL: running SQL, table declarations, the query builder and the ORM.
+- [Database](./packages/voltis-framework/docs/database/index.md) — PostgreSQL: running SQL, table declarations, the query builder and the ORM, and basic migrations for your own tables.
 - [Events](./packages/voltis-framework/docs/events/index.md) — application, domain and framework events, and the listeners that react to them.
 - [Jobs and queues](./packages/voltis-framework/docs/queue/index.md) — background jobs, workers, retries and scheduling.
 - [Mail](./packages/voltis-framework/docs/mail/index.md) — mail classes and views, queued mail and SMTP.

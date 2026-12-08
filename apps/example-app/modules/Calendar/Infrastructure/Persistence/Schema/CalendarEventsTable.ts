@@ -2,11 +2,13 @@ import { table, timestamp, timestamps, uuid, varchar } from 'voltis/database';
 
 /**
  * The calendar_events table, as the query builder and
- * CalendarEventRepository type it — a declaration, not a migration:
- * `table()` emits no DDL, so the store route runs the bootstrap
- * statement below first, until migrations ship. The id is the event's
- * own UUIDv7, assigned when the event is created, and the timestamps()
- * pair is stamped by every commit under the table's timestamps option.
+ * CalendarEventRepository type it. `table()` emits no DDL: the table is
+ * created by database/migrations/0001_create_calendar_events.sql, which
+ * `bun voltis db:migrate` runs, and a change to it is a new migration
+ * beside that one, written in the same commit as the change here.
+ * The id is the event's own UUIDv7, assigned when the event is created,
+ * and the timestamps() pair is stamped by every commit under the table's
+ * timestamps option.
  */
 export const calendarEvents = table('calendar_events', {
     id: uuid().primaryKey(),
@@ -14,11 +16,3 @@ export const calendarEvents = table('calendar_events', {
     date: timestamp(3),
     ...timestamps(),
 }, { timestamps: true });
-
-/** Demo bootstrap only: the physical shape behind the declaration, as `create table if not exists`. */
-export function calendarEventsCreateStatement(): string
-{
-    return 'create table if not exists calendar_events ('
-        + 'id uuid primary key, title varchar(255) not null, date timestamp(3) not null, '
-        + 'created_at timestamptz(3) not null default now(), updated_at timestamptz(3) not null default now())';
-}

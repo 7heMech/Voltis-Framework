@@ -160,7 +160,7 @@ const members = await db().from(users)
 
 ## Coming later
 
-**Migrations are coming.** A later release will render DDL from the declarations and add migrations that apply it, so keeping the database in step is no longer a job done by hand. The plan is for the declarations to be the source of truth: you describe what the tables should look like, Voltis works out what has to change, and it writes that change as a migration file for you to review before it runs. Until then, [Declaring tables — the database must match the declaration](./declaring-tables.md#the-database-must-match-the-declaration) is the checklist.
+**Migrations are coming.** A later release will render DDL from the declarations and add migrations that apply it, so keeping the database in step is no longer a job done by hand. The plan is for the declarations to be the source of truth: you describe what the tables should look like, Voltis works out what has to change, and it writes that change as a migration file for you to review before it runs. Until then, create and change your tables with the basic migrations the MVP ships, plain SQL files `db:migrate` runs ([Migrations](../migrations.md)), and [Declaring tables — the database must match the declaration](./declaring-tables.md#the-database-must-match-the-declaration) is the checklist.
 
 Also under consideration for the schema — ideas, not commitments:
 

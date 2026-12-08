@@ -10,6 +10,8 @@ A new Voltis application: a TypeScript server on Bun, with a Vue front end built
 main.ts               ← the entry point: serves the app, or runs a console command
 bootstrap/            ← creates the app and its kernels
 config/               ← every setting, one file per area
+database/
+  migrations/         ← your app's migrations: a basic stand-in until full migrations land
 env.schema.ts         ← the environment variables the app reads, checked when it starts
 modules/              ← one folder per feature
   Welcome/            ← the front page
@@ -48,6 +50,12 @@ bun voltis users:install
 ```
 
 Until they are installed, the sign-in page lists what is left to set up, in development.
+
+Those commands are the starting point. After them, your app's own tables, and any column you add to the users table, are created and changed by its migrations, plain SQL files in `database/migrations/`. This is a basic stand-in until full migrations land in a later release, not what they will be: they will replace it. This runs the migrations that have not run on the database yet, and the folder's [README](./database/migrations/README.md) says how to write them:
+
+```bash
+bun voltis db:migrate
+```
 
 | Script | What it does |
 | --- | --- |

@@ -1,6 +1,7 @@
 import type { Command } from "@voltis/modules/Console/Command";
 import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
 import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
+import { DatabaseMigrateCommand } from "@voltis/modules/Console/Commands/DatabaseMigrateCommand";
 import { DevCommand } from "@voltis/modules/Console/Commands/DevCommand";
 import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
@@ -288,6 +289,12 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Bootless,
                 commandClass: SchemaValidateCommand,
                 create: () => new SchemaValidateCommand(),
+            },
+            // The basic migrations the MVP ships, replaced when full migrations land.
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: DatabaseMigrateCommand,
+                create: () => new DatabaseMigrateCommand(),
             },
         ]);
     }

@@ -44,10 +44,18 @@ The `Users` module's pages sign a person up, in and out. They need the session t
 
 ```bash
 bun voltis session:install-table     # the table sessions are kept in
-bun voltis users:install             # auth's tables, then this app's own columns of the users table
+bun voltis users:install             # auth's tables, then the starter kit's own columns of the users table
 ```
 
-`users:install` is the module's own command (`modules/Users/Interface/Commands/InstallUsersCommand.ts`). It runs the framework's `auth:install-tables`, which creates the users table with the columns auth needs, and then adds the columns `UsersTable.ts` declares beside them. Until both commands have run, the sign-in page shows what is left to do. With the `log` mailer, a verification code and every link the pages send are in the app's log. The framework's [authentication documentation](../../packages/voltis-framework/docs/auth/index.md) covers each part, and [the starter kit](../../packages/voltis-framework/docs/auth/starter-kit.md) the pages this module shares with a new app.
+`users:install` is the module's own command (`modules/Users/Interface/Commands/InstallUsersCommand.ts`). It runs the framework's `auth:install-tables`, which creates the users table with the columns auth needs, and then adds the starter kit's own columns, `first_name` and `last_name`. That is the table's starting point: a column added after it, such as this app's `is_admin`, comes from a migration. Until both commands and the migrations below have run, the sign-in page shows what is left to do. With the `log` mailer, a verification code and every link the pages send are in the app's log. The framework's [authentication documentation](../../packages/voltis-framework/docs/auth/index.md) covers each part, and [the starter kit](../../packages/voltis-framework/docs/auth/starter-kit.md) the pages this module shares with a new app.
+
+After those, the app's own tables, and the columns it adds to the users table, come from its migrations in `database/migrations/`: `0001_create_calendar_events.sql` creates the Calendar module's `calendar_events` table, and `0002_add_users_is_admin.sql` adds the users table's `is_admin` column. Run the ones that have not run yet, once now and again after pulling a new one:
+
+```bash
+bun voltis db:migrate
+```
+
+The folder's [README](./database/migrations/README.md) says how to write a migration, and the framework's [Migrations](../../packages/voltis-framework/docs/database/migrations.md) covers it in full.
 
 An admin is a user whose `is_admin` column is true. No page makes one, so set it by hand in the database:
 

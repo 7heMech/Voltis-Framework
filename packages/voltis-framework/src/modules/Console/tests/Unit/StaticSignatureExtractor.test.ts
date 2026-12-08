@@ -295,9 +295,9 @@ export const DeployCommand = DeployCommandDefinition;
 
         test("`export default class` is recognised with the default export kind", () => {
             const source = `
-export default class MigrateCommand
+export default class ImportCalendarCommand
 {
-    public static readonly signature = defineSignature("db:migrate");
+    public static readonly signature = defineSignature("calendar:import");
 }
 `;
 

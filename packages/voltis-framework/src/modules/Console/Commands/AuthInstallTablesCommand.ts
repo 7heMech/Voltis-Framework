@@ -76,8 +76,8 @@ export class AuthInstallTablesCommand extends Command
             this.io.comment(
                 `Your users table's declaration also names these columns, which '${safeTableName}' does not have yet: ` +
                 `${safeColumnNames}. They are your app's own columns, and this command creates only the ones auth ` +
-                "needs. Voltis has no migrations yet, so for now add each one to the table yourself, with a statement " +
-                "such as:"
+                "needs. Add each one with a migration in database/migrations/, which `bun voltis db:migrate` runs, " +
+                "holding a statement such as:"
             );
             this.io.line(`    ALTER TABLE ${safeTableName} ADD COLUMN ${safeFirstColumnName} <its type>;`);
             this.io.comment("Then run this command again: it lists any column that is still missing.");
