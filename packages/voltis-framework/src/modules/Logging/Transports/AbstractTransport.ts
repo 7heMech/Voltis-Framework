@@ -2,7 +2,7 @@ import type { FormatterContract } from "@voltis/modules/Logging/Contracts/Format
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 export type AbstractTransportOptions = {
     readonly minimumLevel?: LogLevel;
@@ -36,14 +36,14 @@ export abstract class AbstractTransport implements TransportContract
         this.formatter = options.formatter;
     }
 
-    public async handle(record: LogRecord): Promise<void>
+    public async handle(record: WrittenLogRecord): Promise<void>
     {
         const recordToFormat = this.sanitiseMessageUnlessFormatterEscapes(record);
         const formattedLine = this.formatter.format(recordToFormat);
         await this.writeFormattedRecord(recordToFormat, formattedLine);
     }
 
-    public handleSync(record: LogRecord): void
+    public handleSync(record: WrittenLogRecord): void
     {
         const recordToFormat = this.sanitiseMessageUnlessFormatterEscapes(record);
         const formattedLine = this.formatter.format(recordToFormat);
@@ -56,7 +56,7 @@ export abstract class AbstractTransport implements TransportContract
      * a copy with the message escaped: the caller's record is never changed,
      * since the other transports receive the same record.
      */
-    private sanitiseMessageUnlessFormatterEscapes(record: LogRecord): LogRecord
+    private sanitiseMessageUnlessFormatterEscapes(record: WrittenLogRecord): WrittenLogRecord
     {
         if (this.formatter.escapesUnsafeCharacters === true)
         {
@@ -83,7 +83,7 @@ export abstract class AbstractTransport implements TransportContract
         return Promise.resolve();
     }
 
-    protected abstract writeFormattedRecord(record: LogRecord, formattedLine: string): Promise<void>;
+    protected abstract writeFormattedRecord(record: WrittenLogRecord, formattedLine: string): Promise<void>;
 
-    protected abstract writeFormattedRecordSync(record: LogRecord, formattedLine: string): void;
+    protected abstract writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void;
 }

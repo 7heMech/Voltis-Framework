@@ -4,7 +4,7 @@ export type { FatalOptions } from "@voltis/modules/Logging/Logger";
 export { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 export { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 export type { LogLevelName, LogLevelInput } from "@voltis/modules/Logging/LogLevel";
-export type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+export type { LogRecord, WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 export { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
 
 // Security — escapes the characters that would let a logged string forge a log
@@ -80,6 +80,8 @@ export type {
     LoggingProcessorsConfig,
     LoggingQueueConfig,
     LoggingRequestsConfig,
+    LoggingMaskingConfig,
+    LoggingMaskingFieldsConfig,
     LoggingFormatName,
     ConsoleTransportConfig,
     FileTransportConfig,

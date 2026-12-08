@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 import {
     createTempLogDirectory,
-    createTestLogRecord,
+    createWrittenTestLogRecord,
     removeTempLogDirectory,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -29,7 +29,7 @@ describe("SizeRotationStrategy", () => {
         test("does not rotate while bytesWrittenSinceOpen is below maxBytes", () => {
             const strategy = new SizeRotationStrategy({ maxBytes: 1024 });
 
-            const decision = strategy.decide(createTestLogRecord(), {
+            const decision = strategy.decide(createWrittenTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 1023,
                 openTimestamp: Instant.now(),
@@ -44,7 +44,7 @@ describe("SizeRotationStrategy", () => {
             // first record that reaches the cap is what triggers rotation.
             const strategy = new SizeRotationStrategy({ maxBytes: 1024 });
 
-            const decision = strategy.decide(createTestLogRecord(), {
+            const decision = strategy.decide(createWrittenTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 1024,
                 openTimestamp: Instant.now(),
@@ -59,7 +59,7 @@ describe("SizeRotationStrategy", () => {
             // `2026-05-01T08:42:01.123Z` -> `20260501T084201123Z`.
             const strategy = new SizeRotationStrategy({ maxBytes: 100 });
 
-            const decision = strategy.decide(createTestLogRecord(), {
+            const decision = strategy.decide(createWrittenTestLogRecord(), {
                 absolutePath: joinPath(temporaryDirectory, "app.log"),
                 bytesWrittenSinceOpen: 200,
                 openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),

@@ -7,9 +7,10 @@ import type { FormatterContract } from "@voltis/modules/Logging/Contracts/Format
 import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
 import { InlineValueRenderer } from "@voltis/modules/Logging/Formatters/InlineValueRenderer";
 import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { NormalisedLogRecord } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 
@@ -58,9 +59,10 @@ export type PrettyFormatterOptions = {
  * at the context's top level. Colours are produced via `chalk`,
  * which honours `NO_COLOR`, `--color=...`, and TTY detection automatically.
  *
- * Every context and extra value is written as {@link LogValueNormaliser}
- * hands it back, the same form the JSON formatter writes, so nothing a log
- * call is given is dropped. Every field that can hold a logged string (the
+ * Every context and extra value arrives as the logger wrote it, in the
+ * form {@link LogValueNormaliser} gives it and with its secrets hidden, the
+ * same form the JSON formatter writes, so nothing a log call is given is
+ * dropped. Every field that can hold a logged string (the
  * message, the channel, each context and extra key and value, and the
  * exception block) is escaped with {@link LogMessageSanitiser} before
  * `chalk` colours it, so a logged string cannot forge a line, drive the
@@ -89,7 +91,7 @@ export class PrettyFormatter implements FormatterContract
         this.exceptionFormatter = new ExceptionFormatter();
     }
 
-    public format(record: LogRecord): string
+    public format(record: WrittenLogRecord): string
     {
         const colouredTimestamp = chalk.gray(this.renderTimestamp(record.timestamp));
         const colouredBrand = this.brand !== null ? chalk.magenta(this.brand) : "";
@@ -122,7 +124,7 @@ export class PrettyFormatter implements FormatterContract
         return renderedLines.join("\n");
     }
 
-    private renderContextLine(record: LogRecord): string | null
+    private renderContextLine(record: WrittenLogRecord): string | null
     {
         const filteredContext = this.filterContextForInlineRendering(record.context);
         const filteredExtra = record.extra;
@@ -139,12 +141,12 @@ export class PrettyFormatter implements FormatterContract
 
         if (hasContext)
         {
-            renderedSegments.push(InlineValueRenderer.renderRecord("context", LogValueNormaliser.normaliseRecord(filteredContext)));
+            renderedSegments.push(InlineValueRenderer.renderRecord("context", filteredContext));
         }
 
         if (hasExtra)
         {
-            renderedSegments.push(InlineValueRenderer.renderRecord("extra", LogValueNormaliser.normaliseRecord(filteredExtra)));
+            renderedSegments.push(InlineValueRenderer.renderRecord("extra", filteredExtra));
         }
 
         return chalk.gray(`  ${renderedSegments.join(" ")}`);
@@ -157,43 +159,31 @@ export class PrettyFormatter implements FormatterContract
      * error nested deeper, inside an object or an array, is written inline
      * with the context's other values.
      */
-    private renderExceptionBlocks(record: LogRecord): string[]
+    private renderExceptionBlocks(record: WrittenLogRecord): string[]
     {
         const exceptionBlocks: string[] = [];
 
         for (const [key, value] of Object.entries(record.context))
         {
-            if (value instanceof Error)
+            if (LogValueNormaliser.isSerialisedException(value))
             {
                 const label = key === "error" ? "" : `${LogMessageSanitiser.sanitise(key)}=`;
 
-                exceptionBlocks.push(chalk.red(`${label}${this.exceptionFormatter.toMultilineString(value, "    ")}`));
+                exceptionBlocks.push(chalk.red(`${label}${this.exceptionFormatter.writtenErrorToMultilineString(value, "    ")}`));
             }
         }
 
         return exceptionBlocks;
     }
 
-    private filterContextForInlineRendering(
-        context: Readonly<Record<string, unknown>>
-    ): Readonly<Record<string, unknown>>
+    private filterContextForInlineRendering(context: NormalisedLogRecord): NormalisedLogRecord
     {
         // Every error at the context's top level is rendered separately as a
         // full stack-trace block, so omit it from the inline context summary
         // to avoid duplicate noise.
-        const filtered: Record<string, unknown> = {};
-
-        for (const [key, value] of Object.entries(context))
-        {
-            if (value instanceof Error)
-            {
-                continue;
-            }
-
-            filtered[key] = value;
-        }
-
-        return filtered;
+        return Object.fromEntries(
+            Object.entries(context).filter(([, value]) => LogValueNormaliser.isSerialisedException(value) === false)
+        );
     }
 
     private colouriseLevel(level: LogLevel, paddedLevelName: string): string

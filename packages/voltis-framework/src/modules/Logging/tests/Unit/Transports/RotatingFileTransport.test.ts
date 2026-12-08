@@ -14,7 +14,7 @@ import type {
 import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 import {
     createTempLogDirectory,
-    createTestLogRecord,
+    createWrittenTestLogRecord,
     removeTempLogDirectory,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -87,13 +87,13 @@ describe("RotatingFileTransport (real disk writes)", () => {
                 rotationStrategy: strategy,
             });
 
-            await transport.handle(createTestLogRecord({ message: "before-rotate" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "before-rotate" }));
 
             // Schedule a rotation for the next write.
             const archivePath = joinPath(temporaryDirectory, "app-archive.log");
             strategy.triggerNextRotation(archivePath);
 
-            await transport.handle(createTestLogRecord({ message: "after-rotate" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "after-rotate" }));
             await transport.close();
 
             // Archive must contain only the pre-rotation record; the live
@@ -114,10 +114,10 @@ describe("RotatingFileTransport (real disk writes)", () => {
                 rotationStrategy: strategy,
             });
 
-            await transport.handle(createTestLogRecord({ message: "first" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "first" }));
 
             strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
-            await transport.handle(createTestLogRecord({ message: "second" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "second" }));
 
             await transport.close();
 
@@ -138,11 +138,11 @@ describe("RotatingFileTransport (real disk writes)", () => {
 
             try
             {
-                await transport.handle(createTestLogRecord({ message: "before-rotate" }));
+                await transport.handle(createWrittenTestLogRecord({ message: "before-rotate" }));
                 strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
                 strategy.armNextAfterRotationRejection(new Error("simulated-prune-failure"));
 
-                await transport.handle(createTestLogRecord({ message: "rotating-line" }));
+                await transport.handle(createWrittenTestLogRecord({ message: "rotating-line" }));
                 await transport.close();
 
                 expect(strategy.afterRotationCalls).toBe(1);
@@ -171,9 +171,9 @@ describe("RotatingFileTransport (real disk writes)", () => {
                 rotationStrategy: strategy,
             });
 
-            await transport.handle(createTestLogRecord({ message: "first" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "first" }));
             strategy.triggerNextRotation(archiveTarget);
-            await transport.handle(createTestLogRecord({ message: "second" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "second" }));
             await transport.close();
 
             expect(existsSync(archiveTarget)).toBe(true);
@@ -194,7 +194,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
 
             for (let lineNumber = 0; lineNumber < 6; lineNumber++)
             {
-                await transport.handle(createTestLogRecord({ message: `line ${lineNumber} ${"x".repeat(1000)}` }));
+                await transport.handle(createWrittenTestLogRecord({ message: `line ${lineNumber} ${"x".repeat(1000)}` }));
             }
 
             await transport.close();
@@ -218,7 +218,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
 
             for (let index = 0; index < 3; index++)
             {
-                await transport.handle(createTestLogRecord({ message: `m-${index}` }));
+                await transport.handle(createWrittenTestLogRecord({ message: `m-${index}` }));
             }
 
             await transport.close();
@@ -242,12 +242,12 @@ describe("RotatingFileTransport (real disk writes)", () => {
             });
 
             // Force the async path to open the WriteStream first.
-            transport.handleSync(createTestLogRecord({ message: "before-rotate" }));
+            transport.handleSync(createWrittenTestLogRecord({ message: "before-rotate" }));
 
             const archivePath = joinPath(temporaryDirectory, "app-sync-archive.log");
             strategy.triggerNextRotation(archivePath);
 
-            transport.handleSync(createTestLogRecord({ message: "after-rotate" }));
+            transport.handleSync(createWrittenTestLogRecord({ message: "after-rotate" }));
 
             // Archive contains only pre-rotation; live file contains only
             // post-rotation. If the writer was not closed, async drain bytes
@@ -269,7 +269,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
 
             strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
 
-            expect(() => transport.handleSync(createTestLogRecord({ message: "first" }))).not.toThrow();
+            expect(() => transport.handleSync(createWrittenTestLogRecord({ message: "first" }))).not.toThrow();
             // The first record lands in the live file (archive was skipped
             // because the file did not exist yet at rename time).
             expect(readFileSync(livePath, "utf8")).toContain("first");
@@ -286,10 +286,10 @@ describe("RotatingFileTransport (real disk writes)", () => {
                 rotationStrategy: strategy,
             });
 
-            transport.handleSync(createTestLogRecord({ message: "before" }));
+            transport.handleSync(createWrittenTestLogRecord({ message: "before" }));
             strategy.triggerNextRotation(joinPath(temporaryDirectory, "sync-arch.log"));
 
-            expect(() => transport.handleSync(createTestLogRecord({ message: "after" }))).not.toThrow();
+            expect(() => transport.handleSync(createWrittenTestLogRecord({ message: "after" }))).not.toThrow();
 
             await new Promise<void>((resolve) => {
                 setImmediate(() => {
@@ -328,11 +328,11 @@ describe("RotatingFileTransport (real disk writes)", () => {
                 rotationStrategy: strategy,
             });
 
-            await transport.handle(createTestLogRecord({ message: "before-rotate" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "before-rotate" }));
 
             const archivePath = joinPath(temporaryDirectory, "app-archive.log");
             strategy.triggerNextRotation(archivePath);
-            await transport.handle(createTestLogRecord({ message: "after-rotate" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "after-rotate" }));
             await transport.close();
 
             // First pin that the rotation genuinely happened — `path` is a
@@ -408,7 +408,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
             // producing an unhandled ENOENT between tests.
             try
             {
-                await transport.handle(createTestLogRecord({ message: "first" }));
+                await transport.handle(createWrittenTestLogRecord({ message: "first" }));
                 expect(recordedContexts[0]?.bytesWrittenSinceOpen).toBe(preExistingContent.length);
             }
             finally

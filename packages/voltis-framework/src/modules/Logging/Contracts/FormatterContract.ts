@@ -1,10 +1,15 @@
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 /**
- * Formatter — turns a {@link LogRecord} into a string suitable for a transport
+ * Formatter — turns a {@link WrittenLogRecord} into a string suitable for a transport
  * to write. Formatters never include trailing newlines; each transport adds
  * its own line terminator (or none, if writing to a stream that handles
  * framing itself).
+ *
+ * The record's `context` and `extra` arrive as plain values, each already
+ * in the form a log writes and with its secrets hidden, so a formatter
+ * only lays them out. An error is a `SerialisedException`, which
+ * `LogValueNormaliser.isSerialisedException()` tells from a plain object.
  */
 export interface FormatterContract
 {
@@ -19,5 +24,5 @@ export interface FormatterContract
      */
     readonly escapesUnsafeCharacters: boolean;
 
-    format(record: LogRecord): string;
+    format(record: WrittenLogRecord): string;
 }

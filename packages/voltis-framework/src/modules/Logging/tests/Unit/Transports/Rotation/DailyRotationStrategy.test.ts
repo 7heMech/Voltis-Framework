@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
 import {
     createTempLogDirectory,
-    createTestLogRecord,
+    createWrittenTestLogRecord,
     removeTempLogDirectory,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -29,7 +29,7 @@ describe("DailyRotationStrategy", () => {
         test("does not rotate while the open day matches the current day", () => {
             const strategy = new DailyRotationStrategy();
 
-            const decision = strategy.decide(createTestLogRecord(), {
+            const decision = strategy.decide(createWrittenTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
                 openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),
@@ -46,7 +46,7 @@ describe("DailyRotationStrategy", () => {
             // not produce extra files; this is by design.
             const strategy = new DailyRotationStrategy();
 
-            const decision = strategy.decide(createTestLogRecord(), {
+            const decision = strategy.decide(createWrittenTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
                 openTimestamp: Instant.fromIso("2026-05-01T23:59:59.999Z"),
@@ -61,7 +61,7 @@ describe("DailyRotationStrategy", () => {
             // it contains, not the day rotation actually happens.
             const strategy = new DailyRotationStrategy();
 
-            const decision = strategy.decide(createTestLogRecord(), {
+            const decision = strategy.decide(createWrittenTestLogRecord(), {
                 absolutePath: joinPath(temporaryDirectory, "app.log"),
                 bytesWrittenSinceOpen: 0,
                 openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),
@@ -75,7 +75,7 @@ describe("DailyRotationStrategy", () => {
         test("preserves the file extension when building the archive name", () => {
             const strategy = new DailyRotationStrategy();
 
-            const decision = strategy.decide(createTestLogRecord(), {
+            const decision = strategy.decide(createWrittenTestLogRecord(), {
                 absolutePath: joinPath(temporaryDirectory, "billing.audit.log"),
                 bytesWrittenSinceOpen: 0,
                 openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),

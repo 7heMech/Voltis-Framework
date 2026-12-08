@@ -8,7 +8,7 @@ import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter"
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import {
     createTempLogDirectory,
-    createTestLogRecord,
+    createWrittenTestLogRecord,
     removeTempLogDirectory,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -35,7 +35,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            await transport.handle(createTestLogRecord({ message: "first-line" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "first-line" }));
             await transport.close();
 
             expect(existsSync(logFilePath)).toBe(true);
@@ -50,7 +50,7 @@ describe("FileTransport (real disk writes)", () => {
 
             for (let index = 1; index <= 3; index++)
             {
-                await transport.handle(createTestLogRecord({ message: `record-${index}` }));
+                await transport.handle(createWrittenTestLogRecord({ message: `record-${index}` }));
             }
 
             // close() drains the underlying WriteStream so the bytes are on
@@ -77,7 +77,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            await firstTransport.handle(createTestLogRecord({ message: "before-restart" }));
+            await firstTransport.handle(createWrittenTestLogRecord({ message: "before-restart" }));
             await firstTransport.close();
 
             // Simulate a process restart by constructing a new transport
@@ -87,7 +87,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            await secondTransport.handle(createTestLogRecord({ message: "after-restart" }));
+            await secondTransport.handle(createWrittenTestLogRecord({ message: "after-restart" }));
             await secondTransport.close();
 
             const fileContents = readFileSync(logFilePath, "utf8");
@@ -108,7 +108,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            transport.handleSync(createTestLogRecord({ message: "fatal-line" }));
+            transport.handleSync(createWrittenTestLogRecord({ message: "fatal-line" }));
 
             const fileContents = readFileSync(logFilePath, "utf8");
             expect(fileContents).toContain("fatal-line");
@@ -120,7 +120,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            transport.handleSync(createTestLogRecord({ message: "first" }));
+            transport.handleSync(createWrittenTestLogRecord({ message: "first" }));
 
             expect(existsSync(joinPath(temporaryDirectory, "nested"))).toBe(true);
         });
@@ -145,7 +145,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            await transport.handle(createTestLogRecord({ message: "x" }));
+            await transport.handle(createWrittenTestLogRecord({ message: "x" }));
             await transport.close();
 
             // A second close must not throw — graceful shutdown may run twice

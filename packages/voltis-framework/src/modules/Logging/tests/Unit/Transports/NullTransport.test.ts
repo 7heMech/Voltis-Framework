@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("NullTransport", () => {
     test("minimumLevel is SILENT so it acts as the explicit no-output sink", () => {
@@ -21,7 +21,7 @@ describe("NullTransport", () => {
 
     test("handle and handleSync return without throwing for any record", async () => {
         const transport = new NullTransport();
-        const record = createTestLogRecord({ message: "discarded" });
+        const record = createWrittenTestLogRecord({ message: "discarded" });
 
         await expect(transport.handle(record)).resolves.toBeUndefined();
         expect(() => transport.handleSync(record)).not.toThrow();

@@ -9,7 +9,7 @@ import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/Rotati
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
 import { RotationLock } from "@voltis/modules/Logging/Transports/Rotation/RotationLock";
 import type {
@@ -173,7 +173,7 @@ export class RotatingFileTransport extends AbstractTransport
         await this.fileTransport.close();
     }
 
-    protected override async writeFormattedRecord(record: LogRecord, formattedLine: string): Promise<void>
+    protected override async writeFormattedRecord(record: WrittenLogRecord, formattedLine: string): Promise<void>
     {
         if (this.isLiveFileCheckDue())
         {
@@ -191,7 +191,7 @@ export class RotatingFileTransport extends AbstractTransport
         this.bytesAppendedSinceCheck += Buffer.byteLength(`${formattedLine}\n`, "utf8");
     }
 
-    protected override writeFormattedRecordSync(record: LogRecord, formattedLine: string): void
+    protected override writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void
     {
         if (this.isLiveFileCheckDue())
         {
@@ -274,7 +274,7 @@ export class RotatingFileTransport extends AbstractTransport
      * time taken before that file was there: its own lines in the file would
      * then make that open time count as the file's.
      */
-    private decideOnLiveFile(record: LogRecord, streamFile: FileIdentity | null): RotationDecision
+    private decideOnLiveFile(record: WrittenLogRecord, streamFile: FileIdentity | null): RotationDecision
     {
         const judgedContext = this.judgedContext(streamFile);
         const decision = this.rotationStrategy.decide(record, judgedContext);
@@ -483,7 +483,7 @@ export class RotatingFileTransport extends AbstractTransport
      * decided needs it, once this transport holds the rotation lock and the
      * strategy, asked again about the live file as it is then, still says so.
      */
-    private async rotate(record: LogRecord): Promise<void>
+    private async rotate(record: WrittenLogRecord): Promise<void>
     {
         let lockAttempt = this.attemptRotationLock();
 
@@ -591,7 +591,7 @@ export class RotatingFileTransport extends AbstractTransport
     }
 
     /** The sync twin of {@link rotate}, for the `fatal()` path. */
-    private rotateSync(record: LogRecord): void
+    private rotateSync(record: WrittenLogRecord): void
     {
         let lockAttempt = this.attemptRotationLock();
 

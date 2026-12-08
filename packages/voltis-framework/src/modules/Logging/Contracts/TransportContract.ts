@@ -1,9 +1,15 @@
 import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 /**
  * Transport — destination for log records. A {@link Logger} fans every record
  * out to all configured transports in order.
+ *
+ * A transport receives each record as a {@link WrittenLogRecord}: the
+ * logger has already put every value in its plain, readable form and
+ * hidden the secrets the masking rules name, so a transport cannot write a
+ * value those rules hide. One that needs a live object, such as the
+ * `Error` that was thrown, reads it from `record.asLogged()`.
  *
  * Transports own their own minimum level (so a console transport can stay at
  * `DEBUG` while a file transport stays at `WARN+`), and may opt out of the
@@ -22,7 +28,7 @@ export interface TransportContract
      */
     readonly bubble: boolean;
 
-    handle(record: LogRecord): Promise<void> | void;
+    handle(record: WrittenLogRecord): Promise<void> | void;
 
     /**
      * Synchronous fast path for fatal/startup logs that must reach disk before
@@ -30,7 +36,7 @@ export interface TransportContract
      * write synchronously (rare on Bun) may fall back to `handle()` — but
      * console and file transports both have legitimate sync paths.
      */
-    handleSync(record: LogRecord): void;
+    handleSync(record: WrittenLogRecord): void;
 
     flush(): Promise<void>;
 

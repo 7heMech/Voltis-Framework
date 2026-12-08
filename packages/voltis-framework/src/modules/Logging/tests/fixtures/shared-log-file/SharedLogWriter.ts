@@ -6,6 +6,7 @@ import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
 import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
 import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
 import type { RotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
@@ -178,7 +179,7 @@ export class SharedLogWriter
      */
     private async writeLine(lineNumber: number, timestamp: Instant): Promise<void>
     {
-        const record: LogRecord = {
+        const loggedRecord: LogRecord = {
             level: LogLevel.INFO,
             levelName: logLevelName(LogLevel.INFO),
             channel: "SharedLog",
@@ -187,6 +188,7 @@ export class SharedLogWriter
             timestamp: timestamp,
             extra: {},
         };
+        const record = LogRecordWriter.withoutMasking().write(loggedRecord);
 
         if (this.settings.syncEvery > 0 && (lineNumber + 1) % this.settings.syncEvery === 0)
         {

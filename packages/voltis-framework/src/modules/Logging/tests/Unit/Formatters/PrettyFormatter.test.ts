@@ -7,8 +7,8 @@ import { describe, expect, test } from "bun:test";
 
 import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The terminal formatter's layout, timestamps, colours and exception block,
@@ -35,21 +35,21 @@ const INJECTED_VALUE_ESCAPED = "harmless\\n2026-05-08 10:00:00 [Voltis] [Auth]  
  * there, and how that field writes ESC visibly (a context value is written
  * through `JSON.stringify`, which writes ESC as `\u001b`).
  */
-const INJECTABLE_FIELDS: ReadonlyArray<readonly [string, (value: string) => LogRecord, string]> = [
-    ["the message", (value) => createTestLogRecord({ message: value }), "\\x1b"],
-    ["the channel", (value) => createTestLogRecord({ channel: value }), "\\x1b"],
-    ["a context key", (value) => createTestLogRecord({ context: { [value]: 1 } }), "\\x1b"],
-    ["an extra key", (value) => createTestLogRecord({ extra: { [value]: 1 } }), "\\x1b"],
-    ["a context value", (value) => createTestLogRecord({ context: { note: value } }), "\\u001b"],
-    ["an error's message", (value) => createTestLogRecord({ context: { error: new Error(value) } }), "\\x1b"],
+const INJECTABLE_FIELDS: ReadonlyArray<readonly [string, (value: string) => WrittenLogRecord, string]> = [
+    ["the message", (value) => createWrittenTestLogRecord({ message: value }), "\\x1b"],
+    ["the channel", (value) => createWrittenTestLogRecord({ channel: value }), "\\x1b"],
+    ["a context key", (value) => createWrittenTestLogRecord({ context: { [value]: 1 } }), "\\x1b"],
+    ["an extra key", (value) => createWrittenTestLogRecord({ extra: { [value]: 1 } }), "\\x1b"],
+    ["a context value", (value) => createWrittenTestLogRecord({ context: { note: value } }), "\\u001b"],
+    ["an error's message", (value) => createWrittenTestLogRecord({ context: { error: new Error(value) } }), "\\x1b"],
     [
         "an error's name",
-        (value) => createTestLogRecord({ context: { error: Object.assign(new Error("boom"), { name: value }) } }),
+        (value) => createWrittenTestLogRecord({ context: { error: Object.assign(new Error("boom"), { name: value }) } }),
         "\\x1b",
     ],
     [
         "a cause's message",
-        (value) => createTestLogRecord({ context: { error: new Error("outer", { cause: new Error(value) }) } }),
+        (value) => createWrittenTestLogRecord({ context: { error: new Error("outer", { cause: new Error(value) }) } }),
         "\\x1b",
     ],
 ];
@@ -70,7 +70,7 @@ describe("PrettyFormatter", () => {
     describe("default rendering", () => {
         test("emits a single header line with timestamp, brand, padded channel, level, and message", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 level: LogLevel.INFO,
                 channel: "Server",
                 message: "HTTP server started on 0.0.0.0:80",
@@ -87,7 +87,7 @@ describe("PrettyFormatter", () => {
         test("default timestampFormat is the human-readable shape (no T/Z, no milliseconds)", () => {
             // The ergonomic terminal default — easier to scan at a glance.
             const formatter = new PrettyFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),
             });
@@ -99,7 +99,7 @@ describe("PrettyFormatter", () => {
 
         test("inline context block appears on the line below when context is non-empty", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 level: LogLevel.WARN,
                 channel: "Billing",
                 message: "Invoice retry exceeded threshold",
@@ -116,7 +116,7 @@ describe("PrettyFormatter", () => {
 
         test("string values in inline context are JSON-quoted to preserve whitespace and reserved chars", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { path: "/users/42", note: "has space" },
             });
 
@@ -128,7 +128,7 @@ describe("PrettyFormatter", () => {
 
         test("omits the inline context line when both context and extra are empty", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({ context: {}, extra: {} });
+            const record = createWrittenTestLogRecord({ context: {}, extra: {} });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
@@ -139,7 +139,7 @@ describe("PrettyFormatter", () => {
             // Processors push into `extra`; these must appear in the inline
             // summary so operators can correlate without parsing the JSON file.
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { userId: 5 },
                 extra: { env: "production" },
             });
@@ -155,7 +155,7 @@ describe("PrettyFormatter", () => {
     describe("brand and channel column", () => {
         test("brand: null suppresses the brand entirely", () => {
             const formatter = new PrettyFormatter({ brand: null, timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 message: "no-brand",
                 timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),
@@ -170,7 +170,7 @@ describe("PrettyFormatter", () => {
 
         test("custom brand replaces the default", () => {
             const formatter = new PrettyFormatter({ brand: "[my-app]", timestampFormat: "iso" });
-            const record = createTestLogRecord({ channel: "X", message: "branded" });
+            const record = createWrittenTestLogRecord({ channel: "X", message: "branded" });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
@@ -183,7 +183,7 @@ describe("PrettyFormatter", () => {
                 channelColumnWidth: 16,
                 timestampFormat: "iso",
             });
-            const record = createTestLogRecord({ channel: "X", message: "padded" });
+            const record = createWrittenTestLogRecord({ channel: "X", message: "padded" });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
@@ -203,7 +203,7 @@ describe("PrettyFormatter", () => {
             const formatter = new PrettyFormatter({
                 renderTimestamp: () => "FAKE_TS",
             });
-            const record = createTestLogRecord({});
+            const record = createWrittenTestLogRecord({});
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
@@ -239,7 +239,7 @@ describe("PrettyFormatter", () => {
             const formatter = new PrettyFormatter({
                 timestampZone: "America/New_York" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
             });
@@ -259,7 +259,7 @@ describe("PrettyFormatter", () => {
             const formatter = new PrettyFormatter({
                 timestampZone: "America/New_York" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-05-01T03:00:00.000Z"),
             });
@@ -276,7 +276,7 @@ describe("PrettyFormatter", () => {
             const formatter = new PrettyFormatter({
                 timestampZone: "Europe/London" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-07-15T10:00:00.000Z"),
             });
@@ -293,7 +293,7 @@ describe("PrettyFormatter", () => {
             // would break log-aggregator parsing and make CI/local
             // runs disagree on timestamps.
             const formatter = new PrettyFormatter();
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
             });
@@ -314,7 +314,7 @@ describe("PrettyFormatter", () => {
             const formatterExplicit = new PrettyFormatter({
                 timestampZone: "UTC" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
             });
@@ -335,7 +335,7 @@ describe("PrettyFormatter", () => {
                 timestampFormat: "iso",
                 timestampZone: "America/New_York" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
             });
@@ -357,7 +357,7 @@ describe("PrettyFormatter", () => {
                 timestampFormat: "iso",
                 timestampZone: "America/New_York" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
             });
@@ -384,7 +384,7 @@ describe("PrettyFormatter", () => {
             const formatter = new PrettyFormatter({
                 timestampZone: "Definitely/NotReal" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
             });
@@ -419,7 +419,7 @@ describe("PrettyFormatter", () => {
                 timestampFormat: "iso",
                 timestampZone: "Definitely/NotReal" as IanaTimeZone,
             });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "X",
                 timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
             });
@@ -432,7 +432,7 @@ describe("PrettyFormatter", () => {
         test("renders a multi-line stack trace below the header when context.error is an Error", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
             const error = new Error("payment declined");
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 level: LogLevel.ERROR,
                 context: { error: error },
             });
@@ -448,7 +448,7 @@ describe("PrettyFormatter", () => {
 
         test("excludes the error from the inline context summary so it is not duplicated", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { error: new Error("boom"), invoiceId: 7 },
             });
 
@@ -468,7 +468,7 @@ describe("PrettyFormatter", () => {
             // Userland might put a plain string under `error` by accident — we
             // do not crash, we just render it inline as ordinary context.
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { error: "not an actual error instance" },
             });
 
@@ -505,7 +505,7 @@ describe("PrettyFormatter", () => {
 
         test("writes the whole escaped message on the header line", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({ channel: "Auth", message: INJECTED_VALUE });
+            const record = createWrittenTestLogRecord({ channel: "Auth", message: INJECTED_VALUE });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
@@ -517,7 +517,7 @@ describe("PrettyFormatter", () => {
             // text: escaping after colouring would turn chalk's escapes into
             // text too.
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({ level: LogLevel.WARN, message: `alert${ESCAPE}[2K` });
+            const record = createWrittenTestLogRecord({ level: LogLevel.WARN, message: `alert${ESCAPE}[2K` });
             const previousLevel = chalk.level;
             chalk.level = 1;
 
@@ -535,7 +535,7 @@ describe("PrettyFormatter", () => {
 
         test("escapes a bidi override and a line separator in the message as \\u escapes", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({ message: `Uploaded invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe${LINE_SEPARATOR}` });
+            const record = createWrittenTestLogRecord({ message: `Uploaded invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe${LINE_SEPARATOR}` });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
@@ -544,7 +544,7 @@ describe("PrettyFormatter", () => {
 
         test("escapes DEL, a C1 control and a bidi override in a context value, which JSON.stringify leaves raw", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { note: `a${C1_CSI}b${RIGHT_TO_LEFT_OVERRIDE}c${DEL}` },
             });
 
@@ -555,7 +555,7 @@ describe("PrettyFormatter", () => {
 
         test("writes a function, a symbol, undefined and a bigint in context by name, never dropping one", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { callback: () => 1, token: Symbol("token"), missing: undefined, total: 9007199254740993n },
             });
 
@@ -568,7 +568,7 @@ describe("PrettyFormatter", () => {
 
         test("renders a record with no unsafe characters exactly as written, tab and printable Unicode included", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 channel: "Shop",
                 message: "Commande\tpassée 日本語 🚀 مرحبا",
                 context: { city: "Zürich" },
@@ -587,7 +587,7 @@ describe("PrettyFormatter", () => {
     describe("writing every kind of value", () => {
         test("writes a Date, a Map and a nested bigint in context readably", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { at: new Date(0), lookup: new Map([["a", 1]]), order: { id: 12n } },
             });
 
@@ -602,7 +602,7 @@ describe("PrettyFormatter", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
             const failure = Object.assign(new Error("connect refused"), { code: "ECONNREFUSED" });
 
-            const stripped = stripAnsiEscapeSequences(formatter.format(createTestLogRecord({ context: { error: failure } })));
+            const stripped = stripAnsiEscapeSequences(formatter.format(createWrittenTestLogRecord({ context: { error: failure } })));
 
             expect(stripped).toContain('\n    properties={ code="ECONNREFUSED" }\n');
         });
@@ -611,7 +611,7 @@ describe("PrettyFormatter", () => {
     describe("every error at the context's top level as a block", () => {
         test("writes an error under another key as a block, its key before its header, and never inline", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { orderId: 7, previous: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) },
             });
 
@@ -625,7 +625,7 @@ describe("PrettyFormatter", () => {
 
         test("writes each top-level error as its own block, in the context's order, the one under error unlabelled", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 context: { error: new Error("charge failed"), rollbackFailure: new Error("refund failed") },
             });
 
@@ -637,7 +637,7 @@ describe("PrettyFormatter", () => {
 
         test("writes an error nested inside an object inline, with the context's other values", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({ context: { attempt: { failure: new Error("nested") } } });
+            const record = createWrittenTestLogRecord({ context: { attempt: { failure: new Error("nested") } } });
 
             const lines = stripAnsiEscapeSequences(formatter.format(record)).split("\n");
 
@@ -647,7 +647,7 @@ describe("PrettyFormatter", () => {
 
         test("escapes a key holding a line break before it labels a block", () => {
             const formatter = new PrettyFormatter({ timestampFormat: "iso" });
-            const record = createTestLogRecord({ context: { [`forged\nkey`]: new Error("boom") } });
+            const record = createWrittenTestLogRecord({ context: { [`forged\nkey`]: new Error("boom") } });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 

@@ -4,7 +4,7 @@ import type { FormatterContract } from "@voltis/modules/Logging/Contracts/Format
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The shared base every built-in transport extends: its defaults, its
@@ -95,7 +95,7 @@ describe("AbstractTransport", () => {
     describe("handle and handleSync", () => {
         test("handle formats the record and forwards the line to writeFormattedRecord", async () => {
             const transport = new TestTransport({ formatter: new StubFormatter() });
-            const record = createTestLogRecord({ message: "async-path" });
+            const record = createWrittenTestLogRecord({ message: "async-path" });
 
             await transport.handle(record);
 
@@ -105,7 +105,7 @@ describe("AbstractTransport", () => {
 
         test("handleSync formats the record and forwards the line to writeFormattedRecordSync", () => {
             const transport = new TestTransport({ formatter: new StubFormatter() });
-            const record = createTestLogRecord({ message: "sync-path" });
+            const record = createWrittenTestLogRecord({ message: "sync-path" });
 
             transport.handleSync(record);
 
@@ -129,7 +129,7 @@ describe("AbstractTransport", () => {
             // A user-controlled value flows into the message — without sanitisation
             // the second line would be written as a forged log entry.
             const transport = new TestTransport({ formatter: new StubFormatter() });
-            const record = createTestLogRecord({
+            const record = createWrittenTestLogRecord({
                 message: "login failed\n2026-05-08 10:00:00 admin promoted user 1",
             });
 
@@ -143,7 +143,7 @@ describe("AbstractTransport", () => {
 
         test("handleSync sanitises injected newlines on the synchronous fatal/startup path", () => {
             const transport = new TestTransport({ formatter: new StubFormatter() });
-            const record = createTestLogRecord({ message: "boot\rfaked" });
+            const record = createWrittenTestLogRecord({ message: "boot\rfaked" });
 
             transport.handleSync(record);
 
@@ -152,7 +152,7 @@ describe("AbstractTransport", () => {
 
         test("handle escapes a bidi override in record.message before the formatter sees it", async () => {
             const transport = new TestTransport({ formatter: new StubFormatter() });
-            const record = createTestLogRecord({ message: `invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe` });
+            const record = createWrittenTestLogRecord({ message: `invoice${RIGHT_TO_LEFT_OVERRIDE}txt.exe` });
 
             await transport.handle(record);
 
@@ -165,7 +165,7 @@ describe("AbstractTransport", () => {
             // message exactly as the developer dispatched it.
             const transport = new TestTransport({ formatter: new StubFormatter() });
             const originalMessage = "before\nafter";
-            const record = createTestLogRecord({ message: originalMessage });
+            const record = createWrittenTestLogRecord({ message: originalMessage });
 
             await transport.handle(record);
 
@@ -176,7 +176,7 @@ describe("AbstractTransport", () => {
             // Cheap fast-path — no allocation on the common case where the
             // developer never interpolated user input that needs escaping.
             const transport = new TestTransport({ formatter: new StubFormatter() });
-            const record = createTestLogRecord({ message: "all good here" });
+            const record = createWrittenTestLogRecord({ message: "all good here" });
 
             await transport.handle(record);
 
@@ -190,7 +190,7 @@ describe("AbstractTransport", () => {
             // the message first would leave an already escaped copy in, say,
             // a JSON line, which then no longer parses back to the message.
             const transport = new TestTransport({ formatter: new EscapingStubFormatter() });
-            const record = createTestLogRecord({ message: "login failed\nforged line" });
+            const record = createWrittenTestLogRecord({ message: "login failed\nforged line" });
 
             await transport.handle(record);
 
@@ -200,7 +200,7 @@ describe("AbstractTransport", () => {
 
         test("handleSync hands it the record unchanged on the synchronous path too", () => {
             const transport = new TestTransport({ formatter: new EscapingStubFormatter() });
-            const record = createTestLogRecord({ message: "boot\rfaked" });
+            const record = createWrittenTestLogRecord({ message: "boot\rfaked" });
 
             transport.handleSync(record);
 

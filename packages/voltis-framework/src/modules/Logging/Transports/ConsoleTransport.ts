@@ -1,7 +1,7 @@
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 /**
  * Writes formatted log lines to the process's stdout/stderr.
@@ -21,13 +21,13 @@ export class ConsoleTransport extends AbstractTransport
         super(options);
     }
 
-    protected override writeFormattedRecord(record: LogRecord, formattedLine: string): Promise<void>
+    protected override writeFormattedRecord(record: WrittenLogRecord, formattedLine: string): Promise<void>
     {
         this.writeFormattedRecordSync(record, formattedLine);
         return Promise.resolve();
     }
 
-    protected override writeFormattedRecordSync(record: LogRecord, formattedLine: string): void
+    protected override writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void
     {
         if (record.level >= LogLevel.WARN)
         {

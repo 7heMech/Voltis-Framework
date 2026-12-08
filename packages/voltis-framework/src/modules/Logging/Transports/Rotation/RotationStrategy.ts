@@ -1,6 +1,6 @@
 import type { Instant } from "voltis/datetime";
 
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
 export type RotationDecision = {
     readonly shouldRotate: boolean;
@@ -32,7 +32,7 @@ export type RotationContext = {
  */
 export interface RotationStrategy
 {
-    decide(record: LogRecord, context: RotationContext): RotationDecision;
+    decide(record: WrittenLogRecord, context: RotationContext): RotationDecision;
 
     /**
      * Optional hook called after a successful rotation so strategies can prune

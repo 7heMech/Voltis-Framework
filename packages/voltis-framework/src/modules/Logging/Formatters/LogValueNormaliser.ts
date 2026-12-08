@@ -35,9 +35,10 @@ export type SerialisedException = {
  * Turns any value into what a log writes for it, so whatever a log call is
  * given reaches the log, readable: nothing is dropped, nothing is written
  * as an empty object or as `null` when it was something else, and no value
- * makes the record fail. Both formatters write what this hands back, the
- * JSON formatter as JSON and the pretty formatter inline, so a value reads
- * the same in either.
+ * makes the record fail. The logger writes each record's values through
+ * this class once, before any transport receives it, and both formatters
+ * write what it handed back, the JSON formatter as JSON and the pretty
+ * formatter inline, so a value reads the same in either.
  *
  * Each kind of value has one form:
  *
@@ -74,8 +75,8 @@ export type SerialisedException = {
  * the rest of the record is still written. An object the ORM handed out
  * that the code running here may not read is written as the placeholder
  * that names it, the one `console.log` prints; the logger copies such an
- * object when it is logged, so this applies only to one that reaches the
- * formatters another way.
+ * object when it is logged, so this applies only to one that reaches
+ * this class another way.
  */
 export class LogValueNormaliser
 {
@@ -103,11 +104,20 @@ export class LogValueNormaliser
         "errors",
     ]);
 
-    private static readonly CIRCULAR_CAUSE: SerialisedException = {
+    /**
+     * The hidden property every `SerialisedException` this class makes
+     * carries, which tells an error as a log writes it from a plain object
+     * that happens to hold the same keys. It is not enumerable, so it is
+     * never written. Keyed through `Symbol.for`, so a framework bundle and
+     * a workspace copy read the same one.
+     */
+    private static readonly SERIALISED_EXCEPTION_MARKER: unique symbol = Symbol.for("voltis.framework.LogValueNormaliser.serialisedException");
+
+    private static readonly CIRCULAR_CAUSE: SerialisedException = LogValueNormaliser.markAsSerialisedException({
         name: "CircularCause",
         message: "[Circular cause chain detected — this error is already an ancestor in the cause chain]",
         stack: [],
-    };
+    });
 
     /** The value as a log writes it. */
     public static normalise(value: unknown): NormalisedLogValue
@@ -142,6 +152,30 @@ export class LogValueNormaliser
     public static toText(value: unknown): string
     {
         return LogValueNormaliser.textOfNormalised(LogValueNormaliser.normaliseValue(value, []));
+    }
+
+    /**
+     * Whether a written value is an error as this class writes one. The
+     * pretty formatter asks it of each value at the top of a record's
+     * context, to show an error as a block of its own.
+     */
+    public static isSerialisedException(value: unknown): value is SerialisedException
+    {
+        return typeof value === "object"
+            && value !== null
+            && Reflect.get(value, LogValueNormaliser.SERIALISED_EXCEPTION_MARKER) === true;
+    }
+
+    /**
+     * Marks `serialised` as an error as a log writes one, and returns it.
+     * For code that builds a `SerialisedException` from another one, as
+     * the secret masker does, so the copy is still recognised.
+     */
+    public static markAsSerialisedException(serialised: SerialisedException): SerialisedException
+    {
+        Object.defineProperty(serialised, LogValueNormaliser.SERIALISED_EXCEPTION_MARKER, { value: true, enumerable: false });
+
+        return serialised;
     }
 
     private static normaliseValue(value: unknown, ancestors: readonly object[]): NormalisedLogValue
@@ -300,11 +334,11 @@ export class LogValueNormaliser
 
                 if (ancestors.length >= LogValueNormaliser.MAXIMUM_DEPTH)
                 {
-                    return {
+                    return LogValueNormaliser.markAsSerialisedException({
                         name: "NestedTooDeeply",
                         message: `[Nested more than ${LogValueNormaliser.MAXIMUM_DEPTH} objects deep: ${LogValueNormaliser.classNameOf(thrown)}]`,
                         stack: [],
-                    };
+                    });
                 }
 
                 return LogValueNormaliser.serialiseError(thrown, [...ancestors, thrown]);
@@ -312,14 +346,18 @@ export class LogValueNormaliser
         }
         catch (readFailure)
         {
-            return { name: "NonErrorThrown", message: LogValueNormaliser.unreadablePlaceholder(readFailure), stack: [] };
+            return LogValueNormaliser.markAsSerialisedException({
+                name: "NonErrorThrown",
+                message: LogValueNormaliser.unreadablePlaceholder(readFailure),
+                stack: [],
+            });
         }
 
-        return {
+        return LogValueNormaliser.markAsSerialisedException({
             name: "NonErrorThrown",
             message: LogValueNormaliser.textOfNormalised(LogValueNormaliser.normaliseValue(thrown, ancestors)),
             stack: [],
-        };
+        });
     }
 
     /** `path` already ends with the error. */
@@ -329,14 +367,14 @@ export class LogValueNormaliser
         const cause = LogValueNormaliser.readCause(error, path);
         const errors = LogValueNormaliser.readGatheredErrors(error, path);
 
-        return {
+        return LogValueNormaliser.markAsSerialisedException({
             name: LogValueNormaliser.readText(() => error.name),
             message: LogValueNormaliser.readText(() => error.message),
             ...(Object.keys(properties).length > 0 ? { properties: properties } : {}),
             stack: LogValueNormaliser.readStackFrames(error),
             ...(cause !== null ? { cause: cause } : {}),
             ...(errors !== null ? { errors: errors } : {}),
-        };
+        });
     }
 
     private static writeErrorProperties(error: Error, path: readonly object[]): NormalisedLogRecord
