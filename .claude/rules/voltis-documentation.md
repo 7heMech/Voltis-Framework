@@ -113,7 +113,8 @@ A folder tree is plain text in a code block tagged `tree`. GitHub shows a code b
 
 ```tree
 modules/Orders/
-  OrdersModule.ts                   ← discovered at boot
+  OrdersModule.ts                   ← discovered at boot; its register() registers
+                                      the module's service provider
   Domain/
     Entities/
       Order.ts                      ← the aggregate root
@@ -126,6 +127,8 @@ modules/Orders/
 - **Two spaces for each level**, never tabs, and never box-drawing characters (`├──`, `└──`): with them, adding a last item changes the line above it too.
 - **A folder ends in `/`.** A folder may share a line with the one file shown in it (`Routes/orders.routes.ts`), but never with two: each file has a line of its own.
 - **A note follows `←`.** In one block the notes line up in one column, wide enough for most names. A name longer than that pushes its own note further right, and the other lines stay where they are, so adding a long name changes one line, not the whole block.
+- **A note too long for one line continues on the lines below it,** with no `←`, each starting under the note's first word (or further right, to line up with something in the note, such as the text after a method's name).
+- **A blank line may separate groups of entries**, such as the files at the root and the first folder.
 - **`…` stands for what the tree leaves out**, with a note saying what, when that helps the reader.
 - **The main trees are written out in full, never shortened:** the app's top level, `shared/` and a module, folder by folder, on `getting-started/project-structure.md`, and a module with its files on `architecture/module-structure.md`. A page about one topic, such as mail or the queue, shows the part of the tree that topic needs. When a folder moves, every tree that shows it is updated in the same change, so search the docs for the folder's name.
 

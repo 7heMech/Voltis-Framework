@@ -101,12 +101,14 @@ Voltis takes a different approach: **MVC on the outside, DDD on the inside**.
 - The **Domain layer** (entities, value objects, events) holds pure business logic with no knowledge of the database.
 - The **Infrastructure layer** (repositories, services) handles persistence and external APIs.
 
-The key rule is that **dependencies point inward**, toward the domain:
+The key rule is that **dependencies point inward**, toward the domain. Each arrow points from a layer to a layer it may import, and the dotted arrow is the tier-1 path:
 
-```
-Interface → Application → Domain
-Infrastructure → Application, Domain  (implements Application's contracts; maps rows to and from domain objects)
-Interface → Infrastructure            (the tier-1 path only: a table repository, or a table declaration)
+```mermaid
+flowchart LR
+  Interface --> Application --> Domain
+  Infrastructure -->|"implements Application's contracts"| Application
+  Infrastructure -->|"maps rows to and from domain objects"| Domain
+  Interface -.->|"the tier-1 path only: a table repository, or a table declaration"| Infrastructure
 ```
 
 Domain never knows about HTTP or the database. You can test your business rules without starting a server or touching a database.
@@ -152,113 +154,112 @@ APP_URL=http://127.0.0.1:80 bun voltis dev --vite-port=5183
 
 ## Top-level structure
 
-```
+```tree
 apps/example-app/
-│
-├── main.ts                   Entry point — thin, just boots and runs the app
-├── env.schema.ts             Typed env variables, validated and coerced at boot
-├── vite.config.ts            The front end's build: the voltis() plugin, naming the entry a view loads
-├── tsconfig.json             The compiler options and @ aliases; it names the two type-checks below, for editors
-├── tsconfig.server.json      The server's type-check, which leaves the browser code out
-├── tsconfig.resources.json   The front end's own type-check
-│
-├── bootstrap/
-│   ├── App.ts                Constructs the App and wires the per-channel kernels
-│   ├── HttpKernel.ts         HTTP-channel kernel: global middleware + exception handler mappings
-│   ├── JobKernel.ts          Job-channel kernel: exception handler mappings for jobs
-│   └── ConsoleKernel.ts      Console-channel kernel: explicit commands, exception handler mappings + aliases
-│
-├── config/
-│   ├── app.ts                App name, environment, debug flag, host, port, URL, shutdown windows, timezone, locale, keys
-│   ├── auth.ts               Auth: the pages a visitor is sent to, how long links and codes last, and how auth mail is sent
-│   ├── console.ts            Console output: colour, interactive prompts, the banner
-│   ├── cors.ts               CORS rules consumed directly by the framework's HTTP runtime
-│   ├── database.ts           Database connections, pooling, TLS, boot check, logging, transactions, annotations, streaming and ORM settings
-│   ├── datetime.ts           ISO output precision and the first day of the week
-│   ├── encryption.ts         The encryption algorithm and its drivers (the keys come from app.ts)
-│   ├── hashing.ts            Password hashing algorithms and their parameters
-│   ├── http.ts               Body size, trusted proxies and hosts, cookies, bracket expansion, streaming and security headers
-│   ├── logging.ts            Logging channels, formatters, and levels
-│   ├── mail.ts               The mailers, who mail is from, and the defaults a queued mail gets
-│   ├── pagination.ts         Pagination settings, cursor protection among them
-│   ├── queue.ts              Queue connections, and the defaults a job gets
-│   ├── server.ts             A placeholder: nothing reads it yet
-│   ├── session.ts            Sessions: the store, the timeouts and the cookie
-│   └── validation.ts         Validation pipeline limits
-│
-├── shared/                   Cross-module primitives. Only things used by multiple modules live here.
-│   ├── SharedModule.ts       Entry point for the shared module — auto-discovered alongside feature modules
-│   ├── Application/
-│   │   ├── Events/
-│   │   │   ├── ApplicationEvent.ts   Base for application events — what other modules may listen to
-│   │   │   └── Publisher.ts          Base for publishers — declares what a module makes public
-│   │   ├── Handlers/
-│   │   │   └── Handler.ts    Base for handlers — carries out one action or answers one query
-│   │   ├── Jobs/
-│   │   │   └── Job.ts        Base class for queued/background jobs
-│   │   ├── Listeners/
-│   │   │   ├── Listener.ts   Base for listeners — reacts to one kind of event
-│   │   │   └── Subscriber.ts Base for subscribers — handles several events
-│   │   ├── Mail/
-│   │   │   ├── MailMessage.ts        Base for mail classes — one kind of email the app sends
-│   │   │   └── Views/
-│   │   │       ├── Layouts/
-│   │   │       │   └── MailLayout.ts The frame every email is shown in, with the logo carried inside it
-│   │   │       └── Components/
-│   │   │           └── MailButton.ts A link drawn as a button, its colour checked by styles()
-│   │   └── Services/
-│   │       └── Service.ts    Base for application services — coordination that is neither a domain rule nor an adapter
-│   ├── Domain/
-│   │   ├── Entity.ts         Base for entities that are not aggregate roots — has an id, equals()
-│   │   ├── ValueObject.ts    Base for value objects — immutable, self-validating, no id
-│   │   ├── AggregateRoot.ts  Base for aggregate roots — extends voltis/domain's AggregateRoot directly, not the shared Entity; holds domain events
-│   │   └── DomainEvent.ts    Base for domain events raised by aggregates
-│   ├── Infrastructure/
-│   │   └── Persistence/
-│   │       ├── AggregateRepository.ts  App-level base for repositories that map rows to aggregate roots (toDomain / toRow)
-│   │       ├── TableRepository.ts      App-level base for repositories that hand back a table's rows as tracked objects
-│   │       └── Schema/                 Shared table() declarations, scanned by schema:validate like a module's
-│   ├── Interface/
-│   │   ├── Commands/
-│   │   │   ├── ConsoleCommand.ts        Base class for CLI commands
-│   │   │   └── DemoConsoleCommand.ts    Showcase for the console output components (bun voltis demo:console)
-│   │   ├── Controllers/
-│   │   │   ├── AppShellController.ts    Returns the Vue application's shell, with 200 or with 404
-│   │   │   └── SiteController.ts        The front page
-│   │   ├── Middleware/                  App-wide middleware shared across modules (none yet)
-│   │   ├── Routes/
-│   │   │   └── site.routes.ts           The front page, and the fallback route
-│   │   ├── Session/
-│   │   │   └── NoticeSession.ts         The notice a redirect flashes for the next page
-│   │   ├── Views/
-│   │   │   ├── AppShellView.ts          The one HTML page the Vue application starts in
-│   │   │   ├── HomeView.ts              The front page
-│   │   │   ├── Layouts/SiteLayout.ts    The frame every server-rendered page is shown in
-│   │   │   └── Errors/                  The app's own 404 and 500 pages, mapped in bootstrap/HttpKernel.ts
-│   │   └── Exceptions/                  Global userland exception handlers (declared on HttpKernel)
-│   │       ├── ValidationExceptionHandler.ts
-│   │       └── AuditExceptionHandler.ts
-│   └── resources/                       Browser code the modules share
-│       ├── main.ts                      The front end's entry, which vite.config.ts lists and the shell loads
-│       ├── App.vue                      The root component
-│       ├── router.ts                    The Vue router, gathering each module's pages
-│       ├── client.ts                    The client every page calls the app through
-│       ├── app.css                      The few styles every page shares
-│       └── pages/NotFound.vue           The page a 404 shows
-│
-├── public/                   Files served as they are: favicon.ico, robots.txt, and the front-end build under build/
-│
-├── storage/
-│   └── logs/                 Log files written by the framework's logging module
-│
-└── modules/                  Where your application lives. Each module is self-contained.
-    ├── Activity/             Events: listener classes, a subscriber, a closure and a queued listener, serving what they recorded at /activity
-    ├── Calendar/             Example module — see detailed breakdown below
-    ├── DatabaseDemo/         The database surface: SQL, transactions, the query builder, and a tier-1 repository
-    ├── Links/                URL generation, signed URLs and redirects
-    ├── Security/             The default security response headers
-    ├── Streaming/            Streamed responses and server-sent events
-    └── Users/                The app's users: the users table, the emails auth sends, Auth.configure(), and the account routes
+  main.ts                  ← Entry point — thin, just boots and runs the app
+  env.schema.ts            ← Typed env variables, validated and coerced at boot
+  vite.config.ts           ← The front end's build: the voltis() plugin, naming the entry a view loads
+  tsconfig.json            ← The compiler options and @ aliases; it names the two type-checks below, for editors
+  tsconfig.server.json     ← The server's type-check, which leaves the browser code out
+  tsconfig.resources.json  ← The front end's own type-check
+
+  bootstrap/
+    App.ts                 ← Constructs the App and wires the per-channel kernels
+    HttpKernel.ts          ← HTTP-channel kernel: global middleware + exception handler mappings
+    JobKernel.ts           ← Job-channel kernel: exception handler mappings for jobs
+    ConsoleKernel.ts       ← Console-channel kernel: explicit commands, exception handler mappings + aliases
+
+  config/
+    app.ts                 ← App name, environment, debug flag, host, port, URL, shutdown windows, timezone, locale, keys
+    auth.ts                ← Auth: the pages a visitor is sent to, how long links and codes last, and how auth mail is sent
+    console.ts             ← Console output: colour, interactive prompts, the banner
+    cors.ts                ← CORS rules consumed directly by the framework's HTTP runtime
+    database.ts            ← Database connections, pooling, TLS, boot check, logging, transactions, annotations, streaming and ORM settings
+    datetime.ts            ← ISO output precision and the first day of the week
+    encryption.ts          ← The encryption algorithm and its drivers (the keys come from app.ts)
+    hashing.ts             ← Password hashing algorithms and their parameters
+    http.ts                ← Body size, trusted proxies and hosts, cookies, bracket expansion, streaming and security headers
+    logging.ts             ← Logging channels, formatters, and levels
+    mail.ts                ← The mailers, who mail is from, and the defaults a queued mail gets
+    pagination.ts          ← Pagination settings, cursor protection among them
+    queue.ts               ← Queue connections, and the defaults a job gets
+    server.ts              ← A placeholder: nothing reads it yet
+    session.ts             ← Sessions: the store, the timeouts and the cookie
+    validation.ts          ← Validation pipeline limits
+
+  shared/                  ← Cross-module primitives. Only things used by multiple modules live here.
+    SharedModule.ts        ← Entry point for the shared module — auto-discovered alongside feature modules
+    Application/
+      Events/
+        ApplicationEvent.ts ← Base for application events — what other modules may listen to
+        Publisher.ts       ← Base for publishers — declares what a module makes public
+      Handlers/
+        Handler.ts         ← Base for handlers — carries out one action or answers one query
+      Jobs/
+        Job.ts             ← Base class for queued/background jobs
+      Listeners/
+        Listener.ts        ← Base for listeners — reacts to one kind of event
+        Subscriber.ts      ← Base for subscribers — handles several events
+      Mail/
+        MailMessage.ts     ← Base for mail classes — one kind of email the app sends
+        Views/
+          Layouts/
+            MailLayout.ts  ← The frame every email is shown in, with the logo carried inside it
+          Components/
+            MailButton.ts  ← A link drawn as a button, its colour checked by styles()
+      Services/
+        Service.ts         ← Base for application services — coordination that is neither a domain rule nor an adapter
+    Domain/
+      Entity.ts            ← Base for entities that are not aggregate roots — has an id, equals()
+      ValueObject.ts       ← Base for value objects — immutable, self-validating, no id
+      AggregateRoot.ts     ← Base for aggregate roots — extends voltis/domain's AggregateRoot directly, not the shared Entity; holds domain events
+      DomainEvent.ts       ← Base for domain events raised by aggregates
+    Infrastructure/
+      Persistence/
+        AggregateRepository.ts ← App-level base for repositories that map rows to aggregate roots (toDomain / toRow)
+        TableRepository.ts ← App-level base for repositories that hand back a table's rows as tracked objects
+        Schema/            ← Shared table() declarations, scanned by schema:validate like a module's
+    Interface/
+      Commands/
+        ConsoleCommand.ts  ← Base class for CLI commands
+        DemoConsoleCommand.ts ← Showcase for the console output components (bun voltis demo:console)
+      Controllers/
+        AppShellController.ts ← Returns the Vue application's shell, with 200 or with 404
+        SiteController.ts  ← The front page
+      Middleware/          ← App-wide middleware shared across modules (none yet)
+      Routes/
+        site.routes.ts     ← The front page, and the fallback route
+      Session/
+        NoticeSession.ts   ← The notice a redirect flashes for the next page
+      Views/
+        AppShellView.ts    ← The one HTML page the Vue application starts in
+        HomeView.ts        ← The front page
+        Layouts/SiteLayout.ts ← The frame every server-rendered page is shown in
+        Errors/            ← The app's own 404 and 500 pages, mapped in bootstrap/HttpKernel.ts
+      Exceptions/          ← Global userland exception handlers (declared on HttpKernel)
+        ValidationExceptionHandler.ts
+        AuditExceptionHandler.ts
+    resources/             ← Browser code the modules share
+      main.ts              ← The front end's entry, which vite.config.ts lists and the shell loads
+      App.vue              ← The root component
+      router.ts            ← The Vue router, gathering each module's pages
+      client.ts            ← The client every page calls the app through
+      app.css              ← The few styles every page shares
+      pages/NotFound.vue   ← The page a 404 shows
+
+  public/                  ← Files served as they are: favicon.ico, robots.txt, and the front-end build under build/
+
+  storage/
+    logs/                  ← Log files written by the framework's logging module
+
+  modules/                 ← Where your application lives. Each module is self-contained.
+    Activity/              ← Events: listener classes, a subscriber, a closure and a queued listener, serving what they recorded at /activity
+    Calendar/              ← Example module — see detailed breakdown below
+    DatabaseDemo/          ← The database surface: SQL, transactions, the query builder, and a tier-1 repository
+    Links/                 ← URL generation, signed URLs and redirects
+    Security/              ← The default security response headers
+    Streaming/             ← Streamed responses and server-sent events
+    Users/                 ← The app's users: the users table, the emails auth sends, Auth.configure(), and the account routes
 ```
 
 `bootstrap/App.ts` only constructs the `App` and supplies the per-channel kernels. CORS lives in `config/cors.ts` and is read directly by the framework. Routes are not wired here — each module registers its own routes from its `boot()` hook, and the framework auto-discovers modules at startup.
@@ -271,119 +272,118 @@ Every feature of your application lives inside a module. A module is a self-cont
 
 The Calendar module is the working example in this app:
 
-```
+```tree
 modules/Calendar/
-│
-├── CalendarModule.ts         Module entry point. Voltis auto-discovers this file at boot.
-│                             register() — registers CalendarServiceProvider, which binds the contracts,
-│                                          and gives two concretes a lifetime: a singleton and a request-scoped service
-│                             events()   — wires the module's listener, and publishes its domain event to other modules
-│                             boot()     — runs after all modules register, safe to resolve services
-│
-├── config/
-│   └── calendar.ts           Module-level config defaults, merged with global config
-│
-├── Domain/                   Pure business logic. No imports from Infrastructure.
-│   ├── Entities/
-│   │   └── CalendarEvent.ts  The aggregate root. Owns business rules and raises domain events.
-│   ├── ValueObjects/
-│   │   ├── EventDate.ts      The event's date and time on the calendar, a LocalDateTime
-│   │   └── EventTitle.ts     A non-empty string wrapper — enforces title constraints
-│   ├── Events/
-│   │   └── CalendarEventCreated.ts   Raised when a new calendar event is created
-│   ├── Exceptions/
-│   │   └── InvalidEventTitleException.ts   A domain exception: the title broke its rule
-│   └── Services/
-│       └── CalendarEventConflictChecker.ts   Pure domain logic that doesn't belong on an entity
-│
-├── Application/              Orchestration layer. Coordinates the domain, through contracts Infrastructure implements.
-│   ├── Actions/
-│   │   └── CreateEvent/
-│   │       ├── CreateEventAction.ts    Data object carrying the intent to create an event
-│   │       └── CreateEventHandler.ts   Carries out the action: creates the event, stages it, commits
-│   ├── Queries/
-│   │   └── GetEvents/
-│   │       ├── GetEventsQuery.ts       Data object carrying read parameters
-│   │       └── GetEventsHandler.ts     Reads events as DTOs from the read model
-│   ├── Contracts/
-│   │   ├── CalendarEventReadModelInterface.ts   The read side the query depends on
-│   │   ├── CalendarEventRepositoryInterface.ts  The repository contract the action depends on
-│   │   └── CalendarSyncServiceInterface.ts      The sync service the job depends on
-│   ├── Events/
-│   │   ├── CalendarEventCreatedEvent.ts   The application event other modules listen to, built from the domain event by from()
-│   │   ├── CalendarPublisher.ts           Declares every domain event the module makes public, and as what
-│   │   └── CalendarSyncedEvent.ts         Dispatched by SyncCalendarJob; the Activity module records it through a queued listener
-│   ├── Exceptions/
-│   │   ├── CalendarProviderUnavailableException.ts   A provider that could not be reached: the job is retried
-│   │   └── UnsupportedCalendarProviderException.ts   A provider the app has no adapter for: the job is dropped
-│   ├── Jobs/
-│   │   ├── SyncCalendarJob.ts         Syncs a provider's calendar in the background: injection, retries and a failed() hook
-│   │   └── Exceptions/
-│   │       └── UnsupportedCalendarProviderJobExceptionHandler.ts  Drops the job; mapped in bootstrap/JobKernel.ts
-│   ├── Listeners/
-│   │   └── LogCalendarEventCreated.ts   Reacts to the module's own domain event once its commit stands
-│   ├── Mail/
-│   │   ├── EventReminderMail.ts       A mail class: subject, both bodies, an attached invite, and an injected service
-│   │   └── Views/
-│   │       └── EventReminderMailView.ts   Its HTML body, built on the app's mail layout and button
-│   ├── Services/
-│   │   ├── CalendarVisit.ts           An application service: one visit token per request, behind the Visit facade
-│   │   └── ReminderLeadTime.ts        Says how soon an event starts; the reminder mail takes it through its constructor
-│   └── DTOs/
-│       └── CalendarEventDTO.ts        Plain data transfer object — no behaviour, no domain rules
-│
-├── Infrastructure/           Database, external services, and persistence details.
-│   ├── Persistence/
-│   │   ├── Schema/
-│   │   │   └── CalendarEventsTable.ts     table() declaration — the row type is InferRow<typeof calendarEvents>
-│   │   ├── CalendarEventRepository.ts         The tier-2 repository: maps each row to a CalendarEvent and back
-│   │   └── InMemoryCalendarEventReadModel.ts  The read model, in memory: two fixed events, so the build smoke needs no database
-│   ├── Providers/
-│   │   └── CalendarServiceProvider.ts  Composition root: binds each Application contract to the class that implements it
-│   └── Services/
-│       ├── GoogleCalendarAdapter.ts    Implements CalendarSyncServiceInterface; a demo that calls no API and treats 'unavailable' as down
-│       └── IcsFileExporter.ts         Exports calendar data as ICS files
-│
-├── Interface/                HTTP and CLI surface — the MVC part of the hybrid.
-│   ├── Controllers/
-│   │   ├── CalendarController.ts                 Handles HTTP requests, delegates to Application layer
-│   │   ├── SubscriptionController.ts             The subscribe form: its page, and the route it posts to
-│   │   ├── MailDemoController.ts                 The mail demo: previews the reminder, and sends or queues it on a button
-│   │   └── Exceptions/
-│   │       └── CalendarControllerExceptionHandler.ts  Per-controller exception handler
-│   ├── Commands/
-│   │   └── SyncCalendarCommand.ts     CLI command that queues SyncCalendarJob
-│   ├── Facades/
-│   │   ├── Calendar.ts                A singleton facade over GetEventsHandler
-│   │   └── Visit.ts                   A request-scoped facade over CalendarVisit
-│   ├── Middleware/                    Module-level middleware, aliases, and groups for calendar routes
-│   │   ├── CalendarAuthMiddleware.ts
-│   │   ├── CalendarAdminMiddleware.ts
-│   │   ├── CalendarPremiumMiddleware.ts
-│   │   ├── CalendarThrottleMiddleware.ts
-│   │   ├── CalendarMiddlewareAliases.ts
-│   │   └── CalendarMiddlewareGroups.ts
-│   ├── Routes/
-│   │   ├── calendar.routes.ts         Web routes for this module: its pages, and the /data and /action routes they call
-│   │   ├── calendar.pages.ts          The addresses of its pages, read by the server's routes and by the Vue router
-│   │   └── calendar-api.routes.ts     API routes for this module
-│   ├── Requests/
-│   │   ├── CreateEventRequest.ts      Validates and parses incoming HTTP request data
-│   │   ├── CreateEventInput.ts        What the browser sends to create an event: a plain type, checked against the request with InputMatchesRequest
-│   │   ├── SubscribeRequest.ts        Validates the subscribe form
-│   │   └── SendDemoMailRequest.ts     Validates the mail demo's form: the address to send to
-│   ├── Resources/
-│   │   ├── CalendarEventResource.ts   Shapes the API response — controls what gets exposed
-│   │   └── CalendarEventJson.ts       The JSON it sends, as plain types the Vue pages read
-│   └── Views/
-│       ├── SubscribeView.ts           The subscribe form, rendered on the server
-│       └── MailDemoView.ts            The mail demo's page: the mail's details, its HTML body in a frame, and the form
-│
-└── resources/                The module's browser code, built by Vite. Nothing here runs on the server.
-    ├── routes.ts                      Its pages, for the Vue router
-    └── pages/
-        ├── CalendarIndex.vue          The events, and a form that creates one
-        └── CalendarEvent.vue          One event
+  CalendarModule.ts                      ← Module entry point. Voltis auto-discovers this file at boot.
+                                           register() — registers CalendarServiceProvider, which binds the contracts,
+                                                        and gives two concretes a lifetime: a singleton and a request-scoped service
+                                           events()   — wires the module's listener, and publishes its domain event to other modules
+                                           boot()     — runs after all modules register, safe to resolve services
+
+  config/
+    calendar.ts                          ← Module-level config defaults, merged with global config
+
+  Domain/                                ← Pure business logic. No imports from Infrastructure.
+    Entities/
+      CalendarEvent.ts                   ← The aggregate root. Owns business rules and raises domain events.
+    ValueObjects/
+      EventDate.ts                       ← The event's date and time on the calendar, a LocalDateTime
+      EventTitle.ts                      ← A non-empty string wrapper — enforces title constraints
+    Events/
+      CalendarEventCreated.ts            ← Raised when a new calendar event is created
+    Exceptions/
+      InvalidEventTitleException.ts      ← A domain exception: the title broke its rule
+    Services/
+      CalendarEventConflictChecker.ts    ← Pure domain logic that doesn't belong on an entity
+
+  Application/                           ← Orchestration layer. Coordinates the domain, through contracts Infrastructure implements.
+    Actions/
+      CreateEvent/
+        CreateEventAction.ts             ← Data object carrying the intent to create an event
+        CreateEventHandler.ts            ← Carries out the action: creates the event, stages it, commits
+    Queries/
+      GetEvents/
+        GetEventsQuery.ts                ← Data object carrying read parameters
+        GetEventsHandler.ts              ← Reads events as DTOs from the read model
+    Contracts/
+      CalendarEventReadModelInterface.ts ← The read side the query depends on
+      CalendarEventRepositoryInterface.ts ← The repository contract the action depends on
+      CalendarSyncServiceInterface.ts    ← The sync service the job depends on
+    Events/
+      CalendarEventCreatedEvent.ts       ← The application event other modules listen to, built from the domain event by from()
+      CalendarPublisher.ts               ← Declares every domain event the module makes public, and as what
+      CalendarSyncedEvent.ts             ← Dispatched by SyncCalendarJob; the Activity module records it through a queued listener
+    Exceptions/
+      CalendarProviderUnavailableException.ts ← A provider that could not be reached: the job is retried
+      UnsupportedCalendarProviderException.ts ← A provider the app has no adapter for: the job is dropped
+    Jobs/
+      SyncCalendarJob.ts                 ← Syncs a provider's calendar in the background: injection, retries and a failed() hook
+      Exceptions/
+        UnsupportedCalendarProviderJobExceptionHandler.ts ← Drops the job; mapped in bootstrap/JobKernel.ts
+    Listeners/
+      LogCalendarEventCreated.ts         ← Reacts to the module's own domain event once its commit stands
+    Mail/
+      EventReminderMail.ts               ← A mail class: subject, both bodies, an attached invite, and an injected service
+      Views/
+        EventReminderMailView.ts         ← Its HTML body, built on the app's mail layout and button
+    Services/
+      CalendarVisit.ts                   ← An application service: one visit token per request, behind the Visit facade
+      ReminderLeadTime.ts                ← Says how soon an event starts; the reminder mail takes it through its constructor
+    DTOs/
+      CalendarEventDTO.ts                ← Plain data transfer object — no behaviour, no domain rules
+
+  Infrastructure/                        ← Database, external services, and persistence details.
+    Persistence/
+      Schema/
+        CalendarEventsTable.ts           ← table() declaration — the row type is InferRow<typeof calendarEvents>
+      CalendarEventRepository.ts         ← The tier-2 repository: maps each row to a CalendarEvent and back
+      InMemoryCalendarEventReadModel.ts  ← The read model, in memory: two fixed events, so the build smoke needs no database
+    Providers/
+      CalendarServiceProvider.ts         ← Composition root: binds each Application contract to the class that implements it
+    Services/
+      GoogleCalendarAdapter.ts           ← Implements CalendarSyncServiceInterface; a demo that calls no API and treats 'unavailable' as down
+      IcsFileExporter.ts                 ← Exports calendar data as ICS files
+
+  Interface/                             ← HTTP and CLI surface — the MVC part of the hybrid.
+    Controllers/
+      CalendarController.ts              ← Handles HTTP requests, delegates to Application layer
+      SubscriptionController.ts          ← The subscribe form: its page, and the route it posts to
+      MailDemoController.ts              ← The mail demo: previews the reminder, and sends or queues it on a button
+      Exceptions/
+        CalendarControllerExceptionHandler.ts ← Per-controller exception handler
+    Commands/
+      SyncCalendarCommand.ts             ← CLI command that queues SyncCalendarJob
+    Facades/
+      Calendar.ts                        ← A singleton facade over GetEventsHandler
+      Visit.ts                           ← A request-scoped facade over CalendarVisit
+    Middleware/                          ← Module-level middleware, aliases, and groups for calendar routes
+      CalendarAuthMiddleware.ts
+      CalendarAdminMiddleware.ts
+      CalendarPremiumMiddleware.ts
+      CalendarThrottleMiddleware.ts
+      CalendarMiddlewareAliases.ts
+      CalendarMiddlewareGroups.ts
+    Routes/
+      calendar.routes.ts                 ← Web routes for this module: its pages, and the /data and /action routes they call
+      calendar.pages.ts                  ← The addresses of its pages, read by the server's routes and by the Vue router
+      calendar-api.routes.ts             ← API routes for this module
+    Requests/
+      CreateEventRequest.ts              ← Validates and parses incoming HTTP request data
+      CreateEventInput.ts                ← What the browser sends to create an event: a plain type, checked against the request with InputMatchesRequest
+      SubscribeRequest.ts                ← Validates the subscribe form
+      SendDemoMailRequest.ts             ← Validates the mail demo's form: the address to send to
+    Resources/
+      CalendarEventResource.ts           ← Shapes the API response — controls what gets exposed
+      CalendarEventJson.ts               ← The JSON it sends, as plain types the Vue pages read
+    Views/
+      SubscribeView.ts                   ← The subscribe form, rendered on the server
+      MailDemoView.ts                    ← The mail demo's page: the mail's details, its HTML body in a frame, and the form
+
+  resources/                             ← The module's browser code, built by Vite. Nothing here runs on the server.
+    routes.ts                            ← Its pages, for the Vue router
+    pages/
+      CalendarIndex.vue                  ← The events, and a form that creates one
+      CalendarEvent.vue                  ← One event
 ```
 
 ---
