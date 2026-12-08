@@ -17,6 +17,7 @@ export { MalformedBodyException } from "@voltis/modules/Http/Exceptions/Malforme
 export { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 export { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
 export { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
+export { UnsafeInputKeyException } from "@voltis/modules/Http/Exceptions/UnsafeInputKeyException";
 export { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 export { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 export { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
@@ -107,6 +108,7 @@ export {
 // Enums
 export { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 export { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
+export { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 

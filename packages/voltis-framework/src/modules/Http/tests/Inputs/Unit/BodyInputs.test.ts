@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
+import { UnsafeInputKeyException } from "@voltis/modules/Http/Exceptions/UnsafeInputKeyException";
 import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
@@ -1005,7 +1006,7 @@ describe("BodyInputs", () => {
             expect(await request.body.has("toString")).toBe(true);
         });
 
-        test("a JSON body carrying a `__proto__` key does NOT pollute Object.prototype, and the value is readable as ordinary data", async () => {
+        test("a JSON body carrying a `__proto__` key is refused with a 400 UnsafeInputKeyException, and Object.prototype is untouched", async () => {
             // The security pin. NOTE the fixture uses a RAW JSON
             // string, not a JS object literal: `{ "__proto__": X }`
             // in source is the prototype-SETTER syntax (even quoted),
@@ -1014,19 +1015,21 @@ describe("BodyInputs", () => {
             // `JSON.parse('{"__proto__": ...}')` produces a genuine
             // own `__proto__` data property — the case that matters.
             //
-            // Copying that onto the null-prototype view via
-            // Object.assign creates an ordinary own key (the target
-            // has no `__proto__` setter to trigger), so the global
-            // Object.prototype is never mutated.
+            // Such a key is harmless to read but replaces a prototype
+            // once the value is merged into an ordinary object, so the
+            // body is refused as it is parsed, before any accessor
+            // returns it.
             const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    "{\"__proto__\": {\"polluted\": true}}",
             }));
 
-            const value = await request.body.get("__proto__");
+            const refusal = await request.body.get("__proto__").catch((error: unknown) => error);
 
-            expect(value).toEqual({ polluted: true });
+            expect(refusal).toBeInstanceOf(UnsafeInputKeyException);
+            expect((refusal as UnsafeInputKeyException).code).toBe("unsafe_input_key");
+            expect((refusal as UnsafeInputKeyException).keyName).toBe("__proto__");
             // The canary: an unrelated fresh object must NOT have
             // inherited a `polluted` property — i.e. no pollution
             // leaked onto Object.prototype.

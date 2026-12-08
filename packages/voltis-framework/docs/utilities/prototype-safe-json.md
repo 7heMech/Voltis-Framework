@@ -105,6 +105,8 @@ One refusal survives even under `strip`: a dangerous key on a **frozen or sealed
 
 The Database module's `json` / `jsonb` column parsers — and the delegated element parsing of `json[]` / `jsonb[]` — run every read through the guard with `strip`: jsonb columns hold user-submitted documents by design, so a stored document simply arrives with the vectors removed, and a planted one can never make its row unreadable. See [Values and types](../database/values-and-types.md#the-postgres-type-map).
 
+The HTTP layer runs every view of a request's input through the guard with `reject`: the parsed JSON body, and the form body and query string once their bracket keys are expanded. A refusal is answered with `400 unsafe_input_key`, before any input transform, handler or validation sees the input. See [Input expansion — A key that could change a prototype](../core-concepts/http/input-expansion.md#a-key-that-could-change-a-prototype-400-unsafe_input_key).
+
 New modules that parse untrusted JSON should reach for this class rather than bare `JSON.parse` — one guard, one set of semantics, one test surface.
 
 ---
@@ -112,6 +114,7 @@ New modules that parse untrusted JSON should reach for this class rather than ba
 ## Related
 
 - [Values and types](../database/values-and-types.md#the-postgres-type-map) — the first adopter: what `json` / `jsonb` columns arrive as, including the strip behaviour.
+- [Input expansion — A key that could change a prototype](../core-concepts/http/input-expansion.md#a-key-that-could-change-a-prototype-400-unsafe_input_key) — the request bodies and query strings the HTTP layer refuses with this guard.
 - [ORM — Safety](../database/orm/safety.md) — how the ORM strips a stored document's `__proto__` keys when it parses a cell, and keeps such a key a plain key in the copies it takes.
 - [BracketKeyExpander](./bracket-key-expander.md) — the sibling boundary guard: prototype-safe expansion of bracket-notation keys in form input.
 - [StringLeafWalker](./string-leaf-walker.md) — the sibling structure primitive: prototype-safe per-leaf transforms over nested values.

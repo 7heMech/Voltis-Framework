@@ -1,5 +1,6 @@
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import type { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
 import type { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 
 /**
@@ -45,7 +46,7 @@ export class MalformedInputException extends HttpException
      */
     public static fromExpansionError(
         error: KeyExpansionError,
-        surface: "body" | "query"
+        surface: RequestInputSurface
     ): MalformedInputException
     {
         return new MalformedInputException(

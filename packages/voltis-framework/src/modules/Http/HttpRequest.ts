@@ -1016,10 +1016,11 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      *
      * An empty or unparseable body throws
      * {@link MalformedBodyException} (400) with the underlying parse
-     * error preserved on `cause`; an oversized body throws
-     * `PayloadTooLargeException` (413) from the body-size cap. Use
-     * {@link tryJson} to branch on malformed input inline instead of
-     * unwinding.
+     * error preserved on `cause`; a body holding a key that could change
+     * an object's prototype throws `UnsafeInputKeyException` (400); an
+     * oversized body throws `PayloadTooLargeException` (413) from the
+     * body-size cap. Use {@link tryJson} to branch on malformed input
+     * inline instead of unwinding.
      */
     public async json<JsonType = unknown>(): Promise<JsonType>
     {
@@ -1035,9 +1036,11 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * than an unwound 400.
      *
      * Only the malformed-body failure is captured. Anything else —
-     * notably the body-size cap's `PayloadTooLargeException` (413) —
-     * keeps unwinding to the exception pipeline, because a Result
-     * branch must never swallow the framework's security limits.
+     * notably the body-size cap's `PayloadTooLargeException` (413), and
+     * the refusal of a key that could change an object's prototype
+     * (`UnsafeInputKeyException`, 400) — keeps unwinding to the
+     * exception pipeline, because a Result branch must never swallow the
+     * framework's security limits.
      */
     public async tryJson<JsonType = unknown>(): Promise<Result<JsonType, MalformedBodyException>>
     {

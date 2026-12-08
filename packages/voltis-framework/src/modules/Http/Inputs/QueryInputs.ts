@@ -5,6 +5,8 @@ import { Result } from "@voltis/modules/Utilities/Result/Result";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
+import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
+import { InputPrototypeKeyGuard } from "@voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
@@ -216,7 +218,8 @@ export class QueryInputs
     /**
      * Build (once) and memoise the expanded query view. Bracket-notation keys are expanded into a
      * nested object / array structure; a structural-limit breach surfaces as a 400
-     * {@link MalformedInputException}. Query leaves are always strings, so the expander's generic
+     * {@link MalformedInputException}, and a parameter that could change an object's prototype as a
+     * 400 `UnsafeInputKeyException`. Query leaves are always strings, so the expander's generic
      * `unknown` output is narrowed to {@link QueryValue} here.
      */
     private expandedView(): Readonly<Record<string, QueryValue>>
@@ -225,15 +228,21 @@ export class QueryInputs
         {
             try
             {
-                this.expandedViewCache = InputViewFreezer.freeze(
-                    this.expander.expand(this.searchParams.entries()) as Record<string, QueryValue>
-                );
+                const expanded = this.expander.expand(this.searchParams.entries());
+
+                // A `__proto__` or `constructor[prototype]` parameter is kept by the
+                // expander as an own key, harmless to read but able to change a
+                // prototype once merged into an ordinary object: refuse it before
+                // the view is cached, so every later read refuses it too.
+                InputPrototypeKeyGuard.refuseDangerousKeys(expanded, RequestInputSurface.Query);
+
+                this.expandedViewCache = InputViewFreezer.freeze(expanded as Record<string, QueryValue>);
             }
             catch (error)
             {
                 if (error instanceof KeyExpansionError)
                 {
-                    throw MalformedInputException.fromExpansionError(error, "query");
+                    throw MalformedInputException.fromExpansionError(error, RequestInputSurface.Query);
                 }
 
                 throw error;

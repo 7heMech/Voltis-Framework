@@ -7,6 +7,7 @@ import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/Str
 import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
 import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { UnsafeInputKeyException } from "@voltis/modules/Http/Exceptions/UnsafeInputKeyException";
 
 // ---------------------------------------------------------------------------
 // Integration: how the request body applies an input-transform RUNNER at parse
@@ -52,7 +53,7 @@ function rawJsonRequest(body: string, contentType: string = "application/json"):
     // A RAW JSON string (not a serialised JS object) is the only way to land a genuine
     // own `__proto__` data key on the parsed object — `{ "__proto__": X }` in source is
     // the prototype-setter syntax and never produces an own key. Used by the
-    // prototype-safety leaf test below.
+    // prototype-key refusal test below.
     return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": contentType },
@@ -674,20 +675,27 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
             expect(parsed.token.charCodeAt(1)).toBe(0);
         });
 
-        test("a JSON \"__proto__\" own key is transformed as ordinary data and never pollutes Object.prototype", async () =>
+        test("a JSON \"__proto__\" own key is refused before the runner runs, so the transform never sees it", async () =>
         {
-            // The runner uses StringLeafWalker, which writes forbidden keys
-            // (__proto__/constructor/prototype) via a defensive own-property definition.
-            // A wire payload carrying a "__proto__" string leaf must be transformed in
-            // place as data, with no global prototype pollution. (A raw JSON string is the
-            // only way to land a genuine own __proto__ key.)
+            // The prototype-key guard runs on what JSON.parse built, ahead of the
+            // runner: a transform that copied keys by assignment would otherwise be
+            // handed an own "__proto__" key it could turn into a prototype change.
+            // (A raw JSON string is the only way to land a genuine own __proto__ key.)
+            let runnerCalls = 0;
+
+            const countingRunner: InputTransformRunner = (value) =>
+            {
+                runnerCalls += 1;
+                return value;
+            };
+
             const request = rawJsonRequest("{\"__proto__\":\"x\",\"safe\":\"y\"}");
-            request.applyInputTransforms(appendBangRunner);
+            request.applyInputTransforms(countingRunner);
 
-            const parsed = await request.json<Record<string, unknown>>();
+            const refusal = await request.json().catch((error: unknown) => error);
 
-            expect(parsed["__proto__"]).toBe("x!");
-            expect(parsed["safe"]).toBe("y!");
+            expect(refusal).toBeInstanceOf(UnsafeInputKeyException);
+            expect(runnerCalls).toBe(0);
             // The canary: an unrelated fresh object must not have inherited anything.
             expect(({} as Record<string, unknown>)["safe"]).toBeUndefined();
         });

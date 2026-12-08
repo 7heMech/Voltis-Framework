@@ -10,6 +10,8 @@ import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
+import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
+import { InputPrototypeKeyGuard } from "@voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
 
 /**
  * Async accessor for parsed request body fields. Sits on top of
@@ -372,12 +374,13 @@ export class BodyInputs
             return Object.freeze(BodyInputs.createEmptyView());
         }
 
-        // Copy the parsed own-enumerable keys onto a null-prototype map. `Object.assign`
-        // uses [[Set]], but the target has no prototype chain, so even a JSON-supplied
-        // `"__proto__"` key lands as an ordinary own data property rather than mutating
-        // any prototype. The nested values arrive already deep-frozen from `json()` (they
-        // are shared references); freezing this null-prototype top-level copy the same way
-        // as `buildFormView` makes the whole view immutable at every depth.
+        // Copy the parsed own-enumerable keys onto a null-prototype map, so a key the
+        // client never sent (`toString`, `constructor`) never resolves to an inherited
+        // member. `json()` has already refused a key that could change a prototype; the
+        // target has no prototype chain besides, so `Object.assign`'s [[Set]] can only
+        // write own data properties. The nested values arrive already deep-frozen from
+        // `json()` (they are shared references); freezing this null-prototype top-level
+        // copy the same way as `buildFormView` makes the whole view immutable at every depth.
         const view = BodyInputs.createEmptyView();
         Object.assign(view, parsed as Record<string, unknown>);
 
@@ -388,6 +391,12 @@ export class BodyInputs
     {
         const formData = await this.bodyInstance.formData();
         let view = this.expandFormData(formData);
+
+        // The expander keeps a `__proto__` or `constructor[prototype]` field as an
+        // own key of a null-prototype object, harmless to read but able to change
+        // a prototype once merged into an ordinary object. Refuse it here, before
+        // the input transforms, the view's readers or validation can see it.
+        InputPrototypeKeyGuard.refuseDangerousKeys(view, RequestInputSurface.Body);
 
         // Apply the same input-transform runner the JSON path uses, read back
         // from the body instance so there is a single source of truth. JSON is
@@ -421,7 +430,7 @@ export class BodyInputs
         {
             if (error instanceof KeyExpansionError)
             {
-                throw MalformedInputException.fromExpansionError(error, "body");
+                throw MalformedInputException.fromExpansionError(error, RequestInputSurface.Body);
             }
 
             throw error;

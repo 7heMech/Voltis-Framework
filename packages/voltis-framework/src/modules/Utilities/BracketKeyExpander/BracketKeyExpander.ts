@@ -43,10 +43,13 @@ type ExpansionState = {
  *
  * Security contract (benchmarked against `qs`):
  *
- * - **Prototype-pollution is structurally impossible.** Every container is a null-prototype object,
- *   and the dangerous keys (`__proto__`, `constructor`, `prototype`) are written with
- *   `Object.defineProperty`, so such a field is kept as safe own-data rather than reaching any
- *   prototype — neutralised, not rejected.
+ * - **Expansion never reaches a prototype.** Every container is a null-prototype object, and the
+ *   dangerous keys (`__proto__`, `constructor`, `prototype`) are written with
+ *   `Object.defineProperty`, so such a field is kept as own data rather than reaching any
+ *   prototype — neutralised, not rejected. The key itself stays in the result, so copying the
+ *   result into an ordinary object with `Object.assign()` or a deep merge would replace that
+ *   object's prototype: the HTTP layer refuses such a key, through `PrototypeSafeJson`, before a
+ *   request's form body or query string reaches a handler (`Http/Inputs/InputPrototypeKeyGuard`).
  * - **Two fail-loud denial-of-service limits.** `maxDepth` (per-key nesting) throws
  *   {@link MaxNestingDepthExceededError}; `maxFields` (number of input entries) throws
  *   {@link MaxFieldCountExceededError}. No array-index limit is needed because arrays are built

@@ -652,4 +652,14 @@ describe("Http public export surface (main.ts)", () => {
         expect(httpPublicApi.UnsafeRouteParameterException).toBe(UnsafeRouteParameterException);
         expect(new httpPublicApi.UnsafeRouteParameterException("id", "a control character").statusCode).toBe(HttpStatus.BAD_REQUEST);
     });
+
+    test("re-exports the UnsafeInputKeyException class and the RequestInputSurface value set, so userland can map and read the refusal", async () => {
+        const httpPublicApi = await import("@voltis/modules/Http/main");
+        const { UnsafeInputKeyException } = await import("@voltis/modules/Http/Exceptions/UnsafeInputKeyException");
+        const { RequestInputSurface } = await import("@voltis/modules/Http/Enums/RequestInputSurface");
+
+        expect(httpPublicApi.UnsafeInputKeyException).toBe(UnsafeInputKeyException);
+        expect(httpPublicApi.RequestInputSurface).toBe(RequestInputSurface);
+        expect(httpPublicApi.RequestInputSurface.Query).toBe("query");
+    });
 });

@@ -126,7 +126,7 @@ These are tuning settings, not deploy-time toggles, so there is **no env var** �
 A body or query string that breaches `maxDepth` or `maxFields` is rejected with **`400 Bad Request`** and the code `malformed_input` — the parse never completes, and the handler never runs:
 
 ```json
-{ "code": "malformed_input", "message": "The request body could not be expanded: Input key \"a[b][c][d]\" nests 4 levels deep, exceeding the maximum of 3." }
+{ "code": "malformed_input", "message": "400 The request body could not be expanded: Input key \"a[b][c][d]\" nests 4 levels deep, exceeding the maximum of 3." }
 ```
 
 The message names the **surface** — "The request **body** could not be expanded" or "The request **query** could not be expanded" — so an over-complex query and an over-complex body are distinguishable in logs. The underlying `KeyExpansionError` is preserved on the exception's `cause` for diagnostics and never leaks into the response body.
@@ -142,6 +142,30 @@ import { MalformedInputException } from 'voltis/http';
 // in the kernel's exceptionHandlers list:
 { exceptions: [MalformedInputException], handler: ExpansionAbuseHandler }
 ```
+
+---
+
+## A key that could change a prototype: `400 unsafe_input_key`
+
+A body or query string holding a key that could change an object's prototype is refused with **`400 Bad Request`** and the code `unsafe_input_key`. No input transform, handler or validation sees it:
+
+```text
+POST /items     title=Launch&metadata[__proto__][isAdmin]=1
+GET  /search?filter[constructor][prototype][isAdmin]=1
+```
+
+```json
+{ "code": "unsafe_input_key", "message": "400 The request body has a \"__proto__\" key, which is not accepted." }
+```
+
+The shapes refused are the ones [`PrototypeSafeJson`](../../utilities/prototype-safe-json.md) refuses: an own `__proto__` key anywhere in the input, and a `constructor` key whose value is an object holding a `prototype` key. A field named `constructor` or `prototype` on its own is ordinary data and is accepted.
+
+Reading such a key does no harm. The harm comes later, when code copies the input into an ordinary object with `Object.assign()` or a deep merge: that object's prototype is replaced, and a deep merge can reach `Object.prototype` itself, which every ordinary object in the process inherits from. Expansion never reaches a prototype, but it keeps the key as an own key, so the request is refused as its expanded view is built:
+
+- **Every `request.body.*` accessor, and `request.validate()`,** refuses a form body (urlencoded or multipart) holding one. A JSON body is refused the same way, as it is parsed ([Request — Body input](./request.md#body-input)).
+- **`get()`, `all()`, `only()` and `except()` on `request.query`** refuse a query string holding one. `getAll()`, `has()`, `filled()`, `as()` and `tryAs()` read the raw parameters, which are strings rather than objects, so they stay open.
+
+The message names the key and whether it was in the body or the query string. Where in the input the key sat is kept in the exception's own message, for your log and your handlers, and is not sent. The exception class is `UnsafeInputKeyException`, exported from `voltis/http`, with `keyName` and `surface` (`RequestInputSurface.Body` or `RequestInputSurface.Query`). It is not a `MalformedBodyException`, so `request.tryJson()` lets it unwind rather than handing it to your handler as a `Result`.
 
 ---
 
@@ -183,6 +207,7 @@ This is deliberate. Blanket parse-time coercion is lossy without a schema to dec
 ## Related
 
 - [BracketKeyExpander](../../utilities/bracket-key-expander.md) — the `voltis/utilities` engine behind this feature: the full grammar, the conflict and array rules, and the prototype-pollution / DoS security contract.
+- [PrototypeSafeJson](../../utilities/prototype-safe-json.md) — the guard behind `unsafe_input_key`, for JSON you parse yourself from `request.text()`.
 - [Request](./request.md) — the body and query accessors this page expands, the raw-vs-typed access model, and `String coercion` for how `as(...)` turns strings into numbers and booleans.
 - [Immutable request input](./immutable-input.md) — the expanded view you read here is a frozen, read-only record; how to normalise it and carry computed data instead of rewriting it.
 - [Input transforms](./input-transforms.md) — `TrimStrings` / `ConvertEmptyStringsToNull` run over the expanded view, so nested leaves are normalised too.

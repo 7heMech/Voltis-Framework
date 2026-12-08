@@ -22,6 +22,7 @@ Voltis is secure by default where it can be: cookies are encrypted, responses fo
 - **Keep the CSRF check on every route that changes something** for a signed-in visitor. A new app's web group runs it, and the server warns as it starts about a route that keeps a session without it ([CSRF protection](../session/csrf.md)).
 - **Put routes another program calls outside the web group,** with no session, in the API group or a group of your own ([CSRF protection — Routes a script calls](../session/csrf.md#routes-a-script-calls)).
 - **Validate every input, and pass on only a validated request's fields.** Never spread a raw request body into a write ([Form requests](../validation/form-requests.md), [Creating and deleting users](../auth/creating-and-deleting-users.md)).
+- **Parse JSON you read yourself with `PrototypeSafeJson.parse()`, not `JSON.parse`.** Voltis refuses a request body or query string holding a key that could change an object's prototype before your code runs, but text you read with `request.text()` and parse yourself is not checked ([PrototypeSafeJson](../utilities/prototype-safe-json.md), [Input expansion](../core-concepts/http/input-expansion.md#a-key-that-could-change-a-prototype-400-unsafe_input_key)).
 - **Build links and redirects from `app.url` and named routes,** never from the request's `Host` ([URL generation](../core-concepts/url-generation.md), [Redirects](../core-concepts/redirects.md)).
 
 ## Sessions

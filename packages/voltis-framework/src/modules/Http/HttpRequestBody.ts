@@ -10,6 +10,8 @@ import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/
 import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
+import { InputPrototypeKeyGuard } from "@voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
+import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
 
 interface RequestWithBytes extends Request
 {
@@ -43,7 +45,12 @@ type BodyConsumptionMode = "none" | "buffered" | "streamed";
  * the body is read. The body-size cap fires before any parse runs and
  * throws {@link PayloadTooLargeException} (HTTP 413), as does a read Bun
  * cuts off at its transport ceiling; neither is ever downgraded to a
- * 400 "malformed" wrap. Parse rejections memoise with
+ * 400 "malformed" wrap. A JSON body that parses but holds a key able to
+ * change an object's prototype (an own `__proto__` key, or `constructor`
+ * holding `prototype`) is refused with `UnsafeInputKeyException` (HTTP
+ * 400, through `InputPrototypeKeyGuard`) before its input transforms
+ * run; an XML body's parser refuses such element names itself, as a
+ * malformed body. Parse rejections memoise with
  * their promise, so repeated reads of the same body rethrow
  * consistently.
  *
@@ -431,6 +438,14 @@ export class HttpRequestBody
         {
             throw new MalformedBodyException("The request body is not valid JSON.", { cause: error });
         }
+
+        // Refuse a key that would change an object's prototype once the body is
+        // merged into another object (an own `__proto__` key, or `constructor`
+        // holding `prototype`), before an input transform, `request.json()`, the
+        // body view or validation can see it. It runs on what `JSON.parse` built,
+        // the input as the client sent it, and not on what an input transform
+        // returns, since a transform is the application's own code.
+        InputPrototypeKeyGuard.refuseDangerousKeys(parsed, RequestInputSurface.Body);
 
         // Apply the composed input transforms once, here, before the result is
         // memoised — so `request.json()` and the JSON body view (which copies
