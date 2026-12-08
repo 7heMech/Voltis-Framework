@@ -270,7 +270,7 @@ Keep it in step with the docs in the same change:
 - **What a section covers changes enough that its line no longer describes it:** update the line. A new page inside an existing section needs no README change unless it changes what the section covers.
 - Every link stays a relative path into `packages/voltis-framework/docs/`. The `<!-- TODO: link the documentation site … -->` comment stays until the documentation site is live (VOLT-1049 replaces the links then).
 
-The README's **Quick start and feature highlights** section shows real API in short snippets. When a change renames or reshapes an API a snippet uses, update the snippet in the same change, and type-check it as a docs example is checked (*API correctness, and verifying TypeScript blocks* above).
+The README's **Quick start and feature highlights** section opens with a short list of what the back end and the front end give an app, then shows real API in short snippets. When a change makes a line of that list untrue, or renames or reshapes an API a snippet uses, update it in the same change, and type-check a changed snippet as a docs example is checked (*API correctness, and verifying TypeScript blocks* above).
 
 Do not modify unrelated sections of the README.
 

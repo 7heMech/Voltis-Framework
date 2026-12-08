@@ -41,6 +41,29 @@ bun run dev
 
 ### Feature highlights
 
+A new app has both sides from its first run: a Voltis server, and a Vue 3 single-page application in front of it, in one repository and one language.
+
+**The back end**
+
+- **Modules, with no wiring.** Each feature is a module the app finds as it starts, and the container builds every class from its constructor's types, with no decorators.
+- **PostgreSQL, typed end to end.** Tables declared once in TypeScript, a typed query builder, repositories with a unit of work, and transactions.
+- **More than requests.** Events, background jobs with workers, retries and a schedule, mail, sessions, and sign-in with passwords, magic links and email verification.
+- **Safe from the start.** A new app has encrypted cookies, CSRF protection, security headers and a content security policy, a validated environment, and logs that hide secrets.
+
+**The front end**
+
+- **Vue 3 in TypeScript, built with Vite.** Pages live in the module they belong to, beside the server code that feeds them.
+- **A typed client.** `voltis/client` sends the session's cookie and the CSRF token itself, calls only the app's own address, and hands a failed validation back as each field's messages.
+- **Server-rendered views too.** HTML written as TypeScript templates, every value escaped for where it sits, for a page that needs no script. An app can mix the two.
+- **Sign-in already built.** The pages for signing up, verifying an email address, signing in and resetting a password are your app's own Vue code, to keep or change.
+
+**Why they work well together**
+
+- **Types cross the boundary.** What a route answers with and what a form sends are plain type files both sides import, so a change on one side fails to compile on the other.
+- **A page's address is written once.** The server's routes and the Vue router read it from the same file.
+- **Server code cannot reach the browser.** The build fails when a page imports server code, such as the app's config.
+- **One command each way.** `bun run dev` runs both sides, restarting the server and reloading the page as you work, and `bun run build` builds both for production.
+
 The snippets below follow one feature, placing an order, through an app. Imports are left out, and each snippet's first line names its file.
 
 **A module** holds one feature, with MVC at its edge and domain-driven design inside:
