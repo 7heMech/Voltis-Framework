@@ -168,6 +168,8 @@ public override schema()
 
 The inferred return type is what drives the typed payload at the call site. Declare it without an explicit return annotation so TypeScript can infer the narrow `SchemaValidator<{...}>` shape — adding `: SchemaValidator<any>` erases the inference and the controller will receive `any` instead of a typed payload.
 
+The payload `request.validate()` returns holds only the fields the schema declares: any other key the client sends is left out, with no error. A field whose keys are not known in advance, such as a `metadata` object, is read from the request body and checked by hand; see [Keys the schema does not declare](./schemas-and-fields.md#keys-the-schema-does-not-declare) for how, and for what that check has to cover.
+
 ---
 
 ## The `messages()` override

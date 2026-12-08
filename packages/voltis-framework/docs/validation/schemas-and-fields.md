@@ -42,6 +42,116 @@ Both are `async` — schemas can contain async rules (like `email({ dns: true })
 
 ---
 
+## Keys the schema does not declare
+
+The validated payload holds only the keys the schema declares. Any other key the input carries is left out, with no error, at every level: in a nested schema and in each item of an array of objects as well as at the top.
+
+```typescript
+const schema = v.schema({
+    title: v.string().required(),
+});
+
+await schema.validate({ title: 'Launch', isAdmin: true });
+// → { title: 'Launch' }   isAdmin is not in the payload
+```
+
+This is deliberate. A client cannot add a field the code never checked, such as `isAdmin`, by sending it, so passing the payload on to a handler or a repository never stores more than the schema allows. Two consequences are worth knowing:
+
+- **A misspelt key is lost, not reported.** A client sending `titel` gets the `title` field's own error when `title` is required. When `title` is optional, the payload simply has no `title`.
+- **The input itself still holds every key.** `request.body` and `request.json()` return everything the client sent; only the validated payload is reduced to what the schema declares.
+
+### Accepting an object with open-ended keys
+
+A schema can only accept keys it names, so a field whose keys are not known in advance, such as a `metadata` object of labels the client chooses, cannot pass through it. Until the planned record and JSON fields exist, read such a field from the request body yourself, after `request.validate()`, and check it by hand:
+
+```typescript
+// modules/Calendar/Interface/Controllers/CalendarController.ts
+import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import { DangerousJsonKeyError, PrototypeSafeJson } from 'voltis/utilities';
+import { ValidationException } from 'voltis/validation';
+import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
+
+export class CalendarControllerDefinition extends Controller
+{
+    private static readonly MAXIMUM_METADATA_KEYS: number = 20;
+
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        // The schema checks the fields it declares, and leaves `metadata` out.
+        const data = await context.request.validate(CreateEventRequest);
+        const metadata = await this.readMetadata(context);
+
+        return context.response.json({ title: data.title, metadata });
+    }
+
+    /**
+     * The request's `metadata` object, checked by hand: an object of at most
+     * twenty keys, every value a string, and no key that would change an
+     * object's prototype when the metadata is later merged into another.
+     */
+    private async readMetadata(context: Context): Promise<Record<string, string>>
+    {
+        const submitted = await context.request.body.get('metadata');
+
+        if (submitted === null)
+        {
+            return {};
+        }
+
+        if (typeof submitted !== 'object' || Array.isArray(submitted) || submitted instanceof File)
+        {
+            throw new ValidationException({ metadata: ['The metadata must be an object.'] });
+        }
+
+        try
+        {
+            PrototypeSafeJson.sanitise(submitted);
+        }
+        catch (error)
+        {
+            if (error instanceof DangerousJsonKeyError)
+            {
+                throw new ValidationException({ metadata: ['The metadata holds a key that is not allowed.'] }, undefined, { cause: error });
+            }
+
+            throw error;
+        }
+
+        const entries = Object.entries(submitted);
+
+        if (entries.length > CalendarControllerDefinition.MAXIMUM_METADATA_KEYS)
+        {
+            throw new ValidationException({ metadata: ['The metadata may hold at most 20 keys.'] });
+        }
+
+        if (entries.some(([, value]) => typeof value !== 'string'))
+        {
+            throw new ValidationException({ metadata: ['Every metadata value must be text.'] });
+        }
+
+        return Object.fromEntries(entries) as Record<string, string>;
+    }
+}
+
+export const CalendarController = bindController(CalendarControllerDefinition);
+```
+
+Throwing `ValidationException` makes a failed check answer as any failed validation does: a `422` with the field's errors, or, for a form a browser submitted on a route with a session, a redirect back to the form with the errors flashed.
+
+What the schema would have done for the field, the code now has to do itself:
+
+- **Errors arrive in two rounds.** `request.validate()` throws first when a declared field fails, so the client sees the problem with `metadata` only after fixing the others. To report both at once, catch the first `ValidationException`, run the check, and throw one exception holding both error maps (`error.errors`).
+- **Nothing is coerced.** Schema-guided coercion only reaches declared fields, so a form post's values arrive as strings, and in a `multipart/form-data` body a value can be a `File`.
+- **Nothing is bounded but the body size.** Only `http.maxBodySize` limits how many keys the object holds, how long each value is and how deeply it nests: check each limit yourself. Measure a string's length in code points (`[...value].length`), not with `.length`, which counts UTF-16 code units.
+- **A dangerous key is read as ordinary data.** A JSON body can carry an own `__proto__` key, or a `constructor` key whose object holds a `prototype` key. Reading either is harmless, but merging the object into another with `Object.assign()` or a deep merge changes that object's prototype. [`PrototypeSafeJson.sanitise()`](../utilities/prototype-safe-json.md) refuses both. Its `DangerousJsonKeyError` is not a validation failure, so the default handler answers it with a `500`: turn it into a `ValidationException`, as above.
+- **The value is read-only.** Request input is deep-frozen, so copy it (`structuredClone(value)`) before changing it.
+- **The types do not know the field.** The validated payload's type has no `metadata`, and `InputMatchesRequest` reports `metadata is not validated by the request` when the page's input type declares it. Compare the input type without the field instead: `InputMatchesRequest<Omit<CreateEventInput, 'metadata'>, CreateEventRequest>`.
+- **`prepare()` cannot keep the field.** What `prepare()` returns is validated by the schema, which leaves the field out like any other undeclared key.
+
+TODO: `v.record()`, for an object whose values all pass one field, and `v.json()`, for any JSON value, are planned but not yet implemented.
+
+---
+
 ## Field types
 
 Every field type lives on the `v` namespace and returns a chainable validator.
@@ -629,3 +739,4 @@ You can declare a field of either type — `checkType()` does a basic shape chec
 - [Database rules](./database-rules.md) — `.unique()` and `.exists()` on string and number fields, checked against a table column.
 - [Cross-field constraints](./cross-field.md) — `v.ref(...)`, `.when(...)`, and `.refine(...)`.
 - [Messages and errors](./messages-and-errors.md) — customising failure messages, the `ErrorBag`, and bail mechanics.
+- [PrototypeSafeJson](../utilities/prototype-safe-json.md) — refusing the keys that pollute a prototype, in an object a schema did not check.
