@@ -1,9 +1,11 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// The base file's settings, with a second database queue connection,
-// `reports`, on the same database connection `primary` but in tables of
-// its own, so a case can tell which connection's finished jobs the
-// framework's prune removed, and that each database queue connection gets
-// a prune entry of its own. Finished jobs are kept for seven days.
+/**
+ * The base file's settings, with a second database queue connection,
+ * `reports`, on the same database connection `primary` but in tables of
+ * its own, so a case can tell which connection's finished jobs the
+ * framework's prune removed, and that each database queue connection gets
+ * a prune entry of its own. Finished jobs are kept for seven days.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

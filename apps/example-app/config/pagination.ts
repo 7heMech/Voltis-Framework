@@ -12,12 +12,16 @@ export const paginationConfig: PaginationConfigShape = {
     // Rows per page when a request names no ?size=. paginate(request, { defaultSize }) overrides per call.
     defaultSize: 20,
 
-    // The most a request may ask for in ?size= — a larger value is refused with a 422.
-    // Must be at least defaultSize. paginate(request, { maxSize }) overrides per call.
+    /**
+     * The most a request may ask for in ?size= — a larger value is refused with a 422.
+     * Must be at least defaultSize. paginate(request, { maxSize }) overrides per call.
+     */
     maxSize: 100,
 
-    // The widest window of page links urlRange() builds in one call, in pages — a wider
-    // window is refused. paginateByOffset(request, { maxLinkWindow }) overrides per call;
-    // null there lifts the ceiling for that page.
+    /**
+     * The widest window of page links urlRange() builds in one call, in pages — a wider
+     * window is refused. paginateByOffset(request, { maxLinkWindow }) overrides per call;
+     * null there lifts the ceiling for that page.
+     */
     maxLinkWindow: 100,
 };

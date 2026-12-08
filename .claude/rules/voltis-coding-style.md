@@ -30,9 +30,52 @@
 - Do not add noisy comments or restate what the code already expresses.
 - Only add comments where intent, invariants, or reasoning are not obvious from the code itself.
 - Prefer self-explanatory naming over explanation comments.
-- **Length and form:** Single-line comments are the default. Multi-line block comments or multi-paragraph JSDoc are fine when they add **worthwhile context** that names alone cannot carry (for example: production or minifier semantics, security or containment guarantees, cache or resolution keys, or a contract future maintainers must not break). Use that sparingly — not on every method or field — so the codebase is not flooded with long blocks that merely narrate obvious code.
+- **Length:** Single-line comments are the default. Multi-line block comments or multi-paragraph JSDoc are fine when they add **worthwhile context** that names alone cannot carry (for example: production or minifier semantics, security or containment guarantees, cache or resolution keys, or a contract future maintainers must not break). Use that sparingly — not on every method or field — so the codebase is not flooded with long blocks that merely narrate obvious code.
 - **Plain sentences, never compressed.** A comment, docblock or log message must read correctly on a first pass by someone new to the code: spell a state out rather than hint at it (`no longer reserved by this worker`, not `no longer this worker's`; `without the attempt counting against its attempts`, not `its attempt given back`), name the thing meant (`the failed jobs table`, not `its failed jobs`), describe what the code does in concrete terms, never through an idiom or figure of speech (`will not be retried`, not `failed for good`; `logs nothing`, not `without a word`), and give the cause and the consequence wherever a reader needs them to act. Brevity never justifies a sentence that has to be decoded.
 - **State the current contract, not the prior behaviour.** Production code comments and documentation describe what the code does *now* and why — they do not narrate what it used to do. Avoid framings like "before this check…", "used to fall back…", "previously…", or "the old behaviour…". Roughly 90% of the time prior behaviour is noise that ages badly: the reader cares about the current invariant, and git history already records the change. Mentioning past behaviour is acceptable in just two cases: (1) **regression tests**, where naming the bug class being guarded is durable and valuable — see *Test names and comments must be durable* in the internal-testing rules; and (2) the rare one-liner that genuinely clarifies a non-obvious logic choice, kept as present-tense rationale ("no framework-side default, so a missing file fails loud") rather than a history lesson. When in doubt, delete the history and keep the contract.
+
+### Comment form
+
+A comment of one line is written `//`. A comment of more than one line that sits outside a function body is a `/** */` block, never a run of `//` lines: a file's header, and a note above a class, a member, a type, a constant, an exported function, or a property of an object literal, which covers every setting in an app's `config/*.ts` files. A block reads as one comment that belongs to what is under it; a run of `//` lines reads as loose lines, which are easy to split or merge by accident.
+
+```typescript
+// ✅ GOOD
+export const sessionConfig: SessionConfigShape = {
+    // A session nobody has used for this long has expired.
+    idleTimeout: Duration.ofDays(7),
+
+    /**
+     * A session expires this long after it was created, however much it is
+     * used. Signing a user in starts the count again. Written in days, since
+     * a month has no fixed length.
+     */
+    absoluteTimeout: Duration.ofDays(30),
+};
+
+// ❌ BAD — a comment of several lines written as a run of // lines
+export const sessionConfig: SessionConfigShape = {
+    // A session expires this long after it was created, however much it is
+    // used. Signing a user in starts the count again. Written in days, since
+    // a month has no fixed length.
+    absoluteTimeout: Duration.ofDays(30),
+};
+```
+
+- **Inside a function body, `//` is the form,** at any length.
+- **These stay `//` at any length:** a comment at the end of a code line; a tool directive such as `// @ts-expect-error` with its reason; the `// Composed over …` first line of a fixture's override file, which the feature-testing rules require (a description under it is a block); and the section comments of a module's `main.ts` barrel.
+- **Wrap a block at the width the file already uses,** with ` * ` before each line. ` * ` is as wide as `// `, so a run of `//` lines turned into a block keeps its wrapping. A single-line `/** … */` is only for a short sentence that fits on its line; anything longer is a block of several lines.
+- **Inside a block,** a line holding only ` *` separates paragraphs, and no such line follows `/**` or comes before `*/`. Example code in a comment goes after a separating ` *` line, indented four spaces past the ` * `, and stays inside the block, never as commented-out `//` lines beside it:
+
+  ```typescript
+  /**
+   * Optional read/write split. Omit both for a single pool.
+   *
+   *     read: { hosts: ['replica-1.internal', 'replica-2.internal'] },
+   *     write: { host: 'primary.internal' },
+   */
+  ```
+
+- **Older code** still holds `//` runs above declarations. Write every new comment in this form, and convert a comment when you edit it. Converting the rest of a file is a change of its own, never part of an unrelated one.
 
 ## Error handling
 - Fail clearly

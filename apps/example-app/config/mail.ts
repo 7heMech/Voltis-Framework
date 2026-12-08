@@ -45,13 +45,17 @@ export const mailConfig: MailConfigShape = {
             // How long to wait for the server's greeting once it has.
             greetingTimeout: Duration.ofSeconds(10),
 
-            // How long the connection may go with nothing sent or received:
-            // a send that waits this long is given up, and with pool on, an
-            // open connection that sits unused this long is closed.
+            /**
+             * How long the connection may go with nothing sent or received:
+             * a send that waits this long is given up, and with pool on, an
+             * open connection that sits unused this long is closed.
+             */
             idleTimeout: Duration.ofSeconds(30),
 
-            // true keeps connections to the mail server open between sends,
-            // which is quicker for a queue worker that sends many.
+            /**
+             * true keeps connections to the mail server open between sends,
+             * which is quicker for a queue worker that sends many.
+             */
             pool: false,
         },
 
@@ -63,17 +67,23 @@ export const mailConfig: MailConfigShape = {
      * otherwise.
      */
     queue: {
-        // The queue connection: a name from config/queue.ts, or null for
-        // the default one.
+        /**
+         * The queue connection: a name from config/queue.ts, or null for
+         * the default one.
+         */
         connection: null,
 
-        // The queue a mail goes on, or null for the default queue. Any name
-        // but 'voltis', the queue the framework keeps for its own jobs.
+        /**
+         * The queue a mail goes on, or null for the default queue. Any name
+         * but 'voltis', the queue the framework keeps for its own jobs.
+         */
         queue: null,
 
-        // One attempt means a queued mail is never sent twice. With more, a
-        // mail the server could not be reached for is tried again, and can
-        // then arrive twice if a worker is lost just after sending it.
+        /**
+         * One attempt means a queued mail is never sent twice. With more, a
+         * mail the server could not be reached for is tried again, and can
+         * then arrive twice if a worker is lost just after sending it.
+         */
         maxAttempts: 1,
 
         // How long a mail waits between attempts, when it has more than one.
@@ -90,8 +100,10 @@ export const mailConfig: MailConfigShape = {
     history: {
         enabled: env<boolean>('MAIL_HISTORY_ENABLED', false),
 
-        // The connection the table is on: a name from config/database.ts,
-        // or null for the default connection.
+        /**
+         * The connection the table is on: a name from config/database.ts,
+         * or null for the default connection.
+         */
         connection: null,
 
         // Change the name if your app already has a table called that.
@@ -101,8 +113,10 @@ export const mailConfig: MailConfigShape = {
         retention: Duration.ofDays(30),
 
         prune: {
-            // The queue connection the hourly removal of old rows runs on:
-            // a name from config/queue.ts, or null for the default one.
+            /**
+             * The queue connection the hourly removal of old rows runs on:
+             * a name from config/queue.ts, or null for the default one.
+             */
             queueConnection: null,
         },
     },

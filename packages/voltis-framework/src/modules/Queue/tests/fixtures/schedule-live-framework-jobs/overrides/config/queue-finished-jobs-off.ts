@@ -1,7 +1,9 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// The two database queue connections of `queue-two-database-connections.ts`,
-// with finished jobs not kept: the framework then declares no prune entry
-// on either, and a prune queued before the setting changed removes nothing.
+/**
+ * The two database queue connections of `queue-two-database-connections.ts`,
+ * with finished jobs not kept: the framework then declares no prune entry
+ * on either, and a prune queued before the setting changed removes nothing.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

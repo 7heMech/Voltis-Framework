@@ -1,7 +1,9 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// This file's `config/queue.ts` with finished jobs not kept: no database
-// connection then has the framework's prune entry, and `finished_jobs` is
-// not one of the tables a history command requires.
+/**
+ * This file's `config/queue.ts` with finished jobs not kept: no database
+ * connection then has the framework's prune entry, and `finished_jobs` is
+ * not one of the tables a history command requires.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

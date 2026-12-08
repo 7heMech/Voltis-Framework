@@ -76,7 +76,7 @@ The following rule files are automatically loaded and apply to all work in this 
 **Code standards checklist** — the Dos and Don'ts to read before writing code and to sweep the finished diff against: empty catches, silenced diagnostics, vague names, implied state.
 @.claude/rules/voltis-code-standards-checklist.md
 
-**Coding style** — General style, Laravel-inspired conventions, object literals, and reference-first wiring.
+**Coding style** — General style, Laravel-inspired conventions, comments and their form (`//` for one line, `/** */` for more), object literals, and reference-first wiring.
 @.claude/rules/voltis-coding-style.md
 
 **Component design** — OOP-first component design, class ownership, preferred structure, and naming style.

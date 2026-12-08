@@ -220,3 +220,9 @@ return new PayloadTooLargeException(
 ```
 
 A 4xx is not logged by default, so a refusal whose reason is a setting (CSRF, the forwarded-request firewall) is also recorded by the default handler, at debug level, with that detail, or no one can find why requests are refused. When sweeping, read every message a new or changed `HttpException` carries as if you were a stranger probing the server: anything that tells them more than what was wrong with their own request moves to the message, behind a `clientMessage`. Pin it with a test that renders the exception and asserts the body does not contain the detail.
+
+## 11. A comment of more than one line outside a function body is a `/** */` block
+
+A file header, a note above a declaration, and a note above an object literal's property (every setting in a `config/*.ts` file) that runs to more than one line is written `/** … */`, never as a run of `//` lines. *Comment form* in the coding-style rules lays out the form and what stays `//`.
+
+The miss spreads by copying: a file header copied from a `main.ts` barrel's `//` section comments, and a config setting commented in whatever form the setting above it used, until one file holds both. When sweeping, read every comment the change adds or edits outside a function body, and turn any run of two or more `//` lines into a block.

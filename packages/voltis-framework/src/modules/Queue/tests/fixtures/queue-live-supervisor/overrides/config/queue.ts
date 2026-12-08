@@ -1,12 +1,14 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// The base file's settings for the supervisor's live cases, with a
-// database queue connection, `missing`, whose tables no case creates, so a
-// worker started on it exits before it is ready. Finished jobs are not
-// kept, so no worker has a prune entry to queue on the framework's own
-// queue beside the jobs a case counts. `worker.drainTimeout` stays 1.5
-// seconds, so a worker the supervisor stops is gone within seconds, and
-// `worker.blockedThreadGrace` 5 seconds, so a worker its lease thread kills
-// is killed within seconds of its job's timeout.
+/**
+ * The base file's settings for the supervisor's live cases, with a
+ * database queue connection, `missing`, whose tables no case creates, so a
+ * worker started on it exits before it is ready. Finished jobs are not
+ * kept, so no worker has a prune entry to queue on the framework's own
+ * queue beside the jobs a case counts. `worker.drainTimeout` stays 1.5
+ * seconds, so a worker the supervisor stops is gone within seconds, and
+ * `worker.blockedThreadGrace` 5 seconds, so a worker its lease thread kills
+ * is killed within seconds of its job's timeout.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

@@ -1,7 +1,9 @@
 // Composed over `minimal-app` as `config/app.ts`.
-//
-// The base app's settings, with app.environment 'development' and app.debug
-// true, for the warning a production boot gives when debug mode is on.
+/**
+ * The base app's settings, with app.environment 'development' and app.debug
+ * true: a development boot gives no warning about debug mode, since
+ * debug mode is meant for development, which is what this scenario checks.
+ */
 import { env } from "@voltis/modules/Config/Helpers/env";
 
 export const appConfig = {

@@ -50,23 +50,29 @@ export const databaseConfig: DatabaseConfigShape = {
      * option overrides its setting here.
      */
     transactions: {
-        // Automatic re-runs on deadlock / serialisation failure, outermost
-        // transactions only. Enable once side effects live in afterCommit
-        // hooks — that is what makes re-running safe.
+        /**
+         * Automatic re-runs on deadlock / serialisation failure, outermost
+         * transactions only. Enable once side effects live in afterCommit
+         * hooks — that is what makes re-running safe.
+         */
         defaultRetries: 0,              // e.g. 3
 
-        // The server terminates a session idle inside a transaction this
-        // long (the pool heals from it) — the deep safety net for leaked
-        // beginTransaction() handles. It never reclaims an abandoned
-        // stream() — a suspended cursor looks active to the server, not
-        // idle; streaming.idleTimeoutMs is that net. null → off.
+        /**
+         * The server terminates a session idle inside a transaction this
+         * long (the pool heals from it) — the deep safety net for leaked
+         * beginTransaction() handles. It never reclaims an abandoned
+         * stream() — a suspended cursor looks active to the server, not
+         * idle; streaming.idleTimeoutMs is that net. null → off.
+         */
         idleInTransactionTimeoutMs: null,   // e.g. 60_000
 
-        // 'log' — a failing afterCommit hook is logged at error level and
-        // the remaining hooks still run (the commit already stood). The
-        // hooks include a commit's domain event releases and the events
-        // declared on a commit or a transaction.
-        // 'throw' — stop at the first failure, surface AfterCommitHookError.
+        /**
+         * 'log' — a failing afterCommit hook is logged at error level and
+         * the remaining hooks still run (the commit already stood). The
+         * hooks include a commit's domain event releases and the events
+         * declared on a commit or a transaction.
+         * 'throw' — stop at the first failure, surface AfterCommitHookError.
+         */
         afterCommitHookFailure: 'log',
     },
 
@@ -100,14 +106,18 @@ export const databaseConfig: DatabaseConfigShape = {
      * objects that changed but were never staged.
      */
     orm: {
-        // Warn when one request or command tracks more objects than this —
-        // counted per request scope, not process-wide, production included.
-        // chunk() and clear() keep long loops lean. null → off.
+        /**
+         * Warn when one request or command tracks more objects than this —
+         * counted per request scope, not process-wide, production included.
+         * chunk() and clear() keep long loops lean. null → off.
+         */
         trackedObjectWarningThreshold: 10_000,
 
-        // Also run the changed-but-never-staged check in production. It
-        // compares every tracked object when a request ends, so turn it on
-        // to hunt a suspected forgotten stage(), then off again.
+        /**
+         * Also run the changed-but-never-staged check in production. It
+         * compares every tracked object when a request ends, so turn it on
+         * to hunt a suspected forgotten stage(), then off again.
+         */
         warnUnstagedChangesInProduction: false,
     },
 
@@ -115,8 +125,10 @@ export const databaseConfig: DatabaseConfigShape = {
         primary: {
             driver: 'postgres',
 
-            // Either a single URL (cloud-style; wins over the discrete
-            // fields below when set) …
+            /**
+             * Either a single URL (cloud-style; wins over the discrete
+             * fields below when set) …
+             */
             url: env<string | null>('DB_URL', null),
 
             // … or discrete fields (dev-style).
@@ -163,9 +175,10 @@ export const databaseConfig: DatabaseConfigShape = {
              * and may override any of them (including pool). Omit both for a
              * single pool. hosts: several read replicas — one is picked at
              * random per new physical connection.
+             *
+             *     read: { hosts: ['replica-1.internal', 'replica-2.internal'] },
+             *     write: { host: 'primary.internal' },
              */
-            // read: { hosts: ['replica-1.internal', 'replica-2.internal'] },
-            // write: { host: 'primary.internal' },
 
             /**
              * Sticky read-your-writes: once an HTTP request (or console
@@ -196,9 +209,12 @@ export const databaseConfig: DatabaseConfigShape = {
             statementTimeoutMs: null,            // null → no server-side statement timeout
         },
 
-        // Additional named connections as needed. A custom prefix gives
-        // each one its own TLS variable family — declare the prefixed
-        // vars in env.schema.ts, mirroring the DB_SSL_* entries:
-        // analytics: { driver: 'postgres', ssl: DatabaseSsl.fromEnv('ANALYTICS_DB_SSL'), ... },
+        /**
+         * Additional named connections as needed. A custom prefix gives
+         * each one its own TLS variable family — declare the prefixed
+         * vars in env.schema.ts, mirroring the DB_SSL_* entries:
+         *
+         *     analytics: { driver: 'postgres', ssl: DatabaseSsl.fromEnv('ANALYTICS_DB_SSL'), ... },
+         */
     },
 };

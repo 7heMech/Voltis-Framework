@@ -46,7 +46,7 @@ function requestIdBlockOf(httpConfig: string): string
 /** The request id comment and setting in a shipped `config/logging.ts`'s processors. */
 function loggingRequestIdPartOf(loggingConfig: string): string
 {
-    return /\n {8}\/\/ Attaches the request's id[\s\S]*?\n {8}requestId: true,\n/u.exec(loggingConfig)?.[0] ?? "";
+    return /\n {8}\/\*\*\n {9}\* Attaches the request's id[\s\S]*?\n {8}requestId: true,\n/u.exec(loggingConfig)?.[0] ?? "";
 }
 
 describe("the template's config/http.ts", () =>
@@ -87,7 +87,7 @@ describe("the template's config/http.ts", () =>
     {
         const templateLogging = loggingRequestIdPartOf(readShippedFile(TEMPLATE_LOGGING_CONFIG_PATH));
 
-        expect(templateLogging).toContain("is the requestId block\n        // of config/http.ts.");
+        expect(templateLogging).toContain("is the requestId block\n         * of config/http.ts.");
         expect(templateLogging).toEndWith("\n        requestId: true,\n");
     });
 });

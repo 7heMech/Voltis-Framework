@@ -17,8 +17,10 @@ export const sessionConfig: SessionConfigShape = {
     // Where sessions are stored. 'database' is the only store today.
     driver: 'database',
 
-    // The connection the table is on: a name from config/database.ts, or
-    // null for the default connection.
+    /**
+     * The connection the table is on: a name from config/database.ts, or
+     * null for the default connection.
+     */
     connection: null,
 
     // Change the name if your app already has a table called that.
@@ -35,9 +37,11 @@ export const sessionConfig: SessionConfigShape = {
     // A session nobody has used for this long has expired.
     idleTimeout: Duration.ofDays(7),
 
-    // A session expires this long after it was created, however much it is
-    // used. Signing a user in starts the count again. Written in days, since
-    // a month has no fixed length.
+    /**
+     * A session expires this long after it was created, however much it is
+     * used. Signing a user in starts the count again. Written in days, since
+     * a month has no fixed length.
+     */
     absoluteTimeout: Duration.ofDays(30),
 
     /**
@@ -59,19 +63,25 @@ export const sessionConfig: SessionConfigShape = {
 
         path: '/',
 
-        // null sends the cookie to the host that set it and no other.
-        // A domain here sends it to that domain's every subdomain.
+        /**
+         * null sends the cookie to the host that set it and no other.
+         * A domain here sends it to that domain's every subdomain.
+         */
         domain: null,
 
-        // 'auto' marks the cookie Secure in production, and on any request
-        // that arrived over HTTPS. true marks it always, false never.
+        /**
+         * 'auto' marks the cookie Secure in production, and on any request
+         * that arrived over HTTPS. true marks it always, false never.
+         */
         secure: 'auto',
 
         // 'lax' or 'strict'.
         sameSite: 'lax',
 
-        // true drops the cookie when the browser closes. false keeps it
-        // until the session's own deadline.
+        /**
+         * true drops the cookie when the browser closes. false keeps it
+         * until the session's own deadline.
+         */
         expireOnClose: false,
     },
 
@@ -86,19 +96,25 @@ export const sessionConfig: SessionConfigShape = {
         wait: Duration.ofSeconds(10),
     },
 
-    // What is left out when a redirect flashes the request's input for the
-    // next request. The two lists apply together: a field is left out when
-    // either one matches its name, at any depth and whatever the name's
-    // case. A form's own _token field is never flashed.
+    /**
+     * What is left out when a redirect flashes the request's input for the
+     * next request. The two lists apply together: a field is left out when
+     * either one matches its name, at any depth and whatever the name's
+     * case. A form's own _token field is never flashed.
+     */
     input: {
-        // A field whose name contains one of these is left out: newPassword
-        // and reset_token as much as password and token. Take an entry off
-        // the list to have such a field flashed back.
+        /**
+         * A field whose name contains one of these is left out: newPassword
+         * and reset_token as much as password and token. Take an entry off
+         * the list to have such a field flashed back.
+         */
         neverFlashContaining: ['password', 'token'],
 
-        // A field whose whole name is one of these is left out. Use it for
-        // a name too short or too common to match by what it contains:
-        // 'pin' here leaves out pin, and not shipping.
+        /**
+         * A field whose whole name is one of these is left out. Use it for
+         * a name too short or too common to match by what it contains:
+         * 'pin' here leaves out pin, and not shipping.
+         */
         neverFlash: [],
     },
 

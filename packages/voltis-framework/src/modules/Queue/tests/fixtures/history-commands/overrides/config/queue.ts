@@ -1,11 +1,13 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// The base file's settings, with a second database queue connection,
-// `reports`, on the same database connection `primary` but in tables of
-// its own, so a case can tell which connection a history command read or
-// `queue:install-tables` created. `sync` stays the default, so a command
-// given no `--connection` reads a connection that keeps no history.
-// Finished jobs are kept for seven days, so each database connection has
-// the framework's prune entry in its schedule.
+/**
+ * The base file's settings, with a second database queue connection,
+ * `reports`, on the same database connection `primary` but in tables of
+ * its own, so a case can tell which connection a history command read or
+ * `queue:install-tables` created. `sync` stays the default, so a command
+ * given no `--connection` reads a connection that keeps no history.
+ * Finished jobs are kept for seven days, so each database connection has
+ * the framework's prune entry in its schedule.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

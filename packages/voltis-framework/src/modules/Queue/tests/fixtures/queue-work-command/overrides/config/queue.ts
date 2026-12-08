@@ -1,10 +1,12 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// The base file's settings, with a database queue connection for each way
-// `queue:work` can be refused: `missing`, on the database connection
-// `primary` but with tables no case creates, and `unreachable`, on a
-// database connection whose port nothing listens on. Finished jobs are not
-// kept, so no worker has a prune entry to queue on the framework's queue
-// while a case counts the jobs it took.
+/**
+ * The base file's settings, with a database queue connection for each way
+ * `queue:work` can be refused: `missing`, on the database connection
+ * `primary` but with tables no case creates, and `unreachable`, on a
+ * database connection whose port nothing listens on. Finished jobs are not
+ * kept, so no worker has a prune entry to queue on the framework's queue
+ * while a case counts the jobs it took.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

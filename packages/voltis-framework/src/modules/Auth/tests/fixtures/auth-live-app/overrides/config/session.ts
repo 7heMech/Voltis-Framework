@@ -2,8 +2,10 @@
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
 
-// Sessions on, in the app's own database, with a lock short enough for a
-// case to wait on.
+/**
+ * Sessions on, in the app's own database, with a lock short enough for a
+ * case to wait on.
+ */
 export const sessionConfig: SessionConfigShape = {
     enabled: true,
     driver: "database",

@@ -1,10 +1,12 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// The base fixture's queue settings, with finished jobs not kept: the
-// framework then declares no prune entry, so a worker started for one job
-// never queues the hourly prune on the framework's own queue, which every
-// worker takes first, and a case's `--max-jobs=1` worker takes the job the
-// case queued. A finished job is removed from the jobs table, and the
-// worker's "finished" log line says it finished.
+/**
+ * The base fixture's queue settings, with finished jobs not kept: the
+ * framework then declares no prune entry, so a worker started for one job
+ * never queues the hourly prune on the framework's own queue, which every
+ * worker takes first, and a case's `--max-jobs=1` worker takes the job the
+ * case queued. A finished job is removed from the jobs table, and the
+ * worker's "finished" log line says it finished.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

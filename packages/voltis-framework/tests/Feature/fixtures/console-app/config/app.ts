@@ -1,10 +1,12 @@
 import { env } from "@voltis/modules/Config/Helpers/env";
 
-// Minimal app config for the console-channel feature fixture. The console
-// never binds the HTTP socket, but `app.hostname` / `app.port` / `app.url`
-// are still part of the required boot floor, and `app.key` wires the
-// Encryption module. The fixed test key is deterministic across runs and
-// harmless because the fixture is never used in production.
+/**
+ * Minimal app config for the console-channel feature fixture. The console
+ * never binds the HTTP socket, but `app.hostname` / `app.port` / `app.url`
+ * are still part of the required boot floor, and `app.key` wires the
+ * Encryption module. The fixed test key is deterministic across runs and
+ * harmless because the fixture is never used in production.
+ */
 export const appConfig = {
     name: env<string>("APP_NAME", "ConsoleFixtureApp"),
     url: "http://127.0.0.1",

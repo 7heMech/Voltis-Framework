@@ -1,8 +1,10 @@
 // Composed over `live-app` as `config/app.ts`.
-// The production variant: identical to the base app config except for
-// the environment, which arms the production-only visibility rules —
-// the startup box's `(unencrypted)` suffix on a plaintext database
-// link is the one the channel tests assert.
+/**
+ * The production variant: identical to the base app config except for
+ * the environment, which arms the production-only visibility rules —
+ * the startup box's `(unencrypted)` suffix on a plaintext database
+ * link is the one the channel tests assert.
+ */
 export const appConfig = {
     name: "LiveApp",
     environment: "production",

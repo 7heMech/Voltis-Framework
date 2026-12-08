@@ -1,7 +1,9 @@
 // Composed over `queue-live-app` as `config/queue.ts`.
-// As `queue-finished-jobs-off.ts`, with a drain of 10 seconds: long enough
-// that a job stopped within a second or two of a second press was stopped
-// by that press, never by the drain's own timer.
+/**
+ * As `queue-finished-jobs-off.ts`, with a drain of 10 seconds: long enough
+ * that a job stopped within a second or two of a second press was stopped
+ * by that press, never by the drain's own timer.
+ */
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { Backoff } from "@voltis/modules/Job/Backoff";
 import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";

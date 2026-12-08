@@ -27,8 +27,10 @@ export const queueConfig: QueueConfigShape = {
         },
     },
 
-    // The queue a job goes on when neither the call nor its class names one.
-    // Any name but 'voltis', the queue the framework keeps for its own jobs.
+    /**
+     * The queue a job goes on when neither the call nor its class names one.
+     * Any name but 'voltis', the queue the framework keeps for its own jobs.
+     */
     defaultQueue: 'default',
 
     /**
@@ -40,34 +42,44 @@ export const queueConfig: QueueConfigShape = {
         // How long one attempt may run. null means no limit.
         timeout: Duration.ofMinutes(5),
 
-        // How long a job waits before its next attempt: 30 seconds, then 1
-        // minute, then 2, and so on, up to an hour. Backoff.fixed(duration)
-        // waits the same each time.
+        /**
+         * How long a job waits before its next attempt: 30 seconds, then 1
+         * minute, then 2, and so on, up to an hour. Backoff.fixed(duration)
+         * waits the same each time.
+         */
         backoff: Backoff.exponential({ from: Duration.ofSeconds(30), upTo: Duration.ofHours(1) }),
 
-        // What happens when a job's worker is lost, so nobody knows how far it
-        // got. LeaseLost.Retry runs it again; LeaseLost.Fail moves it to
-        // failed_jobs.
+        /**
+         * What happens when a job's worker is lost, so nobody knows how far it
+         * got. LeaseLost.Retry runs it again; LeaseLost.Fail moves it to
+         * failed_jobs.
+         */
         onLeaseLost: LeaseLost.Retry,
     },
 
     worker: {
-        // How long a worker holds a job between renewals. It renews by itself
-        // while the job runs, so this is how long a crashed worker's job waits
-        // before another worker picks it up, not a limit on the job.
+        /**
+         * How long a worker holds a job between renewals. It renews by itself
+         * while the job runs, so this is how long a crashed worker's job waits
+         * before another worker picks it up, not a limit on the job.
+         */
         lease: Duration.ofSeconds(60),
 
         // How long a worker waits before looking again when it found no job.
         pollInterval: Duration.ofSeconds(1),
 
-        // How long a stopping worker waits for its running job. An orchestrator's
-        // grace period must exceed this plus app.shutdown.timeoutMs.
+        /**
+         * How long a stopping worker waits for its running job. An orchestrator's
+         * grace period must exceed this plus app.shutdown.timeoutMs.
+         */
         drainTimeout: Duration.ofSeconds(30),
 
-        // How long a worker's main thread may stay blocked, past a job's timeout
-        // or while the worker exits, before the worker kills its own process so
-        // the job's lease lapses for another worker. A job whose code never
-        // awaits blocks the main thread. At least 2 seconds.
+        /**
+         * How long a worker's main thread may stay blocked, past a job's timeout
+         * or while the worker exits, before the worker kills its own process so
+         * the job's lease lapses for another worker. A job whose code never
+         * awaits blocks the main thread. At least 2 seconds.
+         */
         blockedThreadGrace: Duration.ofSeconds(30),
     },
 

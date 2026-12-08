@@ -2,8 +2,10 @@
 import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 
-// Each auth email is sent inside the call that asks for it, and open
-// streams are rechecked every second, so a case can wait for a turn.
+/**
+ * Each auth email is sent inside the call that asks for it, and open
+ * streams are rechecked every second, so a case can wait for a turn.
+ */
 export const authConfig: AuthConfigShape = {
     pages: {
         signIn: "/sign-in",

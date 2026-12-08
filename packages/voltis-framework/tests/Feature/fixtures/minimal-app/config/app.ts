@@ -1,12 +1,14 @@
 import { env } from "@voltis/modules/Config/Helpers/env";
 
-// Minimal app config — the System fixture exercises Application.boot()
-// and SystemKernel paths. `app.hostname` / `app.port` are required by
-// Application.boot() (it binds the server from them and fails loud if
-// they are absent); `app.key` / `app.previousKeys` wire the Encryption
-// module. The fixed test key here is deterministic across runs (so HKDF
-// derivations are reproducible) and is harmless because the fixture
-// isn't used in production.
+/**
+ * Minimal app config — the System fixture exercises Application.boot()
+ * and SystemKernel paths. `app.hostname` / `app.port` are required by
+ * Application.boot() (it binds the server from them and fails loud if
+ * they are absent); `app.key` / `app.previousKeys` wire the Encryption
+ * module. The fixed test key here is deterministic across runs (so HKDF
+ * derivations are reproducible) and is harmless because the fixture
+ * isn't used in production.
+ */
 export const appConfig = {
     name: env<string>("APP_NAME", "SystemFixtureApp"),
     // Required at boot — HttpFrameworkModule validates app.url (present + format).

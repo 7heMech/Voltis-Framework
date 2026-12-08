@@ -1,8 +1,10 @@
 // Composed over `minimal-app` as `config/app.ts`.
 import { env } from "@voltis/modules/Config/Helpers/env";
 
-// The minimal app's config in the production environment, where no
-// page is ever pointed at a Vite development server.
+/**
+ * The minimal app's config in the production environment, where no
+ * page is ever pointed at a Vite development server.
+ */
 export const appConfig = {
     name: env<string>("APP_NAME", "SystemFixtureApp"),
     url: "http://127.0.0.1",

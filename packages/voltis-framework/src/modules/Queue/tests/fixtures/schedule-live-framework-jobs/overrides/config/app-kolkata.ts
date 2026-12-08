@@ -1,8 +1,11 @@
 // Composed over `queue-live-app` as `config/app.ts`.
-// The base app config in a zone half an hour off UTC, where an hourly
-// entry read in the app's own zone would come due at half past each UTC
-// hour: so a case can tell that the framework's prune entry names its own
-// zone, UTC, rather than inheriting `app.timezone`.
+/**
+ * The base app config in Asia/Kolkata, whose offset from UTC (+05:30) is
+ * not a whole number of hours, so an hourly entry read in the app's own
+ * zone would come due at half past each UTC hour: so a case can tell that
+ * the framework's prune entry names its own zone, UTC, rather than
+ * inheriting `app.timezone`.
+ */
 export const appConfig = {
     name: "QueueLiveApp",
     environment: "development",
