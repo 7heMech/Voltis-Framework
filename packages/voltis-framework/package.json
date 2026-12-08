@@ -60,7 +60,7 @@
   },
   "scripts": {
     "build": "bun build ./src/main.ts --outdir=dist",
-    "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit",
+    "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit --tsBuildInfoFile tsconfig.$(uname).tsbuildinfo",
     "test": "bun test src/",
     "test:all": "bun test src/",
     "test:all:slow": "VOLTIS_TEST_SLOW=true bun test src/",
