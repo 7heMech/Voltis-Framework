@@ -180,6 +180,16 @@ describe("DateTimeFieldParser — adapter contract", () =>
             // which the parser path runs.
             expect(DateTimeFieldParser.hasZoneBracket("2024-05-09T12:00:00Z[]")).toBe(false);
         });
+
+        test("reads the zone name from the last `[`, so a name never holds a `[`", () =>
+        {
+            // The parse path cuts the suffix off at the input's last `[`,
+            // so the shape check reads the name from there too. A name
+            // that could hold `[` would also let the pattern retry from
+            // every `[` in the input, which the backtracking suite times.
+            expect(DateTimeFieldParser.hasZoneBracket("2024-05-09T12:00:00Z[a[Europe/London]")).toBe(true);
+            expect(DateTimeFieldParser.hasZoneBracket("2024-05-09T12:00:00Z[Europe/London[]")).toBe(false);
+        });
     });
 
     describe("parse methods — RangeError handling", () =>

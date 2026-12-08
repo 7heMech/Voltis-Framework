@@ -217,6 +217,14 @@ The DNS deadline exists to defend against request-stalling: without it, a submit
 
 `.matches(...)` and `.regex(...)` are the same rule under different names. Use whichever reads better at the call site.
 
+A pattern you pass runs on the request's input, on the same thread that serves every other request. A pattern that can backtrack, such as one with a repetition inside a repetition (`^(a+)+$`) or alternatives that can match the same text, can take seconds on input built to make it fail slowly, and holds up the whole server while it runs. Write patterns without nested or overlapping repetition, and put a length limit ahead of the pattern with `.bail()`, so a longer value is refused before the pattern sees it:
+
+```ts
+v.string().bail().max(64).regex(/^[A-Z]{2}-\d+$/u);
+```
+
+The framework's own patterns, behind `.email()`, `.slug()`, the identifier and address formats and the date and time fields, take time linear in the input's length.
+
 ### Identifiers and well-known formats
 
 | Method        | Default message                  |

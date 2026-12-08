@@ -44,8 +44,16 @@ export class DateTimeFieldParser
      * for the format-parse path. Lives here so the bracket grammar
      * cannot drift between the shape-check call site in the field and
      * the parse path inside this adapter.
+     *
+     * The zone name may not contain `[`, so a match can only start at
+     * the input's last `[`, which is where the parse path cuts the
+     * suffix off. That also keeps the check's time linear in the
+     * input's length. A name that could contain `[` would let the
+     * pattern retry from every `[` in the input, so its time would grow
+     * with the square of the length, and one field of half a million
+     * `[` characters would hold the event loop for about two minutes.
      */
-    private static readonly ZONE_BRACKET_SUFFIX = /\[([^\]]+)\]$/u;
+    private static readonly ZONE_BRACKET_SUFFIX = /\[([^[\]]+)\]$/u;
 
     /**
      * Validates that `format` is a syntactically valid Voltis format
