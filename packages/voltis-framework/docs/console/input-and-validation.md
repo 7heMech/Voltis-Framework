@@ -102,6 +102,14 @@ export class AssignTeamValidation extends CommandValidation
 
 A failed check is a validation failure like any other, rendered with exit code `2`. The memo covers the checks too: a second `input.validate(AssignTeamValidation)` reuses the first run and queries nothing, unless another validation class was validated in between. The checks reach the database through `db()`, which a userland command can always use: it runs on the [application tier](./serve-and-production.md#the-two-dispatch-tiers), after the application boots.
 
+### Services in a validation class
+
+A `CommandValidation` subclass takes no constructor dependencies, like a `RequestValidation` subclass: the console builds the class with a bare `new`, not through the container, so a constructor parameter would receive `undefined`.
+
+- **A check on an argument that needs a service** is a [custom rule](../validation/custom-rules.md). The container builds a rule class, so its constructor can take any service, and while the command runs in its scope a request-scoped one is the command's own instance.
+- **Reshaping the input with a service in `prepare()`** works as it does in a form request: see [Using services in a request class](../validation/form-requests.md#using-services-in-a-request-class).
+- **Everything else that needs a service** belongs in the command itself, whose constructor resolves through the container (see [Dependency injection](./commands.md#dependency-injection)).
+
 ## Coercion — strings in, types out
 
 Argv is stringly: `--year 2024` arrives as `"2024"`. Before validation, values are nudged toward what the schema expects:
@@ -122,5 +130,6 @@ Command input is flat by nature — argv has no nested objects — so schemas fo
 - [Form Requests](../validation/form-requests.md) — the shared `schema()` / `messages()` / `attributes()` / `prepare()` contract in full.
 - [Schemas and fields](../validation/schemas-and-fields.md) — every field type and rule available inside `schema()`.
 - [Database rules](../validation/database-rules.md) — `.unique()` and `.exists()`, checked against a table column in a command as in a request.
+- [Custom rules](../validation/custom-rules.md) — a check of your own, whose rule class takes services through its constructor.
 - [Prompts](./prompts.md#auto-prompting-for-missing-arguments) — interactive answers are validated inline against the same declared class.
 - [Exception handling](./exception-handling.md) — how `ValidationException` becomes exit code `2`.

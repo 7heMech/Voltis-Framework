@@ -386,11 +386,15 @@ The validation chain (`v.string().email()`, `v.number().integer()`, `v.array().u
 
 All reshaping of the payload — trimming whitespace, lowercasing, coercing types, defaulting missing values, renaming keys — has to happen in `prepare()` before the schema runs. `normalise()` is the convenience helper for the common cases; hand-written `prepare()` logic remains available for anything the chain can't express. (One exception needs no `prepare()` at all: form bodies get [schema-guided number / boolean coercion](#validating-html-form-posts) automatically, so `.toNumber(...)` / `.toBoolean(...)` are only needed for shapes that pass doesn't cover — e.g. numeric strings inside a JSON body.)
 
-### Using framework services inside `prepare()`
+### Using services in a request class
 
-Constructor-injected dependencies are **not** supported on `RequestValidation` subclasses today — `HttpRequest.validate(MyRequest)` instantiates the class via `new RequestClass()` with no container involvement, so a constructor declaring `constructor(private readonly jwtDecoder: JwtDecoder) {}` would receive `undefined` and crash inside `prepare()`.
+A `RequestValidation` subclass takes no constructor dependencies. `request.validate(CreateEventRequest)` builds the class with a bare `new`, not through the container, so a constructor such as `constructor(private readonly jwtDecoder: JwtDecoder) {}` would receive `undefined`. Where a service is used decides where it goes:
 
-Resolve services from the container via the global `app()` helper instead:
+- **A check on a field that needs a service or the database**, such as whether a postcode is real or a coupon can still be used, is a [custom rule](./custom-rules.md). The container builds a rule class, so its constructor can take any service, and a request-scoped one is the current request's own instance, the same one the controller sees (see [Reaching request data from a rule](./custom-rules.md#reaching-request-data-from-a-rule)). A value that must be unique in a column, or must exist in one, needs no custom rule: see [Database rules](./database-rules.md).
+- **Reshaping the input with a service in `prepare()`**, such as decoding a token into a user's id, resolves the service inside `prepare()`, as shown below.
+- **Work that is not about the input**, such as loading the record the request changes or checking the user may change it, belongs in the controller after `request.validate()` returns. A controller takes its services through its constructor.
+
+To use a service in `prepare()`, resolve it from the container through the global `app()` helper:
 
 ```typescript
 // Illustrative — the prepare() of a RequestValidation subclass; JwtDecoder is a service of your own
@@ -412,9 +416,9 @@ This is the **service-locator** pattern. It's a deliberate trade-off:
 - ✅ Works today, no framework wiring required, every framework-registered service is reachable.
 - ⚠️ Dependencies are implicit — they don't appear in the class signature, so a reader has to walk `prepare()`'s body to discover what the request class depends on.
 - ⚠️ Tests need to bootstrap a container fixture rather than passing mocks via constructor.
-- ⚠️ **Request-scoped services resolve fresh on every bare `resolve` call.** `app().container.resolve(...)` passes no per-request store, and resolution without one deliberately constructs per call — so a request-scoped service resolved this way is a *different instance* from the one the controller injects for the same request. The request's scope itself IS live here (`prepare()` runs inside the kernel's ambient request scope), so for request-scoped dependencies read through a [request-scoped facade](../core-concepts/facades-and-helpers.md#request-scoped-facades) — `await Visit.current()` resolves the request's own instance — or keep to singletons / transients inside `prepare()`.
+- ⚠️ **A request-scoped service resolved this way is a new instance, not the request's own.** `app().container.resolve(...)` is given no request's instances, so it builds a request-scoped service afresh on every call, and the controller sees a different instance for the same request. `prepare()` does run inside the request's scope, so read a request-scoped service through a [request-scoped facade](../core-concepts/facades-and-helpers.md#request-scoped-facades) instead: `await Visit.current()` returns the request's own instance. Resolve only singletons and transients with `app().container.resolve(...)`.
 
-Constructor-injected `RequestValidation` (proper DI with request-scope sharing) is on the roadmap as a future enhancement.
+TODO: constructor injection on `RequestValidation` and `CommandValidation` subclasses, with a request-scoped service resolving to the request's own instance, is planned but not yet implemented.
 
 ---
 
