@@ -406,6 +406,24 @@ describe("RequestSession — flashed errors and input", () =>
         expect(({} as Record<string, unknown>)["isAdmin"]).toBeUndefined();
     });
 
+    test("a form field holding a NUL character, which a request can send, is refused at its place in the input, and nothing is flashed", async () =>
+    {
+        // `%00` decodes to U+0000, which the database refuses inside a stored
+        // document, so the input cannot be kept in the session as it was sent.
+        const input = await testRequest(new Request("http://app.test/apply", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: "name=Ada&profile[bio]=a%00b",
+        })).body.all();
+        const built = sessionOver();
+
+        const refusal = FailureCapture.thrown(() => built.session.flashInput(input), SessionValueError);
+
+        expect(refusal.reason).toBe("nul");
+        expect(refusal.path).toBe("input.profile.bio");
+        expect(built.state.has(SessionFrameworkKeys.OLD_INPUT)).toBe(false);
+    });
+
     test("a refusal at the top of the input names the input itself, and one inside a list names its index", () =>
     {
         const atTheTop = FailureCapture.thrown(() => sessionOver().session.flashInput(JSON.parse('{"__proto__": {"isAdmin": true}}')), SessionValueError);

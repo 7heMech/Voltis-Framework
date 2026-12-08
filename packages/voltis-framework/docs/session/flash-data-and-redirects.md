@@ -53,7 +53,7 @@ Two kinds of flash data are built in, so a form sent back with mistakes can show
 - a form's own `_token` field, whatever those lists hold;
 - every uploaded file.
 
-Input that cannot be stored once those are removed, such as a field named `__proto__`, is refused with a `SessionValueError` naming its place in the input (`input.profile`).
+Input that cannot be stored once those are removed, such as a string holding a NUL character, is refused with a `SessionValueError` naming its place in the input (`input.profile.bio`).
 
 ---
 

@@ -426,7 +426,7 @@ export class RequestSession
      * `session.input.neverFlash`, each matched whatever the name's case;
      * the form's own `_token` field; and uploaded files. Throws
      * `SessionValueError`, naming where in the input, when what is left
-     * is not plain data, such as a key named `__proto__`.
+     * is not plain data, such as a string holding a NUL character.
      */
     public flashInput(input: Readonly<Record<string, unknown>>): void
     {
