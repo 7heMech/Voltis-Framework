@@ -9,6 +9,7 @@
         "lint": "eslint .",
         "typecheck": "cd packages/voltis-framework && bun run typecheck",
         "build:voltis": "cd packages/voltis-framework && bun run build",
+        "test:full": "bun run test:all:slow && bun run test:feature:all:slow && bun run test:live",
         "test:all": "cd packages/voltis-framework && bun test --parallel ./src/modules",
         "test:all:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test --parallel ./src/modules",
         "test:all:serial": "cd packages/voltis-framework && bun test ./src/modules",
