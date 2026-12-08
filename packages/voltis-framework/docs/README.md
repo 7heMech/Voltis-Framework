@@ -370,6 +370,12 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Testing
+
+- [Testing your app](./testing/index.md) — what an app can test today with Bun's test runner, and the testing tools planned for an app's own tests after the MVP (a harness, fakes, factories, signed-in users): *Not yet implemented*
+
+---
+
 ## Deployment
 
 - [Production builds](./deployment/production-builds.md) — `voltis compile`, `voltis build`, the compiled class registry, and dev vs prod differences

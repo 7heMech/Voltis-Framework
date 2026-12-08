@@ -88,6 +88,7 @@ A test of expiry freezes the clock rather than waiting: with the clock moved pas
 
 ## Related
 
+- [Testing your app](../testing/index.md) — what an app can test today, and the testing tools planned for after the MVP.
 - [Using the session](./using-the-session.md) — what a controller reads and writes.
 - [The application layer — Testing a handler](../core-concepts/application-layer.md#testing-a-handler) — testing the code behind a controller with nothing booted.
 - [Events — Testing](../events/testing.md) — testing listeners, and flows through a booted app.

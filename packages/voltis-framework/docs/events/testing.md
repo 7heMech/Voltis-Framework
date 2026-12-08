@@ -111,6 +111,7 @@ A listener that sends mail injects `MailManager`, which has no fake yet: [Mail �
 
 ## Related
 
+- [Testing your app](../testing/index.md) — what an app can test today, and the testing tools planned for after the MVP.
 - [The application layer — Testing a handler](../core-concepts/application-layer.md#testing-a-handler) — the in-memory repository, in full.
 - [The domain model](../core-concepts/domain-model.md) — what an aggregate records, and writing an event's time in a test.
 - [Clock and testing](../datetime/clock-and-testing.md) — freezing the time an event is stamped with.

@@ -130,6 +130,7 @@ Asserting that code queued a job, with which payload and options, without runnin
 
 ## Related
 
+- [Testing your app](../testing/index.md) — what an app can test today, and the testing tools planned for after the MVP.
 - [Jobs](./jobs.md) — the job class, its payload and its context.
 - [Connections and drivers](./connections-and-drivers.md) — the `sync` driver a booted test runs jobs through.
 - [Where jobs run](./where-jobs-run.md) — the request scope a job runs in, under `sync` as on a worker.

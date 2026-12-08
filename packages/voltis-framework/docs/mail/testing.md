@@ -74,6 +74,7 @@ Asserting which mail code sent, to whom, without reading the log, needs `Mail.fa
 
 ## Related
 
+- [Testing your app](../testing/index.md) — what an app can test today, and the testing tools planned for after the MVP.
 - [Previewing mail](./previewing-mail.md) — `preview()` in full, and showing a mail on a page of the app's own.
 - [Configuration](./configuration.md) — the `log` mailer, and choosing a mailer through `MAIL_MAILER`.
 - [Queueing mail](./queueing-mail.md) — how `queue()` behaves on the `sync` connection.

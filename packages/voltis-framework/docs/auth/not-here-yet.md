@@ -50,7 +50,7 @@ A request that would change something is refused unless it comes from your app's
 
 There is no helper that signs a user in for a test, or checks what auth did.
 
-**Today:** keep auth at the edge of your code, test listeners by building their events, and drive whole flows through a booted app ([Testing](./testing.md)).
+**Today:** keep auth at the edge of your code, test listeners by building their events, and drive whole flows through a booted app ([Testing](./testing.md)). The testing tools planned for apps are listed on [Testing your app](../testing/index.md).
 
 ---
 

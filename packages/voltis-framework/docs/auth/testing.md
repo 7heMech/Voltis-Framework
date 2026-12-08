@@ -96,6 +96,7 @@ Auth judges a link's expiry, a code's, and the gap between two emails by the dat
 
 ## Related
 
+- [Testing your app](../testing/index.md) — what an app can test today, and the testing tools planned for after the MVP.
 - [The application layer](../core-concepts/application-layer.md) — testing a handler with nothing booted.
 - [Events — Testing](../events/testing.md) — testing listeners, and flows through a booted app.
 - [Session testing](../session/testing.md) — the session across requests.

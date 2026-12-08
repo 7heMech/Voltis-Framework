@@ -314,6 +314,7 @@ The documentation lives in this repository, beside the framework's code, in [`pa
 - [Date and time](./packages/voltis-framework/docs/datetime/index.md) — dates, times, durations and time zones.
 - [Pagination](./packages/voltis-framework/docs/pagination/index.md) — splitting a JSON response's rows into pages.
 - [Utilities](./packages/voltis-framework/docs/README.md#utilities) — small value types for app code, such as `Result` and `ByteSize`.
+- [Testing your app](./packages/voltis-framework/docs/testing/index.md) — what an app can test today with Bun's test runner; Voltis's own testing tools for apps are planned for after the MVP.
 
 ### Data and background work
 
@@ -339,7 +340,7 @@ The documentation lives in this repository, beside the framework's code, in [`pa
 
 ## Internal framework testing
 
-This section is for working on Voltis itself. To test an app built on Voltis, see the *Testing* page of each module in the documentation; test helpers for apps, such as fakes for the queue, events and mail, are not here yet.
+This section is for working on Voltis itself. To test an app built on Voltis, see [Testing your app](./packages/voltis-framework/docs/testing/index.md): Voltis's testing tools for apps are planned for after the MVP.
 
 Voltis tests itself with Bun's built-in test runner. Bun does not check types, so a passing run says nothing about them: run `bun run typecheck` as well.
 
