@@ -261,17 +261,18 @@ Note: the framework entry-point README — the docs-sync target — lives at the
 
 ### Framework README updates
 
-The repository-root `README.md` file contains a documentation section that links to the docs directory and may include a high-level structure or table of contents.
+The repository-root `README.md` has a **Documentation** section that holds a short index of the docs: one line per docs section (Database, Mail, Authentication, …), grouped under a few headings, each linking to the section's overview page (its `index.md`), or to the section's heading in `docs/README.md` when it has no overview page, with a few words on what the section covers. It is the short index a reader of the repository sees first; `docs/README.md` stays the full table of contents.
 
-When documentation structure changes:
+Keep it in step with the docs in the same change:
 
-- update the documentation section in this README
-- add links to new sections or major topics
-- keep the structure accurate and up to date
+- **A docs section added, renamed, moved or removed:** add, rename, re-link or remove its line in the README's index.
+- **A section's overview page moved, or a heading the index links to renamed:** fix the link.
+- **What a section covers changes enough that its line no longer describes it:** update the line. A new page inside an existing section needs no README change unless it changes what the section covers.
+- Every link stays a relative path into `packages/voltis-framework/docs/`. The `<!-- TODO: link the documentation site … -->` comment stays until the documentation site is live (VOLT-1049 replaces the links then).
+
+The README's **Quick start and feature highlights** section shows real API in short snippets. When a change renames or reshapes an API a snippet uses, update the snippet in the same change, and type-check it as a docs example is checked (*API correctness, and verifying TypeScript blocks* above).
 
 Do not modify unrelated sections of the README.
-
-Only update the documentation-related section when necessary.
 
 ### Documentation index updates
 
@@ -296,7 +297,7 @@ When creating or modifying documentation:
 
 - always consider whether the docs index needs updating
 - ensure new pages are discoverable from `docs/README.md`
-- ensure the framework README still correctly points to the documentation
+- ensure the root README's documentation index still lists and links every docs section, and its feature highlights still match the API
 - if the feature adds a production-relevant env var or secure default (e.g. `APP_ENV`-gated behaviour), consider whether the deployment checklist in `docs/deployment/config-and-env-in-production.md` needs a line
 
 Documentation is not complete unless it is properly linked and discoverable.

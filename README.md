@@ -14,8 +14,8 @@ Voltis is a full-stack web framework for the TypeScript world and designed to be
 
 ## Core values
 
-- Voltis is built for every app, not for one: each feature is a framework component with a clear public API, never a one-off.
-- Structure and architectural consistency are critical.
+- Structure and architectural consistency are critical. Every app is a set of modules built on MVC and domain-driven design: MVC gives a request its path, from route to controller to view, and domain-driven design keeps the business rules in plain classes, apart from the database and HTTP.
+- Explicit over magic: no decorators and no reflection metadata. The container reads your constructors' types, so the code you read is the code that runs.
 - Voltis has taken a lot of inspiration from PHP frameworks and their expressive nature, so a lot of similarities follow in this framework.
 - Voltis has a focus on being very async based, making the most of server resources and having a huge interest in threading, asynchronous design and event driven development.
 - Security comes first: defaults lean to the safe choice, and a missing config file or a malformed setting stops the app at boot rather than failing quietly later.
@@ -23,6 +23,265 @@ Voltis is a full-stack web framework for the TypeScript world and designed to be
 ## What does the name Voltis mean?
 
 Voltis is a combination of two words. The first one being "Voltage", this links to electricity and resembles the framework's focus on performance, being reactive, modern and powerful. And the second word is "Artis", a Latin word meaning "Craft". The second word links to the idea of "crafting" something with Voltis.
+
+## Quick start and feature highlights
+
+### Quick start
+
+Creating an app with `create-voltis` comes with the first release. In a new app's folder:
+
+```bash
+bun install
+cp .env.example .env
+bun voltis key:generate
+bun run dev
+```
+
+`bun run dev` starts the app's server, and Vite's development server beside it for the front end. The [quick start](./packages/voltis-framework/docs/getting-started/quick-start.md) takes it from there.
+
+### Feature highlights
+
+The snippets below follow one feature, placing an order, through an app. Imports are left out, and each snippet's first line names its file.
+
+**A module** holds one feature, with MVC at its edge and domain-driven design inside:
+
+```tree
+modules/Orders/
+  OrdersModule.ts                ← found at boot; wires the module's routes, events and schedule
+  Domain/                        ← the business rules: Order, OrderPlaced
+  Application/                   ← the use cases: handlers, listeners, jobs
+  Infrastructure/                ← tables, repositories and read models
+  Interface/                     ← routes, controllers, requests, views and commands
+  resources/                     ← the module's Vue pages
+```
+
+**Routes and sign-in.** `HttpGroup.Auth` refuses a visitor who is not signed in. A new app already has sign-in: its `Users` module has pages for signing up, verifying an email address, signing in and out, and resetting a password.
+
+```ts
+// modules/Orders/Interface/Routes/orders.routes.ts
+export function registerOrdersRoutes(router: Router): void
+{
+    router.group({ middleware: [HttpGroup.Web, HttpGroup.Auth] }, (group) =>
+    {
+        group.post('/action/orders', OrderController.store).name('orders.store');
+        group.get('/orders/:id', OrderController.show).name('orders.show');
+    });
+}
+```
+
+**Validation.** A request class declares its schema, and the input it hands back is typed from it:
+
+```ts
+// modules/Orders/Interface/Requests/PlaceOrderRequest.ts
+export class PlaceOrderRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            lines: v.array({
+                sku: v.string().required().max(32),
+                quantity: v.number().integer().min(1).required(),
+            }).required().min(1),
+        });
+    }
+}
+```
+
+**A controller** validates the input and hands the work to the application layer. The container builds it with its handler, read from the constructor's type:
+
+```ts
+// modules/Orders/Interface/Controllers/OrderController.ts
+export class OrderControllerDefinition extends Controller
+{
+    public constructor(private readonly placeOrder: PlaceOrderHandler)
+    {
+        super();
+    }
+
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        const input = await context.request.validate(PlaceOrderRequest);
+        const customer = context.auth.userOrFail();
+        const orderId = await this.placeOrder.handle(new PlaceOrderAction(customer.id, input.lines));
+
+        return context.response.json({ id: orderId }, HttpStatus.CREATED);
+    }
+}
+
+export const OrderController = bindController(OrderControllerDefinition);
+```
+
+**The domain.** The order's rules, and the event it raises, live in a plain class:
+
+```ts
+// modules/Orders/Domain/Entities/Order.ts
+export class Order extends AggregateRoot<string>
+{
+    public static place(customerId: number, lines: readonly OrderLine[]): Order
+    {
+        if (lines.length === 0)
+        {
+            throw new EmptyOrderException();
+        }
+
+        const order = new Order(Identity.uuid(), customerId, [...lines]);
+        order.addDomainEvent(new OrderPlaced(order.getId(), customerId));
+
+        return order;
+    }
+
+    // …its private constructor, and the order's other rules
+}
+```
+
+**The application layer.** A handler stages the order through its repository's contract, and commits the unit of work. The repository, in `Infrastructure/`, maps the order to its rows and back:
+
+```ts
+// modules/Orders/Application/Actions/PlaceOrder/PlaceOrderHandler.ts
+export class PlaceOrderHandler extends Handler
+{
+    public constructor(private readonly orders: OrderRepositoryInterface)
+    {
+        super();
+    }
+
+    public async handle(action: PlaceOrderAction): Promise<string>
+    {
+        const order = Order.place(action.customerId, action.lines);
+
+        this.orders.stage(order);   // no SQL yet
+        await this.commit();        // writes the order, then hands OrderPlaced to its listeners
+
+        return order.getId();
+    }
+}
+```
+
+**The database.** A table is declared once, in TypeScript, and read through a typed query builder:
+
+```ts
+// modules/Orders/Infrastructure/Persistence/Schema/OrdersTable.ts
+export const orders = table('orders', {
+    id: uuid().primaryKey(),
+    customerId: foreignId(() => users.id),
+    status: text().oneOf(['placed', 'paid', 'cancelled']),
+    ...timestamps(),
+}, { timestamps: true });
+
+// modules/Orders/Infrastructure/Persistence/OrderSummaryReadModel.ts
+const rows = await db().from(orders)
+    .select(orders.id, orders.status, orders.createdAt)
+    .where(orders.customerId.eq(customerId))
+    .orderBy(orders.createdAt.desc())
+    .limit(20)
+    .get();
+// → readonly { id: string; status: 'placed' | 'paid' | 'cancelled'; createdAt: Instant }[]
+```
+
+**Events and jobs.** The module wires its listeners and its schedule. On the `database` queue connection, a job runs on a queue worker and is tried again when it fails; a new app starts on the `sync` connection, which runs each job once, inside the call that queues it:
+
+```ts
+// modules/Orders/OrdersModule.ts
+public override events(events: EventRegistrar): void
+{
+    events.listen(OrderPlaced, ReserveStock);
+}
+
+public override schedule(schedule: Schedule): void
+{
+    schedule.job(ExpireUnpaidOrdersJob).everyFifteenMinutes();
+}
+
+// modules/Orders/Application/Listeners/ReserveStock.ts
+export class ReserveStock extends Listener
+{
+    public async handle(event: OrderPlaced): Promise<void>
+    {
+        await this.queue(ReserveStockJob, { orderId: event.orderId });
+    }
+}
+
+// modules/Orders/Application/Jobs/ReserveStockJob.ts
+export class ReserveStockJob extends Job<{ orderId: string }>
+{
+    public static override maxAttempts = 5;
+
+    public constructor(private readonly warehouse: WarehouseInterface)
+    {
+        super();
+    }
+
+    public async handle(): Promise<void>
+    {
+        await this.warehouse.reserveStockFor(this.payload.orderId, this.context.signal);
+    }
+}
+```
+
+**Views and the front end.** A page is rendered on the server, with every value escaped for where it sits:
+
+```ts
+// modules/Orders/Interface/Views/OrderView.ts
+export class OrderView extends View<{ order: OrderSummaryDTO }>
+{
+    public render(): Template
+    {
+        return html`
+            <h1>Order ${ this.props.order.id }</h1>
+            <p>${ this.props.order.status }, placed ${ this.props.order.placedAt }</p>
+        `;
+    }
+}
+
+// in a controller
+return context.response.view(OrderView, { order });
+```
+
+Or it is a Vue page, whose client sends the session's cookie and the CSRF token itself, and hands back a failed validation as each field's messages:
+
+```ts
+// modules/Orders/resources/pages/PlaceOrder.vue, in its <script setup lang="ts">
+const fieldErrors = ref<FieldErrors<PlaceOrderInput>>({});
+const placedOrderId = ref<string | null>(null);
+
+async function placeOrder(input: PlaceOrderInput): Promise<void>
+{
+    const response = await client.post<PlacedOrderJson, PlaceOrderInput>('/action/orders', input);
+
+    if (response.ok)
+    {
+        placedOrderId.value = response.data.id;
+    }
+    else
+    {
+        fieldErrors.value = response.error.fields;
+    }
+}
+```
+
+**Commands.** A command is found where it lives, with no registration, and runs with `bun voltis orders:expire-unpaid`:
+
+```ts
+// modules/Orders/Interface/Commands/ExpireUnpaidOrdersCommand.ts
+export class ExpireUnpaidOrdersCommand extends ConsoleCommand
+{
+    public static readonly signature = defineSignature('orders:expire-unpaid');
+
+    public static readonly description = 'Cancel the orders left unpaid for a day.';
+
+    public constructor(private readonly expireUnpaid: ExpireUnpaidOrdersHandler)
+    {
+        super();
+    }
+
+    public async handle(): Promise<number>
+    {
+        const cancelled = await this.expireUnpaid.handle();
+
+        return this.succeed(`${cancelled} unpaid orders cancelled.`);
+    }
+}
+```
 
 ## Documentation
 
