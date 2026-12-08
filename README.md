@@ -12,89 +12,116 @@ The key focus for Voltis is speed and features. Voltis is designed to be fast, f
 
 Voltis is a full-stack web framework for the TypeScript world and designed to be used to write small web apps, all the way to high traffic web apps or servers.
 
-## Key contributor details
-This is a framework, not an application.
-Structure and architectural consistency are critical.
+## Core values
 
-Voltis has taken a lot of inspiration from PHP frameworks and their expressive nature, so a lot of similarities follow in this framework.
-
-Voltis has a focus on being very async based, making the most of server resources and having a huge interest in threading, asynchronous design and event driven development.
+- Voltis is built for every app, not for one: each feature is a framework component with a clear public API, never a one-off.
+- Structure and architectural consistency are critical.
+- Voltis has taken a lot of inspiration from PHP frameworks and their expressive nature, so a lot of similarities follow in this framework.
+- Voltis has a focus on being very async based, making the most of server resources and having a huge interest in threading, asynchronous design and event driven development.
+- Security comes first: defaults lean to the safe choice, and a missing config file or a malformed setting stops the app at boot rather than failing quietly later.
 
 ## What does the name Voltis mean?
-Voltis is a combination of two words. The first one being "Voltage", this links to electricity and resembles the frameworks focus on performance, being reactive, modern and powerful. And the second word is "Artis", a Latin word meaning "Craft". The second word links to the idea of "crafting" something with Voltis.
+
+Voltis is a combination of two words. The first one being "Voltage", this links to electricity and resembles the framework's focus on performance, being reactive, modern and powerful. And the second word is "Artis", a Latin word meaning "Craft". The second word links to the idea of "crafting" something with Voltis.
 
 ## Documentation
 
-Framework documentation lives in `packages/voltis-framework/docs/`.
+The documentation lives in this repository, beside the framework's code, in [`packages/voltis-framework/docs/`](./packages/voltis-framework/docs/). It is written as the framework is built, and its [full index](./packages/voltis-framework/docs/README.md) lists every page. It will also be published as a documentation site, coming soon; until then, every link below opens the page in this repository.
 
-- [`docs/README.md`](./packages/voltis-framework/docs/README.md) — documentation index and table of contents
+<!-- TODO: link the documentation site here, and point each link below at its page on the site, once the site is live. -->
 
-### Structure
+### Getting started
 
-- `docs/getting-started/` — a quick start, running your app in development and production, and project structure (the userland tree, and what a new app starts with); installation is coming soon
-- `docs/frontend/` — the front end, a Vue 3 single-page application in TypeScript (pages and routing, data and forms, the browser client, what browser code may import, assets and Vite, building with Vue, web analytics, what is not here yet)
-- `docs/views/` — server-rendered views (templates, layouts and components, escaping, sanitising HTML, security and the content security policy, forms, links and redirects, error pages, errors)
-- `docs/architecture/` — framework architecture, conventions, domain-driven design and MVC (the ideas behind an app's structure, and where each part lives), module structure (a module's layers and which may import which), request lifecycle, dependency injection and framework-module internals
-- `docs/core-concepts/` — core framework features (routing, advanced routing, named routes, url generation, signed urls, redirects, middleware, controllers, requests, the domain model, the application layer, facades & helpers, http: request/response/resources/response streaming/server-sent events/request body streaming/input transforms/input expansion/cookies/context/headers/security headers and the content security policy nonce/static files/caching and the private default/cors/vary)
-- `docs/database/` — database module (configuration, running direct SQL, `table()` declarations with their own `schema/` pages — column types, keys and relations, constraints and indexes, schema files, `schema:validate` — the typed query builder with its own `query-builder/` pages — reading, writing, upserts and merge, locking, streaming and pagination, the soft-delete read filter, encrypted columns — the ORM with its own `orm/` pages — a guided walkthrough building a module, table and aggregate repositories, relations, the unit of work, soft deletes, timestamps and optimistic locking, upserts, working at scale, where state lives, safety — transactions, batch statements, tagged templates, values and types, connections, read/write splitting, pooling, monitoring, TLS, errors)
-- `docs/events/` — events module (application, domain and framework events, listeners and subscribers, the `events()` hook, dispatching, publishing between modules, events after a commit, where deliveries run, testing, errors)
-- `docs/session/` — sessions (using the session, typed schemas, flash data and redirects, users and devices, managing sessions, storage and saving, concurrency and the lock, security, CSRF protection, session events, configuration, commands and pruning, testing, errors)
-- `docs/auth/` — authentication (a quick start, setting up, the starter kit, protecting routes, the users table, signing in and out, creating and deleting users, passwords, magic links, email verification, changing an email address, auth mail, signing in as another user, streams, transactions, events, configuration, errors, security, going to production, recipes, server-rendered sign-in pages, testing, what is not here yet)
-- `docs/queue/` — jobs and queues (job classes, queueing and its options, the `sync` and `database` drivers, workers, the supervisor, failures and retries, inspecting the queue, scheduling, where jobs run, production, testing, errors)
-- `docs/mail/` — sending email (mail classes, mail views and designing an email, attachments and embedded images, queueing and retries, mail and transactions, mail events, the mail history, previewing, configuration and SMTP providers, going to production, testing, errors)
-- `docs/pagination/` — pagination module (paginating requests, the JSON envelope, page objects, links and URLs, configuration, errors)
-- `docs/config/` — configuration
-- `docs/logging/` — logging module (levels and channels, transports, formatters, processors, hiding secrets in every record, request logging)
-- `docs/validation/` — validation module
-- `docs/hashing/` — password hashing and general-purpose hashing (`Hash`, `Hasher`)
-- `docs/encryption/` — symmetric encryption (`Lockbox`), signing, key rotation, AAD, per-purpose keys, drivers
-- `docs/datetime/` — datetime module
-- `docs/console/` — the command-line channel (commands, signatures, IO, prompts, generators, key management, `voltis dev`, serve, detached server management)
-- `docs/utilities/` — userland value primitives (`Result`, `ByteSize`, `StringLeafWalker`, `BracketKeyExpander`, `PromiseSettlement`, `PrototypeSafeJson`, `PlainDataCodec`)
-- `docs/security/` — staying secure: quick tips for keeping a Voltis app secure, linking each section's security pages
-- `docs/servers/` — server module (HTTP runtime)
-- `docs/system/` — system and bootstrapping
-- `docs/deployment/` — production builds, HTTPS and TLS behind a proxy or Cloudflare, env/config handling, minification safety
+- [Quick start](./packages/voltis-framework/docs/getting-started/quick-start.md) — from a new app's first run to a Vue page of your own.
+- [Running your app](./packages/voltis-framework/docs/getting-started/running-your-app.md) — developing with `bun run dev`, building for production, and type-checking.
+- [Project structure](./packages/voltis-framework/docs/getting-started/project-structure.md) — where everything in an app lives, and what a new app starts with.
+- Installation — *coming soon*.
 
-Documentation is written alongside framework development and is designed to be migrated to a dedicated documentation site in the future.
+### Architecture
 
-## Internal Framework Testing
+- [Domain-driven design and MVC](./packages/voltis-framework/docs/architecture/ddd-and-mvc.md) — the two ideas an app's structure is built on, and where each kind of code goes.
+- [Module structure](./packages/voltis-framework/docs/architecture/module-structure.md) — a module's layers, and which layer may import which.
+- [Request lifecycle](./packages/voltis-framework/docs/architecture/request-lifecycle.md) — the path one request takes through the framework.
+- [Dependency injection](./packages/voltis-framework/docs/architecture/dependency-injection.md) — how the container builds your classes from their types, with no decorators.
 
-Voltis uses Bun’s built-in test runner for internal framework testing.
+### Building an app
 
-Tests are organised per module and live alongside the framework code inside `packages/voltis-framework/src/modules/`:
+- [Core concepts](./packages/voltis-framework/docs/README.md#core-concepts) — routing, middleware, controllers, requests and responses, the domain model, the application layer and the service container.
+- [The front end](./packages/voltis-framework/docs/frontend/index.md) — a Vue 3 single-page application in TypeScript, built with Vite.
+- [Views](./packages/voltis-framework/docs/views/index.md) — HTML rendered on the server: templates, layouts, components and forms.
+- [Validation](./packages/voltis-framework/docs/validation/index.md) — schemas, form requests and rules.
+- [Configuration](./packages/voltis-framework/docs/config/index.md) — config files and the validated environment.
+- [Console](./packages/voltis-framework/docs/console/index.md) — commands, generators and `voltis dev`.
+- [Date and time](./packages/voltis-framework/docs/datetime/index.md) — dates, times, durations and time zones.
+- [Pagination](./packages/voltis-framework/docs/pagination/index.md) — splitting a JSON response's rows into pages.
+- [Utilities](./packages/voltis-framework/docs/README.md#utilities) — small value types for app code, such as `Result` and `ByteSize`.
 
-- `packages/voltis-framework/src/modules/Http/tests/`
-- `packages/voltis-framework/src/modules/Database/tests/`
-- `packages/voltis-framework/src/modules/Session/tests/`
-- `packages/voltis-framework/src/modules/System/tests/`
+### Data and background work
 
-Each module contains its own `Unit/` and `Integration/` tests, with sub-areas grouped by feature or component when needed, such as `Http/tests/Routing/`.
+- [Database](./packages/voltis-framework/docs/database/index.md) — PostgreSQL: running SQL, table declarations, the query builder and the ORM.
+- [Events](./packages/voltis-framework/docs/events/index.md) — application, domain and framework events, and the listeners that react to them.
+- [Jobs and queues](./packages/voltis-framework/docs/queue/index.md) — background jobs, workers, retries and scheduling.
+- [Mail](./packages/voltis-framework/docs/mail/index.md) — mail classes and views, queued mail and SMTP.
 
-Above the module-local tiers sits a third, **global feature-test tier** at `packages/voltis-framework/tests/Feature/` — a sibling of `src/`, not inside any module. Feature tests are black-box: they boot the assembled framework through its public API (a real `Application.boot()`, real HTTP requests over an ephemeral port) and assert its external surface rather than any single module's internals. They use the `*.feature.test.ts` suffix to set them apart from the module-local `*.test.ts` files.
+### Users and security
 
-Run the current internal framework test scripts from the repository root:
+- [Sessions](./packages/voltis-framework/docs/session/index.md) — the session, flash data and CSRF protection.
+- [Authentication](./packages/voltis-framework/docs/auth/index.md) — users, signing in, passwords, magic links and email verification.
+- [Staying secure](./packages/voltis-framework/docs/security/staying-secure.md) — keeping an app secure, with links to each section's security pages.
+- [Hashing](./packages/voltis-framework/docs/hashing/index.md) — password hashing and general-purpose hashes.
+- [Encryption](./packages/voltis-framework/docs/encryption/index.md) — encryption, signing and key rotation.
 
-- `bun run test:full` - every tier in one run: the module-local suite and the feature tier, each with its slow cases, then every live tier; it leaves out the type-check and the build smoke test, and needs the live tiers' PostgreSQL database
-- `bun run test:all` - run all module-local tests (Unit + Integration under `src/modules`), their files in parallel; note this does **not** include the feature tier
-- `bun run test:all:serial` - the same module-local tests in one process, one file after another, for a failure that depends on the order of files
-- `bun run test:changed` - only the module-local test files a change reaches through its imports, in parallel
-- `bun run test:all:slow` - the same module-local suite with the slow gate open (`VOLTIS_TEST_SLOW=true`), including the wall-clock-bound cases skipped by default
-- `bun run test:feature:all` - run the global feature-test tier in `tests/Feature/` (its own command, since `test:all` covers `src/` only)
-- `bun run test:feature:all:slow` - the feature tier with the slow gate open
-- `bun run test:live` - every module's live tier against a real PostgreSQL server (the dev container's `voltis_test` database), six files at once; `test:database:live`, `test:queue:live`, `test:session:live`, `test:mail:live` and `test:auth:live` run one module's
-- `bun run test:coverage` - run Bun coverage for the module-local suite
-- `bun run test:http` - run the `Http` module test suite, including nested areas such as `Routing` and `Middleware`
-- `bun run test:http:only` - run only the top-level `Http` module test directories, excluding nested sub-areas; if none exist yet, it exits with a notice
-- `bun run test:routing` - run the routing-focused internal test suite
-- `bun run test:middleware` - run the middleware-focused internal test suite
+### Running in production
 
-Per-module scripts also exist for focused runs, such as `test:system`, `test:container`, `test:config`, `test:logging`, and `test:hashing`. The module-local suites and the live tiers run their test files in parallel, each in a process of its own; the feature tier runs its files one after another.
+- [Deployment](./packages/voltis-framework/docs/README.md#deployment) — production builds, HTTPS and TLS, and config and environment variables in production.
+- [Logging](./packages/voltis-framework/docs/logging/index.md) — channels, transports, request logging and hiding secrets.
+- [System](./packages/voltis-framework/docs/README.md#system) — how an app boots, its kernels, and graceful shutdown.
+- [Servers](./packages/voltis-framework/docs/servers/http.md) — the HTTP server.
 
-These tests are used to validate internal framework behaviour during development.
+## Internal framework testing
+
+This section is for working on Voltis itself. To test an app built on Voltis, see the *Testing* page of each module in the documentation; test helpers for apps, such as fakes for the queue, events and mail, are not here yet.
+
+Voltis tests itself with Bun's built-in test runner. Bun does not check types, so a passing run says nothing about them: run `bun run typecheck` as well.
+
+### Where the tests live
+
+| Tier | Where | What it tests |
+| --- | --- | --- |
+| Unit and integration | `packages/voltis-framework/src/modules/<Module>/tests/`, in `Unit/`, `Integration/`, and sub-areas such as `Http/tests/Routing/` | one module's classes, alone and working together |
+| Live | `tests/Live/` in the Database, Queue, Session, Mail and Auth modules | those modules against a real PostgreSQL server |
+| Feature | `packages/voltis-framework/tests/Feature/`, in files ending `.feature.test.ts` | the assembled framework from the outside: a real `Application.boot()` and real HTTP requests |
+
+- **The live tiers** need PostgreSQL on `localhost:5432`, with the user `voltis` and a `voltis_test` database, which the [development container](./docker/README.md) provides. They run only through their own commands, never as part of `test:all`.
+- **Slow cases**, those that take more than about half a second, are skipped unless `VOLTIS_TEST_SLOW=true` is set, which the `:slow` commands do.
+- **The unit, integration and live tests run their files in parallel**, each in a process of its own. The feature tier runs its files one after another, since they share the same fixture apps.
+
+### Commands
+
+Run these from the repository root.
+
+| Command | What it runs |
+| --- | --- |
+| `bun run test:changed` | only the unit and integration test files a change reaches through its imports |
+| `bun run test:all` | every unit and integration test |
+| `bun run test:all:slow` | the same, with the slow cases |
+| `bun run test:all:serial` | the same tests in one process, one file at a time, for a failure that depends on the order of files |
+| `bun run test:feature:all` | the feature tier |
+| `bun run test:feature:all:slow` | the feature tier, with the slow cases |
+| `bun run test:live` | every live tier, six files at a time |
+| `bun run test:full` | every tier: unit and integration, then feature, each with the slow cases, then every live tier |
+| `bun run typecheck` | `tsc` over the framework's source and its tests |
+| `bun run lint` | ESLint over the repository |
+| `bun run test:e2e:build` | builds the example app with `--minify` and starts it as a deployment does |
+| `bun run test:coverage` | every unit and integration test, with Bun's coverage report |
+
+For one module at a time:
+
+- `test:http`, `test:routing`, `test:middleware`, `test:config`, `test:system`, `test:container`, `test:console`, `test:logging`, `test:pagination`, `test:hashing`, `test:database`, `test:auth`, `test:domain`, `test:application`, `test:events`, `test:mail`, `test:view`, `test:client`, `test:storage`, `test:job`, `test:queue`, and `test:internal` for the shared test helpers. `test:http:only` leaves out the Http module's sub-areas, and `test:hashing:slow` adds the Hashing module's slow cases.
+- A module with no script runs with `bun test --parallel src/modules/<Module>/tests`, from `packages/voltis-framework`.
+- Each live tier has a command of its own: `test:database:live`, `test:queue:live`, `test:session:live`, `test:mail:live` and `test:auth:live`. Each has a `:keep` variant that leaves the test schemas in place afterwards, to inspect.
+
+While working, run `test:changed` or the module's own script. Before calling a change done, run `test:all`, `test:feature:all` and `typecheck`, and the live tier of each module the change touched.
 
 > Coverage note: Bun's `All files` metric includes files loaded during the test run (excluding ignored paths), not every file in the repository.
 > Files with no tests that are never imported yet will not appear in the report until they are exercised.
-
-> Note: This testing setup is for **internal framework development only**.
-> Userland application testing will be handled separately in the future.
