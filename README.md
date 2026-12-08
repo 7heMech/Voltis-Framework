@@ -44,7 +44,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/mail/` — sending email (mail classes, mail views and designing an email, attachments and embedded images, queueing and retries, mail and transactions, mail events, the mail history, previewing, configuration and SMTP providers, going to production, testing, errors)
 - `docs/pagination/` — pagination module (paginating requests, the JSON envelope, page objects, links and URLs, configuration, errors)
 - `docs/config/` — configuration
-- `docs/logging/` — logging module
+- `docs/logging/` — logging module (levels and channels, transports, formatters, processors, hiding secrets in every record, request logging)
 - `docs/validation/` — validation module
 - `docs/hashing/` — password hashing and general-purpose hashing (`Hash`, `Hasher`)
 - `docs/encryption/` — symmetric encryption (`Lockbox`), signing, key rotation, AAD, per-purpose keys, drivers

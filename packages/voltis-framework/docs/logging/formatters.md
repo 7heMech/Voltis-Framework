@@ -1,6 +1,6 @@
 # Formatters
 
-A formatter turns a `LogRecord` into a string suitable for a transport to write. Voltis ships two built-ins.
+A formatter turns a written log record into a string suitable for a transport to write. The logger writes each record once before any transport receives it, every value in its readable form and its [secrets hidden](./masking.md), so a formatter only lays the values out. Voltis ships two built-ins.
 
 ---
 
@@ -164,13 +164,13 @@ export class CardDeclinedException extends AppException
 
 Both return the error, keep the field itself on the error for code that catches it, and travel with the error wherever it is thrown or logged. The framework uses them where an error's fields could carry what must never be logged: the Postgres driver's error, kept as a database error's `cause`, is limited to its codes, since its `detail` repeats a row's values ([Database errors](../database/errors.md)); the mail library's error is limited to its codes, since it lists the recipients; a refused mail leaves out the addresses it refused; and a stored hash that could not be parsed leaves out the hash.
 
-> **A library's error is written with all its fields.** An HTTP client's error can carry the request it sent, its `Authorization` header included. Where you catch such an error and rethrow it or keep it as a `cause`, limit it first: `ErrorLogDetails.limitTo(error, ['code', 'status'])`. Masking fields such as `authorization` and `password` by name, wherever they appear, is planned (*Not yet implemented*).
+> **A library's error is written with all its fields, with its secrets hidden.** An HTTP client's error can carry the request it sent and the response it got. [Masking](./masking.md) hides the fields with secret names, such as an `Authorization` header, and the secrets written inside its strings, such as a password in an address. It cannot find a secret under an ordinary name, and it does not make the error shorter: where you catch such an error and rethrow it or keep it as a `cause`, `ErrorLogDetails.limitTo(error, ['code', 'status'])` writes only the fields that help. [Errors and `ErrorLogDetails`](./masking.md#errors-and-errorlogdetails) compares the two.
 
 ---
 
 ## How each value is written
 
-Both formatters write every value through `LogValueNormaliser` (from `voltis/logging`), so a value reads the same in a JSON line and on the console, and whatever a log call is given reaches the line. A value JSON has no form for is written as text.
+The logger writes every value through `LogValueNormaliser` (from `voltis/logging`) once, before any transport receives the record, and then [hides its secrets](./masking.md). Both formatters write what it gives, so a value reads the same in a JSON line and on the console, and whatever a log call is given reaches the line. A value JSON has no form for is written as text.
 
 | Value | Written as |
 |-------|------------|
@@ -238,24 +238,24 @@ transports: [
 ]
 ```
 
-The same `LogRecord` is formatted by each transport's formatter independently, so a single log call produces both a pretty terminal line and a JSON file entry.
+The logger writes each record once, and each transport's formatter formats that same written record, so a single log call produces both a pretty terminal line and a JSON file entry.
 
 ---
 
 ## Writing a custom formatter
 
-Implement `FormatterContract` and pass it to a transport that accepts a formatter (every built-in transport except `null` does):
+Implement `FormatterContract` and pass it to a transport that accepts a formatter (every built-in transport except `null` does). `format()` receives a `WrittenLogRecord`, whose `context` and `extra` already hold every value in the form [How each value is written](#how-each-value-is-written) lists, with its secrets hidden:
 
 ```typescript
-import type { FormatterContract, LogRecord } from 'voltis/logging';
-import { LogMessageSanitiser, LogValueNormaliser } from 'voltis/logging';
+import type { FormatterContract, NormalisedLogValue, WrittenLogRecord } from 'voltis/logging';
+import { LogMessageSanitiser } from 'voltis/logging';
 
 export class LogfmtFormatter implements FormatterContract
 {
     // Every field below is escaped, so the transport hands each record over unchanged.
     public readonly escapesUnsafeCharacters: boolean = true;
 
-    public format(record: LogRecord): string
+    public format(record: WrittenLogRecord): string
     {
         const segments: string[] = [
             `level=${record.levelName.toLowerCase()}`,
@@ -271,17 +271,19 @@ export class LogfmtFormatter implements FormatterContract
         return segments.join(' ');
     }
 
-    private quote(value: unknown): string
+    private quote(value: NormalisedLogValue): string
     {
-        // Written as the built-in formatters write it, so no value is dropped.
-        return LogMessageSanitiser.sanitiseJson(JSON.stringify(LogValueNormaliser.normalise(value)));
+        // Every value is already plain JSON, so JSON.stringify writes it whole.
+        return LogMessageSanitiser.sanitiseJson(JSON.stringify(value));
     }
 }
 ```
 
+An error in a written record is a `SerialisedException`, its name, message, log details and stack frames. `LogValueNormaliser.isSerialisedException(value)` tells one from a plain object with the same keys, which is how the pretty formatter finds the errors it writes as blocks. A formatter that needs the live values reads them from `record.asLogged()`, where nothing is masked, so it never writes them ([Custom transports and formatters](./masking.md#custom-transports-and-formatters)).
+
 `escapesUnsafeCharacters` tells the transport whether your formatter escapes the characters that could forge a log line, drive a terminal or reorder a displayed line (the ones listed under [Log injection defence](./transports.md#log-injection-defence)):
 
-- **`true`** — the formatter escapes every field it writes, and the transport hands it each record exactly as it was logged. Escape text with `LogMessageSanitiser.sanitise()`, and the output of `JSON.stringify` with `LogMessageSanitiser.sanitiseJson()`, which leaves the value parsing back unchanged.
+- **`true`** — the formatter escapes every field it writes, and the transport hands it each record exactly as the logger wrote it. Escape text with `LogMessageSanitiser.sanitise()`, and the output of `JSON.stringify` with `LogMessageSanitiser.sanitiseJson()`, which leaves the value parsing back unchanged.
 - **`false`** — the transport escapes the record's `message` with `LogMessageSanitiser.sanitise()` before your formatter sees it. Every other field reaches the output as your formatter writes it.
 
 Custom formatters are not currently selectable through `config/logging.ts` — wire them by constructing the transport manually and adding it via `log().addTransport(...)` after Phase 2 of the bootstrap.
@@ -294,3 +296,4 @@ Custom formatters are not currently selectable through `config/logging.ts` — w
 - [Logging](./index.md) — the `transports` block of `config/logging.ts`, channels and levels, and logging an error under `context.error`.
 - [Request logging](./request-logging.md) — the line each request writes, and the request id that tells one request's lines apart in a shared file.
 - [Database errors](../database/errors.md) — what a log writes of a database error, and of the driver error it keeps as its `cause`.
+- [Hiding secrets](./masking.md) — what the logger hides in every record before a formatter receives it, and how `ErrorLogDetails` and masking divide the work.

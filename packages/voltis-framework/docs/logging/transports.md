@@ -225,7 +225,7 @@ The injected newline becomes a visible `\n` — the record remains on one line a
 
 A formatter declares whether it escapes its own output with `escapesUnsafeCharacters` (see [Writing a custom formatter](./formatters.md#writing-a-custom-formatter)). `AbstractTransport` hands a formatter that declares `true` each record unchanged. For a formatter that declares `false`, it passes the record's `message` through `LogMessageSanitiser.sanitise()` first — the message only, so that formatter is responsible for every other field it writes.
 
-Transports that implement `TransportContract` directly do not pass through this layer. If you write one that builds text output from a record's fields, escape them yourself, with `sanitise()` for text and `sanitiseJson()` for the output of `JSON.stringify`:
+Transports that implement `TransportContract` directly do not pass through this layer. If you write one that builds text output from a record's fields, escape them yourself, with `sanitise()` for text and `sanitiseJson()` for the output of `JSON.stringify`. Escaping is the only thing such a transport has to do itself: every transport, whichever way it is written, receives a record whose [secrets are already hidden](./masking.md).
 
 ```typescript
 import { LogMessageSanitiser } from 'voltis/logging';
@@ -240,10 +240,10 @@ Extending `AbstractTransport` is the recommended path — it gives you the forma
 
 ## Writing a custom transport
 
-Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension):
+Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension). A transport receives each record as a `WrittenLogRecord`: the logger has written every value in its readable form and [hidden its secrets](./masking.md), once, for every transport:
 
 ```typescript
-import type { LogRecord, TransportContract } from 'voltis/logging';
+import type { TransportContract, WrittenLogRecord } from 'voltis/logging';
 import { JsonFormatter, LogLevel, log } from 'voltis/logging';
 
 export class HttpLogTransport implements TransportContract
@@ -253,7 +253,7 @@ export class HttpLogTransport implements TransportContract
 
     private readonly formatter = new JsonFormatter();
 
-    public async handle(record: LogRecord): Promise<void>
+    public async handle(record: WrittenLogRecord): Promise<void>
     {
         await fetch('https://logs.example.com/ingest', {
             method: 'POST',
@@ -261,7 +261,7 @@ export class HttpLogTransport implements TransportContract
         });
     }
 
-    public handleSync(_record: LogRecord): void
+    public handleSync(_record: WrittenLogRecord): void
     {
         // Nothing useful we can do synchronously over HTTP — drop or buffer.
     }
@@ -274,7 +274,9 @@ export class HttpLogTransport implements TransportContract
 log().addTransport(new HttpLogTransport());
 ```
 
-Write a record through a formatter, as `HttpLogTransport` does, rather than with `JSON.stringify(record)`: the formatter writes every value readably ([How each value is written](./formatters.md#how-each-value-is-written)), where `JSON.stringify` writes an `Error` as `{}` and throws on a `bigint`.
+Write a record through a formatter, as `HttpLogTransport` does: it gives the same line the built-in transports write, with its timestamp and level in their usual form and every field escaped. A record's `context` and `extra` are already plain values, so `JSON.stringify(record.context)` is safe too, where the record as it was logged would write an `Error` as `{}` and throw on a `bigint`.
+
+A transport that needs a live value, such as the class of the `Error` that was thrown, reads it from `record.asLogged()`, the record as the log call made it. Nothing in it is masked, so decide with what you read there, and send or write only the written record's values ([Custom transports and formatters](./masking.md#custom-transports-and-formatters)).
 
 The Logger fans every record to your transport in the same order it appears in the list. `flush()` is awaited during graceful shutdown; `close()` is awaited last and should release any file handles, sockets, or HTTP keepalive sessions. Keep both prompt — the whole shutdown sequence, this close included, races the [shutdown watchdog](../system/shutdown.md#failure-and-timeout-semantics), and a transport that hangs is what the timed-out diagnosis will name.
 
@@ -296,11 +298,11 @@ An hourly strategy, keeping every archive:
 import { basename, dirname, extname, join as joinPath } from 'node:path';
 
 import type { Instant } from 'voltis/datetime';
-import type { LogRecord, RotationContext, RotationDecision, RotationStrategy } from 'voltis/logging';
+import type { RotationContext, RotationDecision, RotationStrategy, WrittenLogRecord } from 'voltis/logging';
 
 export class HourlyRotationStrategy implements RotationStrategy
 {
-    public decide(_record: LogRecord, context: RotationContext): RotationDecision
+    public decide(_record: WrittenLogRecord, context: RotationContext): RotationDecision
     {
         const openHour = HourlyRotationStrategy.hourOf(context.openTimestamp);
 
@@ -332,7 +334,7 @@ A strategy that keeps a count of its own, rather than reading the context, is th
 
 ```typescript
 // Illustrative — do not write a strategy this way
-public decide(record: LogRecord, context: RotationContext): RotationDecision
+public decide(record: WrittenLogRecord, context: RotationContext): RotationDecision
 {
     this.bytesSeen += Buffer.byteLength(record.message, 'utf8');
 
@@ -359,6 +361,7 @@ log().addTransport(new RotatingFileTransport({
 
 - [Logging](./index.md) — the `transports` block of `config/logging.ts`, channels and levels, and `log().flush()`.
 - [Formatters](./formatters.md) — the formatter every built-in transport and a custom `RotatingFileTransport` writes with.
+- [Hiding secrets](./masking.md) — what every transport's records have hidden before it receives them, and `asLogged()` for a transport that needs the live values.
 - [Request logging](./request-logging.md) — the request id that tells one request's lines apart in a shared file.
 - [Workers](../queue/workers.md) — queue workers, the processes most often sharing a log file with the server, and what their lines carry.
 - [Running in production](../queue/production.md) — the server and its workers writing to one log file in a deployment.

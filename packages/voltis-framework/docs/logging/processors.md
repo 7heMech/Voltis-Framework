@@ -2,6 +2,8 @@
 
 Processors are middleware for log records. Every processor runs once per record, in registration order, **before** any transport is invoked. They typically attach metadata to `record.extra` (request id, memory snapshot, environment name, source location, …) without mutating the immutable parts of the record.
 
+A processor sees the record as the log call made it, with the values themselves, before the logger [hides its secrets](./masking.md). What a processor adds to `extra` is masked with the rest of the record, so a field it adds under a secret name is written as `[hidden]`.
+
 This is what makes structured request logging possible — your HTTP layer enters an async-context frame at the start of every request, and every log call made anywhere downstream automatically carries that request id without manual threading.
 
 ---

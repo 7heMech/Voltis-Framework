@@ -8,7 +8,8 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 
 - Configure logging in `config/logging.ts` at your app root (see [Development vs production](#development-vs-production)).
 - Read logs anywhere at runtime via the global `log()` helper, or constructor-inject a `Logger`.
-- Every log call produces a structured `LogRecord` that flows through processors, then transports.
+- Every log call produces a structured `LogRecord` that flows through processors, then transports. Before the first transport, the logger writes it once for all of them, every value readable and its secrets hidden.
+- Secrets are hidden in every record: a field named `password`, `token` or `authorization`, at any depth, and a password or token written inside text, are written as `[hidden]` — see [Hiding secrets](./masking.md).
 - `LogRecord.timestamp` is an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline) sourced from the framework's bound `Clock` — `Clock.freeze(...)` in a test makes log timestamps deterministic.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
@@ -231,8 +232,22 @@ export const loggingConfig: LoggingConfigShape = {
     queue: { maxSize: 10_000 },
 
     requests: { enabled: true, exclude: ['/health', '/ping', '/build/*'] },
+
+    masking: {
+        enabled: true,
+        fields: {
+            named: [
+                'token', 'secret', 'authorization', 'proxy-authorization', 'cookie', 'set-cookie',
+                'api_key', 'x-api-key', 'access_token', 'refresh_token', 'client_secret',
+            ],
+            containing: ['password'],
+        },
+        hideSecretsInText: true,
+    },
 };
 ```
+
+The `masking` block decides which secrets are hidden in every record, and is explained on [Hiding secrets](./masking.md).
 
 ## Development vs production
 
@@ -288,6 +303,7 @@ Staging then gets the same 'verbose console / longer retention' shape as develop
 | User ids on records, and how long logs that hold them are kept, by your privacy policy | `processors.userId`, `rotation.maxFiles` |
 | HTTP access lines and path skips | `requests` — [request-logging.md](./request-logging.md) |
 | Queue back-pressure | `queue.maxSize` |
+| Secrets hidden in every record | `masking` — [Hiding secrets](./masking.md) |
 
 Because `config/logging.ts` is plain TypeScript evaluated at boot, you can use any conditional logic to compute the shape — environment-conditional transports, runtime feature flags, and so on. There is no DSL, no schema-only declaration; the file _is_ the configuration.
 
@@ -312,23 +328,28 @@ LogQueue.enqueue(record)             ← returns synchronously
     ▼ (next event-loop tick via setImmediate)
 LogQueue.drain()
     │
+    ▼
+LogRecordWriter.write(record)        ← once, for every transport
+    │  - write each value in its readable form
+    │  - hide its secrets (the masking block)
+    │
     ▼ for each transport:
         - skip if record.level < transport.minimumLevel
-        - await transport.handle(record)
+        - await transport.handle(writtenRecord)
         - stop iteration if transport.bubble === false
 ```
 
-`fatal()` skips the queue entirely and walks the transport list synchronously through `transport.handleSync(record)`. If `{ exit: true }` is passed, `process.exit()` is called immediately after all sync transports complete.
+`fatal()` skips the queue entirely: it writes the record the same way, then walks the transport list synchronously through `transport.handleSync(writtenRecord)`. If `{ exit: true }` is passed, `process.exit()` is called immediately after all sync transports complete.
 
 ---
 
 ## A record's context is captured at the call
 
-A log call's context is captured when the call is made, not when the queue formats the record on a later tick, so a value it copies shows in the record as it was when the line was logged. Only a record that passes the level gate is captured.
+A log call's context is captured when the call is made, not when the logger writes the record on a later tick, so a value it copies shows in the record as it was when the line was logged. Only a record that passes the level gate is captured.
 
 - **Plain objects and arrays are copied, at every depth.** A field reassigned or an item pushed after the call does not show in the record. A value the context holds twice, or a cycle, is copied once. An own `__proto__` key, such as `JSON.parse` makes from untrusted input, is not kept as a key, so it does not reach the line.
-- **Any other value travels by reference:** an `Error`; a datetime primitive; a `Date`, a `Map` or a `Set`; an instance of a class of your own. Change one before the queue drains, and the record shows the change. Each is written in its readable form when the record is formatted: a date as its ISO text, a `Map` as its entries, a class instance as its fields with its class name, as [How each value is written](./formatters.md#how-each-value-is-written) lists.
-- **An `Error` is kept as it is, unless it holds an object the ORM hands out** through its own fields, its `cause` or an `AggregateError`'s errors, all of which the formatters write. Such an error is captured as a copy of itself: the same class, name, message and stack, with that object copied while its request runs, as below.
+- **Any other value travels by reference:** an `Error`; a datetime primitive; a `Date`, a `Map` or a `Set`; an instance of a class of your own. Change one before the queue drains, and the record shows the change. Each is written in its readable form when the logger writes the record: a date as its ISO text, a `Map` as its entries, a class instance as its fields with its class name, as [How each value is written](./formatters.md#how-each-value-is-written) lists.
+- **An `Error` is kept as it is, unless it holds an object the ORM hands out** through its own fields, its `cause` or an `AggregateError`'s errors, all of which a log writes. Such an error is captured as a copy of itself: the same class, name, message and stack, with that object copied while its request runs, as below.
 - **An object the ORM hands out is copied while its request runs.** A row or an entity, a document or an array read off one, and a class instance that holds one through its own enumerable properties — a page of rows, a `Result` holding a row — are captured as plain copies of their own enumerable properties, and a `Map` or a `Set` an entity holds as a copy of its entries. Formatting the record later reads nothing from them, so the line shows the object's properties as they were when logged, after its request has ended too. A `Date` an entity holds is kept by reference, like any `Date`, so an edit made to it in place before the queue drains shows in the record, where a new `Date` the entity is given does not. A row's, an entity's or a class instance's copy is a plain object: it keeps the properties, not the class.
 - **A row, an entity, or a document, an array, a `Map` or a `Set` read off one, logged where it may not be read** — from another request, from code no request runs, or after its request has ended — is recorded as the placeholder `console.log` prints for it, and the call does not throw. A class instance holding one is copied with the placeholder in that object's place:
 
@@ -404,6 +425,7 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 - [`fatal()` and the exit option](#fatal-and-the-exit-option) — sync write + optional process termination
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
+- [Hiding secrets](./masking.md) — the `masking` block: the field names and the secrets inside text hidden in every record
 - [Processors](./processors.md) — env, memory, request-id, user-id, introspection, timestamp
 - [Request logging](./request-logging.md) — `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 - [Where state lives](../database/orm/where-state-lives.md) — why an object the ORM hands out belongs to its request, and what a log line can read of it

@@ -119,9 +119,10 @@ This documentation covers how to use the framework, understand its architecture,
 ## Logging
 
 - [Overview](./logging/index.md) — levels, channels, the `log()` helper, and the configuration file
-- [Transports](./logging/transports.md) — console, file, rotating-file, null, and writing your own
+- [Transports](./logging/transports.md) — console, file, rotating-file, null, and writing your own, which receives each record written and masked
 - [Formatters](./logging/formatters.md) — pretty vs JSON, custom formatters
 - [Processors](./logging/processors.md) — env, memory, request-id, user-id, introspection, timestamp
+- [Hiding secrets](./logging/masking.md) — the `masking` block: field names hidden in every record, exactly or by a word they contain, the secrets hidden inside text, `ErrorLogDetails` beside it, and `asLogged()` for a custom transport
 - [Request logging](./logging/request-logging.md) — the `RequestLoggingMiddleware`, the record it writes for each request, and leaving paths out of it
 
 ---
