@@ -1322,3 +1322,4 @@ The table, its declaration and its options, the route paths and the requests did
 - [Events — Publishing](../../events/publishing.md) — how a module tells others about what its domain records.
 - [Resources](../../core-concepts/http/resources.md) — shaping a row, a load or a DTO into a response.
 - [Module structure](../../architecture/module-structure.md) — where each file of both tiers lives, and the rules between the layers.
+- [Domain-driven design and MVC](../../architecture/ddd-and-mvc.md) — the ideas the two tiers come from, and how to tell which a table needs.

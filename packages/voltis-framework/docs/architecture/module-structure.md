@@ -4,7 +4,7 @@ A module keeps its code in layers, one folder each: `Domain/` for the business r
 
 Not every module fills every layer. Voltis offers two ways to persist data, and a module picks one per table: a **table repository** (tier 1) hands out the table's rows themselves, for a controller to read and write directly, and an **aggregate repository** (tier 2) maps rows to domain objects behind a contract ([ORM](../database/orm/index.md)). Tier 1 is the default; a module moves to tier 2 when its rules earn the extra layers. Both are first-class: tier 2 adds structure where rules need it, not correctness that tier 1 lacks.
 
-This page is the reference for what goes in each layer, which layer may import which, where contracts live and are bound, and how modules share. The app around the modules is on [Project structure](../getting-started/project-structure.md), and the `Module` class and its hooks are on [Modules](../core-concepts/modules.md).
+This page is the reference for what goes in each layer, which layer may import which, where contracts live and are bound, and how modules share. The ideas behind the structure, MVC and domain-driven design, are explained from the start on [Domain-driven design and MVC](./ddd-and-mvc.md). The app around the modules is on [Project structure](../getting-started/project-structure.md), and the `Module` class and its hooks are on [Modules](../core-concepts/modules.md).
 
 ---
 
@@ -461,6 +461,7 @@ Generators for the other files — actions and queries with their handlers, cont
 
 ## Related
 
+- [Domain-driven design and MVC](./ddd-and-mvc.md) — the ideas behind the layers: what MVC and domain-driven design are, and how each maps onto a module.
 - [Project structure](../getting-started/project-structure.md) — the app around the modules: `bootstrap/`, `config/`, `shared/` and what a new app starts with.
 - [Modules](../core-concepts/modules.md) — the `Module` class, its `register()` / `boot()` hooks, discovery and service providers.
 - [Views](../views/index.md) — the server-rendered pages under a module's `Interface/Views/`.

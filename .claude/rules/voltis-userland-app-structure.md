@@ -2,6 +2,8 @@
 
 Voltis apps follow a modular MVC+DDD hybrid structure. The app is organised into self-contained modules under `modules/`, with shared domain primitives under `shared/`. The canonical skeleton lives in `packages/create-voltis/template/` and is also expressed in `apps/example-app/`.
 
+The ideas behind the structure are written out in `packages/voltis-framework/docs/architecture/ddd-and-mvc.md`: what MVC's model, view and controller are in Voltis, the domain-driven design building blocks and where each lives, a module as roughly a bounded context, when a module needs no domain layer, and a table of where each kind of code goes. Read it when a question is about why code belongs in a layer, and keep it in step with this file when the structure changes.
+
 ## Top-level structure
 
 ```

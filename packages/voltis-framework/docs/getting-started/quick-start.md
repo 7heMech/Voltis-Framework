@@ -174,4 +174,5 @@ The value is escaped for where it sits, so a name holding `<script>` is shown as
 - [The front end](../frontend/index.md) — building the Vue application.
 - [Authentication quick start](../auth/quick-start.md) — signing people in, with the starter kit a new app already holds.
 - [Views](../views/index.md) — pages rendered on the server.
+- [Domain-driven design and MVC](../architecture/ddd-and-mvc.md) — the ideas an app's structure is built on, for a reader new to them.
 - [Module structure](../architecture/module-structure.md) — a module's layers, for the code behind a page.

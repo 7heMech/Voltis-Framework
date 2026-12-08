@@ -2,7 +2,7 @@
 
 A Voltis app is a folder of feature modules, a `shared/` folder of what those modules have in common, and a thin layer of bootstrap and configuration around them. Each feature — a blog, orders, a calendar — lives in one folder under `modules/`, with everything it owns inside: its domain classes, its use cases, its tables and repositories, its controllers and routes. The framework finds each module at boot, so adding a feature never means editing a central list.
 
-This page walks the top level of an app and what a new app starts with. How one module is organised inside — its layers, and which may import which — is on [Module structure](../architecture/module-structure.md).
+This page walks the top level of an app and what a new app starts with. How one module is organised inside — its layers, and which may import which — is on [Module structure](../architecture/module-structure.md). Why an app is structured this way is on [Domain-driven design and MVC](../architecture/ddd-and-mvc.md), and [Building a module](../database/orm/building-a-module.md) builds one module step by step.
 
 ```tree
 my-app/
@@ -324,6 +324,8 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 - [The front end](../frontend/index.md) — the browser code under the `resources/` folders.
 - [Views](../views/index.md) — the server-rendered pages under `Interface/Views/`.
 - [Module structure](../architecture/module-structure.md) — the layers inside a module, which may import which, and where contracts live and are bound.
+- [Domain-driven design and MVC](../architecture/ddd-and-mvc.md) — the ideas behind the structure, explained from the start, and where each kind of code goes.
+- [Building a module](../database/orm/building-a-module.md) — a guided build of one module, from a table and a controller to a domain model.
 - [Modules](../core-concepts/modules.md) — the `Module` class, its hooks, discovery and service providers.
 - [Configuration](../config/index.md) — `env.schema.ts`, the `config/*.ts` files, `env()` and `config()`.
 - [Generators](../console/generators.md) — the `create:*` commands, and which folder each writes into.

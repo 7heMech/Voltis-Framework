@@ -600,6 +600,7 @@ Userland testing helpers, such as a way to run a test in a request scope over a 
 
 - [The unit of work](../database/orm/unit-of-work.md) — what a commit plans, its transaction shapes, its refusals and failures, and the request-end report.
 - [The domain model](./domain-model.md) — the entities, value objects and events a handler builds and changes, and the domain's own errors.
+- [Domain-driven design and MVC](../architecture/ddd-and-mvc.md) — where the application layer sits between a controller and the domain, and one request followed through every layer.
 - [Events](../events/index.md) — `dispatch()`, listeners, subscribers and publishers, and the events a commit declares and releases.
 - [Queueing](../queue/queueing.md) — `queue()`, its options, what a payload may hold, and the transactions a queued job stands or falls with.
 - [Jobs](../queue/jobs.md) — writing the job class `queue()` takes: its payload, its context and its statics.

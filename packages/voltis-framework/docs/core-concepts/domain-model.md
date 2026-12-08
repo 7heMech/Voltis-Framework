@@ -573,5 +573,6 @@ aggregate still holds or one pulled with pullDomainEvents().
 - [The application layer](./application-layer.md) — the handlers and services that build domain objects, stage them and commit.
 - [Events — Domain events](../events/domain-events.md) — what happens to an event an aggregate records: its release, its listeners and what withholds them.
 - [Module structure](../architecture/module-structure.md) — where the domain layer sits in a module, and the dependency rules between layers.
+- [Domain-driven design and MVC](../architecture/ddd-and-mvc.md) — what an entity, a value object and an aggregate are for, in brief, and when a module needs none of them.
 - [Where state lives](../database/orm/where-state-lives.md) — request-owned objects, singletons and caches, and handing data on with `copyOf()`.
 - [The type model](../datetime/type-model.md) — the immutable datetime primitives a value object or an entity holds instead of a `Date`.

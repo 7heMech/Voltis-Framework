@@ -368,6 +368,7 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Framework modules](../architecture/framework-modules.md) — the framework-side counterpart to a userland module, with the same `register()` / `boot()` / `shutdown()` hook names.
 - [Schema](../database/schema/index.md) — the `table()` declarations under `Infrastructure/Persistence/Schema/`, the rows a repository maps, and `schema:validate`.
 - [Module structure](../architecture/module-structure.md) — the layers inside a module, which may import which, and where contracts live and are bound.
+- [Domain-driven design and MVC](../architecture/ddd-and-mvc.md) — why a module is laid out this way, and a module as roughly a bounded context.
 - [Project structure](../getting-started/project-structure.md) — the app around its modules: `bootstrap/`, `config/`, `shared/` and the `Welcome` module a new app starts with.
 - [The domain model](./domain-model.md) — the entities, aggregate roots and value objects under a module's `Domain/`.
 - [Events](../events/index.md) — what a module wires in its `events()` hook, and how events reach its listeners.

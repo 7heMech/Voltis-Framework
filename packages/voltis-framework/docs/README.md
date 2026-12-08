@@ -18,6 +18,7 @@ This documentation covers how to use the framework, understand its architecture,
 ## Architecture
 
 - [Overview](./architecture/overview.md) *(coming soon)*
+- [Domain-driven design and MVC](./architecture/ddd-and-mvc.md) — the two ideas a Voltis app is built on, explained from the start: what MVC's model, view and controller are in Voltis, what domain-driven design is and what it costs, its building blocks and where each lives, a module as roughly a bounded context, one request through every layer, when a module needs no domain layer, and where each kind of code goes
 - [Module Structure](./architecture/module-structure.md) — a module's layers (`Domain/`, `Application/`, `Infrastructure/`, `Interface/`), which layer may import which, tier 1 and tier 2 through the layers, aggregates belonging to a module, where contracts live and where they are bound, app-wide contracts, and the generators that write each file
 - [Framework Conventions](./architecture/conventions.md) *(coming soon)*
 - [Request Lifecycle](./architecture/request-lifecycle.md) — how a request travels from the socket through the middleware onion, the produces gate, the handler, and the three-layer exception pipeline, with the per-request DI scope around it
