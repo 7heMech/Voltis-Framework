@@ -154,8 +154,8 @@ Every field type lives on the `v` namespace and returns a chainable validator.
 | `v.zonedDateTime()` | `ZonedDateTimeField` | `ZonedDateTime`           | ISO 8601 with offset, `[Zone]` suffix optional. |
 | `v.duration()` | `DurationField` | `Duration`                     | ISO 8601 duration (`P1DT2H` etc.). |
 | `v.password()` | `PasswordField` | `string`                        | String field plus password-composition checks. |
-| `v.file()`    | `FileField` *(stub)* | `UploadedFile`              | Coming soon — file-upload validation is planned. Calling chain methods throws today. |
-| `v.phone()`   | `PhoneField` *(stub)* | `string`                   | Coming soon — phone-number validation is planned. `country()` / `e164()` throw today. |
+| `v.file()`    | `FileField` *(stub)* | `UploadedFile`              | Coming soon — file-upload validation is planned. Checks only that the value is an object; `.image()`, `.mimes()` and `.maxSize()` throw today. |
+| `v.phone()`   | `PhoneField` *(not supported yet)* | `string`      | Not supported yet: calling it throws `PhoneFieldNotSupportedError`. Phone-number validation is planned. |
 | `v.schema(shape)` | `SchemaValidator` | `InferSchema<Shape>`        | A schema **is** a field, so it nests anywhere a field is accepted. |
 
 See [Rules reference](./rules.md) for every rule on every field type.
@@ -711,9 +711,16 @@ Each composition rule checks that the password contains AT LEAST ONE character o
 
 ## File and phone — coming soon
 
-`v.file()` and `v.phone()` exist as namespace entries but their chain methods throw at construction time today. They are stubs reserving the public surface for when file-upload validation and a focused phone-validation pass land in a future release.
+File-upload and phone-number validation are planned for a future release. Both fields are on the `v` namespace already, and neither checks its value fully yet:
 
-You can declare a field of either type — `checkType()` does a basic shape check — but adding chain methods like `.image()`, `.mimes(...)`, `.country(...)`, or `.e164()` will throw until the implementations ship.
+- **`v.phone()` is not supported yet: calling it throws `PhoneFieldNotSupportedError`.** The schema that declares a phone field throws as it is built, before it checks any value, so no application can take any string as a phone number by mistake. The error is a mistake in the code, not a failed validation, so a request that reaches it is answered with a `500`, not a `422`.
+- **`v.file()` checks only that the value is an object.** Its rule methods, `.image()`, `.mimes(...)` and `.maxSize(...)`, throw when they are called.
+
+Until phone-number validation ships, validate a phone number as a string, with a length limit ahead of a pattern of your own. A pattern checks the number's shape only, not that the number exists or which country it belongs to:
+
+```ts
+phone: v.string().bail().max(32).regex(/^\+?[0-9 ()-]+$/u),
+```
 
 ---
 

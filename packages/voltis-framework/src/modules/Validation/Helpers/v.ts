@@ -104,6 +104,11 @@ export const v = {
         return new FileField();
     },
 
+    /**
+     * Not supported yet: throws `PhoneFieldNotSupportedError`. Validate
+     * a phone number with `v.string()`, a length limit and a pattern or
+     * rule of your own until phone-number validation ships.
+     */
     phone: function(): PhoneField
     {
         return new PhoneField();

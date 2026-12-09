@@ -1,12 +1,24 @@
 import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { PhoneFieldNotSupportedError } from "@voltis/modules/Validation/Fields/Errors/PhoneFieldNotSupportedError";
 
 /**
- * Stub phone field. Reserves `v.phone()` and the chain shape; the
- * actual format validation lands later.
+ * TODO:
+ * The field `v.phone()` returns once phone-number validation is
+ * supported. Until then, building one throws
+ * `PhoneFieldNotSupportedError`, so no schema can take a value as a
+ * phone number without checking it. The class keeps the presence
+ * methods every field has, so code written against it type-checks and
+ * then fails with that error rather than with a missing method.
  */
 export class PhoneField<IsOptional extends boolean = false, IsNullable extends boolean = false>
     extends FieldValidator<string, IsOptional, IsNullable>
 {
+    public constructor()
+    {
+        super();
+        throw new PhoneFieldNotSupportedError();
+    }
+
     public required(): PhoneField<false, IsNullable>
     {
         this.markRequired();
@@ -29,16 +41,6 @@ export class PhoneField<IsOptional extends boolean = false, IsNullable extends b
     {
         this.markNullish();
         return this as unknown as PhoneField<true, true>;
-    }
-
-    public country(_isoCountryCode: string): this
-    {
-        throw new Error("PhoneField.country() is not yet implemented; phone validation is on the deferred list.");
-    }
-
-    public e164(): this
-    {
-        throw new Error("PhoneField.e164() is not yet implemented; phone validation is on the deferred list.");
     }
 
     protected override checkType(value: unknown): string | null
