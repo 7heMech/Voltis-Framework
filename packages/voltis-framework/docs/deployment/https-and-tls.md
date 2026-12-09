@@ -254,6 +254,24 @@ A script the policy blocks is reported in the browser's console, and the page ca
 
 ---
 
+## Several apps on one server
+
+One server can run more than one Voltis app. Each app runs as its own process from its own folder, and its `.env` sets its own `APP_PORT`, `APP_URL` and `TRUSTED_HOSTS`. The tunnel or nginx sends each hostname to its app's port:
+
+```yaml
+# /etc/cloudflared/config.yml, the ingress rules
+ingress:
+  - hostname: app.example.com
+    service: http://127.0.0.1:8080
+  - hostname: blog.example.com
+    service: http://127.0.0.1:8081
+  - service: http_status:404
+```
+
+With nginx, write one `server` block for each hostname, each with its own `proxy_pass`. Every other setting on this page applies to each app as it is.
+
+---
+
 ## Checking it works
 
 - **The request log shows visitors' addresses,** with `requests.includeIp` on in `config/logging.ts` ([Request logging — Logging the client IP](../logging/request-logging.md#logging-the-client-ip)). An address of `127.0.0.1`, or one of Cloudflare's, means `TRUSTED_PROXIES` or the proxy's `X-Forwarded-For` is wrong.
