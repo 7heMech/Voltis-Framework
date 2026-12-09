@@ -350,7 +350,7 @@ router.get("/calendar/visit", async (context) => {
 });
 ```
 
-`app().container.resolve(...)` is not a way round this inside a request. Called with no store, it builds a request-scoped service afresh for that call, so the handler gets an instance nothing else in the request sees ([Request-scoped services](./service-container.md#containerrequestscoped--request-scoped)).
+`app().container.resolve(...)` is not a way round this inside a request. Called with no store, it refuses to build a request-scoped service, with `RequestScopedResolutionWithoutStoreError`: the instance would be a second one, which nothing else in the request sees ([Request-scoped services](./service-container.md#containerrequestscoped--request-scoped)).
 
 When a plain handler starts to need services of its own, make it a controller action: the controller declares them in its constructor, and the container provides them.
 

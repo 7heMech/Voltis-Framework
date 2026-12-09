@@ -243,7 +243,12 @@ Reach for the per-key guard pattern above only when your transform cares about *
 
 You list the **class**, never an instance — the framework resolves each transform through the service container **once**, then reuses that single instance for the application's lifetime. Because resolution goes through the container, **a transform may declare constructor dependencies and they are injected**: a userland transform's dependencies are wired automatically from the type AST; the two built-ins, being framework classes, are registered as framework singletons instead, but to your transform that distinction is invisible.
 
-One way a transform differs from a controller or middleware: it is a **process-lifetime singleton**, not a per-request object. The container resolves it once and caches it — there is no request-scoped store — so inject only application-lifetime **singletons**. A **request-scoped or transient** dependency would be captured at first resolution and reused for every later request (a silent request-scope bypass a per-request controller would not have), and for the same reason a transform must hold no request-scoped state.
+One way a transform differs from a controller or middleware: it is a **process-lifetime singleton**, not a per-request object. The container resolves it once and caches it — there is no request-scoped store — so inject only application-lifetime **singletons**. What happens with the other lifetimes:
+
+- **A request-scoped dependency is refused.** The first request that runs the transform fails with `RequestScopedTransformDependencyError`, which names the transform and the service, and so does every request after it. Kept with the transform, the service would be shared by every request. Work that needs a request-scoped service belongs in a [middleware](../middleware.md), which is built for each request.
+- **A transient dependency is built once with the transform** and kept with it for every later request. Nothing refuses it, so take one only when a single shared instance is what you want.
+
+For the same reason a transform must hold no per-request state of its own.
 
 The kernel field types each entry as `InputTransformReference` — the container-constructible class shape (`ServiceConstructor<InputTransform>`) — so both a no-argument transform and one with injected collaborators are valid list entries:
 

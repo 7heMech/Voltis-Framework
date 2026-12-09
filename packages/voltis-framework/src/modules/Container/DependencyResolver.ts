@@ -2,9 +2,11 @@ import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as reso
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import type { FrameworkFactoryEntry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
+import { RequestScopedResolutionWithoutStoreError } from "@voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
 import type { Binding, FactoryBinding } from "@voltis/modules/Container/Types/Binding";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
@@ -273,6 +275,9 @@ export class DependencyResolver
         // checks the wait. A request-scoped key below a singleton is refused here too,
         // so a singleton cannot capture one from the request's store or by waiting.
         const constructionPath = resolutionPath.descendInto(resolutionKey, lifetime);
+
+        this.refuseRequestScopedBuildWithoutStore(lifetime, resolutionKey, resolveOptions, constructionPath);
+
         const cachedInstance = this.findCachedInstance(lifetime, resolutionKey, resolveOptions);
 
         if (cachedInstance !== undefined)
@@ -297,6 +302,45 @@ export class DependencyResolver
     }
 
     /**
+     * Refuse to build a request-scoped registration for a resolution that
+     * was given no store while a request scope is live. The request's own
+     * instance is kept in that scope's store, which this resolution was
+     * not handed, so the instance built here would be a second one that
+     * only its caller holds. The store is never taken from the scope
+     * instead: a resolve that starts a fresh path below a singleton's
+     * factory would then put one request's instance into the singleton,
+     * where the capture checks cannot see it.
+     *
+     * Outside a live scope there is no request whose instance the build
+     * could differ from, so the registration is built for the call.
+     *
+     * Called after the descent, so a capture by a singleton is refused
+     * first, with its own error.
+     */
+    private refuseRequestScopedBuildWithoutStore(
+        lifetime: Lifetime,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions,
+        constructionPath: ResolutionPath
+    ): void
+    {
+        if (lifetime !== Lifetime.REQUEST_SCOPED || resolveOptions.requestScopedInstanceStore !== undefined)
+        {
+            return;
+        }
+
+        if (RequestScope.hasActiveFrame() === false)
+        {
+            return;
+        }
+
+        throw new RequestScopedResolutionWithoutStoreError({
+            requestScopedLabel: resolutionKey,
+            dependencyPath: constructionPath.collectConstructionSteps(),
+        });
+    }
+
+    /**
      * Coalesce concurrent first resolutions of one cached registration onto
      * a single construction. Without it, two resolutions could both miss the
      * cache and each construct an instance, and the second cache write would
@@ -309,8 +353,9 @@ export class DependencyResolver
      * Coalescing is scoped exactly like caching — process-wide for
      * singletons, per request-scoped store for request-scoped registrations,
      * never across two requests. A transient registration, or a
-     * request-scoped one resolved without a store, caches nowhere and
-     * constructs per call. A construction that fails rejects every caller
+     * request-scoped one resolved without a store outside any live request
+     * scope, caches nowhere and constructs per call. A construction that
+     * fails rejects every caller
      * waiting on it, and its entry is cleared, so the next resolution
      * retries.
      *
@@ -498,6 +543,9 @@ export class DependencyResolver
         // boundaries — one branch per call. That is also what lets the path refuse a
         // request-scoped key a singleton's factory asks for.
         const constructionPath = resolutionPath.descendInto(resolutionKey, factoryBinding.lifetime);
+
+        this.refuseRequestScopedBuildWithoutStore(factoryBinding.lifetime, resolutionKey, resolveOptions, constructionPath);
+
         const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
 
         if (cachedInstance !== undefined)

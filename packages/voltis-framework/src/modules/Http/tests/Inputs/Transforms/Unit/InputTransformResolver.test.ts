@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { RequestScopedResolutionWithoutStoreError } from "@voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { RequestScopedTransformDependencyError } from "@voltis/modules/Http/Inputs/Transforms/Errors/RequestScopedTransformDependencyError";
 import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/InputTransformResolver";
 import type {
     InputTransform,
@@ -387,12 +390,76 @@ describe("InputTransformResolver", () => {
 
             // The resolver caches the transform for its lifetime and calls the
             // container with NO requestScopedInstanceStore, so an injected
-            // dependency is resolved a single time and captured — a request-scoped
-            // or transient service would be frozen to its first-request instance,
-            // a scope bypass a per-request controller would not have. This pins the
-            // documented "inject only singletons" contract and guards against a
-            // regression that threads a per-request store into transform resolution.
+            // dependency is resolved a single time and kept with the transform.
+            // Passing a request's store would let the transform keep that
+            // request's own request-scoped instances for every later request;
+            // with no store, the container refuses to build one inside a
+            // request, which the cases below pin. This guards against a
+            // regression that threads a per-request store into transform
+            // resolution.
             expect(container.resolveStoreArgs).toEqual([undefined]);
+        });
+
+        test("the container's refusal to build a request-scoped dependency is rethrown naming the transform, with the refusal kept as its cause", async () => {
+            const containerRefusal = new RequestScopedResolutionWithoutStoreError({
+                requestScopedLabel: "factory:string:VisitCounter",
+                dependencyPath: [
+                    { label: "modules/test/MarkerPrefixTransform.ts#MarkerPrefixTransform", lifetime: Lifetime.TRANSIENT },
+                    { label: "factory:string:VisitCounter", lifetime: Lifetime.REQUEST_SCOPED },
+                ],
+            });
+
+            class RefusingContainer
+            {
+                public async resolve(_reference: InputTransformReference): Promise<InputTransform>
+                {
+                    throw containerRefusal;
+                }
+            }
+
+            const resolver = new InputTransformResolver(new RefusingContainer() as unknown as ServiceContainer);
+            const failure: unknown = await resolver.resolve(MarkerPrefixTransform).then(
+                () => "fulfilled",
+                (rejection: unknown) => rejection
+            );
+
+            // The container's error names resolution keys and tells its reader
+            // to pass a store, which the author of a transform cannot do. The
+            // resolver's own error says which transform, and why a transform
+            // cannot take the service at all.
+            expect(failure).toBeInstanceOf(RequestScopedTransformDependencyError);
+
+            if (!(failure instanceof RequestScopedTransformDependencyError))
+            {
+                throw new Error("unreachable");
+            }
+
+            expect(failure.name).toBe("RequestScopedTransformDependencyError");
+            expect(failure.transformName).toBe("MarkerPrefixTransform");
+            expect(failure.requestScopedLabel).toBe("factory:string:VisitCounter");
+            expect(failure.cause).toBe(containerRefusal);
+            expect(failure.message).toContain("Input transform 'MarkerPrefixTransform' cannot be built");
+            expect(failure.message).toContain("factory:string:VisitCounter (request-scoped)");
+        });
+
+        test("only that refusal is rewrapped: any other resolution failure reaches the caller as the same error object", async () => {
+            const missingBinding = new Error("No binding registered for string token 'ProfanityList'.");
+
+            class FailingContainer
+            {
+                public async resolve(_reference: InputTransformReference): Promise<InputTransform>
+                {
+                    throw missingBinding;
+                }
+            }
+
+            const resolver = new InputTransformResolver(new FailingContainer() as unknown as ServiceContainer);
+            const failure: unknown = await resolver.resolve(MarkerPrefixTransform).then(
+                () => "fulfilled",
+                (rejection: unknown) => rejection
+            );
+
+            expect(failure).toBe(missingBinding);
         });
     });
 });

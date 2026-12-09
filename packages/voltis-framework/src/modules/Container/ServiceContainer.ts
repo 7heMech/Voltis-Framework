@@ -420,12 +420,19 @@ export class ServiceContainer
      * later resolution through that store, which is how one request's
      * controller, middleware and exception handlers share an instance.
      *
-     * The store is always passed in: this method never reads the ambient
-     * request scope. Called with no store, it builds a request-scoped
-     * registration for that call and keeps it nowhere, so two such calls
-     * give two instances. Code inside a request that has no store to
-     * pass reaches a request-scoped service through a request-scoped
-     * facade, which reads the scope's store and passes it here.
+     * The store is always passed in: this method never takes one from
+     * the ambient request scope. Called with no store while a request
+     * scope is live, it refuses to build a request-scoped registration,
+     * as the token or as a dependency below it, with
+     * `RequestScopedResolutionWithoutStoreError`: the instance would be
+     * a second one, apart from the one the request shares. Code inside
+     * a request that has no store to pass reaches a request-scoped
+     * service through a request-scoped facade, which reads the scope's
+     * store and passes it here.
+     *
+     * Called with no store outside any live scope, as at boot, it
+     * builds a request-scoped registration for that call and keeps it
+     * nowhere, so two such calls give two instances.
      */
     public async resolve<InstanceType>(
         token: ServiceToken<InstanceType>,
@@ -563,8 +570,10 @@ export class ServiceContainer
      * `ContainerDisposedError`, before `work` runs.
      *
      * `work` receives the scope's store, because `resolve()` takes the
-     * store explicitly and never reads the frame: resolving through it
-     * gives a request-scoped dependency one instance for the whole scope.
+     * store explicitly and never takes one from the frame: resolving
+     * through it gives a request-scoped dependency one instance for the
+     * whole scope, and a `resolve()` inside `work` that reaches one with
+     * no store is refused (`RequestScopedResolutionWithoutStoreError`).
      * Code that reads the frame — repositories, the unit of work,
      * request-scoped facades — needs nothing passed.
      *

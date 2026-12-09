@@ -226,7 +226,16 @@ Each consumer reaches its services, request-scoped ones included, through a path
 | Exception handler | Constructor injection, against the same store. |
 | Route closure | A facade or helper, and a request-scoped facade for a request-scoped service. A closure has no constructor to inject into. |
 
-These hold together because of one property of the resolver: `ServiceContainer.resolve(token, store)` takes the request's store as an argument and never reads the ambient request scope. The kernel passes the store to everything it builds for a request, and a request-scoped facade reads the scope's store and passes it on. A resolve with no store builds a request-scoped registration for that call and keeps it nowhere, so two such calls give two instances. Keep that when changing `DependencyResolver`: the store a resolution uses is always the one its caller passed, never one the resolver found by reading the scope.
+These hold together because of one property of the resolver: `ServiceContainer.resolve(token, store)` takes the request's store as an argument and never takes one from the ambient request scope. The kernel passes the store to everything it builds for a request, and a request-scoped facade reads the scope's store and passes it on.
+
+A resolve with no store is judged by where it runs (`DependencyResolver.refuseRequestScopedBuildWithoutStore`):
+
+- **Inside a live request scope it is refused** for a request-scoped registration, the token itself or a dependency below it, with `RequestScopedResolutionWithoutStoreError`. The instance would be a second one that only the caller holds, while the rest of the request shares the one in the scope's store. The usual cause is a route closure calling `app().container.resolve(...)`.
+- **Outside any live scope it builds the registration for that call** and keeps it nowhere, so two such calls give two instances. There is no request whose instance it could differ from: boot code, a script, and work left running after its scope ended.
+
+The resolver reads the scope only to refuse. It never uses the scope's store in place of a missing one, and that must stay so when changing `DependencyResolver`: a resolve that starts a fresh path below a singleton's factory, while a request runs, would then put that request's instance into the singleton, where the capture checks cannot see it. A capture by a singleton on the same path is refused first, by `ResolutionPath`, with `CaptiveResolutionError`.
+
+One holder outside the container relies on the refusal: `InputTransformResolver` builds an input transform once, with no store, and keeps it for the life of the application. The kernel calls it inside the request's scope, so a transform whose constructor reaches a request-scoped service is refused, and the resolver rethrows the refusal as `RequestScopedTransformDependencyError`, which names the transform.
 
 A route closure that needs more than a facade gives it becomes a controller action. That is the intended path, and the reason no resolver is added to `Context` for closures.
 

@@ -267,9 +267,10 @@ export class ResolutionPath
 
     /**
      * The keys along the path from the root of the resolution down to
-     * this position, each with its lifetime.
+     * this position, each with its lifetime. Public for the resolver,
+     * which names the path in a refusal of its own.
      */
-    private collectConstructionSteps(): DependencyPathStep[]
+    public collectConstructionSteps(): DependencyPathStep[]
     {
         const constructionStepsFromHereUp: DependencyPathStep[] = [];
         let position: ResolutionPath | null = this;
