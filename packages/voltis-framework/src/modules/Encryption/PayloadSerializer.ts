@@ -1,5 +1,6 @@
 import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
 import { UnsupportedPayloadVersionError } from "@voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
+import { Base64Padding } from "@voltis/modules/Encryption/Internal/Base64Padding";
 import { EnvelopeFields } from "@voltis/modules/Encryption/Internal/EnvelopeFields";
 import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
 import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
@@ -376,7 +377,7 @@ export class PayloadSerializer
         }
 
         const reEncoded = decoded.toString("base64url");
-        if (reEncoded !== value.replace(/=+$/, ""))
+        if (reEncoded !== Base64Padding.stripFrom(value))
         {
             throw new InvalidPayloadError(`field-type:${fieldName}`);
         }

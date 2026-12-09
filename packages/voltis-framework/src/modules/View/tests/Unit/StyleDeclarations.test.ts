@@ -389,6 +389,39 @@ describe("StyleDeclarations.fromMap() — the CSS functions a value may call", (
         expect(message).toContain(`its value calls ${"f".repeat(64)}()`);
         expect(message).not.toContain("f".repeat(65));
     });
+
+    /**
+     * Regression: the pattern that finds a call read a long run of name
+     * characters again from each of its characters when no parenthesis
+     * followed, so its time grew with the square of the run's length,
+     * and a value a visitor chose could hold the event loop. At this
+     * length that pattern took over two seconds; the check now takes
+     * well under a millisecond, so the budget leaves room for a loaded
+     * machine.
+     */
+    test.each([
+        ["a long run of letters", "a".repeat(50_000)],
+        ["a long run of characters a name may hold, not letters only", "=\u00E9".repeat(25_000)],
+        ["a long run of hyphens", "-".repeat(50_000)],
+    ])("a value of %s and no call is accepted within 100ms", (_label, value) =>
+    {
+        const startedAt = performance.now();
+        const declarations = StyleDeclarations.fromMap({ fontFamily: value });
+        const elapsedMs = performance.now() - startedAt;
+
+        expect(elapsedMs).toBeLessThan(100);
+        expect(declarations.cssText).toBe(`font-family: ${value};`);
+    });
+
+    test("a call after a long run of name characters is still found and refused within 100ms", () =>
+    {
+        const startedAt = performance.now();
+        const message = refusalOf({ background: `${"a".repeat(50_000)} url(https://evil.test/x)` }).message;
+        const elapsedMs = performance.now() - startedAt;
+
+        expect(elapsedMs).toBeLessThan(100);
+        expect(message).toContain("its value calls url()");
+    });
 });
 
 describe("StyleDeclarations.fromMap() — what it takes as a map", () =>

@@ -56,9 +56,19 @@ export class StyleDeclarations
     // function's name inside one is not looked for.
     private static readonly QUOTED_STRING: RegExp = /"[^"]*"|'[^']*'/g;
 
-    // The name written right before an opening parenthesis: a function
-    // call. An empty name is a plain parenthesis, as inside calc().
-    private static readonly FUNCTION_CALL: RegExp = /([^\s(),"'+*/]*)\(/g;
+    /**
+     * The name written right before an opening parenthesis: a function
+     * call. An empty name is a plain parenthesis, as inside calc().
+     *
+     * A match starts only where a name can start: at the start of the
+     * value, or after a character that cannot be part of a name. So a
+     * long run of name characters with no parenthesis after it is read
+     * once, and the time taken grows only with the value's length.
+     * Without that check, the pattern would read the run again from each
+     * of its characters, and a value of twenty thousand characters would
+     * take about a third of a second.
+     */
+    private static readonly FUNCTION_CALL: RegExp = /(?<![^\s(),"'+*/])([^\s(),"'+*/]*)\(/g;
 
     // The prefix a browser once required on some functions, which names
     // the same function.

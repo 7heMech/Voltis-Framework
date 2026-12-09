@@ -540,9 +540,9 @@ describe("SignedTokenSerializer", () =>
 
         test("a value of pure padding `=` is accepted and decodes to zero bytes", () =>
         {
-            // "=".replace(/=+$/, "") === "" matches the empty re-encode of an
-            // empty buffer — a boundary where a non-empty segment yields an
-            // empty value.
+            // "=" with its padding removed is "", which matches the empty
+            // re-encode of an empty buffer — a boundary where a non-empty
+            // segment yields an empty value.
             const decoded = SignedTokenSerializer.decode("vs1.00112233aabbccdd.=.3q2-7w");
 
             expect(decoded.value).toHaveLength(0);
@@ -552,9 +552,9 @@ describe("SignedTokenSerializer", () =>
         test("a value with two trailing `=` (full padding) is accepted because the strip is greedy", () =>
         {
             // "YQ==" is the padded base64 of a single byte (0x61 = 'a'). The
-            // `/=+$/` strip removes BOTH trailing `=`, so the padded form is
-            // accepted and decodes to the one-byte value. Guards the `+` quantifier
-            // in the padding regex — a single-`=` strip would reject this.
+            // padding strip removes BOTH trailing `=`, so the padded form is
+            // accepted and decodes to the one-byte value. A strip that removed
+            // only one `=` would reject this.
             const decoded = SignedTokenSerializer.decode("vs1.00112233aabbccdd.YQ==.3q2-7w");
 
             expect(decoded.value.equals(Buffer.from([0x61]))).toBe(true);
@@ -564,13 +564,33 @@ describe("SignedTokenSerializer", () =>
         test("a mid-string `=` followed by trailing `=` is still rejected — only TRAILING padding is stripped", () =>
         {
             // "a=Q==" has a `=` in the middle as well as trailing padding. The
-            // strip regex is anchored to the end (`=+$`), so the interior `=`
+            // padding strip removes only the `=` at the end, so the interior `=`
             // survives into the comparison and breaks the round-trip — the
             // permissive padding rule does not extend to embedded `=`.
             expectReason(
                 () => SignedTokenSerializer.decode("vs1.00112233aabbccdd.a=Q==.3q2-7w"),
                 "field-encoding:value",
             );
+        });
+
+        test.each([
+            ["value", (hostileSegment: string) => `vs1.00112233aabbccdd.${hostileSegment}.3q2-7w`],
+            ["mac", (hostileSegment: string) => `vs1.00112233aabbccdd.aGVsbG8.${hostileSegment}`],
+        ])("rejects a %s segment of a long run of `=` followed by another character within 100ms", (segmentName, buildToken) =>
+        {
+            // Regression: the padding strip was a regular expression whose
+            // time grew with the square of a run of `=` followed by another
+            // character, so one signed cookie or signed URL of a few
+            // kilobytes held the event loop before the MAC was checked. At
+            // this length that pattern took over a second.
+            const hostileToken = buildToken("=".repeat(50_000) + "x");
+
+            const startedAt = performance.now();
+            expectReason(() => SignedTokenSerializer.decode(hostileToken), `field-encoding:${segmentName}`);
+            const elapsedMs = performance.now() - startedAt;
+
+            // expectReason decodes the token twice.
+            expect(elapsedMs).toBeLessThan(100);
         });
     });
 

@@ -258,6 +258,22 @@ describe("PayloadSerializer", () =>
             const nullJson = Buffer.from("null", "utf8").toString("base64url");
             expectInvalidPayload(() => PayloadSerializer.decode(nullJson), "not-json");
         });
+
+        test("rejects a long run of `=` followed by another character within 100ms, with reason 'field-type:outer-token'", () =>
+        {
+            // Regression: the decoder removed the input's padding with a
+            // regular expression whose time grew with the square of a run of
+            // `=` followed by another character, so one encrypted cookie of
+            // a few kilobytes held the event loop before anything checked
+            // it. At this length that pattern took over a second.
+            const hostileToken = "=".repeat(50_000) + "x";
+
+            const startedAt = performance.now();
+            expectInvalidPayload(() => PayloadSerializer.decode(hostileToken), "field-type:outer-token");
+            const elapsedMs = performance.now() - startedAt;
+
+            expect(elapsedMs).toBeLessThan(100);
+        });
     });
 
     describe("decode — required field validation", () =>

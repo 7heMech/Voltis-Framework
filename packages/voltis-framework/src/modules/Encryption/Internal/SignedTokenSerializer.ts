@@ -1,4 +1,5 @@
 import { InvalidSignedTokenError } from "@voltis/modules/Encryption/Errors/InvalidSignedTokenError";
+import { Base64Padding } from "@voltis/modules/Encryption/Internal/Base64Padding";
 import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
 
 /**
@@ -116,7 +117,7 @@ export class SignedTokenSerializer
         // garbage that happens to decode to something. Strip any trailing
         // padding on the input before comparing, since the canonical
         // re-encode is unpadded.
-        if (decoded.toString("base64url") !== value.replace(/=+$/, ""))
+        if (decoded.toString("base64url") !== Base64Padding.stripFrom(value))
         {
             throw new InvalidSignedTokenError(`field-encoding:${fieldName}`);
         }
