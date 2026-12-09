@@ -119,7 +119,7 @@ import { v } from 'voltis/validation';
 | `v.zonedDateTime()` | `ZonedDateTimeField`             | ISO 8601 with offset, `[Zone]` suffix optional. Returns a `ZonedDateTime`. |
 | `v.duration()`      | `DurationField`                  | ISO 8601 duration (`P1DT2H` etc.). Returns a `Duration`. |
 | `v.password()`      | `PasswordField`                  | String field plus composition checks.                |
-| `v.file()`          | `FileField` *(stub)*             | Coming soon — file-upload validation is planned.     |
+| `v.file()`          | `FileField` *(not supported yet)* | Not supported yet: calling it throws `FileFieldNotSupportedError`. File-upload validation is planned. See [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon). |
 | `v.phone()`         | `PhoneField` *(not supported yet)* | Not supported yet: calling it throws `PhoneFieldNotSupportedError`. Phone-number validation is planned. See [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon). |
 | `v.schema(shape)`   | `SchemaValidator`                | Composes fields into a schema (which is itself a field). |
 | `v.ref(path)`       | `FieldReference`                 | Cross-field reference. See [Cross-field constraints](./cross-field.md). |

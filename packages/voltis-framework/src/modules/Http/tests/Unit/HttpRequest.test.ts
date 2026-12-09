@@ -31,6 +31,7 @@ import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 
@@ -75,6 +76,29 @@ class CreateEventRequest extends RequestValidation
     }
 }
 
+/**
+ * A field that takes a multipart `File` part as it arrives. The
+ * framework has no file field until file-upload validation ships
+ * (`v.file()` throws), so the multipart case declares its own.
+ */
+class FilePartField extends FieldValidator<File>
+{
+    protected override checkType(value: unknown): string | null
+    {
+        if (value instanceof File)
+        {
+            return null;
+        }
+
+        return "The :attribute field must be a file.";
+    }
+
+    protected override cloneEmpty(): FilePartField
+    {
+        return new FilePartField();
+    }
+}
+
 // Multipart coverage: a text field beside a File part.
 class AvatarUploadRequest extends RequestValidation
 {
@@ -82,7 +106,7 @@ class AvatarUploadRequest extends RequestValidation
     {
         return v.schema({
             title: v.string().required().min(2),
-            avatar: v.file(),
+            avatar: new FilePartField(),
         });
     }
 }
@@ -424,9 +448,8 @@ describe("HttpRequest", () => {
             // Reference identity, not just equality: the validation snapshot
             // carries File parts by reference (they are never cloned), so
             // the handler receives the exact object the body view holds.
-            // (Compared as unknown: FileField's declared output type is the
-            // richer UploadedFile shape, but the runtime value is the File.)
-            expect(validated.avatar as unknown).toBe(view.avatar);
+            expect(view.avatar).toBeInstanceOf(File);
+            expect(validated.avatar).toBe(view.avatar as File);
         });
 
         test("bracket-notation form fields validate against nested object / array schemas — expansion supplies structure, coercion supplies types", async () => {

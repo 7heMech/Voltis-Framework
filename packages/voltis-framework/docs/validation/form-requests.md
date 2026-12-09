@@ -140,7 +140,7 @@ The rules, which match the per-field `body.as(...)` / `query.as(...)` coercion e
 
 - **Numbers** — a numeric string under a `v.number()` field becomes a number. `"abc"` and whitespace-only strings pass through unchanged so the field rejects them with its real error.
 - **Booleans** — the closed token set `"true"` / `"1"` / `"yes"` / `"on"` → `true` and `"false"` / `"0"` / `"no"` / `"off"` → `false` (case-insensitive; `"on"` is what an HTML checkbox submits). Anything else passes through for the validator to reject.
-- **Everything else is untouched.** String / enum / date fields already accept wire strings; multipart `File` parts reach the schema as-is (pair them with `v.file()`); values your schema doesn't declare pass through unchanged.
+- **Everything else is untouched.** String / enum / date fields already accept wire strings; multipart `File` parts are never coerced, and since there is no file field yet, a file is left out of the schema and read with `request.body.get()` (see [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon)); values your schema doesn't declare pass through unchanged.
 
 Coercion is **non-fixing** — it can never make invalid input pass, only remove the string-typing tax from valid input. And it is **form-only**: JSON bodies are never coerced, because JSON carries real types on the wire — a JSON string `"30"` for a number field stays a 422 type error.
 

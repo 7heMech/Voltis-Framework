@@ -154,7 +154,7 @@ Every field type lives on the `v` namespace and returns a chainable validator.
 | `v.zonedDateTime()` | `ZonedDateTimeField` | `ZonedDateTime`           | ISO 8601 with offset, `[Zone]` suffix optional. |
 | `v.duration()` | `DurationField` | `Duration`                     | ISO 8601 duration (`P1DT2H` etc.). |
 | `v.password()` | `PasswordField` | `string`                        | String field plus password-composition checks. |
-| `v.file()`    | `FileField` *(stub)* | `UploadedFile`              | Coming soon — file-upload validation is planned. Checks only that the value is an object; `.image()`, `.mimes()` and `.maxSize()` throw today. |
+| `v.file()`    | `FileField` *(not supported yet)* | `UploadedFile` | Not supported yet: calling it throws `FileFieldNotSupportedError`. File-upload validation is planned. |
 | `v.phone()`   | `PhoneField` *(not supported yet)* | `string`      | Not supported yet: calling it throws `PhoneFieldNotSupportedError`. Phone-number validation is planned. |
 | `v.schema(shape)` | `SchemaValidator` | `InferSchema<Shape>`        | A schema **is** a field, so it nests anywhere a field is accepted. |
 
@@ -711,10 +711,21 @@ Each composition rule checks that the password contains AT LEAST ONE character o
 
 ## File and phone — coming soon
 
-File-upload and phone-number validation are planned for a future release. Both fields are on the `v` namespace already, and neither checks its value fully yet:
+File-upload and phone-number validation are planned for a future release. `v.file()` and `v.phone()` are on the `v` namespace already, but neither is supported yet, and calling either one throws:
 
-- **`v.phone()` is not supported yet: calling it throws `PhoneFieldNotSupportedError`.** The schema that declares a phone field throws as it is built, before it checks any value, so no application can take any string as a phone number by mistake. The error is a mistake in the code, not a failed validation, so a request that reaches it is answered with a `500`, not a `422`.
-- **`v.file()` checks only that the value is an object.** Its rule methods, `.image()`, `.mimes(...)` and `.maxSize(...)`, throw when they are called.
+- **`v.file()` throws `FileFieldNotSupportedError`.**
+- **`v.phone()` throws `PhoneFieldNotSupportedError`.**
+
+The schema that declares either field throws as it is built, before it checks any value, so no application can take any object as an uploaded file, or any string as a phone number, by mistake. The error is a mistake in the code, not a failed validation, so a request that reaches it is answered with a `500`, not a `422`.
+
+Until file-upload validation ships, leave a file out of the schema and read it with `request.body.get()`, which gives the `File` the browser sent (see [Multipart files pass through as `File`](../core-concepts/http/request.md#multipart-files-pass-through-as-file)). Check its size and type in your own code, and validate the form's other fields with the schema as usual.
+
+Or keep the file away from the app altogether: the browser uploads it straight to an S3 bucket, or any storage that speaks the S3 API, through a short-lived upload URL your server signs, and the bucket's CORS settings must let your app's origin send the upload. The form then sends only the file's key, which the schema validates as a string.
+
+- **Bun's built-in S3 client** signs an upload URL with `presign()` and `method: "PUT"`. The URL works for one key and expires, but it does not limit the file's size, so read the stored file's size before you keep it.
+- **The AWS SDK** can also limit the size, and the storage refuses an upload that breaks the limit: a presigned POST (`@aws-sdk/s3-presigned-post`) with a `content-length-range` condition, or a `PUT` URL (`@aws-sdk/s3-request-presigner`) with the file's size and type signed into it (`ContentLength` and `ContentType`, listed in `signableHeaders`). Check that your storage provider supports what you sign: not every S3-compatible service supports a presigned POST.
+
+Either way, sign a URL only for a user who may upload, under a key your server chose, and when the form comes back, check that the key is one your server signed for that user. A type the URL requires is only the label the browser sends, never a check of what the file contains, so serve uploaded files from the storage's own domain, never your app's.
 
 Until phone-number validation ships, validate a phone number as a string, with a length limit ahead of a pattern of your own. A pattern checks the number's shape only, not that the number exists or which country it belongs to:
 

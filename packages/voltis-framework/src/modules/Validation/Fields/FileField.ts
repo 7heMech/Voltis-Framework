@@ -1,4 +1,5 @@
 import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { FileFieldNotSupportedError } from "@voltis/modules/Validation/Fields/Errors/FileFieldNotSupportedError";
 
 /**
  * TODO:
@@ -16,13 +17,22 @@ export type UploadedFile = {
 
 /**
  * TODO:
- * Stub file field. `v.file()` reserves the namespace and declares the
- * surface; calling chain methods throws because the Storage module
- * isn't wired in yet.
+ * The field `v.file()` returns once file-upload validation is
+ * supported. Until then, building one throws `FileFieldNotSupportedError`,
+ * so no schema can take a value as an uploaded file without checking
+ * it. The class keeps the presence methods every field has, so code
+ * written against it type-checks and then fails with that error rather
+ * than with a missing method.
  */
 export class FileField<IsOptional extends boolean = false, IsNullable extends boolean = false>
     extends FieldValidator<UploadedFile, IsOptional, IsNullable>
 {
+    public constructor()
+    {
+        super();
+        throw new FileFieldNotSupportedError();
+    }
+
     public required(): FileField<false, IsNullable>
     {
         this.markRequired();
@@ -45,21 +55,6 @@ export class FileField<IsOptional extends boolean = false, IsNullable extends bo
     {
         this.markNullish();
         return this as unknown as FileField<true, true>;
-    }
-
-    public image(): this
-    {
-        throw new Error("FileField.image() is not yet implemented; awaiting the Storage module.");
-    }
-
-    public mimes(_extensions: readonly string[]): this
-    {
-        throw new Error("FileField.mimes() is not yet implemented; awaiting the Storage module.");
-    }
-
-    public maxSize(_bytes: number): this
-    {
-        throw new Error("FileField.maxSize() is not yet implemented; awaiting the Storage module.");
     }
 
     protected override checkType(value: unknown): string | null

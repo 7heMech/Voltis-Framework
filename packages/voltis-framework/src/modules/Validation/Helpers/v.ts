@@ -99,6 +99,11 @@ export const v = {
         return new PasswordField();
     },
 
+    /**
+     * Not supported yet: throws `FileFieldNotSupportedError`. Leave a
+     * file out of the schema and read it with `request.body.get()`
+     * until file-upload validation ships.
+     */
     file: function(): FileField
     {
         return new FileField();

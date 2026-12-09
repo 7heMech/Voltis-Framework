@@ -121,11 +121,9 @@ describe(".nullish() — `.optional().nullable()` convenience", () => {
         // `.nullish()` gets a failing test that points at the gap.
         //
         // `PhoneField` and `FileField` are deliberately excluded:
-        // building a `PhoneField` throws, and `FileField` is a stub
-        // whose rule methods throw, so exercising them here would
-        // suggest a level of support that does not yet exist. When
-        // either field becomes real, add the corresponding smoke test
-        // alongside its first working rule implementation.
+        // building either one throws, because neither is supported
+        // yet. When either field becomes real, add the corresponding
+        // smoke test alongside its first working rule implementation.
         test("NumberField accepts null and absence", async () => {
             const schema = v.schema({ count: v.number().nullish() });
             expect((await schema.validateWithoutThrow({})).success).toBe(true);

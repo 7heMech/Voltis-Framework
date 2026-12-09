@@ -497,7 +497,7 @@ See [Database rules](./database-rules.md) for the options, which columns each fi
 **Not yet implemented — planned for a future release.** File-upload and phone-number validation are coming, and the names below are the rules they are planned to bring. None of them works today:
 
 - **Nothing is registered under these names.** A `.rule('image')` finds no rule, and the validation run throws: in a form request or a command validation, `No validation rule registered under the name 'image'.` It is a thrown error, not a validation failure.
-- **`v.phone()` is not supported yet: calling it throws `PhoneFieldNotSupportedError`.** `v.file()` checks only that the value is an object, and its rule methods throw when they are called. See [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon).
+- **`v.file()` and `v.phone()` are not supported yet: calling either one throws** (`FileFieldNotSupportedError` or `PhoneFieldNotSupportedError`). See [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon).
 
 ### File rules (coming soon)
 

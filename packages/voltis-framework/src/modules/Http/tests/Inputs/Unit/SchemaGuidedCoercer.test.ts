@@ -239,9 +239,12 @@ describe("SchemaGuidedCoercer — schema-guided form-body coercion", () => {
 
     describe("opaque leaves — carried by reference, never rebuilt", () => {
         test("a File part keeps its original reference, under a declared field and an undeclared key alike", () => {
+            // The declared field is one the coercer converts strings for,
+            // so the File passes that path untouched and is left for the
+            // field to refuse.
             const avatar = new File(["avatar-bytes"], "avatar.png", { type: "image/png" });
             const extra = new File(["extra-bytes"], "extra.bin");
-            const schema = v.schema({ avatar: v.file() });
+            const schema = v.schema({ avatar: v.boolean() });
 
             const coerced = SchemaGuidedCoercer.coerce(
                 frozenView({ avatar: avatar, unrelated: extra }),

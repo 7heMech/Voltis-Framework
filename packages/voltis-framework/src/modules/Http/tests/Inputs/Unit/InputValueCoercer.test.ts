@@ -79,14 +79,16 @@ describe("InputValueCoercer", () => {
             expect(result).toBe(arr);
         });
 
-        test("a File instance passes through untouched (multipart form-data path)", () => {
+        test("a File instance passes through untouched under a boolean field (multipart form-data path)", () => {
             // Multipart form parts can be either string fields or File
             // values. The coercer must not call `toLowerCase` (or any
             // string operation) on a File — that would throw and
-            // surface a confusing 500 on an otherwise-valid upload.
+            // surface a confusing 500 on an otherwise-valid upload. A
+            // boolean field is the one whose coercion lowercases its
+            // string.
             const file = new File(["payload"], "upload.txt", { type: "text/plain" });
 
-            const result = InputValueCoercer.coerceForValidator(file, v.file());
+            const result = InputValueCoercer.coerceForValidator(file, v.boolean());
 
             expect(result).toBe(file);
         });
