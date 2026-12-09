@@ -289,6 +289,8 @@ router.get("/articles/:slug([a-z0-9-]+)", (context) => {
 
 > **Constraints match the URL-encoded segment.** The pattern is tested against the raw, percent-encoded path segment (the form on the wire), not the decoded value — so an ASCII pattern like `\d+` or `[a-z0-9-]+` behaves exactly as written, while a pattern intended to allow reserved or non-ASCII characters must account for their `%XX` encoding. The value exposed on `context.request.params` is still decoded — see [Parameter Values Are URL-Decoded](#parameter-values-are-url-decoded).
 
+> **Keep constraints simple.** A constraint is tested against request paths while the router looks for a route, before any middleware the route declares, so a visitor who is not signed in can send it any value. A pattern that can backtrack, such as one with a repetition inside a repetition (`(a+)+`) or alternatives that can match the same text, can take seconds on a segment of a few dozen characters built to make it fail slowly, and holds up the whole server while it runs. Write a constraint as a character class with one repetition, as `\d+` and `[a-z0-9-]+` are, and check anything more involved in the handler with [request validation](../validation/rules.md#regex), where a length limit can refuse a long value before a pattern sees it. The patterns Voltis builds around your constraints take time linear in the path's length.
+
 > **Static routes take priority.** A static path like `/users/settings` will always win over `/users/:id` or `/users/:id(\d+)`, regardless of registration order.
 
 ### Single Wildcard
