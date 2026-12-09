@@ -12,8 +12,10 @@ import {
 } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
 import {
     getGlobalMaxArrayItems,
+    getGlobalMaxStringLength,
     resetGlobalValidationConfig,
     setGlobalMaxArrayItems,
+    setGlobalMaxStringLength,
 } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
@@ -22,17 +24,17 @@ import type { ValidationRule } from "@voltis/modules/Validation/Contracts/Valida
 /**
  * The three validation-internal accessors
  * (`GlobalRuleRegistryAccessor`, `GlobalRuleResolverAccessor`,
- * `GlobalValidationConfigAccessor`) each store their bound value on
- * `globalThis` under a `Symbol.for(...)` key, via the shared
- * `GlobalServiceSlot` primitive (`Container/GlobalSlots`) whose box
- * shape is `{ boundService }`. The pattern is load-bearing for the
- * framework's bundled-mode story: when the framework is bundled
- * into `dist/main.compiled.js` but userland reaches the accessors
- * via dynamic `import()` (e.g. from a service provider that loads
- * a config file from disk), two physical copies of the accessor
+ * `GlobalValidationConfigAccessor`, which holds two slots) each store
+ * their bound value on `globalThis` under a `Symbol.for(...)` key, via
+ * the shared `GlobalServiceSlot` primitive (`Container/GlobalSlots`)
+ * whose box shape is `{ boundService }`. The pattern is load-bearing
+ * for the framework's bundled-mode story: when the framework is
+ * bundled into `dist/main.compiled.js` but userland reaches the
+ * accessors via dynamic `import()` (e.g. from a service provider that
+ * loads a config file from disk), two physical copies of the accessor
  * file coexist. A module-scoped `let` would let the bundled and
- * dynamic copies drift; the `globalThis` slot keeps a single
- * shared underlying value.
+ * dynamic copies drift; the `globalThis` slot keeps a single shared
+ * underlying value.
  *
  * These tests pin the contract end-to-end without spinning up a
  * second module-graph (which a unit test can't realistically do).
@@ -170,23 +172,57 @@ describe("Validation accessors — globalThis + Symbol.for slot pattern", () => 
 
             expect(getGlobalMaxArrayItems()).toBe(1000);
         });
+
+        test("maxStringLength publishes to a slot of its own, keyed by `voltis.framework.GlobalValidationConfigAccessor.maxStringLength.slot`", () => {
+            setGlobalMaxStringLength(4096);
+
+            const slot = (globalThis as Record<PropertyKey, unknown>)[
+                Symbol.for("voltis.framework.GlobalValidationConfigAccessor.maxStringLength.slot")
+            ] as { boundService: number | null };
+
+            expect(slot).toBeDefined();
+            expect(slot.boundService).toBe(4096);
+            expect(getGlobalMaxStringLength()).toBe(4096);
+        });
+
+        test("getGlobalMaxStringLength returns the documented default (65,536) before any setter call", () => {
+            // A field validated without a boot, in a unit test or a
+            // script, is still held to a ceiling.
+            resetGlobalValidationConfig();
+
+            expect(getGlobalMaxStringLength()).toBe(65_536);
+        });
+
+        test("the two settings are bound apart: setting one leaves the other at its default", () => {
+            setGlobalMaxStringLength(10);
+
+            expect(getGlobalMaxArrayItems()).toBe(1000);
+        });
+
+        test("resetGlobalValidationConfig clears both slots, so both defaults reapply", () => {
+            setGlobalMaxArrayItems(5);
+            setGlobalMaxStringLength(10);
+            resetGlobalValidationConfig();
+
+            expect(getGlobalMaxArrayItems()).toBe(1000);
+            expect(getGlobalMaxStringLength()).toBe(65_536);
+        });
     });
 
-    describe("Slot keys are distinct across the three accessors", () => {
+    describe("Slot keys are distinct across every validation slot", () => {
         // Regression guard: a copy-paste typo that gave two
-        // accessors the same Symbol key would silently make their
+        // slots the same Symbol key would silently make their
         // values collide, with chaotic crashes when the registry
         // shape doesn't match what the consumer expects. Pinned by
         // computing each key via `Symbol.for(...)` (engine-deduped)
-        // and asserting they're three distinct symbols.
-        test("the three accessors do not share a slot key", () => {
+        // and asserting the four slots' keys are distinct symbols.
+        test("no two of the four slots share a key", () => {
             const ruleRegistryKey = Symbol.for("voltis.framework.GlobalRuleRegistryAccessor.slot");
             const ruleResolverKey = Symbol.for("voltis.framework.GlobalRuleResolverAccessor.slot");
             const validationConfigKey = Symbol.for("voltis.framework.GlobalValidationConfigAccessor.slot");
+            const maxStringLengthKey = Symbol.for("voltis.framework.GlobalValidationConfigAccessor.maxStringLength.slot");
 
-            expect(ruleRegistryKey).not.toBe(ruleResolverKey);
-            expect(ruleRegistryKey).not.toBe(validationConfigKey);
-            expect(ruleResolverKey).not.toBe(validationConfigKey);
+            expect(new Set([ruleRegistryKey, ruleResolverKey, validationConfigKey, maxStringLengthKey]).size).toBe(4);
         });
     });
 });

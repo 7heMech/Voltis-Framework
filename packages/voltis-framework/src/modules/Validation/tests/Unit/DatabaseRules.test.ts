@@ -423,6 +423,14 @@ describe("the database validation rules", () => {
             expect(database.statements()).toEqual([]);
         });
 
+        test("a string over the framework's string ceiling is refused by the ceiling before the value check, and nothing is sent", async () => {
+            const database = bindDatabase();
+
+            expect(await errorsOf(v.schema({ value: v.string().unique(accounts.email) }), { value: "x".repeat(70_000) }))
+                .toEqual({ value: ["The value field cannot be longer than 65536 characters."] });
+            expect(database.statements()).toEqual([]);
+        });
+
         describe("a field chaining several database rules keeps one value check", () => {
             // 40 000 fits an int8 key (teams.id) but not a smallint (accounts.score).
             const FITS_INT8_NOT_INT2 = 40_000;

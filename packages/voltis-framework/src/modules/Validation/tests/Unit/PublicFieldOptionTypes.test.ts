@@ -21,6 +21,7 @@ import type {
     LocalDateFieldOptions,
     LocalDateTimeFieldOptions,
     LocalTimeFieldOptions,
+    StringFieldOptions,
     UniqueRuleOptions,
     ZonedDateTimeFieldOptions,
 } from "voltis/validation";
@@ -130,6 +131,18 @@ describe("Public API — datetime field option types are exported from voltis/va
         const field = buildDurationField({ allowCalendarUnits: false });
 
         expect(field).toBeInstanceOf(DurationField);
+    });
+
+    test("StringFieldOptions is usable in a userland helper signature", () =>
+    {
+        function buildStringField(options: StringFieldOptions): StringField
+        {
+            return v.string(options);
+        }
+
+        const field = buildStringField({ maxBytes: 1_024 });
+
+        expect(field).toBeInstanceOf(StringField);
     });
 
     test("option types compose into a polymorphic helper across multiple datetime validators", () =>
