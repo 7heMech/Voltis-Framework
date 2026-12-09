@@ -28,6 +28,16 @@ export type FieldValidationOutcome<Output> =
     | { readonly kind: "error" };
 
 /**
+ * A value too large for its field, found by `findSizeViolation()`:
+ * the key a custom message overrides it under, and the message used
+ * when no custom message is set.
+ */
+export type FieldSizeViolation = {
+    readonly messageKey: string;
+    readonly fallbackMessage: string;
+};
+
+/**
  * Abstract chainable base for every field validator (StringField,
  * NumberField, etc).
  *
@@ -81,6 +91,18 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
      * error.
      */
     protected abstract checkType(value: unknown): string | null;
+
+    /**
+     * Runs after `checkType()` passes and before any rule, so a value
+     * too large to be worth checking is refused with one error before
+     * a rule reads it. Return the violation, or `null` when the value
+     * is within the field's limits. Fields with no size limit keep this
+     * default, which finds none.
+     */
+    protected findSizeViolation(_value: Output): FieldSizeViolation | null
+    {
+        return null;
+    }
 
     /**
      * Construct a fresh, empty subclass instance with no chain state.
@@ -448,6 +470,14 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
         }
 
         const typedValue = value as Output;
+        const sizeViolation = this.findSizeViolation(typedValue);
+
+        if (sizeViolation !== null)
+        {
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, sizeViolation.messageKey, sizeViolation.fallbackMessage));
+            return { kind: "error" };
+        }
+
         const errorsBeforeRules = errors.has(context.fieldPath);
 
         const namedEntries = await this.materialiseNamedRules(resolveNamedRule);

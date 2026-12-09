@@ -1,6 +1,7 @@
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { FieldValidator, type FieldSizeViolation } from "@voltis/modules/Validation/FieldValidator";
 import { ColumnValueRule, ExistsRule, UniqueRule } from "@voltis/modules/Validation/Rules/DatabaseRules";
 import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
+import { StringLengthCeiling } from "@voltis/modules/Validation/Internal/StringLengthCeiling";
 import type { AcceptsFieldOutput } from "@voltis/modules/Validation/Types/AcceptsFieldOutput";
 import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
 import type { ExistsRuleOptions } from "@voltis/modules/Validation/Types/ExistsRuleOptions";
@@ -38,14 +39,44 @@ import {
 } from "@voltis/modules/Validation/Rules/StringRules";
 
 /**
+ * Options for `v.string()`.
+ */
+export type StringFieldOptions = {
+    /**
+     * The most UTF-8 bytes the value may take, checked after the type
+     * check and before any rule. It takes the place of the framework's
+     * `validation.maxStringLength` ceiling, which counts characters, for
+     * this field. A whole number, at least 1.
+     */
+    readonly maxBytes?: number;
+};
+
+/**
  * Chainable string field validator. Inherits the universal chain
  * (`required/optional/nullable/default/bail/when/message/rule/equalTo/
  * notEqualTo/custom`) from `FieldValidator` and adds string-specific
  * rules: length, character-class, format, and network-format checks.
+ *
+ * Before any rule runs, the value is held to a size ceiling: the
+ * `maxBytes` option when it is set, or else the framework's
+ * `validation.maxStringLength`, raised by a higher `.max(n)` or
+ * `.size(n)` (see `StringLengthCeiling`).
  */
 export class StringField<IsOptional extends boolean = false, IsNullable extends boolean = false>
     extends FieldValidator<string, IsOptional, IsNullable>
 {
+    // The `maxBytes` option, or `null` when the field was built without one.
+    private readonly maxBytes: number | null;
+
+    // The `n` of the last `.max(n)` or `.size(n)`, or `null` when neither was called.
+    private declaredMaximumLength: number | null = null;
+
+    public constructor(options: StringFieldOptions = {})
+    {
+        super();
+        this.maxBytes = StringField.readMaxBytes(options);
+    }
+
     public required(): StringField<false, IsNullable>
     {
         this.markRequired();
@@ -102,6 +133,7 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
     public max(maximum: number, options?: LengthRuleOptions): this
     {
         this.pushRule(new MaxLengthRule(maximum, options?.lengthUnit));
+        this.declaredMaximumLength = maximum;
         return this;
     }
 
@@ -111,6 +143,7 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
     public size(exact: number, options?: LengthRuleOptions): this
     {
         this.pushRule(new SizeRule(exact, options?.lengthUnit));
+        this.declaredMaximumLength = exact;
         return this;
     }
 
@@ -323,8 +356,53 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
         return null;
     }
 
+    protected override findSizeViolation(value: string): FieldSizeViolation | null
+    {
+        return StringLengthCeiling.findViolation(value, {
+            maxBytes: this.maxBytes,
+            declaredMaximumLength: this.declaredMaximumLength,
+        });
+    }
+
     protected override cloneEmpty(): StringField<IsOptional, IsNullable>
     {
-        return new StringField<IsOptional, IsNullable>();
+        if (this.maxBytes === null)
+        {
+            return new StringField<IsOptional, IsNullable>();
+        }
+
+        return new StringField<IsOptional, IsNullable>({ maxBytes: this.maxBytes });
+    }
+
+    /**
+     * Carries the declared `.max(n)` or `.size(n)` onto a `.when(...)`
+     * clone, so the clone is held to the same ceiling as this field.
+     * The `maxBytes` option is carried by `cloneEmpty()`.
+     */
+    protected override copyBaseStateInto(target: FieldValidator<string, IsOptional, IsNullable>): void
+    {
+        super.copyBaseStateInto(target);
+
+        if (target instanceof StringField)
+        {
+            target.declaredMaximumLength = this.declaredMaximumLength;
+        }
+    }
+
+    private static readMaxBytes(options: StringFieldOptions): number | null
+    {
+        if (options.maxBytes === undefined)
+        {
+            return null;
+        }
+
+        if (Number.isSafeInteger(options.maxBytes) === false || options.maxBytes < 1)
+        {
+            throw new Error(
+                `v.string() received an invalid maxBytes (${String(options.maxBytes)}): it must be a whole number of bytes, at least 1.`
+            );
+        }
+
+        return options.maxBytes;
     }
 }

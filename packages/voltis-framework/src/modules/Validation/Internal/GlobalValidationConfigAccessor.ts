@@ -9,7 +9,7 @@ import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalS
  * deliberately unused: `getGlobalMaxArrayItems` falls back to the
  * documented constant instead of throwing.
  *
- * Today the only value stored here is `maxArrayItems` — the
+ * Two values are stored here. The first is `maxArrayItems` — the
  * framework-level upper bound enforced by `ArrayField` before it
  * iterates a raw input array. It exists separately from the chainable
  * `.max(n)` rule because that rule is a per-schema author-time choice,
@@ -22,16 +22,29 @@ import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalS
  * `ValidationContext` per item before the HTTP layer could ever reject
  * the request — a practical DoS vector on any public endpoint.
  *
- * Unit tests that exercise `ArrayField` directly without booting the
- * framework rely on the documented fallback constant returned by
- * `getGlobalMaxArrayItems` so they don't have to install a config
- * repository just to iterate a small array.
+ * The second is `maxStringLength` — the most characters (Unicode code
+ * points) a string field accepts, checked after its type check and
+ * before any of its rules, so an oversized value is refused before a
+ * pattern, a database rule or a hash reads it. A field's own `.max(n)`
+ * or `.size(n)` above it raises it for that field, and a field built
+ * with `v.string({ maxBytes })` is held to that byte limit in its
+ * place (see `StringLengthCeiling`). The setting is optional:
+ * `ValidationFrameworkModule` binds `DEFAULT_MAX_STRING_LENGTH` when
+ * `config/validation.ts` leaves it out.
+ *
+ * Unit tests that exercise `ArrayField` or `StringField` directly
+ * without booting the framework rely on the documented fallback
+ * constants returned by the getters, so they don't have to install a
+ * config repository just to validate a small value.
  *
  * `resetGlobalValidationConfig()` is exported for test isolation — Bun
  * runs every test in a single worker by default, so a fixture value
  * set in one test would otherwise leak into the next.
  */
 const DEFAULT_MAX_ARRAY_ITEMS = 1000;
+
+// Used when `config/validation.ts` leaves `maxStringLength` out, and before boot.
+export const DEFAULT_MAX_STRING_LENGTH = 65_536;
 
 const maxArrayItemsSlot = new GlobalServiceSlot<number>({
     slotKey: "voltis.framework.GlobalValidationConfigAccessor.slot",
@@ -49,7 +62,24 @@ export function getGlobalMaxArrayItems(): number
     return maxArrayItemsSlot.tryGet() ?? DEFAULT_MAX_ARRAY_ITEMS;
 }
 
+const maxStringLengthSlot = new GlobalServiceSlot<number>({
+    slotKey: "voltis.framework.GlobalValidationConfigAccessor.maxStringLength.slot",
+    serviceLabel: "validation.maxStringLength",
+    bootHint: "was read before the Validation module bound it during boot.",
+});
+
+export function setGlobalMaxStringLength(maxStringLength: number): void
+{
+    maxStringLengthSlot.bind(maxStringLength);
+}
+
+export function getGlobalMaxStringLength(): number
+{
+    return maxStringLengthSlot.tryGet() ?? DEFAULT_MAX_STRING_LENGTH;
+}
+
 export function resetGlobalValidationConfig(): void
 {
     maxArrayItemsSlot.reset();
+    maxStringLengthSlot.reset();
 }

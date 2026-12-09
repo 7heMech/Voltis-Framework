@@ -402,8 +402,10 @@ describe("the database validation rules", () => {
             ["uuid, an unmatched brace", () => v.string().exists(accounts.externalId), "{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"],
             ["a plain bigint", () => v.string().exists(accounts.legacyNumber), "9223372036854775808"],
             ["a plain bigint, a signed spelling", () => v.string().exists(accounts.legacyNumber), "+1"],
-            ["a plain bigint, a million digits", () => v.string().exists(accounts.legacyNumber), "9".repeat(1_000_000)],
-            ["a plain bigserial, a million digits below zero", () => v.string().unique(accounts.sequenceNumber), `-${"9".repeat(1_000_000)}`],
+            // The million-character cases raise the string ceiling with
+            // maxBytes, so the value check, not the ceiling, refuses them.
+            ["a plain bigint, a million digits", () => v.string({ maxBytes: 2_000_000 }).exists(accounts.legacyNumber), "9".repeat(1_000_000)],
+            ["a plain bigserial, a million digits below zero", () => v.string({ maxBytes: 2_000_000 }).unique(accounts.sequenceNumber), `-${"9".repeat(1_000_000)}`],
             ["a plain bigserial", () => v.string().unique(accounts.sequenceNumber), "-9223372036854775809"],
             ["smallint, one past the top", () => v.number().unique(accounts.score), 32_768],
             ["smallint, one past the bottom", () => v.number().unique(accounts.score), -32_769],
@@ -507,11 +509,12 @@ describe("the database validation rules", () => {
             ["the top of smallint", () => v.number().unique(accounts.score), 32_767],
             ["the bottom of integer", () => v.number().unique(accounts.rank), -2_147_483_648],
             ["the top of a plain bigint", () => v.string().exists(accounts.legacyNumber), "9223372036854775807"],
-            ["a plain bigint behind a million leading zeros", () => v.string().exists(accounts.legacyNumber), `${"0".repeat(1_000_000)}7`],
+            // The long cases raise the string ceiling with maxBytes, so they reach the query.
+            ["a plain bigint behind a million leading zeros", () => v.string({ maxBytes: 2_000_000 }).exists(accounts.legacyNumber), `${"0".repeat(1_000_000)}7`],
             ["a braced upper-case uuid", () => v.string().exists(accounts.externalId), "{A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11}"],
             ["an emoji in citext", () => v.string().unique(accounts.login), "\u{1F642}"],
             ["the empty string", () => v.string().unique(accounts.email), ""],
-            ["a very long string", () => v.string().unique(accounts.email), "x".repeat(100_000)],
+            ["a very long string", () => v.string({ maxBytes: 2_000_000 }).unique(accounts.email), "x".repeat(100_000)],
             ["a negative id", () => v.number().exists(teams.id), -42],
             ["the largest safe integer on an int8 key", () => v.number().exists(teams.id), Number.MAX_SAFE_INTEGER],
         ])("%s is inside the domain: it is queried, bound exactly as given", async (_label, buildField, edgeValue) => {

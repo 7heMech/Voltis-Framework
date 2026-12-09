@@ -12,7 +12,7 @@ import { LocalTimeField, type LocalTimeFieldOptions } from "@voltis/modules/Vali
 import { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
 import { PasswordField } from "@voltis/modules/Validation/Fields/PasswordField";
 import { PhoneField } from "@voltis/modules/Validation/Fields/PhoneField";
-import { StringField } from "@voltis/modules/Validation/Fields/StringField";
+import { StringField, type StringFieldOptions } from "@voltis/modules/Validation/Fields/StringField";
 import { ZonedDateTimeField, type ZonedDateTimeFieldOptions } from "@voltis/modules/Validation/Fields/ZonedDateTimeField";
 import { getGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
 import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
@@ -42,9 +42,14 @@ import type { ValidationResult } from "@voltis/modules/Validation/ValidationResu
  * overload signatures that can't be expressed inline.
  */
 export const v = {
-    string: function(): StringField
+    /**
+     * A string field. `options.maxBytes` holds the value to that many
+     * UTF-8 bytes in place of the framework's `validation.maxStringLength`
+     * ceiling, which counts characters.
+     */
+    string: function(options?: StringFieldOptions): StringField
     {
-        return new StringField();
+        return new StringField(options);
     },
 
     number: function(): NumberField

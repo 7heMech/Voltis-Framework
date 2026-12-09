@@ -1,4 +1,5 @@
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { FieldValidator, type FieldSizeViolation } from "@voltis/modules/Validation/FieldValidator";
+import { StringLengthCeiling } from "@voltis/modules/Validation/Internal/StringLengthCeiling";
 import type { LengthRuleOptions } from "@voltis/modules/Validation/LengthUnit";
 import {
     LettersRule,
@@ -14,6 +15,10 @@ import { MinLengthRule } from "@voltis/modules/Validation/Rules/StringRules";
  * so the chain reads naturally and so future password-only behaviour
  * (rate limiting on attempts, breached-password lookups, etc.) can be
  * added without leaking into `StringField`.
+ *
+ * Before any rule runs, the value is held to the framework's
+ * `validation.maxStringLength`, as a string field with no `.max(n)` is
+ * (see `StringLengthCeiling`).
  */
 export class PasswordField<IsOptional extends boolean = false, IsNullable extends boolean = false>
     extends FieldValidator<string, IsOptional, IsNullable>
@@ -94,6 +99,11 @@ export class PasswordField<IsOptional extends boolean = false, IsNullable extend
         }
 
         return null;
+    }
+
+    protected override findSizeViolation(value: string): FieldSizeViolation | null
+    {
+        return StringLengthCeiling.findViolation(value, { maxBytes: null, declaredMaximumLength: null });
     }
 
     protected override cloneEmpty(): PasswordField<IsOptional, IsNullable>

@@ -2,12 +2,17 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { ValidationConfigInvalidError } from "@voltis/modules/Validation/Config/ValidationConfigInvalidError";
 import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
 import { setGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
 import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
 import { RuleResolver } from "@voltis/modules/Validation/Registry/RuleResolver";
 import { setGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
-import { setGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import {
+    DEFAULT_MAX_STRING_LENGTH,
+    setGlobalMaxArrayItems,
+    setGlobalMaxStringLength,
+} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Config keys the Validation module reads at boot. `maxArrayItems` is
@@ -93,10 +98,11 @@ export class ValidationFrameworkModule extends FrameworkModule
             }
         }
 
-        // Publish the framework-level array iteration cap from the
-        // config tree once at boot so `ArrayField` doesn't pay a
-        // config lookup per request.
+        // Publish the framework-level array iteration cap and string
+        // length ceiling from the config tree once at boot, so the
+        // fields don't pay a config lookup per request.
         setGlobalMaxArrayItems(config.getOrFail<number>("validation.maxArrayItems"));
+        setGlobalMaxStringLength(this.readMaxStringLength());
     }
 
     public override boot(_container: ServiceContainer): void
@@ -112,5 +118,33 @@ export class ValidationFrameworkModule extends FrameworkModule
     public override shutdown(_container: ServiceContainer): void
     {
         // No teardown required — nothing held to release.
+    }
+
+    /**
+     * `validation.maxStringLength`, or `DEFAULT_MAX_STRING_LENGTH` when
+     * the app's `config/validation.ts` leaves it out. A value that is
+     * present must be a whole number of characters, at least 1 and
+     * within the safe integer range, or the boot fails.
+     */
+    private readMaxStringLength(): number
+    {
+        const configKeyPath = "validation.maxStringLength";
+
+        if (config.has(configKeyPath) === false)
+        {
+            return DEFAULT_MAX_STRING_LENGTH;
+        }
+
+        const configuredLength = config.getOrFail<unknown>(configKeyPath);
+
+        if (typeof configuredLength !== "number" || Number.isSafeInteger(configuredLength) === false || configuredLength < 1)
+        {
+            throw new ValidationConfigInvalidError(
+                configKeyPath,
+                `it must be a whole number of characters, at least 1, and it is ${String(configuredLength)}.`
+            );
+        }
+
+        return configuredLength;
     }
 }

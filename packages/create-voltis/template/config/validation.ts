@@ -39,4 +39,17 @@ export const validationConfig = {
      * single endpoint that needs to accept more items.
      */
     maxArrayItems: 1_000,
+
+    /**
+     * The most characters (Unicode code points) a string field,
+     * `v.string()` or `v.password()`, accepts. Checked after the type
+     * check and before any rule, so an oversized value is refused with
+     * one error before a pattern, a database rule or a hash reads it.
+     *
+     * A field's own `.max(n)` or `.size(n)` higher than this value
+     * raises it for that field, and a field built with
+     * `v.string({ maxBytes })` is held to that many UTF-8 bytes in its
+     * place. Optional: left out, the framework uses 65,536.
+     */
+    maxStringLength: 65_536,
 };

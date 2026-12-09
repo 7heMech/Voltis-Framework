@@ -90,6 +90,7 @@ export type { SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
 // re-exported here so userland can name them in type annotations and
 // helper signatures
 export { StringField } from "@voltis/modules/Validation/Fields/StringField";
+export type { StringFieldOptions } from "@voltis/modules/Validation/Fields/StringField";
 export { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
 export { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
 export { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
