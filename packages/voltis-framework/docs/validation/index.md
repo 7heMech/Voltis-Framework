@@ -107,7 +107,7 @@ import { v } from 'voltis/validation';
 
 | Member              | Returns                          | Notes                                                |
 |---------------------|----------------------------------|------------------------------------------------------|
-| `v.string()`        | `StringField`                    | See [Schemas and fields](./schemas-and-fields.md).   |
+| `v.string(options?)` | `StringField`                   | See [Schemas and fields](./schemas-and-fields.md). `options.maxBytes` replaces the [string ceiling](./schemas-and-fields.md#framework-level-string-ceiling) with a byte limit. |
 | `v.number()`        | `NumberField`                    |                                                      |
 | `v.boolean()`       | `BooleanField`                   |                                                      |
 | `v.array(item)`     | `ArrayField`                     | `item` can be a field validator OR a plain shape object (auto-wrapped in `v.schema()`). |

@@ -13,8 +13,8 @@ A condensed lookup table for every rule, grouped by field type. The **Universal*
 | Field type            | Available rules / methods                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Universal** (every field) — [jump](#universal-field-methods) | `.required()`, `.optional()`, `.nullable()`, `.default(v)`, `.bail()`, `.when(path, spec)`, `.message(text)`, `.rule(name, params?)`, `.custom(fn)`, `.equalTo(v / ref)`, `.notEqualTo(v / ref)`, `.deepEquals(v / ref, options?)`, `.notDeepEquals(v / ref, options?)`                                                                                                                                          |
-| **Built-in errors** — [jump](#built-in-field-level-errors)     | `required`, `null`, `type` (overridable via `<fieldPath>.<key>` in `messages()`)                                                                                                                                                                                                                                                                                                                                  |
-| **`StringField`** — [jump](#stringfield)                       | `.min(n, options?)`, `.max(n, options?)`, `.size(n, options?)`, `.email(options?)`, `.alpha()`, `.alphaNumeric()`, `.alphaDash()`, `.lowercase()`, `.uppercase()`, `.startsWith(prefix)`, `.endsWith(suffix)`, `.contains(needle)`, `.in(values)`, `.notIn(values)`, `.regex(pattern, msg?)`, `.notRegex(pattern)`, `.matches(pattern, msg?)`, `.ulid()`, `.uuid()`, `.url()`, `.ip()`, `.ipv4()`, `.ipv6()`, `.macAddress()`, `.json()`, `.slug()` |
+| **Built-in errors** — [jump](#built-in-field-level-errors)     | `required`, `null`, `type`, the string ceiling's `maxStringLength` and `maxBytes`, the item cap's `maxArrayItems` (overridable via `<fieldPath>.<key>` in `messages()`)                                                                                                                                                                                                                                                                                                                                  |
+| **`StringField`** — [jump](#stringfield)                       | `.min(n, options?)`, `.max(n, options?)`, `.size(n, options?)`, `.email(options?)`, `.alpha()`, `.alphaNumeric()`, `.alphaDash()`, `.lowercase()`, `.uppercase()`, `.startsWith(prefix)`, `.endsWith(suffix)`, `.contains(needle)`, `.in(values)`, `.notIn(values)`, `.regex(pattern, msg?)`, `.notRegex(pattern)`, `.matches(pattern, msg?)`, `.ulid()`, `.uuid()`, `.url()`, `.ip()`, `.ipv4()`, `.ipv6()`, `.macAddress()`, `.json()`, `.slug()`; held to the [string ceiling](#framework-level-string-ceiling), or to `v.string({ maxBytes })` |
 | **`NumberField`** — [jump](#numberfield)                       | `.min(v / ref)`, `.max(v / ref)`, `.between(low / ref, high / ref)`, `.greaterThan(v / ref)`, `.lessThan(v / ref)`, `.greaterThanOrEqual(v / ref)`, `.lessThanOrEqual(v / ref)`, `.integer()`, `.finite()`, `.positive()`, `.negative()`, `.multipleOf(d)`                                                                                                                                                          |
 | **`BooleanField`** — [jump](#booleanfield)                     | Universal chain only — no extra rules.                                                                                                                                                                                                                                                                                                                                                                            |
 | **`ArrayField`** — [jump](#arrayfield)                         | `.min(n)`, `.max(n)`, `.between(low, high)`, `.size(n)`, `.unique()` / `.unique(selector)` / `.unique({ compare })`, `.uniqueByReference()` / `.uniqueByReference(selector)`                                                                                                                                                                                                                                       |
@@ -90,6 +90,11 @@ These fire from the framework itself (not from a rule class), but you can overri
 | `required`  | Field is `undefined` and `.required()` / no default.        | `The :attribute field is required.`      |
 | `null`      | Field is `null` and the field is not `.nullable()`.         | For a field that must be sent: `The :attribute field is required.` For one that may be left out: `This :attribute must not be null.` |
 | `type`      | Field is the wrong runtime type (e.g. number on a string).  | Per-field — see each field's section.    |
+| `maxStringLength` | A `v.string()` or `v.password()` value is longer than the [string ceiling](#framework-level-string-ceiling) in force. | `The :attribute field cannot be longer than 65536 characters.` (the ceiling in force) |
+| `maxBytes`  | A `v.string({ maxBytes })` value takes more UTF-8 bytes than its `maxBytes`. | `The :attribute field cannot be larger than 1024 bytes.` (the field's `maxBytes`) |
+| `maxArrayItems` | A `v.array(...)` value has more items than the [item cap](#framework-level-item-cap) in force. | `The :attribute field cannot contain more than 1000 items.` (the cap in force) |
+
+`maxStringLength`, `maxBytes` and `maxArrayItems` run after the type check and before any rule, so a value they refuse gets that one error.
 
 A [database rule's](#database-rules) value check reports under `type` too, with `The :attribute is invalid.`, when the value is one the checked column cannot hold.
 
@@ -156,6 +161,24 @@ v.string()
 
 The same options argument is available on `v.password().min(n, options?)`.
 
+### Framework-level string ceiling
+
+Independent of `.max(n)`, every `v.string()` and `v.password()` field is held to a framework-level ceiling on its length. It runs after the type check and before any rule, so a value over it is refused with a single error before a pattern, a [database rule](#database-rules) or a password hash reads it.
+
+The ceiling is configured in `config/validation.ts` via `maxStringLength` (default `65536`), counted in characters: Unicode code points, as `.max(n)` counts by default. The setting is optional, and a value that is present but not a whole number of at least 1 fails the boot with `ValidationConfigInvalidError`. Over the ceiling, the field emits a single error with the ceiling inlined:
+
+```
+The :attribute field cannot be longer than 65536 characters.
+```
+
+A `.max(n)` or `.size(n)` higher than the ceiling raises it to `n` for that field; a lower one leaves it where it is. `v.string({ maxBytes })` holds the field to that many UTF-8 bytes in its place, and refuses a larger value with:
+
+```
+The :attribute field cannot be larger than 1024 bytes.
+```
+
+Override the messages via the custom-message keys `<path>.maxStringLength` and `<path>.maxBytes`, which match the setting and the option. A value over the ceiling in force gets the ceiling's message even on a field with `.max(n)`. See [Schemas and fields → Framework-level string ceiling](./schemas-and-fields.md#framework-level-string-ceiling) for when to raise it, the byte limit, and how it meets `.max(n)`.
+
 ### Email
 
 ```typescript
@@ -217,7 +240,7 @@ The DNS deadline exists to defend against request-stalling: without it, a submit
 
 `.matches(...)` and `.regex(...)` are the same rule under different names. Use whichever reads better at the call site.
 
-A pattern you pass runs on the request's input, on the same thread that serves every other request. A pattern that can backtrack, such as one with a repetition inside a repetition (`^(a+)+$`) or alternatives that can match the same text, can take seconds on input built to make it fail slowly, and holds up the whole server while it runs. Write patterns without nested or overlapping repetition, and put a length limit ahead of the pattern with `.bail()`, so a longer value is refused before the pattern sees it:
+A pattern you pass runs on the request's input, on the same thread that serves every other request. A pattern that can backtrack, such as one with a repetition inside a repetition (`^(a+)+$`) or alternatives that can match the same text, can take seconds on input built to make it fail slowly, and holds up the whole server while it runs. Write patterns without nested or overlapping repetition, and put a length limit ahead of the pattern with `.bail()`, so a longer value is refused before the pattern sees it. Without one, the value a pattern sees is bounded only by the [string ceiling](#framework-level-string-ceiling), 65,536 characters by default:
 
 ```ts
 v.string().bail().max(64).regex(/^[A-Z]{2}-\d+$/u);
@@ -460,6 +483,8 @@ v.password().required().min(12).letters().mixedCase().numbers().symbols();
 
 No "breached password" / remote API check is shipped — that's intentionally out of scope.
 
+The field is held to the [string ceiling](#framework-level-string-ceiling) before its rules run. It has no `.max(n)`, so a password longer than the ceiling (65,536 characters by default) is refused before it is checked or hashed.
+
 ---
 
 ## Database rules
@@ -538,3 +563,4 @@ See [Custom rules](./custom-rules.md) for the full pattern (class definition, DI
 - [Cross-field constraints](./cross-field.md) — `v.ref(...)` for the comparison rules marked as accepting one.
 - [Custom rules](./custom-rules.md) — rules of your own, registered by name and resolved through the container.
 - [DateTime validation](../datetime/validation.md) — the datetime validators' full surface.
+- [Request size limits](../core-concepts/http/request-size-limits.md) — the body cap that bounds a whole request before the string ceiling and the item cap bound one field.

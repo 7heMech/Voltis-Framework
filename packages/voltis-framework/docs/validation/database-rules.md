@@ -86,6 +86,7 @@ The check exists because the server refuses a value it cannot read as the column
 - **It runs where the first database rule sits in the chain.** A `.bail()` before that rule stops the chain at the value check.
 - **`.message(text)` after a database rule overrides that rule's message,** never the value check's. Override the value check through `<field>.type` in `messages()`. The key is shared with the field's own type check, so `email.type` replaces `The :attribute field must be a string.` as well.
 - **The field's own type check runs first.** `NaN`, or a value of the wrong type, fails with the field's usual type message — `The :attribute field must be a number.` on a number field — and never reaches the value check.
+- **So does the string ceiling.** A string longer than the [framework-level string ceiling](./schemas-and-fields.md#framework-level-string-ceiling) (65,536 characters by default) is refused before the value check, so it is never queried. A field that checks very long values raises the ceiling with `.max(n)` or `v.string({ maxBytes })`.
 
 ---
 

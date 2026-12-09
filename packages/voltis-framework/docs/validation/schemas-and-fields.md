@@ -142,7 +142,7 @@ Every field type lives on the `v` namespace and returns a chainable validator.
 
 | Constructor   | Field class      | Output type                     | Notes                                                |
 |---------------|------------------|---------------------------------|------------------------------------------------------|
-| `v.string()`  | `StringField`    | `string`                        | The largest rule surface — formats, lengths, character classes, networks. |
+| `v.string(options?)` | `StringField` | `string`                 | The largest rule surface — formats, lengths, character classes, networks. `options.maxBytes` holds it to a byte limit — see [Framework-level string ceiling](#framework-level-string-ceiling). |
 | `v.number()`  | `NumberField`    | `number`                        | NaN is rejected at the type check. `Infinity` allowed unless `.finite()` is added. No string-to-number coercion. |
 | `v.boolean()` | `BooleanField`   | `boolean`                       | Strictly checks for raw `boolean`. No truthy/falsy or `"true"` coercion — normalise in `prepare()` if you need it. |
 | `v.array(item)` | `ArrayField`   | `Array<InferFieldOutput<Item>>` | `item` can be a field validator OR a `SchemaShape` (auto-wraps in `v.schema()` for the array-of-objects case). |
@@ -554,6 +554,76 @@ v.string()
     .matches(/pattern/, 'Optional fallback message');
 ```
 
+### Framework-level string ceiling
+
+Every `v.string()` and `v.password()` field is held to a framework-level ceiling on its length. It runs after the type check and **before** any rule, so a value over it is refused with a single error before a pattern, a [database rule](./database-rules.md) or a password hash reads it. Without it, a string field with no `.max(n)` would hand a value as large as the [request size limit](../core-concepts/http/request-size-limits.md) allows (16 MiB by default) to every rule after it.
+
+This is a separate concern from the chainable `.max(n)` rule, as the [item cap](#framework-level-item-cap) is for arrays:
+
+- `.max(n)` is a **per-field author-time choice**, counted in the unit you pick, with its own message.
+- The ceiling is a **resource-safety guard** that applies to every string field, including the ones with no `.max(n)`.
+
+The ceiling is configured via `config/validation.ts` and defaults to **65,536 characters**. A character here is a Unicode code point, the unit `.max(n)` counts in by default (see [What "length" means](./rules.md#what-length-means)):
+
+```typescript
+// config/validation.ts
+export const validationConfig = {
+    maxArrayItems: 1_000,
+    maxStringLength: 65_536,
+};
+```
+
+`maxStringLength` is optional: an app whose file leaves it out gets 65,536. A value that is present must be a whole number of at least 1, or the boot fails with `ValidationConfigInvalidError` naming the key.
+
+When the ceiling is exceeded the field emits a single error at its own path:
+
+```json
+{ "bio": ["The bio field cannot be longer than 65536 characters."] }
+```
+
+Override the message per request via the `<path>.maxStringLength` custom-message key, which matches the setting's name.
+
+#### `.max(n)` raises it for one field
+
+A `.max(n)` or `.size(n)` higher than the ceiling raises it to `n` for that field, so a field that takes long text says so where it is declared, with no global config change:
+
+```typescript
+v.schema({
+    // An article body of up to 200,000 characters.
+    body: v.string().max(200_000),
+});
+```
+
+The ceiling is raised but never lowered. `.max(280)` keeps it at 65,536: a value of 281 to 65,536 characters gets `.max`'s own message, and a longer one the ceiling's. When a field has several, the last `.max(n)` or `.size(n)` in its chain sets the raised ceiling.
+
+#### `v.string({ maxBytes })`: a limit in bytes
+
+`v.string()` takes an options object whose `maxBytes` holds the field to that many UTF-8 bytes in place of the character ceiling. It suits a value stored in a column that counts bytes, or a field better bounded by size than by characters. Every character takes at least one byte, so `maxBytes` bounds the number of characters too:
+
+```typescript
+import { ByteSize } from "voltis/utilities";
+import { v } from "voltis/validation";
+
+const schema = v.schema({
+    // A pasted document, bounded by its size.
+    document: v.string({ maxBytes: ByteSize.mebibytes(1) }),
+});
+```
+
+Over the limit the field emits `The document field cannot be larger than 1048576 bytes.`, overridable via the `<path>.maxBytes` custom-message key. `maxBytes` must be a whole number of at least 1, or the field throws as it is built. The options object's type is `StringFieldOptions`, exported from `voltis/validation`.
+
+`.max(n, { lengthUnit: LengthUnit.Bytes })` checks a byte budget too, as a rule in the chain with `.max`'s message; `maxBytes` checks it before any rule runs, as the ceiling does.
+
+#### Over the ceiling, the ceiling's message wins
+
+A value over the ceiling in force gets the ceiling's message, whatever the field's `.max(n)` says. On `v.string().max(200_000)`, a value of 200,001 characters is refused by the raised ceiling with `cannot be longer than 200000 characters.`, so a `<path>.max` override does not reach it: write a `<path>.maxStringLength` override as well if the wording matters. Arrays behave the same way with `maxArrayItems`.
+
+A `.max(n)` counted in graphemes raises the ceiling to `n` characters, but `n` graphemes can hold more characters than that: an accented letter written as a letter and a combining accent is one grapheme and two characters. Give such a field a `maxBytes` large enough for its longest value.
+
+#### What the ceiling does not cover
+
+The date and time fields parse fixed formats, and enum fields compare a value against a fixed list, so neither has a ceiling. Every body is held to the [request size limit](../core-concepts/http/request-size-limits.md) before it is parsed, and a body read with `request.bodyStream()` is not validated at all (see [Request body streaming](../core-concepts/http/request-body-streaming.md)).
+
 ---
 
 ## Numbers
@@ -707,6 +777,8 @@ v.schema({
 
 Each composition rule checks that the password contains AT LEAST ONE character of that class. See [Rules reference](./rules.md#passwordfield) for default messages.
 
+Like `v.string()`, a password field is held to the [string ceiling](#framework-level-string-ceiling) before its rules run. It has no `.max(n)`, so the ceiling is its upper bound: a password longer than 65,536 characters is refused before it is checked or hashed.
+
 ---
 
 ## File and phone — coming soon
@@ -742,3 +814,4 @@ phone: v.string().bail().max(32).regex(/^\+?[0-9 ()-]+$/u),
 - [Cross-field constraints](./cross-field.md) — `v.ref(...)`, `.when(...)`, and `.refine(...)`.
 - [Messages and errors](./messages-and-errors.md) — customising failure messages, the `ErrorBag`, and bail mechanics.
 - [PrototypeSafeJson](../utilities/prototype-safe-json.md) — the guard the framework runs over request input, for JSON you parse yourself.
+- [Request size limits](../core-concepts/http/request-size-limits.md) — the body cap applied before any field is validated, beside the string ceiling and the item cap.
