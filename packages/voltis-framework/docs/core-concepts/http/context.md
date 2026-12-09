@@ -147,6 +147,14 @@ Beyond the request and response, every `Context` carries a string-keyed state ma
 
 The state map is deliberately separate from the request and response. It is not serialised, not sent over the wire, and not visible to the client. It exists purely to share per-request data between the components that handle that request.
 
+It lasts for one request. The map is created with the `Context` and is gone when the request ends, so nothing in it reaches a later request.
+
+It is a small tool for small computed values: a resolved tenant, a start time, a flag a middleware worked out. Its keys are plain strings and its values are not type-checked, so reach for what the framework already gives a typed home before reaching for the map:
+
+- The signed-in user is [`context.user`](#the-signed-in-user), which the web group's middleware loads.
+- A value kept for the visitor from one request to the next is in [`context.session`](#the-session).
+- A service that one request needs its own instance of is a request-scoped registration on the container, not an entry in the map. See [The request scope](../facades-and-helpers.md#the-request-scope).
+
 ### Reading and writing state
 
 ```typescript
@@ -167,9 +175,9 @@ The full surface:
 | `context.delete(key)` | `boolean` | Removes the entry; `true` if the key existed (`Map.delete` semantics). |
 | `context.state` | `Map<string, unknown>` | The raw underlying `Map`, for when you need direct iteration or inspection. |
 
-> **Important:** `context.get(...)`, `context.has(...)`, and `context.delete(...)` operate on the **state map** — they are not the request/response getters. `context.get("user")` reads state; `context.request` reads the request. The naming overlap is intentional (the state map reads like a small key/value store) but the two are entirely distinct. To read the incoming request, always reach for `context.request`.
+> **Important:** `context.get(...)`, `context.has(...)`, and `context.delete(...)` operate on the **state map** — they are not the request/response getters. `context.get("tenant")` reads state; `context.request` reads the request. The naming overlap is intentional (the state map reads like a small key/value store) but the two are entirely distinct. To read the incoming request, always reach for `context.request`.
 
-`get<StateType>` casts the stored value to the generic you pass — the map itself holds `unknown`, so the type you assert is a contract you are responsible for keeping consistent between the writer and the reader. Pairing a typed `set<User>("user", user)` with a matching `get<User>("user")` keeps both ends honest.
+`get<StateType>` casts the stored value to the generic you pass — the map itself holds `unknown`, so the type you assert is a contract you are responsible for keeping consistent between the writer and the reader. Pairing a typed `set<Tenant>("tenant", tenant)` with a matching `get<Tenant>("tenant")` keeps both ends honest.
 
 ### A realistic example: middleware resolves the current tenant
 
