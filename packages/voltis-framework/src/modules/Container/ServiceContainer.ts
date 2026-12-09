@@ -414,6 +414,19 @@ export class ServiceContainer
         return this.frameworkFactoryRegistrationBook.findByConstructor(constructor)?.lifetime ?? null;
     }
 
+    /**
+     * Resolves `token` to an instance. A request-scoped registration is
+     * built once for `requestScopedInstanceStore` and reused by every
+     * later resolution through that store, which is how one request's
+     * controller, middleware and exception handlers share an instance.
+     *
+     * The store is always passed in: this method never reads the ambient
+     * request scope. Called with no store, it builds a request-scoped
+     * registration for that call and keeps it nowhere, so two such calls
+     * give two instances. Code inside a request that has no store to
+     * pass reaches a request-scoped service through a request-scoped
+     * facade, which reads the scope's store and passes it here.
+     */
     public async resolve<InstanceType>(
         token: ServiceToken<InstanceType>,
         requestScopedInstanceStore?: RequestScopedInstanceStore

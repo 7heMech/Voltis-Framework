@@ -213,6 +213,25 @@ Two halves enforce one rule (the userland view is in [Singletons and Request-Sco
 
 The resolver passes each registration's real lifetime to `descendInto` before any cache or in-flight lookup, so a hit in the request's store or a wait on another caller's construction is refused like a fresh build. Keep that ordering when changing either side. A resolve that starts a fresh path — `context.container.resolve(...)`, a request-scoped facade read — is invisible to the check, the same blind spot cycle detection has.
 
+### 7. The HTTP `Context` has no service resolver
+
+The `Context` a handler receives carries the request, the response and per-request state. It has no method that resolves a service, and it does not expose the container. A resolver there would be service location on the object every handler holds: a dependency fetched that way is declared nowhere, so it is missing from the constructor signatures the container, its graph validation and a reader all go by.
+
+Each consumer reaches its services, request-scoped ones included, through a path of its own:
+
+| Consumer | How it reaches a service |
+| --- | --- |
+| Controller | Constructor injection, and method parameters on an action. The controller is built per request against the request's store. |
+| Middleware | Constructor injection. `MiddlewareResolver` builds the class per dispatch against the request's store, on the global and route stacks alike. |
+| Exception handler | Constructor injection, against the same store. |
+| Route closure | A facade or helper, and a request-scoped facade for a request-scoped service. A closure has no constructor to inject into. |
+
+These hold together because of one property of the resolver: `ServiceContainer.resolve(token, store)` takes the request's store as an argument and never reads the ambient request scope. The kernel passes the store to everything it builds for a request, and a request-scoped facade reads the scope's store and passes it on. A resolve with no store builds a request-scoped registration for that call and keeps it nowhere, so two such calls give two instances. Keep that when changing `DependencyResolver`: the store a resolution uses is always the one its caller passed, never one the resolver found by reading the scope.
+
+A route closure that needs more than a facade gives it becomes a controller action. That is the intended path, and the reason no resolver is added to `Context` for closures.
+
+The `context.resolve(...)` a factory binding calls is the `FactoryResolutionContext`, not the HTTP `Context`: it resolves against the store of the resolution that ran the factory ([Service Container](../core-concepts/service-container.md#the-factoryresolutioncontext)).
+
 ---
 
 ## Consequences for userland (things app developers should know)

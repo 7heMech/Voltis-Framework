@@ -341,6 +341,19 @@ router.get("/health", (context) => {
 
 Plain handlers and controller actions can coexist in the same route group. Use plain handlers for simple responses and controllers for anything that needs dependency injection or shared logic.
 
+A plain handler receives the `Context` and nothing else. It has no constructor, so nothing is injected into it, and `context` has no method that resolves a service. It reaches a service through a [facade or helper](./facades-and-helpers.md#when-to-use-one) (`Hash`, `db()`, `config()`), and a request-scoped service through a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades), which gives the instance the rest of the request shares:
+
+```typescript
+// Illustrative — assumes the example app's request-scoped `Visit` facade.
+router.get("/calendar/visit", async (context) => {
+    return context.response.json({ token: await Visit.token() });
+});
+```
+
+`app().container.resolve(...)` is not a way round this inside a request. Called with no store, it builds a request-scoped service afresh for that call, so the handler gets an instance nothing else in the request sees ([Request-scoped services](./service-container.md#containerrequestscoped--request-scoped)).
+
+When a plain handler starts to need services of its own, make it a controller action: the controller declares them in its constructor, and the container provides them.
+
 ---
 
 ## Naming Convention
@@ -532,6 +545,7 @@ export const OrderController = bindController(OrderControllerDefinition);
 ## Related
 
 - [Service Container](./service-container.md) — how dependencies are resolved.
+- [Facades & Helpers](./facades-and-helpers.md) — how a plain handler reaches a service, a request-scoped one included.
 - [Modules](./modules.md) — where to register bindings and route registrations.
 - [Routing](./routing.md) — full routing reference.
 - [Middleware](./middleware.md) — applying middleware to controller routes.
