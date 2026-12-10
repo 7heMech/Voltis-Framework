@@ -371,6 +371,26 @@ export class Logger implements LoggerContract
         return this.dispatchToTransportsSync(processedRecord);
     }
 
+    /**
+     * Whether a record of `level` logged on `channelName` now would be
+     * handed to a transport that keeps it: the level gate lets it through,
+     * and at least one transport other than a null one takes records of
+     * that level. A caller whose record must not be lost asks before it
+     * logs through the queue, and reports another way when the answer is
+     * no.
+     */
+    public wouldReachTransport(channelName: string, level: LogLevel): boolean
+    {
+        if (!this.passesLevelGate(level, channelName))
+        {
+            return false;
+        }
+
+        return this.transports.some(
+            (transport) => transport instanceof NullTransport === false && level >= transport.minimumLevel
+        );
+    }
+
     private passesLevelGate(level: LogLevel, channelName: string): boolean
     {
         if (level === LogLevel.SILENT)
@@ -494,8 +514,10 @@ export class Logger implements LoggerContract
             {
                 transport.handleSync(writtenRecord);
 
-                // A null transport takes every record and writes none.
-                if (transport instanceof NullTransport === false)
+                // Only a transport that says its synchronous write has
+                // finished counts: one that buffers, sends later or
+                // discards has not written the record yet, or ever.
+                if (transport.writesSynchronously)
                 {
                     hasBeenWritten = true;
                 }

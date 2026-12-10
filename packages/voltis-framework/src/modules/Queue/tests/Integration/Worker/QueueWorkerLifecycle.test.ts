@@ -772,6 +772,45 @@ describe("QueueWorker", () =>
             expect(performance.now() - stoppedAtMs).toBeLessThan(1_000);
             expect(harness.driver.callsOf("reserve")).toBe(1);
         }, 5_000);
+
+        slowTest(
+            "a stopped job whose code is still running 10 s later ends the worker as job-outlived-timeout, and the worker's ending line names the fatal failure too",
+            async () =>
+            {
+                // That ending is given whatever stopped the worker, and on
+                // its own it reads as a recycle that exits 0. The line must
+                // also say a fatal failure stopped the worker, or the one
+                // line an operator reads would hide why the process exits 1.
+                const harness = await InProcessQueueWorker.create({ drainTimeoutMs: 20 });
+                const queued = await harness.push(
+                    "StubbornSleepJob",
+                    "outlives-after-failure",
+                    { sleepMs: QueueWorker.UNSETTLED_WORK_GRACE_MS + 800 }
+                );
+                const ending = harness.run();
+
+                await startedNote(harness, "outlives-after-failure");
+                harness.worker.stopAfterFatalFailure();
+
+                expect(await ending).toEqual({ reason: "job-outlived-timeout", jobId: queued.id, jobName: "StubbornSleepJob" });
+
+                const stoppedLine = await stoppedLineOf(harness);
+
+                expect(stoppedLine.message).toContain(
+                    `the code of job 'StubbornSleepJob' (${queued.id}) kept running ${QueueWorker.UNSETTLED_WORK_GRACE_MS} ms after its attempt ended`
+                );
+                expect(stoppedLine.message).toEndWith(
+                    " A fatal failure in the worker's process had already made it stop, so the process exits with code 1, " +
+                    "and the fatal record in the log says what failed."
+                );
+                expect(stoppedLine.context).toMatchObject({ reason: "job-outlived-timeout", stoppedAfterFatalFailure: true });
+                // Still held, its attempt counted: nothing was recorded for it.
+                expect(harness.driver.jobs().map((held) => [held.envelope.attempts, held.reservedBy])).toEqual([[1, WORKER_ID]]);
+
+                await noteWhen(harness, "outlives-after-failure", (note) => note["finished"] === true, "the leftover code finished", 3_000);
+            },
+            20_000
+        );
     });
 
     describe("a drain never cuts a running failed() hook short", () =>

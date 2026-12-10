@@ -480,6 +480,7 @@ describe("Logger", () => {
                 {
                     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
                     public readonly bubble: boolean = true;
+                    public readonly writesSynchronously: boolean = true;
                     public handle(): Promise<void> { return Promise.reject(new Error("boom")); }
                     public handleSync(): void { throw new Error("boom"); }
                     public flush(): Promise<void> { return Promise.resolve(); }
@@ -703,6 +704,7 @@ describe("Logger", () => {
             {
                 public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
                 public readonly bubble: boolean = true;
+                public readonly writesSynchronously: boolean = true;
                 public flushCalls: number = 0;
                 public closeCalls: number = 0;
 

@@ -67,6 +67,7 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
+                writesSynchronously: true,
                 handle: function(record) { captured.push(record.message); return Promise.resolve(); },
                 handleSync: function(record) { captured.push(record.message); },
                 flush: function() { return Promise.resolve(); },
@@ -96,6 +97,7 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
+                writesSynchronously: true,
                 handle: function(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
                 handleSync: function(record) { captured.push({ channel: record.channel, level: record.level }); },
                 flush: function() { return Promise.resolve(); },
@@ -198,6 +200,7 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
+                writesSynchronously: true,
                 handle: function(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
                 handleSync: function(record) { captured.push({ channel: record.channel, level: record.level }); },
                 flush: function() { return Promise.resolve(); },
@@ -226,6 +229,7 @@ describe("LoggerConfigurator", () => {
             const capturingTransport = {
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
+                writesSynchronously: true,
                 handle: function(record: { message: string }) { captured.push(record.message); return Promise.resolve(); },
                 handleSync: function(record: { message: string }) { captured.push(record.message); },
                 flush: function() { return Promise.resolve(); },
@@ -270,6 +274,7 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
+                writesSynchronously: true,
                 handle: function(record) {
                     captured.push(record.channel);
                     return Promise.resolve();

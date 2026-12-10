@@ -538,7 +538,15 @@ export class QueueWorker
     {
         const runtimeMs = Math.round(this.elapsedMs());
 
-        this.channel().info(`The queue worker stopped: ${this.describeEnding(ending, runtimeMs)}`, {
+        // A job that outlives its attempt ends the worker whatever stopped
+        // it, so that ending alone can hide a fatal failure behind it.
+        const followsFatalFailure = ending.reason === "job-outlived-timeout" && this.isStoppingAfterFatalFailure;
+        const fatalFailureNote = followsFatalFailure
+            ? " A fatal failure in the worker's process had already made it stop, so the process exits with code 1, " +
+                "and the fatal record in the log says what failed."
+            : "";
+
+        this.channel().info(`The queue worker stopped: ${this.describeEnding(ending, runtimeMs)}${fatalFailureNote}`, {
             worker: this.dependencies.workerId,
             connection: this.options.connectionName,
             reason: ending.reason,
@@ -546,6 +554,7 @@ export class QueueWorker
             frameworkJobsTaken: this.frameworkJobsTaken,
             runtimeMs: runtimeMs,
             ...(ending.reason === "job-outlived-timeout" ? { job: ending.jobName, jobId: ending.jobId } : {}),
+            ...(followsFatalFailure ? { stoppedAfterFatalFailure: true } : {}),
         });
 
         return ending;

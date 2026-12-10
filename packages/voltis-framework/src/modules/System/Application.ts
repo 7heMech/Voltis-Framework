@@ -220,7 +220,7 @@ export class Application
         // output. Phase 2 reconfigures this same instance from
         // config('logging.*') after the repository is available.
         this.logger = new LoggerBootstrapper().bootDefault();
-        this.uncaughtFailureReporter = new UncaughtFailureReporter(this.logger);
+        this.uncaughtFailureReporter = new UncaughtFailureReporter(this.logger, () => this.activeShutdown !== null);
         this.runOutsideAnyRequest = AsyncLocalStorage.snapshot();
 
         // In a production bundle, `voltis build` embeds the absolute app root

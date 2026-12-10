@@ -28,13 +28,28 @@ export interface TransportContract
      */
     readonly bubble: boolean;
 
+    /**
+     * Whether a record handed to {@link handleSync} has been written by the
+     * time that call returns: `true` for a transport that writes to the
+     * console or appends to a file, `false` for one that buffers the record,
+     * sends it later, or discards it.
+     *
+     * The logger counts a record sent through its synchronous path as
+     * written only by a transport that declares `true`. When none wrote a
+     * record that must not be lost, such as the report of a fatal failure,
+     * the framework writes it to stderr as well, so a transport must never
+     * declare `true` for a write it has only started.
+     */
+    readonly writesSynchronously: boolean;
+
     handle(record: WrittenLogRecord): Promise<void> | void;
 
     /**
      * Synchronous fast path for fatal/startup logs that must reach disk before
-     * the process can safely continue (or exit). Implementations that cannot
-     * write synchronously (rare on Bun) may fall back to `handle()` — but
-     * console and file transports both have legitimate sync paths.
+     * the process can safely continue (or exit). A transport that cannot
+     * write synchronously, such as one that sends records over a network,
+     * keeps the record here and sends it from its next `handle()` or its
+     * `flush()`, and declares {@link writesSynchronously} `false`.
      */
     handleSync(record: WrittenLogRecord): void;
 

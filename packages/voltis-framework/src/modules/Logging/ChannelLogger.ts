@@ -53,6 +53,16 @@ export class ChannelLogger
     }
 
     /**
+     * Whether a record of `level` logged on this channel now would be
+     * handed to a transport that keeps it. See
+     * {@link Logger.wouldReachTransport}.
+     */
+    public wouldReachTransport(level: LogLevel): boolean
+    {
+        return this.logger.wouldReachTransport(this.channelName, level);
+    }
+
+    /**
      * Writes a record at once, through every transport's `handleSync` path,
      * and says what happened to it. For a record that must not be lost and
      * whose writer has another place to report it when no transport wrote

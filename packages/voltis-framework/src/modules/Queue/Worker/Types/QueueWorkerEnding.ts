@@ -14,7 +14,9 @@
  *   another job without one.
  *
  * Every ending but the two stops is a recycle: the process exits with code
- * 0, for whatever runs it to start a fresh one.
+ * 0, for whatever runs it to start a fresh one. The one exception is
+ * `job-outlived-timeout` in a worker a fatal failure had already stopped:
+ * the worker's ending line says so, and the process exits with code 1.
  */
 export type QueueWorkerEnding =
     | { readonly reason: "stopped" }

@@ -42,6 +42,7 @@ class EscapingStubFormatter implements FormatterContract
 
 class TestTransport extends AbstractTransport
 {
+    public override readonly writesSynchronously: boolean = true;
     public readonly asyncWrites: Array<{ record: WrittenLogRecord; line: string }> = [];
     public readonly syncWrites: Array<{ record: WrittenLogRecord; line: string }> = [];
 

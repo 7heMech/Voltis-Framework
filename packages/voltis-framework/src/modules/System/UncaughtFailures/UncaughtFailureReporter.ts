@@ -7,24 +7,35 @@ import type { Logger } from "@voltis/modules/Logging/Logger";
 import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFailureOrigin";
 
 /**
- * Writes the log record of a failure that escaped every handler.
+ * Writes the log record of a failure that escaped every handler, and
+ * never leaves one unreported: a record no transport is known to have
+ * taken goes to stderr as one line, which is where the runtime would have
+ * printed the failure had the framework not been listening.
  *
- * Every record goes through the logger's synchronous path. A fatal
- * failure's record is therefore written before the shutdown it starts, and
- * a record written while the logger is closing, or after it has closed,
- * is appended to a log file through a descriptor of its own, and opens no
- * stream that nothing would close.
+ * A fatal failure's record goes through the logger's synchronous path, so
+ * it is written before the shutdown it starts. It counts as written only
+ * when a transport that writes synchronously wrote it. A transport that
+ * buffers, sends later or discards does not count, so with only such
+ * transports the stderr line is written too.
  *
- * A failure is never left unreported: when no transport wrote the record,
- * because the level gate dropped it, every transport failed, or the logger
- * itself threw, one line goes to stderr, which is where the runtime would
- * have printed the failure had the framework not been listening.
+ * A failure the process continues after is an ordinary error record: it
+ * goes through the logger's queue, in order with the records around it,
+ * to every transport, one that cannot write synchronously included. It is
+ * written to stderr instead when the level gate would drop it, or no
+ * transport would take it.
+ *
+ * Once a shutdown has begun, every record takes the synchronous path: the
+ * queue may never be drained again, and a record appended through a
+ * descriptor of its own opens no log stream that nothing would close.
  */
 export class UncaughtFailureReporter
 {
     public static readonly displayName: string = "UncaughtFailureReporter";
 
-    public constructor(private readonly logger: Logger) {}
+    public constructor(
+        private readonly logger: Logger,
+        private readonly hasShutdownBegun: () => boolean
+    ) {}
 
     /** Reports a failure that ends the process. */
     public reportFatalFailure(origin: UncaughtFailureOrigin, failure: unknown): void
@@ -44,9 +55,8 @@ export class UncaughtFailureReporter
     /** Reports an unhandled rejection the process continues after. */
     public reportUnhandledRejection(failure: unknown): void
     {
-        this.writeAtOnce(
+        this.writeErrorOfContinuingProcess(
             this.logger.channel("Application"),
-            LogLevel.ERROR,
             "A promise was rejected and nothing handled it. The work it stood for did not finish, and the code " +
             "that started it was not told. The process continues, since 'app.unhandledRejections' is 'log'. " +
             "Await the promise, or catch its rejection where the work is started.",
@@ -62,9 +72,8 @@ export class UncaughtFailureReporter
      */
     public reportIsolatedFailure(failure: unknown): void
     {
-        this.writeAtOnce(
+        this.writeErrorOfContinuingProcess(
             this.logger.channel("Container"),
-            LogLevel.ERROR,
             `${ThrownValueDescriber.messageOf(failure)} The failure was contained, and the process continues.`,
             // The wrapper's own text only repeats the message above: what
             // it wraps is what failed.
@@ -74,8 +83,46 @@ export class UncaughtFailureReporter
     }
 
     /**
+     * Logs an error the process continues after: through the queue, as
+     * any error record is, unless a shutdown has begun or nothing would
+     * take the record. `whatFailed` is the thrown value the stderr line
+     * names.
+     */
+    private writeErrorOfContinuingProcess(
+        channel: ChannelLogger,
+        message: string,
+        whatFailed: unknown,
+        context: Readonly<Record<string, unknown>>
+    ): void
+    {
+        if (this.hasShutdownBegun())
+        {
+            this.writeAtOnce(channel, LogLevel.ERROR, message, whatFailed, context);
+
+            return;
+        }
+
+        try
+        {
+            if (channel.wouldReachTransport(LogLevel.ERROR) === false)
+            {
+                UncaughtFailureReporter.writeToStderr(message, whatFailed);
+
+                return;
+            }
+
+            channel.error(message, context);
+        }
+        catch (loggerFailure)
+        {
+            UncaughtFailureReporter.reportLoggerFailure(message, whatFailed, loggerFailure);
+        }
+    }
+
+    /**
      * Writes the record through `channel` now. `whatFailed` is the thrown
-     * value the stderr line names when no transport wrote the record.
+     * value the stderr line names when no transport that writes
+     * synchronously wrote the record.
      */
     private writeAtOnce(
         channel: ChannelLogger,
@@ -93,8 +140,7 @@ export class UncaughtFailureReporter
         }
         catch (loggerFailure)
         {
-            UncaughtFailureReporter.writeToStderr(message, whatFailed);
-            LastResortErrorWriter.write("The logger failed while that failure was being logged", loggerFailure);
+            UncaughtFailureReporter.reportLoggerFailure(message, whatFailed, loggerFailure);
 
             return;
         }
@@ -103,6 +149,12 @@ export class UncaughtFailureReporter
         {
             UncaughtFailureReporter.writeToStderr(message, whatFailed);
         }
+    }
+
+    private static reportLoggerFailure(message: string, whatFailed: unknown, loggerFailure: unknown): void
+    {
+        UncaughtFailureReporter.writeToStderr(message, whatFailed);
+        LastResortErrorWriter.write("The logger failed while that failure was being logged", loggerFailure);
     }
 
     private static writeToStderr(message: string, whatFailed: unknown): void

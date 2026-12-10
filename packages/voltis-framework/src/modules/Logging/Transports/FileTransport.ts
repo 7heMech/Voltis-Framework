@@ -35,6 +35,9 @@ export type FileTransportOptions = AbstractTransportOptions & {
  */
 export class FileTransport extends AbstractTransport
 {
+    // The line is appended to the file before the write returns.
+    public override readonly writesSynchronously: boolean = true;
+
     private readonly absolutePath: string;
     private writeStream: WriteStream | null;
     private hasEnsuredDirectory: boolean;

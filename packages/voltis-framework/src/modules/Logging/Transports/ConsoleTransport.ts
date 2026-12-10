@@ -16,6 +16,9 @@ import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
  */
 export class ConsoleTransport extends AbstractTransport
 {
+    // The line is handed to stdout or stderr before the write returns.
+    public override readonly writesSynchronously: boolean = true;
+
     public constructor(options: AbstractTransportOptions)
     {
         super(options);

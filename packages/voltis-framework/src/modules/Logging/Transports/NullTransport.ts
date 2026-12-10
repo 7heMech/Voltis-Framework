@@ -14,6 +14,7 @@ export class NullTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.SILENT;
     public readonly bubble: boolean = true;
+    public readonly writesSynchronously: boolean = false;
 
     public handle(_record: WrittenLogRecord): Promise<void>
     {

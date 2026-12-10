@@ -122,6 +122,9 @@ export class RotatingFileTransport extends AbstractTransport
 
     private static readonly ROTATION_ELSEWHERE_POLL_MS: number = 10;
 
+    // The line is appended to the live file before the write returns.
+    public override readonly writesSynchronously: boolean = true;
+
     private readonly fileTransport: FileTransport;
     private readonly rotationStrategy: RotationStrategy;
     private readonly absolutePath: string;

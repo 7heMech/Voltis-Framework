@@ -63,6 +63,9 @@ export class CapturingTransport implements TransportContract
     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
     public readonly bubble: boolean = true;
 
+    // Captured in memory before `handleSync()` returns.
+    public readonly writesSynchronously: boolean = true;
+
     private readonly capturedRecords: LogRecord[] = [];
     private readonly capturedWrittenRecords: WrittenLogRecord[] = [];
 

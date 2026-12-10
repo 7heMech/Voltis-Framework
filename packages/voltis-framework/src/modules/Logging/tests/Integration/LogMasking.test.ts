@@ -40,6 +40,7 @@ class SerialisingTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
     public readonly bubble: boolean = true;
+    public readonly writesSynchronously: boolean = true;
     public readonly lines: string[] = [];
     public readonly errorsReadFromLoggedRecords: unknown[] = [];
 
@@ -79,6 +80,7 @@ class KeyValueFormatter implements FormatterContract
 
 class LineCollectingTransport extends AbstractTransport
 {
+    public override readonly writesSynchronously: boolean = true;
     public readonly lines: string[] = [];
 
     protected override writeFormattedRecord(_record: WrittenLogRecord, formattedLine: string): Promise<void>

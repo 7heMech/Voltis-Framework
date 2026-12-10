@@ -27,6 +27,17 @@ export abstract class AbstractTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel;
     public readonly bubble: boolean;
+
+    /**
+     * Whether `writeFormattedRecordSync()` has written the record by the
+     * time it returns, which is where `handleSync()` ends. Every subclass
+     * states it, and there is no default: a subclass that buffers the
+     * record or sends it later would otherwise inherit `true`, and a
+     * record it had not written would count as written. See
+     * {@link TransportContract.writesSynchronously}.
+     */
+    public abstract readonly writesSynchronously: boolean;
+
     protected readonly formatter: FormatterContract;
 
     public constructor(options: AbstractTransportOptions)
