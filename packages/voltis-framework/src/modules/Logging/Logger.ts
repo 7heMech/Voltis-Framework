@@ -283,6 +283,17 @@ export class Logger implements LoggerContract
         return this;
     }
 
+    /**
+     * `text` with the secrets written inside it hidden, under the masking
+     * rules this logger writes records with. For text the framework
+     * writes outside a record, so a line on stderr never shows a secret a
+     * log record would have hidden.
+     */
+    public maskSecretsIn(text: string): string
+    {
+        return this.recordWriter.maskText(text);
+    }
+
     public setQueueMaxSize(maxSize: number): this
     {
         this.logQueue.resize(this.resolveEffectiveQueueMaxSize(maxSize));

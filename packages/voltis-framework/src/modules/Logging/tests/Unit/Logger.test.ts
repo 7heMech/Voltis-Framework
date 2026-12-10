@@ -633,6 +633,18 @@ describe("Logger", () => {
             expect(lines).toEqual([]);
         });
 
+        test("the line hides the secrets the masking rules name, in the message and in the error it carried", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                logger.error("Login failed: password=hunter2", { error: new Error("connect postgres://app:s3cret@db.internal/app") });
+            });
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).not.toContain("hunter2");
+            expect(lines[0]).not.toContain("s3cret");
+            expect(lines[0]).toContain("password=[hidden]");
+            expect(lines[0]).toContain("postgres://app:[hidden]@db.internal/app");
+        });
+
         test("the line is escaped as a log line is, so a line break in the message cannot add a line of its own", async () => {
             const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
                 logger.error("first line\nFORGED second line");

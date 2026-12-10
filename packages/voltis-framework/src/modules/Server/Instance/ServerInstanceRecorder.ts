@@ -265,13 +265,17 @@ export class ServerInstanceRecorder
     }
 
     /**
-     * Writes both files again after a shutdown removed them. Best-effort:
-     * when the write fails, `server:status` says the server stopped
-     * cleanly, though a fatal failure ended it, and the fatal failure's own
-     * log record still says how the process ended.
+     * Writes both files again after a shutdown removed them, the pid file
+     * first. Best-effort, and the warning says what `server:status` will
+     * then report: an unclean exit with no snapshot when only the status
+     * file failed, and a clean stop, though a fatal failure ended the
+     * server, when the pid file failed too. Either way the fatal failure's
+     * own log record says how the process ended.
      */
     private restoreRemovedRecord(): void
     {
+        let isPidFileWritten = false;
+
         try
         {
             const lockHolderPid = this.pidFile.read();
@@ -288,15 +292,21 @@ export class ServerInstanceRecorder
             }
 
             this.pidFile.write(process.pid);
+            isPidFileWritten = true;
             this.statusFile.write(this.composeSnapshot());
             this.recorded = true;
         }
         catch (restoreError)
         {
+            const whatServerStatusReports = isPidFileWritten
+                ? "Its status file could not be written back, though its pid file was, so 'server:status' will " +
+                    "say the server exited uncleanly, without the last snapshot of its counters."
+                : "Neither file could be written back, so 'server:status' will say the server stopped cleanly, " +
+                    "though it did not.";
+
             log().channel("Server").warn(
-                "A fatal failure is ending this process, and its pid and status files, which the shutdown had " +
-                "already removed, could not be written back. 'server:status' will therefore say the server " +
-                "stopped cleanly, though it did not. The fatal failure's own log record says how the process ended.",
+                "A fatal failure is ending this process, and the shutdown had already removed its pid and status " +
+                `files. ${whatServerStatusReports} The fatal failure's own log record says how the process ended.`,
                 { error: ThrownValueDescriber.messageOf(restoreError) }
             );
         }

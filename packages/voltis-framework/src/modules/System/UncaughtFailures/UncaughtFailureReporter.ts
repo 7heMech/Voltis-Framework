@@ -10,7 +10,9 @@ import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFail
  * Writes the log record of a failure that escaped every handler, and
  * never leaves one unreported: a record no transport is known to have
  * taken goes to stderr as one line, which is where the runtime would have
- * printed the failure had the framework not been listening.
+ * printed the failure had the framework not been listening. The line is
+ * masked under the logger's rules, so it never shows a secret the record
+ * would have hidden.
  *
  * A fatal failure's record goes through the logger's synchronous path, so
  * it is written before the shutdown it starts. It counts as written only
@@ -106,7 +108,7 @@ export class UncaughtFailureReporter
         {
             if (channel.wouldReachTransport(LogLevel.ERROR) === false)
             {
-                UncaughtFailureReporter.writeToStderr(message, whatFailed);
+                this.writeToStderr(message, whatFailed);
 
                 return;
             }
@@ -115,7 +117,7 @@ export class UncaughtFailureReporter
         }
         catch (loggerFailure)
         {
-            UncaughtFailureReporter.reportLoggerFailure(message, whatFailed, loggerFailure);
+            this.reportLoggerFailure(message, whatFailed, loggerFailure);
         }
     }
 
@@ -140,25 +142,43 @@ export class UncaughtFailureReporter
         }
         catch (loggerFailure)
         {
-            UncaughtFailureReporter.reportLoggerFailure(message, whatFailed, loggerFailure);
+            this.reportLoggerFailure(message, whatFailed, loggerFailure);
 
             return;
         }
 
         if (outcome !== SynchronousDispatchOutcome.Written)
         {
-            UncaughtFailureReporter.writeToStderr(message, whatFailed);
+            this.writeToStderr(message, whatFailed);
         }
     }
 
-    private static reportLoggerFailure(message: string, whatFailed: unknown, loggerFailure: unknown): void
+    private reportLoggerFailure(message: string, whatFailed: unknown, loggerFailure: unknown): void
     {
-        UncaughtFailureReporter.writeToStderr(message, whatFailed);
+        this.writeToStderr(message, whatFailed);
         LastResortErrorWriter.write("The logger failed while that failure was being logged", loggerFailure);
     }
 
-    private static writeToStderr(message: string, whatFailed: unknown): void
+    /**
+     * Writes the failure as one line on stderr, its secrets hidden under the
+     * logger's masking rules. If masking fails, the failure's text is left
+     * out rather than written unmasked.
+     */
+    private writeToStderr(message: string, whatFailed: unknown): void
     {
-        LastResortErrorWriter.writeLine(`${message} What failed: ${ThrownValueDescriber.textOf(whatFailed)}`);
+        const line = `${message} What failed: ${ThrownValueDescriber.textOf(whatFailed)}`;
+        let maskedLine: string;
+
+        try
+        {
+            maskedLine = this.logger.maskSecretsIn(line);
+        }
+        catch (maskingFailure)
+        {
+            maskedLine = `${message} What failed is not written: masking its secrets failed ` +
+                `(${ThrownValueDescriber.messageOf(maskingFailure)}).`;
+        }
+
+        LastResortErrorWriter.writeLine(maskedLine);
     }
 }

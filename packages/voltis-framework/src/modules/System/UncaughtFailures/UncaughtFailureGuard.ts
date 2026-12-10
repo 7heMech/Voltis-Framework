@@ -1,4 +1,5 @@
 import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
+import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
 import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFailureOrigin";
 import { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
 import type {
@@ -103,7 +104,7 @@ export class UncaughtFailureGuard
     {
         if (IsolatedFailure.isIsolatedFailure(thrown))
         {
-            this.reporter.reportIsolatedFailure(thrown);
+            this.reportWithoutThrowing(thrown, () => this.reporter.reportIsolatedFailure(thrown));
 
             return;
         }
@@ -115,7 +116,7 @@ export class UncaughtFailureGuard
     {
         if (this.unhandledRejectionPolicy === UnhandledRejectionPolicy.Log)
         {
-            this.reporter.reportUnhandledRejection(rejectionReason);
+            this.reportWithoutThrowing(rejectionReason, () => this.reporter.reportUnhandledRejection(rejectionReason));
 
             return;
         }
@@ -125,7 +126,10 @@ export class UncaughtFailureGuard
 
     private endRunAfterFatalFailure(origin: UncaughtFailureOrigin, failure: unknown): void
     {
-        this.reporter.reportFatalFailure(origin, failure);
+        // Reported first, and never in the way of the shutdown: a report
+        // that threw would otherwise leave a process in an unknown state
+        // running on.
+        this.reportWithoutThrowing(failure, () => this.reporter.reportFatalFailure(origin, failure));
 
         const isFirstFatalFailure = this.hasSeenFatalFailure === false;
 
@@ -136,5 +140,24 @@ export class UncaughtFailureGuard
         // run as that request, and every line it logged would carry that
         // request's id.
         this.runOutsideFailingContext(isFirstFatalFailure ? this.onFatalFailure : this.onRepeatedFatalFailure);
+    }
+
+    /**
+     * Runs `report`, which is not meant to throw. If it throws all the
+     * same, the failure it was reporting and its own failure are written
+     * to stderr, since a listener that threw would be a second uncaught
+     * exception the runtime handles on its own.
+     */
+    private reportWithoutThrowing(failure: unknown, report: () => void): void
+    {
+        try
+        {
+            report();
+        }
+        catch (reportingFailure)
+        {
+            LastResortErrorWriter.write("A failure no handler caught could not be reported", failure);
+            LastResortErrorWriter.write("Reporting it failed", reportingFailure);
+        }
     }
 }

@@ -19,8 +19,8 @@ import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console
 import { ScriptedSourceChangeWatcher } from "@voltis/modules/Testing/Internal/Console/ScriptedSourceChangeWatcher";
 import { FakeDevelopmentProcessSpawner } from "@voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
 import type { FakeDevelopmentProcess } from "@voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
-import { ProcessSignalListeners } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
-import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
+import { ProcessTerminationListeners } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import type { TerminationListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
 import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
 import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
@@ -96,7 +96,7 @@ class SupervisorScenario
     public readonly statusFile: ServerStatusFile;
     public readonly paths: AssetPaths;
     public readonly supervisor: DevelopmentSupervisor;
-    public ownListeners: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [], SIGHUP: [] };
+    public ownListeners: TerminationListenerSnapshot = ProcessTerminationListeners.none();
     public exitCode: number | null = null;
 
     private running: Promise<number> | null = null;
@@ -140,7 +140,7 @@ class SupervisorScenario
     /** Starts the run, and records the signal listeners it bound, which it binds before its first wait. */
     public start(): this
     {
-        const binding = ProcessSignalListeners.boundBy(() => this.supervisor.run());
+        const binding = ProcessTerminationListeners.boundBy(() => this.supervisor.run());
 
         this.ownListeners = binding.listeners;
         this.running = binding.result;
@@ -216,7 +216,7 @@ class SupervisorScenario
 
     public deliver(signalName: TerminationSignalName): void
     {
-        ProcessSignalListeners.deliver(signalName, this.ownListeners, "the dev supervisor");
+        ProcessTerminationListeners.deliver(signalName, this.ownListeners, "the dev supervisor");
     }
 
     public static snapshotFor(pid: number, overrides: Partial<ServerStatusSnapshot> = {}): ServerStatusSnapshot
@@ -274,11 +274,11 @@ describe("DevelopmentSupervisor's rules", () =>
 {
     let scenario: SupervisorScenario | null = null;
     let timers: TimerRecorder | null = null;
-    let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [], SIGHUP: [] };
+    let listenersBeforeCase: TerminationListenerSnapshot = ProcessTerminationListeners.none();
 
     beforeEach(() =>
     {
-        listenersBeforeCase = ProcessSignalListeners.current();
+        listenersBeforeCase = ProcessTerminationListeners.current();
     });
 
     afterEach(async () =>
@@ -291,7 +291,7 @@ describe("DevelopmentSupervisor's rules", () =>
         {
             timers?.restore();
             timers = null;
-            ProcessSignalListeners.removeBoundSince(listenersBeforeCase);
+            ProcessTerminationListeners.removeBoundSince(listenersBeforeCase);
 
             if (scenario !== null)
             {
@@ -832,7 +832,7 @@ describe("DevelopmentSupervisor's rules", () =>
             expect(await run.finished()).toBe(1);
             expect(run.spawner.spawned).toEqual([]);
             expect(run.watcher.isWatching).toBe(false);
-            expect(run.ownListeners).toEqual({ SIGTERM: [], SIGINT: [], SIGHUP: [] });
+            expect(run.ownListeners).toEqual(ProcessTerminationListeners.none());
             expect(run.pidFile.read()).toBe(999_801);
             expect(run.output()).toContain("Another 'voltis dev' (pid 999801) already runs from this directory.");
         });
@@ -923,7 +923,7 @@ describe("DevelopmentSupervisor's rules", () =>
 
             // The run's own release writes nothing back into the folder that went.
             expect(existsSync(frameworkFolder)).toBe(false);
-            expect(ProcessSignalListeners.current()).toEqual(listenersBeforeCase);
+            expect(ProcessTerminationListeners.current()).toEqual(listenersBeforeCase);
             expect(run.watcher.closeCount).toBeGreaterThan(0);
 
             await Bun.sleep(30);
@@ -1084,7 +1084,7 @@ describe("DevelopmentSupervisor's rules", () =>
         /** After the run: the listeners it bound gone, the watch closed, and every timer fired or cleared, none holding the process meanwhile. */
         async function expectEverythingReleased(run: SupervisorScenario, recorder: TimerRecorder): Promise<void>
         {
-            expect(ProcessSignalListeners.current()).toEqual(listenersBeforeCase);
+            expect(ProcessTerminationListeners.current()).toEqual(listenersBeforeCase);
             expect(run.watcher.closeCount).toBeGreaterThan(0);
 
             for (const timer of recorder.timersArmed())
@@ -1183,7 +1183,7 @@ describe("DevelopmentSupervisor's rules", () =>
 
             expect(lockChecks.length).toBe(1);
             expect(lockChecks.every((timer) => timer.isCleared())).toBe(true);
-            expect(ProcessSignalListeners.current()).toEqual(listenersBeforeCase);
+            expect(ProcessTerminationListeners.current()).toEqual(listenersBeforeCase);
             expect(existsSync(run.pidFile.path)).toBe(false);
         });
 

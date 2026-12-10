@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Application } from "@voltis/modules/System/Application";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
 import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
@@ -11,14 +13,22 @@ import type { TerminationRequest } from "@voltis/modules/System/Types/Terminatio
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { CapturingTransport, flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { ProcessSignalListeners } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
-import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
+import { ProcessTerminationListeners } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import type {
+    TerminationEventName,
+    TerminationListenerSnapshot,
+    TerminationSignalName,
+    UncaughtFailureEventName,
+} from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * `Application.onTerminationRequest()`, the seam a long-running command
  * such as `queue:work` hears SIGTERM and SIGINT through: the first press
- * drains the worker, a later one stops it at once.
+ * drains the worker, a later one stops it at once. It also hears the first
+ * fatal failure, an uncaught exception, so the command can stop its work
+ * and the process can shut down and exit with code 1. The same holds for
+ * the handlers `run()` binds for a served application.
  *
  * Why each rule matters:
  * - One Ctrl+C reaches the process several times within milliseconds
@@ -31,10 +41,17 @@ import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/F
  *   the runtime's default and end the process with its logs unflushed.
  * - Two owners of the signals would each act on every press, so a second
  *   binding, `run()`'s included, is refused.
+ * - The uncaught-failure listeners are bound and detached with the signal
+ *   listeners, so a one-shot command, which binds neither, keeps the
+ *   runtime's own handling, and a process that boots more than one
+ *   application does not collect listeners over disposed ones.
+ * - A fatal failure must end the process with code 1 whatever started its
+ *   shutdown, or a supervisor would read the exit as a planned recycle.
  *
- * The process is never sent a real signal. A press is delivered with
- * `process.emit()`, which calls the listeners `process.on()` bound, and
- * only once the process holds no SIGTERM or SIGINT listener but the
+ * The process is never sent a real signal or a real failure, which the
+ * test runner would take for itself. A press or a failure is delivered
+ * with `process.emit()`, which calls the listeners `process.on()` bound,
+ * and only once the process holds no listener for that event but the
  * application's own, so no other suite's handler can run. Time is read
  * through `performance.now()`, which each case replaces with a clock it
  * moves by hand, so the 500 ms window is crossed without waiting.
@@ -47,7 +64,7 @@ const DUPLICATE_DELIVERY_WINDOW_MS = 500;
 
 const composer = new FixtureComposer({
     fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
-    temporaryDirectoryPrefix: "voltis-system-termination-signal-",
+    temporaryDirectoryPrefix: "voltis-system-termination-request-",
 });
 
 // The copy of the System `app` fixture the running case uses, composed
@@ -85,6 +102,7 @@ class HandMovedClock
 class ForcedExitRecorder implements ShutdownObserver
 {
     public readonly forcedExits: string[] = [];
+    public forcedExitsAfterFatalFailure: number = 0;
 
     public shutdownStarted(): void
     {
@@ -110,20 +128,25 @@ class ForcedExitRecorder implements ShutdownObserver
     {
         this.forcedExits.push(signalName);
     }
+
+    public forcedExitAfterFatalFailure(): void
+    {
+        this.forcedExitsAfterFatalFailure += 1;
+    }
 }
 
 /** An application under test, the presses its listener heard, and its signal listeners. */
 type BoundApplication = {
     readonly application: Application;
     readonly presses: TerminationRequest[];
-    readonly listeners: SignalListenerSnapshot;
+    readonly listeners: TerminationListenerSnapshot;
     readonly logs: CapturingTransport;
 };
 
 const applicationsToShutDown = new Set<Application>();
 const heldShutdownReleases: (() => void)[] = [];
 const exitCalls: (number | undefined)[] = [];
-let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [], SIGHUP: [] };
+let listenersBeforeCase: TerminationListenerSnapshot = ProcessTerminationListeners.none();
 
 /**
  * Replaces `process.exit()` for the case, recording each call. It
@@ -162,7 +185,7 @@ function boundApplication(): BoundApplication
 {
     const { application, logs } = quietApplication();
     const presses: TerminationRequest[] = [];
-    const binding = ProcessSignalListeners.boundBy(() =>
+    const binding = ProcessTerminationListeners.boundBy(() =>
     {
         application.onTerminationRequest((press) =>
         {
@@ -184,7 +207,7 @@ function boundApplication(): BoundApplication
  */
 function deliver(bound: BoundApplication, signalName: TerminationSignalName): void
 {
-    ProcessSignalListeners.deliver(signalName, bound.listeners, "the application under test");
+    ProcessTerminationListeners.deliver(signalName, bound.listeners, "the application under test");
 }
 
 /** A shutdown held at its app-callbacks step until `release()` is called. */
@@ -201,13 +224,48 @@ function heldShutdown(application: Application): { readonly running: Promise<Shu
     return { running: application.shutdown(), release: () => gate.resolve() };
 }
 
+/** The events `onTerminationRequest()` and `run()` bind a listener to. */
+const BOUND_EVENT_NAMES: readonly TerminationEventName[] = ["SIGTERM", "SIGINT", "uncaughtException", "unhandledRejection"];
+
 /** Whether every listener `bound` added is still on the process. */
 function isStillBound(bound: BoundApplication): boolean
 {
-    const current = ProcessSignalListeners.current();
+    const current = ProcessTerminationListeners.current();
 
-    return bound.listeners.SIGTERM.every((listener) => current.SIGTERM.includes(listener))
-        && bound.listeners.SIGINT.every((listener) => current.SIGINT.includes(listener));
+    return BOUND_EVENT_NAMES.every((eventName) => bound.listeners[eventName].every((listener) => current[eventName].includes(listener)));
+}
+
+/** Whether none of the listeners `bound` added is on the process any more. */
+function isFullyDetached(bound: BoundApplication): boolean
+{
+    const current = ProcessTerminationListeners.current();
+
+    return BOUND_EVENT_NAMES.every((eventName) => bound.listeners[eventName].every((listener) => current[eventName].includes(listener) === false));
+}
+
+/**
+ * Delivers an uncaught failure as the runtime would, through
+ * `process.emit()`, once the process holds no listener for it but
+ * `listeners`.
+ */
+function deliverFailure(listeners: TerminationListenerSnapshot, eventName: UncaughtFailureEventName, failure: unknown): void
+{
+    ProcessTerminationListeners.deliverFailure(eventName, failure, listeners, "the application under test");
+}
+
+/** Replaces `process.stderr.write()` for the case, recording each line, so a line about a failure reaches no terminal. */
+function captureStderr(): string[]
+{
+    const lines: string[] = [];
+
+    installedSpies.push(spyOn(process.stderr, "write").mockImplementation(((line: string | Uint8Array): boolean =>
+    {
+        lines.push(String(line));
+
+        return true;
+    }) as never));
+
+    return lines;
 }
 
 async function messagesLogged(logs: CapturingTransport): Promise<readonly string[]>
@@ -247,14 +305,14 @@ afterEach(async () =>
 
     // A case that failed before its shutdown settled must still not leave
     // a listener behind for the next suite.
-    ProcessSignalListeners.removeBoundSince(listenersBeforeCase);
+    ProcessTerminationListeners.removeBoundSince(listenersBeforeCase);
 
     await FixtureComposer.removeAll();
     resetFrameworkGlobals();
-    listenersBeforeCase = ProcessSignalListeners.current();
+    listenersBeforeCase = ProcessTerminationListeners.current();
 });
 
-listenersBeforeCase = ProcessSignalListeners.current();
+listenersBeforeCase = ProcessTerminationListeners.current();
 
 describe("Application.onTerminationRequest()", () =>
 {
@@ -263,9 +321,9 @@ describe("Application.onTerminationRequest()", () =>
         test("binds one listener to SIGTERM and one to SIGINT on the process, and returns the application", () =>
         {
             const { application } = quietApplication();
-            const before = ProcessSignalListeners.current();
+            const before = ProcessTerminationListeners.current();
             const returned = application.onTerminationRequest(() => {});
-            const after = ProcessSignalListeners.current();
+            const after = ProcessTerminationListeners.current();
 
             expect(returned).toBe(application);
             expect(after.SIGTERM.length - before.SIGTERM.length).toBe(1);
@@ -278,7 +336,7 @@ describe("Application.onTerminationRequest()", () =>
 
             const bound = boundApplication();
             const secondPresses: TerminationRequest[] = [];
-            const countsBefore = ProcessSignalListeners.current();
+            const countsBefore = ProcessTerminationListeners.current();
             const refusal = FailureCapture.thrown(() =>
                 bound.application.onTerminationRequest((press) =>
                 {
@@ -286,8 +344,8 @@ describe("Application.onTerminationRequest()", () =>
                 }), Error);
 
             expect(refusal.message).toBe(ALREADY_BOUND_MESSAGE);
-            expect(ProcessSignalListeners.current().SIGTERM).toEqual(countsBefore.SIGTERM);
-            expect(ProcessSignalListeners.current().SIGINT).toEqual(countsBefore.SIGINT);
+            expect(ProcessTerminationListeners.current().SIGTERM).toEqual(countsBefore.SIGTERM);
+            expect(ProcessTerminationListeners.current().SIGINT).toEqual(countsBefore.SIGINT);
 
             deliver(bound, "SIGTERM");
 
@@ -418,8 +476,8 @@ describe("Application.onTerminationRequest()", () =>
             shutdown.release();
             await shutdown.running;
 
-            expect(ProcessSignalListeners.current().SIGTERM).toEqual(before.SIGTERM);
-            expect(ProcessSignalListeners.current().SIGINT).toEqual(before.SIGINT);
+            expect(ProcessTerminationListeners.current().SIGTERM).toEqual(before.SIGTERM);
+            expect(ProcessTerminationListeners.current().SIGINT).toEqual(before.SIGINT);
         });
 
         test("they are gone once a shutdown that failed has settled, too", async () =>
@@ -441,19 +499,124 @@ describe("Application.onTerminationRequest()", () =>
         });
     });
 
+    describe("a fatal failure while the command runs", () =>
+    {
+        test("the uncaught-failure listeners are bound beside the signal listeners, one for each event, and detached with them once the shutdown settles", async () =>
+        {
+            const bound = boundApplication();
+
+            expect(bound.listeners.uncaughtException).toHaveLength(1);
+            expect(bound.listeners.unhandledRejection).toHaveLength(1);
+            expect(bound.listeners.SIGHUP).toEqual([]);
+
+            await bound.application.shutdown();
+
+            expect(isFullyDetached(bound)).toBe(true);
+        });
+
+        test("the first uncaught exception is logged as fatal and handed to the listener once as a fatal failure, and nothing exits yet", async () =>
+        {
+            stubProcessExit();
+
+            const bound = boundApplication();
+            const thrown = new Error("thrown in a timer");
+
+            deliverFailure(bound.listeners, "uncaughtException", thrown);
+
+            expect(bound.presses).toEqual([{ cause: TerminationCause.FatalFailure }]);
+            expect(exitCalls).toEqual([]);
+
+            const fatalRecords = bound.logs.records().filter((record) => record.level === LogLevel.FATAL);
+
+            expect(fatalRecords).toHaveLength(1);
+            expect(fatalRecords[0]?.channel).toBe("Application");
+            expect(fatalRecords[0]?.context["error"]).toBe(thrown);
+        });
+
+        test("a later uncaught exception exits at once with code 1, tells the shutdown's observers, and is never handed to the listener", () =>
+        {
+            stubProcessExit();
+
+            const bound = boundApplication();
+            const observer = new ForcedExitRecorder();
+
+            bound.application.onShutdownProgress(observer);
+            deliverFailure(bound.listeners, "uncaughtException", new Error("first"));
+            deliverFailure(bound.listeners, "uncaughtException", new Error("second"));
+
+            expect(bound.presses).toEqual([{ cause: TerminationCause.FatalFailure }]);
+            expect(exitCalls).toEqual([1]);
+            expect(observer.forcedExitsAfterFatalFailure).toBe(1);
+            expect(bound.logs.records().filter((record) => record.level === LogLevel.FATAL)).toHaveLength(2);
+        });
+
+        test("an unhandled rejection is logged as an error and handed to no one, since an application that has not booted takes the default policy, 'log'", async () =>
+        {
+            stubProcessExit();
+
+            const bound = boundApplication();
+
+            deliverFailure(bound.listeners, "unhandledRejection", new Error("rejected with nothing awaiting it"));
+
+            expect(bound.presses).toEqual([]);
+            expect(exitCalls).toEqual([]);
+
+            await flushTestLogger();
+
+            expect(bound.logs.records().filter((record) => record.level === LogLevel.ERROR).map((record) => record.context["origin"]))
+                .toEqual(["unhandled-rejection"]);
+        });
+
+        test("a failure the framework had contained is logged and handed to no one, and does not use up the first fatal failure", async () =>
+        {
+            stubProcessExit();
+
+            const bound = boundApplication();
+
+            deliverFailure(bound.listeners, "uncaughtException", new IsolatedFailure("contained", { cause: new Error("listener failed") }));
+
+            expect(bound.presses).toEqual([]);
+
+            deliverFailure(bound.listeners, "uncaughtException", new Error("a real uncaught exception"));
+
+            expect(bound.presses).toEqual([{ cause: TerminationCause.FatalFailure }]);
+            expect(exitCalls).toEqual([]);
+        });
+
+        test("a fatal failure during the shutdown that follows the command is not handed to the listener, and the process exits with code 1 when that shutdown settles", async () =>
+        {
+            stubProcessExit();
+
+            const bound = boundApplication();
+            const shutdown = heldShutdown(bound.application);
+
+            deliverFailure(bound.listeners, "uncaughtException", new Error("thrown while the shutdown runs"));
+
+            expect(bound.presses).toEqual([]);
+            expect(exitCalls).toEqual([]);
+
+            shutdown.release();
+            await shutdown.running;
+
+            // A command's exit code was read before this shutdown began, so
+            // only this exit keeps the process from reporting success.
+            expect(exitCalls).toEqual([1]);
+        });
+    });
+
     describe("once shutdown has begun", () =>
     {
         test("Regression: onTerminationRequest() is refused, since nothing would detach the listeners and SIGTERM would never again end the process", async () =>
         {
             const { application } = quietApplication();
-            const before = ProcessSignalListeners.current();
+            const before = ProcessTerminationListeners.current();
 
             await application.shutdown();
 
             const refusal = FailureCapture.thrown(() => application.onTerminationRequest(() => {}), Error);
 
             expect(refusal.message).toBe("Cannot hand termination requests to a command once shutdown has begun.");
-            expect(ProcessSignalListeners.current()).toEqual(before);
+            expect(ProcessTerminationListeners.current()).toEqual(before);
         });
     });
 
@@ -581,16 +744,16 @@ describe("Application.onTerminationRequest()", () =>
             await application.boot();
             application.run();
 
-            const afterRun = ProcessSignalListeners.current();
+            const afterRun = ProcessTerminationListeners.current();
             const refusal = FailureCapture.thrown(() => application.onTerminationRequest(() => {}), Error);
 
             expect(refusal.message).toBe(ALREADY_BOUND_MESSAGE);
-            expect(ProcessSignalListeners.current()).toEqual(afterRun);
+            expect(ProcessTerminationListeners.current()).toEqual(afterRun);
             expect(afterRun.SIGTERM.length - listenersBeforeCase.SIGTERM.length).toBe(1);
 
             await application.shutdown();
 
-            expect(ProcessSignalListeners.current().SIGTERM).toEqual([...listenersBeforeCase.SIGTERM]);
+            expect(ProcessTerminationListeners.current().SIGTERM).toEqual([...listenersBeforeCase.SIGTERM]);
         });
 
         test("run() on an application onTerminationRequest() has bound is refused, and only the command's listeners stay bound", async () =>
@@ -603,19 +766,89 @@ describe("Application.onTerminationRequest()", () =>
 
             await application.boot();
 
-            const before = ProcessSignalListeners.current();
+            const before = ProcessTerminationListeners.current();
 
             application.onTerminationRequest(() => {});
 
-            const afterBinding = ProcessSignalListeners.current();
+            const afterBinding = ProcessTerminationListeners.current();
             const refusal = FailureCapture.thrown(() => application.run(), Error);
 
             expect(refusal.message).toBe(ALREADY_BOUND_MESSAGE);
-            expect(ProcessSignalListeners.current()).toEqual(afterBinding);
+            expect(ProcessTerminationListeners.current()).toEqual(afterBinding);
             expect(afterBinding.SIGTERM.length - before.SIGTERM.length).toBe(1);
             expect(afterBinding.SIGINT.length - before.SIGINT.length).toBe(1);
 
             await application.shutdown();
         });
+    });
+});
+
+describe("the handlers run() binds for a served application", () =>
+{
+    test("bind the uncaught-failure listeners beside the signal listeners, and the settled shutdown detaches all of them", async () =>
+    {
+        captureStderr();
+
+        const { application } = quietApplication();
+
+        await application.boot();
+
+        const binding = ProcessTerminationListeners.boundBy(() => application.run());
+
+        expect(binding.listeners.uncaughtException).toHaveLength(1);
+        expect(binding.listeners.unhandledRejection).toHaveLength(1);
+
+        await application.shutdown();
+
+        expect(ProcessTerminationListeners.current()).toEqual(listenersBeforeCase);
+    });
+
+    test("an uncaught exception starts the graceful shutdown, and the process exits with code 1 once it settles", async () =>
+    {
+        stubProcessExit();
+
+        const stderrLines = captureStderr();
+        const { application } = quietApplication();
+
+        await application.boot();
+
+        const binding = ProcessTerminationListeners.boundBy(() => application.run());
+
+        deliverFailure(binding.listeners, "uncaughtException", new Error("thrown in a timer"));
+
+        expect(exitCalls).toEqual([]);
+
+        await application.shutdown();
+
+        expect(exitCalls).toEqual([1]);
+        // The fixture's only log transport is a null one, so the fatal
+        // failure reaches stderr instead of being lost.
+        expect(stderrLines.some((line) => line.includes("An exception was thrown and nothing caught it") && line.includes("thrown in a timer"))).toBe(true);
+    });
+
+    test("an uncaught exception during a shutdown a signal started makes the process exit with code 1, never 0", async () =>
+    {
+        stubProcessExit();
+        captureStderr();
+
+        const { application } = quietApplication();
+        const gate = Promise.withResolvers<void>();
+
+        application.onShutdown(async () =>
+        {
+            await gate.promise;
+        });
+        heldShutdownReleases.push(() => gate.resolve());
+        await application.boot();
+
+        const binding = ProcessTerminationListeners.boundBy(() => application.run());
+
+        ProcessTerminationListeners.deliver("SIGTERM", binding.listeners, "the application under test");
+        deliverFailure(binding.listeners, "uncaughtException", new Error("thrown while the drain runs"));
+        gate.resolve();
+        await application.shutdown();
+
+        expect(exitCalls.length).toBeGreaterThan(0);
+        expect(exitCalls.every((exitCode) => exitCode === 1)).toBe(true);
     });
 });

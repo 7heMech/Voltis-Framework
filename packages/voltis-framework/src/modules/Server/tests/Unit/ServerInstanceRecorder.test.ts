@@ -143,6 +143,27 @@ class ScriptedOutcomeStatusFile extends ServerStatusFile
 }
 
 /**
+ * A ServerPidFile whose first write succeeds and every later write throws,
+ * as one whose folder became unwritable after the server started.
+ * `read()` and `remove()` stay real.
+ */
+class WritesOncePidFile extends ServerPidFile
+{
+    private hasWritten: boolean = false;
+
+    public override write(pid: number): void
+    {
+        if (this.hasWritten)
+        {
+            throw new Error("Simulated pid file write failure after the first write.");
+        }
+
+        this.hasWritten = true;
+        super.write(pid);
+    }
+}
+
+/**
  * A ServerPidFile whose `remove()` throws — simulating a lock the
  * process can no longer delete (permissions yanked mid-run). Writes
  * stay real so the teardown genuinely has something to fail on.
@@ -568,6 +589,170 @@ describe("recordStopped — tearing the instance record down", () => {
 
         expect(() => recorder.recordStopped()).not.toThrow();
         expect(existsSync(joinPath(temporaryRootPath, "storage"))).toBe(false);
+    });
+});
+
+describe("recordEndedByFatalFailure — leaving the record for server:status after a fatal failure", () => {
+    // A process a fatal failure ends exits with code 1 after a graceful
+    // shutdown, whose own teardown would remove both files and make the
+    // crash read as a clean stop. Left in place, the pid file names a dead
+    // process, which is how server:status reports an unclean exit.
+
+    test("leaves both files in place, and a later recordStopped() removes neither", () => {
+        const recorder = buildRecorder(temporaryRootPath);
+
+        recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }));
+        recorder.recordEndedByFatalFailure();
+        recorder.recordStopped();
+
+        expect(readFileSync(pidFilePathFor(temporaryRootPath), "utf-8").trim()).toBe(String(process.pid));
+        expect(readSnapshotFrom(temporaryRootPath)?.pid).toBe(process.pid);
+    });
+
+    test("writes one last snapshot with the counters as they were when the failure arrived", () => {
+        const recorder = buildRecorder(temporaryRootPath);
+        let requestsServed = 3;
+
+        recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: requestsServed, activeRequests: 1 }));
+        requestsServed = 41;
+        recorder.recordEndedByFatalFailure();
+
+        expect(readSnapshotFrom(temporaryRootPath)?.requestsServed).toBe(41);
+    });
+
+    test("stops the heartbeat, so the snapshot left behind is never rewritten", async () => {
+        const recorder = buildRecorder(temporaryRootPath, { heartbeatIntervalMs: 25 });
+        let requestsServed = 0;
+
+        recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: requestsServed, activeRequests: 0 }));
+        recorder.recordEndedByFatalFailure();
+
+        const leftBehind = readSnapshotFrom(temporaryRootPath);
+
+        requestsServed = 99;
+        await Bun.sleep(150);
+
+        expect(readSnapshotFrom(temporaryRootPath)).toEqual(leftBehind);
+    });
+
+    test("writes both files again when a shutdown had already removed them, so a failure late in a shutdown still reads as an unclean exit", () => {
+        const recorder = buildRecorder(temporaryRootPath);
+
+        recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 5, activeRequests: 0 }));
+        recorder.recordStopped();
+
+        expect(existsSync(pidFilePathFor(temporaryRootPath))).toBe(false);
+
+        recorder.recordEndedByFatalFailure();
+
+        expect(readFileSync(pidFilePathFor(temporaryRootPath), "utf-8").trim()).toBe(String(process.pid));
+        expect(readSnapshotFrom(temporaryRootPath)?.pid).toBe(process.pid);
+        expect(readSnapshotFrom(temporaryRootPath)?.requestsServed).toBe(5);
+    });
+
+    test("writes nothing back when another instance has taken the lock since, leaving that instance's files as they are", async () => {
+        const recorder = buildRecorder(temporaryRootPath);
+        const capture = installCapturingLogger();
+
+        log().setLevel(LogLevel.DEBUG);
+
+        try
+        {
+            recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }));
+            recorder.recordStopped();
+            writeRawPidFile(temporaryRootPath, "424242\n");
+            recorder.recordEndedByFatalFailure();
+
+            expect(readFileSync(pidFilePathFor(temporaryRootPath), "utf-8")).toBe("424242\n");
+            expect(existsSync(statusFilePathFor(temporaryRootPath))).toBe(false);
+
+            await flushTestLogger();
+
+            expect(serverRecords(capture.transport.records(), LogLevel.DEBUG, "another instance (424242) has taken the lock")).toHaveLength(1);
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("writes nothing for an instance that never recorded itself, as a process that crashed before its server started", () => {
+        const recorder = buildRecorder(temporaryRootPath);
+
+        recorder.recordEndedByFatalFailure();
+
+        expect(existsSync(joinPath(temporaryRootPath, "storage"))).toBe(false);
+    });
+
+    test("a status file that cannot be written back is warned about and never thrown, and the pid file left makes server:status report an unclean exit", async () => {
+        const statusFile = new ScriptedOutcomeStatusFile(temporaryRootPath, [true, false]);
+        const recorder = buildRecorder(temporaryRootPath, { statusFile: statusFile });
+        const capture = installCapturingLogger();
+
+        try
+        {
+            recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }));
+            recorder.recordStopped();
+
+            expect(() => recorder.recordEndedByFatalFailure()).not.toThrow();
+            expect(readFileSync(pidFilePathFor(temporaryRootPath), "utf-8").trim()).toBe(String(process.pid));
+            expect(existsSync(statusFilePathFor(temporaryRootPath))).toBe(false);
+
+            await flushTestLogger();
+
+            const warnings = serverRecords(capture.transport.records(), LogLevel.WARN, "A fatal failure is ending this process");
+
+            expect(warnings).toHaveLength(1);
+            expect(warnings[0]?.message).toBe(
+                "A fatal failure is ending this process, and the shutdown had already removed its pid and status files. " +
+                "Its status file could not be written back, though its pid file was, so 'server:status' will say the " +
+                "server exited uncleanly, without the last snapshot of its counters. The fatal failure's own log " +
+                "record says how the process ended."
+            );
+            expect(String(warnings[0]?.context["error"])).toContain("scripted");
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("a pid file that cannot be written back is warned about as a stop that will read as clean, and nothing is left on disk", async () => {
+        const recorder = buildRecorder(temporaryRootPath, { pidFile: new WritesOncePidFile(temporaryRootPath) });
+        const capture = installCapturingLogger();
+
+        try
+        {
+            recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }));
+            recorder.recordStopped();
+
+            expect(() => recorder.recordEndedByFatalFailure()).not.toThrow();
+            expect(existsSync(pidFilePathFor(temporaryRootPath))).toBe(false);
+            expect(existsSync(statusFilePathFor(temporaryRootPath))).toBe(false);
+
+            await flushTestLogger();
+
+            const warnings = serverRecords(capture.transport.records(), LogLevel.WARN, "A fatal failure is ending this process");
+
+            expect(warnings).toHaveLength(1);
+            expect(warnings[0]?.message).toContain(
+                "Neither file could be written back, so 'server:status' will say the server stopped cleanly, though it did not."
+            );
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("is idempotent: a second call writes the same record and throws nothing", () => {
+        const recorder = buildRecorder(temporaryRootPath);
+
+        recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 2, activeRequests: 0 }));
+        recorder.recordEndedByFatalFailure();
+
+        expect(() => recorder.recordEndedByFatalFailure()).not.toThrow();
+        expect(readSnapshotFrom(temporaryRootPath)?.requestsServed).toBe(2);
     });
 });
 
