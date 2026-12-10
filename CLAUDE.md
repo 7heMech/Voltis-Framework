@@ -115,6 +115,9 @@ The following rule files are automatically loaded and apply to all work in this 
 **Userland app structure** — MVC+DDD hybrid layout, module structure, dependency direction, and import aliases.
 @.claude/rules/voltis-userland-app-structure.md
 
+**Versions and dependencies** — The supported Bun version and its one source, how a dependency's version is declared (exact, or patch releases only for cosmetic packages), when a dependency is updated, and why TypeScript stays on 6.
+@.claude/rules/voltis-versions-and-dependencies.md
+
 ### Module-scoped rules
 
 Large framework modules additionally carry their own `CLAUDE.md` **inside the module directory** — deep, module-only conventions that load automatically when working on files in that subtree, deliberately NOT `@`-imported here so they cost nothing everywhere else. The rules above always apply in full; a module-scoped file only adds depth. Currently:

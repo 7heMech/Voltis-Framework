@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join as joinPath, resolve as resolvePath } from "node:path";
 
 /**
@@ -7,8 +7,8 @@ import { join as joinPath, resolve as resolvePath } from "node:path";
  *
  * The framework is developed, tested and released against one exact Bun,
  * the one `.bun-version` names, and that number is copied into the dev
- * container's build, the type packages, the supported range each
- * `package.json` declares, and the starter template. A copy left behind
+ * container's build, the type packages, and the supported range each
+ * `package.json` declares, the starter template's included. A copy left behind
  * by an upgrade, or a suite run on another Bun than the pinned one,
  * means the suites no longer say anything about the version the files
  * name. So this file fails when the running Bun is not the pinned one,
@@ -73,9 +73,9 @@ describe("the pinned Bun version", () =>
         expect(captureFrom(relativePath, pattern)).toBe(pinnedVersion);
     });
 
-    test("the starter template ships a .bun-version naming the pinned version", () =>
+    test("the starter template ships no .bun-version: the file is this repository's, and an application's Bun is its developer's to manage", () =>
     {
-        expect(readRepositoryFile("packages/create-voltis/template/.bun-version").trim()).toBe(pinnedVersion);
+        expect(existsSync(joinPath(REPOSITORY_ROOT, "packages/create-voltis/template/.bun-version"))).toBe(false);
     });
 
     test.each([

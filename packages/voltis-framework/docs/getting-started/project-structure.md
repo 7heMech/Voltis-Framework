@@ -18,7 +18,6 @@ my-app/
   storage/              ← files the app writes at run time, such as logs
   vite.config.ts        ← the front end's build, for an app that has one
   package.json          ← the app's dependencies, and the Bun versions it supports
-  .bun-version          ← the exact Bun version the app is developed and deployed on
   tsconfig.json         ← the compiler options, and the two type-checks below, for editors
   tsconfig.server.json  ← the server's type-check
   tsconfig.resources.json ← the front end's type-check
@@ -46,7 +45,7 @@ my-app/
 | `public/` | The one folder whose files a browser can request: a file there is served at its path under the folder, so `public/favicon.ico` is `/favicon.ico`. A front-end build is written to `public/build/`, which the template's `.gitignore` ignores. |
 | `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. |
 | `vite.config.ts`, `tsconfig.resources.json` | The front end: the Vite config that builds the browser code in the `resources/` folders, and that code's own type-check, run with `bun run typecheck:resources`. An app with no front end deletes both, with the `resources/` folders, the shell view and its routes, and the line in `tsconfig.json` that names `tsconfig.resources.json`; `build` and `dev` then skip the front end and say so. |
-| `.bun-version`, `package.json` | The Bun the app runs on: `.bun-version` holds the exact version, and `package.json` holds the supported range in `engines.bun` and pins `@types/bun` to the same version ([The Bun version](./running-your-app.md#the-bun-version)). |
+| `package.json` | The app's dependencies and scripts. It also names the Bun the app runs on: the supported range in `engines.bun`, and `@types/bun` pinned to the version Voltis is tested on ([The Bun version](./running-your-app.md#the-bun-version)). |
 | `storage/` | Files the app writes while it runs. The shipped logging settings write `storage/logs/app.log`; the folder is created, and checked to be writable, when the app boots. Running the server also records the running instance under `storage/framework/`. The template's `.gitignore` ignores the folder's contents. |
 
 **Every file in `config/` is part of the app.** Each file is read at boot by the module that owns it, and a missing one fails the boot with that module's `*ConfigMissingError` rather than starting half-configured. Keep every file the template ships, even for a feature you do not use yet ([Config and env in production](../deployment/config-and-env-in-production.md)).
