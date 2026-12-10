@@ -1,3 +1,5 @@
+import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
+
 /** How a worker process ended. */
 export type WorkerProcessExit = {
     /** Its exit code, or `null` when a signal ended it. */
@@ -58,7 +60,7 @@ export class WorkerSpawner
             {
                 try
                 {
-                    options.onExit({ code: exitCode, signal: exitedSubprocess.signalCode });
+                    options.onExit({ code: exitCode, signal: ExitSignalName.of(exitedSubprocess.signalCode) });
                 }
                 finally
                 {

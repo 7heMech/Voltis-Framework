@@ -1,5 +1,6 @@
 import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
 import type { SpawnedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
+import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
 
 /**
  * Thin injectable seam over `Bun.spawn` for the two processes the `dev`
@@ -28,7 +29,7 @@ export class DevelopmentProcessSpawner
             stderr: "inherit",
             onExit: (exitedSubprocess, exitCode) =>
             {
-                const signalName = exitedSubprocess.signalCode;
+                const signalName = ExitSignalName.of(exitedSubprocess.signalCode);
 
                 exit.resolve({ code: signalName === null ? exitCode : null, signal: signalName });
             },

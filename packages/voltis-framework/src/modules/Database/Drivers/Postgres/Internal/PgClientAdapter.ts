@@ -21,6 +21,15 @@ import type { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgre
 import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 /**
+ * The one member of the native cursor this adapter wraps, which the
+ * library's types do not declare: its handler for a row arriving from
+ * the server, where the row's cells are decoded.
+ */
+type RowDecodingCursor = {
+    handleDataRow(dataRowMessage: unknown): void;
+};
+
+/**
  * THE ONE FILE in the framework that imports pg. The entire pg
  * dependency is contained behind this adapter — the same containment
  * the DateTime module applies to luxon: one adapter file, Voltis
@@ -48,6 +57,12 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *     catches it, cancels the query with that exact error, and the
  *     connection survives — which is what lets the temporal parsers
  *     fail loud on unrepresentable values.
+ *   - the native cursor's `handleDataRow` catches NOTHING: the same
+ *     throw leaves it, and with it the socket's `data` listener the
+ *     library decodes rows in. The runtime reports an exception
+ *     thrown from that listener as an uncaught exception, which
+ *     ends the process, so `openCursor` wraps the handler (see
+ *     `endConnectionWhenRowCannotBeDecoded`).
  *   - the `types` client config is consulted per result field, which
  *     lets the pinned scalar map (`PgTypeParsers`) sit in front of
  *     pg's own registry with everything else delegating to it.
@@ -258,6 +273,7 @@ export class PgClientAdapter implements DriverConnection
             PgClientAdapter.serialiseBindParameters(statement.parameters)
         );
 
+        this.endConnectionWhenRowCannotBeDecoded(nativeCursor);
         this.client.query(nativeCursor);
 
         return new PgCursorAdapter({
@@ -268,6 +284,37 @@ export class PgClientAdapter implements DriverConnection
             targetDescription: this.targetDescription,
             resolveConnectionLoss: () => this.resolveConnectionLoss(),
         });
+    }
+
+    /**
+     * Makes a row the cursor cannot decode end the connection with
+     * the decoder's own error, in place of throwing out of the
+     * socket's `data` listener (see the cursor fact in the class
+     * docblock). Destroying the socket with the error takes the
+     * library's own connection-error path: the pending read is
+     * failed with that error, and the client's `error` event
+     * announces the connection's death, so the pool evicts it. The
+     * cursor cannot carry on after a row it could not decode, which
+     * is why the connection is ended and not handed back.
+     */
+    private endConnectionWhenRowCannotBeDecoded(nativeCursor: Cursor): void
+    {
+        const rowDecodingCursor = nativeCursor as unknown as RowDecodingCursor;
+        const decodeRow = rowDecodingCursor.handleDataRow.bind(nativeCursor);
+
+        rowDecodingCursor.handleDataRow = (dataRowMessage: unknown): void =>
+        {
+            try
+            {
+                decodeRow(dataRowMessage);
+            }
+            catch (decodeFailure)
+            {
+                this.client.connection.stream.destroy(
+                    decodeFailure instanceof Error ? decodeFailure : new Error(String(decodeFailure))
+                );
+            }
+        };
     }
 
     /**

@@ -38,7 +38,7 @@ import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/P
  * supervisor having gone, logged at info; a send that fails with the
  * channel still open is logged at error, with its consequence.
  *
- * The reporter rests on facts about Bun 1.4.2's IPC channel, which the
+ * The reporter rests on facts about Bun 1.4.5's IPC channel, which the
  * block on those facts pins on their own, with no framework code involved,
  * so a Bun upgrade that changes one fails a case here rather than silently
  * changing what a worker does when its supervisor is killed.
@@ -418,7 +418,7 @@ describe("WorkerSpawner, the supervisor's end of the channel, hands back an exit
     }, CASE_TIMEOUT_MS);
 });
 
-describe("The Bun 1.4.2 IPC facts the reporter rests on", () =>
+describe("The Bun 1.4.5 IPC facts the reporter rests on", () =>
 {
     test("process.connected turns false when the parent is killed, while a disconnect listener is registered", async () =>
     {

@@ -55,6 +55,7 @@ import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorRep
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import { BunVersionRequirement } from "@voltis/modules/System/Runtime/BunVersionRequirement";
 import { ShutdownCoordinator } from "@voltis/modules/System/Shutdown/ShutdownCoordinator";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
 import type { ShutdownCallback, ShutdownReport } from "@voltis/modules/System/Shutdown/ShutdownReport";
@@ -965,6 +966,10 @@ export class Application
 
         try
         {
+            // Before anything loads: a Bun older than the framework
+            // supports is refused, and a newer one is warned about.
+            BunVersionRequirement.ofFramework().enforceOn(Bun.version);
+
             // The initialisation narrative logs here rather than in the
             // constructor — construction and boot are immediate neighbours
             // in every entry point, and logging after boot begins lets

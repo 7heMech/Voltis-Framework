@@ -709,8 +709,8 @@ describe("XmlBodyParser", () =>
 
     describe("strictReservedNames — observed behaviour against fast-xml-parser v5", () =>
     {
-        // strictReservedNames is pinned on for posture, but in v5.8.0 it does NOT
-        // reject the xml-prefixed names one might expect (<xml>, <xmlns>). These
+        // strictReservedNames is pinned on for posture, but it does NOT reject
+        // the xml-prefixed names one might expect (<xml>, <xmlns>). These
         // tests document the REAL accepted behaviour so the suite reflects how the
         // parser actually treats such names rather than an assumed rejection.
 

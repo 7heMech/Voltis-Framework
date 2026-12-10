@@ -1,0 +1,74 @@
+# Voltis Versions and Dependencies
+
+The versions the framework is built on: the Bun it supports, how a dependency's version is declared, and when one is updated. The framework's own version numbers and release process are not decided yet (see *Not decided yet*).
+
+## Why versions are held tightly
+
+`bun.lock` locks this repository only. An application that installs Voltis resolves the framework's declared versions afresh, so whatever a `package.json` here allows is what a user can end up running, tested or not.
+
+## The Bun version
+
+- **`.bun-version` is the one source.** It holds the one exact Bun the framework is developed, tested and released on. CI reads it directly.
+- **Every other copy follows it:** the dev container's build (`docker/Dockerfile`, `docker-compose.yml`, `.env.example.docker`), each `@types/bun` pin and each `engines.bun` range.
+- **`System/tests/Unit/BunVersionPins.test.ts` is the guard.** It fails when the suite runs on another Bun, or when a copy disagrees. Change `.bun-version` first and let the guard name the rest.
+- **The supported range runs from the pinned version up to the next minor release line** (for example `>=1.4.5 <1.5.0`), declared in `engines.bun` in the framework, `create-voltis`, the template and the example app.
+- **The file is this repository's, never an application's.** Which Bun an application installs is its developer's to manage, so the template ships only the `engines.bun` range and a pinned `@types/bun`.
+- **An application checks its Bun as it boots** (`System/Runtime/BunVersionRequirement`), against the range the installed framework declares. A Bun below the range is refused with `UnsupportedBunVersionError`. A Bun at or past the range's end boots with a warning, so a newer Bun can be tried early. Commands that run without booting the application are not checked.
+
+### Upgrading Bun
+
+An upgrade is a change of its own, never part of other work:
+
+- Install the new version on macOS and in the dev container.
+- Run every tier on both: the type-check, lint, `bun run test:full` and the example app's build smoke.
+- **Passing is not the bar.** Read the release notes for every version crossed, and check each change in behaviour against the code it meets.
+- **A fix the upgrade needs is done properly,** or done so that it works and is tested, with the proper design filed as a follow-up ticket.
+- **What the upgrade leaves to do is filed under one ticket:** the follow-ups, and the new features worth using.
+
+### Facts about Bun are pinned by tests, not by comments
+
+Never write "verified on Bun x.y.z" in a comment, a test title or the docs: nothing fails when it stops being true. Where the framework relies on something Bun does, a test against the real runtime pins it, and the comment states the fact with no version.
+
+TODO: older comments that still carry a version are to be replaced by tests.
+
+## How a dependency's version is declared
+
+A runtime dependency of the framework (`dependencies` in `packages/voltis-framework/package.json`) is declared in one of two ways:
+
+| Declared as | For | Today |
+|---|---|---|
+| An exact version (`1.2.3`) | A package the framework leans on: it parses outside input, talks to an outside system, does cryptography, or has behaviour the code and tests pin | `pg`, `pg-cursor`, `fast-xml-parser`, `fast-xml-validator`, `fast-xml-builder`, `@noble/ciphers`, `@noble/hashes`, `nodemailer`, `sanitize-html`, `luxon`, `bowser`, `typescript` |
+| Patch releases only (`~1.2.3`) | A cosmetic package, which only draws console output | `chalk`, `ora`, `cli-spinners`, `cli-progress`, `listr2`, `figlet`, `@clack/prompts` |
+
+- When it is unclear which kind a dependency is, it is exact. A cosmetic package may be exact too.
+- Never declare a runtime dependency with `^`, `*`, `latest` or any wider range.
+
+The other kinds of dependency:
+
+- **A peer dependency** is a range, since it states what the framework works with (`vite` is `^8.0.0`).
+- **`@types/bun`** is exact and equals the Bun version.
+- **Type packages and tools used only by this repository's tests and lint** may use ranges, since CI installs from `bun.lock`.
+- **The example app** pins its dependencies exactly.
+
+## Updating a dependency
+
+- **Until the first release, a dependency is updated only to clear a known vulnerability.**
+- **`bun audit` must report nothing.** The security workflow (`.github/workflows/security.yml`) runs it every week. With exact versions a user gets a fix only when the framework releases one, so an advisory is acted on when it appears.
+- **Take the smallest version that fixes the problem,** in only the package that has it.
+- **An update that needs a change to the framework's code is a decision, not a routine update.** Put the version back and raise what would have to change.
+- **Run every tier after an update,** on macOS and Linux.
+- **When a dependency the framework leans on moves, check again what its adapter relies on.** `PgClientAdapter` records the facts about `pg` it builds on, and wraps an internal method of `pg-cursor`.
+
+## TypeScript
+
+`tsc` is the type-checker, and the `typescript` package stays on TypeScript 6:
+
+- The container's scan and `Console/Manifest/StaticSignatureExtractor.ts` use TypeScript's JavaScript API, which TypeScript 7 does not have yet.
+- The front end's type-check is `vue-tsc`, which runs on TypeScript 6.
+
+A checker that follows TypeScript 7, such as `bun check`, is adopted only after it has been tested beside `tsc`.
+
+## Not decided yet
+
+- TODO: the framework's own version numbers, what counts as a breaking change, and the release process.
+- TODO: how the starter template declares its dependencies. It uses ranges today, and `latest` for `voltis` itself.

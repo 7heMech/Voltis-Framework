@@ -819,7 +819,7 @@ describe("HttpRequestBody", () =>
     describe("a read Bun cuts off at its transport ceiling", () =>
     {
         // Bun rejects a buffered read with this exact error once the body
-        // crosses `maxRequestBodySize` (verified on 1.4.2), after answering
+        // crosses `maxRequestBodySize` (verified on 1.4.5), after answering
         // the client with its own terse 413.
         const bunCeilingMessage = "Request body exceeded maxRequestBodySize";
 

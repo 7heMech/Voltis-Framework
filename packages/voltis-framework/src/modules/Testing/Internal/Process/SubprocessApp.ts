@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 
 import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
+import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
@@ -355,7 +356,7 @@ export class SubprocessApp
 
         return {
             exitCode: this.childProcess.exitCode,
-            signalCode: this.childProcess.signalCode,
+            signalCode: ExitSignalName.of(this.childProcess.signalCode),
         };
     }
 

@@ -15,7 +15,7 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 │                                                            │
 │   Local      http://127.0.0.1:8080/                        │
 │   Env        development                                   │
-│   Version    voltis 0.0.0 · bun 1.4.2                      │
+│   Version    voltis 0.0.0 · bun 1.4.5                      │
 │   Database   primary — PostgreSQL 18.6 — connected (3ms)   │
 │   Queue      sync — sync driver                            │
 │                                                            │

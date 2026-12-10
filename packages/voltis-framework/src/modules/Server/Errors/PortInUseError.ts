@@ -9,11 +9,11 @@ export type PortInUseErrorOptions = {
 
 /**
  * Thrown when the HTTP server's bind fails with EADDRINUSE. That code
- * does not always identify the cause: on macOS (verified on Bun 1.4.2)
+ * does not always identify the cause: on macOS (verified on Bun 1.4.5)
  * an occupied port, an unassignable address and an unresolvable
  * hostname all report it. So the message names every likely cause
  * rather than asserting one the runtime cannot prove, and carries the
- * native error so nothing is lost to the wrapping. On Linux (1.4.2) the
+ * native error so nothing is lost to the wrapping. On Linux (1.4.5) the
  * address and hostname failures report their own codes and are
  * rethrown unwrapped. The single-instance guard runs before the bind,
  * so a genuine holder is never another instance of this application.

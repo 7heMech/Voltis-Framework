@@ -370,7 +370,15 @@ describe("Graceful HTTP drain across a real shutdown (feature)", () => {
             // because no request was in flight, not because either ran out.
             expect(drainStep.durationMs).toBeLessThan(1_000);
 
-            await unusedConnection.waitUntilClosedByPeer();
+            // The client finds the connection gone the next time it uses
+            // it: on macOS the drain has closed it, and on Linux, where the
+            // operating system held it back from the server until it
+            // carried data, the operating system resets it. A connection
+            // the shutdown left open would carry this request to a server
+            // that has stopped.
+            unusedConnection.sendGetRequest("/health");
+
+            await expect(unusedConnection.readNextResponse()).rejects.toThrow("before a complete response arrived");
         }
         finally
         {
