@@ -1,5 +1,6 @@
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
 import type { OpenManualTransaction } from "@voltis/modules/Database/Types/OpenManualTransaction";
 import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
@@ -219,7 +220,10 @@ export class DatabaseRequestState
         }
         catch (reportingFailure)
         {
-            reportError(reportingFailure);
+            LastResortErrorWriter.write(
+                "The logger failed while a leaked stream's failed close was being reported",
+                reportingFailure
+            );
         }
     }
 
@@ -285,9 +289,10 @@ export class DatabaseRequestState
     /**
      * The sweep's one failure sink. Reporting itself must not throw —
      * a logger in a bad state during teardown would otherwise strand
-     * the remaining handles — so a reporting failure falls back to
-     * `reportError`, the same last-resort channel the instance store's
-     * disposal uses.
+     * the remaining handles — so a reporting failure is written as one
+     * line on stderr. It is not handed to the runtime as an uncaught
+     * failure: the logger is what failed, so there is no log record to
+     * write, and nothing here is a reason to end the process.
      */
     private reportSweepFailure(handle: OpenManualTransaction, sweepFailure: unknown): void
     {
@@ -304,7 +309,10 @@ export class DatabaseRequestState
         }
         catch (reportingFailure)
         {
-            reportError(reportingFailure);
+            LastResortErrorWriter.write(
+                "The logger failed while a leaked manual transaction's failed rollback was being reported",
+                reportingFailure
+            );
         }
     }
 }

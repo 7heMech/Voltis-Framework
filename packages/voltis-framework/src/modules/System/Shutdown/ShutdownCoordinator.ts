@@ -11,6 +11,7 @@ import type {
     ShutdownStepRecord,
 } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
 import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
 import { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
 import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
@@ -474,8 +475,9 @@ export class ShutdownCoordinator
                 {
                     // The logger is the thing that failed, so stderr is the
                     // only channel left to report it on.
-                    process.stderr.write(
-                        `The logger failed to close during a timed-out shutdown: ${ThrownValueDescriber.textOf(loggerCloseError)}\n`
+                    LastResortErrorWriter.write(
+                        "The logger failed to close during a timed-out shutdown",
+                        loggerCloseError
                     );
                 }),
                 new Promise<void>((resolve) =>
@@ -529,9 +531,7 @@ export class ShutdownCoordinator
                 // never be able to break the shutdown sequence itself.
                 // Surface the failure on stderr directly: by the
                 // logger-close step the logger cannot be relied on.
-                process.stderr.write(
-                    `A shutdown observer failed while being notified: ${ThrownValueDescriber.textOf(observerError)}\n`
-                );
+                LastResortErrorWriter.write("A shutdown observer failed while being notified", observerError);
             }
         }
     }

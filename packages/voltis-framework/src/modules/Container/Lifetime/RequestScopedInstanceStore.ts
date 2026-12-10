@@ -1,3 +1,4 @@
+import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 
 export class RequestScopedInstanceStore
@@ -56,12 +57,15 @@ export class RequestScopedInstanceStore
      * ended scope, never a half-live one. Each receives the outcome the
      * scope was disposed with.
      *
-     * Listeners must not throw. Both kernels call {@link dispose}
-     * from a `finally`, so a propagating listener failure would
-     * corrupt the response path or a command's exit code — a throwing
-     * listener is therefore isolated and handed to `reportError(...)`
-     * (loud on the global error channel; this module cannot log), and
-     * never reaches the disposer.
+     * Listeners must not throw. The kernels call {@link dispose} from a
+     * `finally`, so a propagating listener failure would corrupt the
+     * response path or a command's exit code. A throwing listener is
+     * therefore isolated: its failure never reaches the disposer, the
+     * listeners after it still run, and the failure is handed to
+     * `reportError(...)` inside an {@link IsolatedFailure}, since this
+     * module cannot log. A served process or a queue worker logs it as an
+     * error and continues. Anywhere else the runtime's own handling of an
+     * uncaught exception applies.
      */
     public onDispose(disposalListener: (outcome: ScopeOutcome) => void): void
     {
@@ -100,9 +104,11 @@ export class RequestScopedInstanceStore
             {
                 // `reportError` is a Bun global (this package is
                 // Bun-only) — its existence is pinned by this store's
-                // own test suite. TODO(VOLT-465): route this through a
-                // framework-owned crash channel once one exists.
-                reportError(listenerFailure);
+                // own test suite.
+                reportError(new IsolatedFailure(
+                    "A listener threw while a request scope was being disposed.",
+                    { cause: listenerFailure }
+                ));
             }
         }
     }

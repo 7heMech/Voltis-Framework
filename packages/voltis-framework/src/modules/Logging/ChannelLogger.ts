@@ -1,3 +1,4 @@
+import type { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
 import type { FatalOptions, Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 
@@ -49,6 +50,21 @@ export class ChannelLogger
     public error(message: string, context?: Readonly<Record<string, unknown>>): void
     {
         this.logger.dispatchFromChannel(this.channelName, LogLevel.ERROR, message, context);
+    }
+
+    /**
+     * Writes a record at once, through every transport's `handleSync` path,
+     * and says what happened to it. For a record that must not be lost and
+     * whose writer has another place to report it when no transport wrote
+     * it, as the framework's reports of uncaught failures do.
+     */
+    public dispatchSynchronously(
+        level: LogLevel,
+        message: string,
+        context?: Readonly<Record<string, unknown>>
+    ): SynchronousDispatchOutcome
+    {
+        return this.logger.dispatchFromChannelSync(this.channelName, level, message, context);
     }
 
     /**

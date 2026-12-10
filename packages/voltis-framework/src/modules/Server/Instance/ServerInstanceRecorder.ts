@@ -77,6 +77,11 @@ export class ServerInstanceRecorder
     private readCounters: (() => LiveInstanceCounters) | null = null;
     private recorded: boolean = false;
     private heartbeatFailureLogged: boolean = false;
+    /**
+     * True once a fatal failure has begun to end the process: from then on
+     * the record is left on disk, and recordStopped() removes nothing.
+     */
+    private endedByFatalFailure: boolean = false;
 
     public constructor(options: ServerInstanceRecorderOptions)
     {
@@ -187,16 +192,15 @@ export class ServerInstanceRecorder
      * be surfaced but never mask the original failure. A file that
      * cannot be removed is reclaimed by stale detection on the next
      * start.
+     *
+     * Once {@link recordEndedByFatalFailure} has been called, the files
+     * are left where they are.
      */
     public recordStopped(): void
     {
-        if (this.heartbeatTimer !== null)
-        {
-            clearInterval(this.heartbeatTimer);
-            this.heartbeatTimer = null;
-        }
+        this.stopHeartbeat();
 
-        if (this.recorded === false)
+        if (this.recorded === false || this.endedByFatalFailure)
         {
             return;
         }
@@ -214,6 +218,86 @@ export class ServerInstanceRecorder
             log().channel("Server").warn(
                 "Removing the server instance files failed — stale detection will reclaim them on the next start.",
                 { error: ThrownValueDescriber.messageOf(removalError) }
+            );
+        }
+    }
+
+    /**
+     * Leaves the record on disk for a process a fatal failure is ending.
+     * The heartbeat stops and both files stay, so `server:status` finds a
+     * pid file naming a dead process and reports that the instance exited
+     * uncleanly, with this record's last snapshot beside it.
+     *
+     * A fatal failure can arrive after a shutdown has already removed the
+     * files. They are then written again, unless another instance has
+     * taken the lock since. An instance that never recorded itself has no
+     * record to leave. Idempotent.
+     */
+    public recordEndedByFatalFailure(): void
+    {
+        this.endedByFatalFailure = true;
+        this.stopHeartbeat();
+
+        if (this.recorded)
+        {
+            // One last snapshot, so the record shows the counters as they
+            // were when the failure arrived.
+            this.refreshSnapshot();
+
+            return;
+        }
+
+        if (this.startedAtIso === null)
+        {
+            return;
+        }
+
+        this.restoreRemovedRecord();
+    }
+
+    private stopHeartbeat(): void
+    {
+        if (this.heartbeatTimer !== null)
+        {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+        }
+    }
+
+    /**
+     * Writes both files again after a shutdown removed them. Best-effort:
+     * when the write fails, `server:status` says the server stopped
+     * cleanly, though a fatal failure ended it, and the fatal failure's own
+     * log record still says how the process ended.
+     */
+    private restoreRemovedRecord(): void
+    {
+        try
+        {
+            const lockHolderPid = this.pidFile.read();
+
+            if (lockHolderPid !== null && lockHolderPid !== process.pid)
+            {
+                log().channel("Server").debug(
+                    "A fatal failure is ending this process, and its pid and status files, which the shutdown " +
+                    `had already removed, were not written back: another instance (${lockHolderPid}) has taken ` +
+                    `the lock at '${this.pidFile.path}', so 'server:status' reports on that instance.`
+                );
+
+                return;
+            }
+
+            this.pidFile.write(process.pid);
+            this.statusFile.write(this.composeSnapshot());
+            this.recorded = true;
+        }
+        catch (restoreError)
+        {
+            log().channel("Server").warn(
+                "A fatal failure is ending this process, and its pid and status files, which the shutdown had " +
+                "already removed, could not be written back. 'server:status' will therefore say the server " +
+                "stopped cleanly, though it did not. The fatal failure's own log record says how the process ended.",
+                { error: ThrownValueDescriber.messageOf(restoreError) }
             );
         }
     }

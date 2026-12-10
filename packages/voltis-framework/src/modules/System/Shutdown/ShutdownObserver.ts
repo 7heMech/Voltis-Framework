@@ -18,7 +18,8 @@ import type { ShutdownReport, ShutdownStepName, ShutdownStepRecord } from "@volt
  *     or stderr instead).
  *   - `forcedExit` fires on a second termination signal during an active
  *     shutdown, immediately before `process.exit(1)` — only synchronous
- *     output (e.g. a direct stderr write) survives it.
+ *     output (e.g. a direct stderr write) survives it. The same holds for
+ *     `forcedExitAfterFatalFailure`.
  */
 export interface ShutdownObserver
 {
@@ -49,4 +50,11 @@ export interface ShutdownObserver
     shutdownFinished(report: ShutdownReport): void;
 
     forcedExit(signalName: string): void;
+
+    /**
+     * Optional — a second fatal failure arrived during the shutdown the
+     * first one started, and the process exits immediately after this
+     * call. The failure itself is already in the log.
+     */
+    forcedExitAfterFatalFailure?(): void;
 }

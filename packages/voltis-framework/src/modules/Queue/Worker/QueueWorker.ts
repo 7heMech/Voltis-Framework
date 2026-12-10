@@ -225,6 +225,14 @@ export class QueueWorker
     private readonly jobsLeftUnsettled: Map<string, JobLeftUnsettled> = new Map();
 
     private stopRequest: "none" | "drain" | "now" = "none";
+
+    /**
+     * True once a fatal failure in this process has asked the worker to
+     * stop. A job its drain then has to stop is left for its lease to run
+     * out, so the attempt counts, where a stop that was asked for puts the
+     * job back without counting it.
+     */
+    private isStoppingAfterFatalFailure: boolean = false;
     private runningAttempt: RunningAttempt | null = null;
     private endPause: (() => void) | null = null;
     private consecutiveOutages: number = 0;
@@ -293,7 +301,7 @@ export class QueueWorker
 
         if (await this.waitUntilReady() === false)
         {
-            return this.reportEnding({ reason: "stopped" });
+            return this.reportEnding(this.endingForStopCause());
         }
 
         await this.leaseKeeper.start();
@@ -406,6 +414,45 @@ export class QueueWorker
     }
 
     /**
+     * Stops taking jobs because a fatal failure is ending this process. A
+     * running job may finish, for up to `worker.drainTimeout`, as after
+     * {@link stop}, and a job that finishes is settled as usual.
+     *
+     * A job the drain has to stop is not put back on its queue: nothing is
+     * recorded for it, so its lease runs out and the worker that reclaims
+     * it treats it as a job whose worker was lost. The attempt therefore
+     * counts, as it does when a process dies while holding a job. Putting
+     * the job back uncounted, as {@link stop} does, would let a job that
+     * causes the failure be taken again for ever.
+     *
+     * It takes effect when a drain is already under way, too. Idempotent.
+     */
+    public stopAfterFatalFailure(): void
+    {
+        if (this.isStoppingAfterFatalFailure)
+        {
+            return;
+        }
+
+        this.isStoppingAfterFatalFailure = true;
+        this.channel().warn(
+            "The queue worker is stopping after a fatal failure in its process: it takes no more jobs, and lets " +
+            "the running job finish. A job it has to stop keeps its attempt.",
+            { worker: this.dependencies.workerId, drainTimeoutMs: this.dependencies.settings.drainTimeoutMs }
+        );
+
+        if (this.stopRequest !== "none")
+        {
+            return;
+        }
+
+        this.stopRequest = "drain";
+        this.dependencies.scheduleRunner.stopAllTimers();
+        this.endPause?.();
+        this.beginDrainOfRunningAttempt();
+    }
+
+    /**
      * An id for a new worker, unique across hosts and restarts: the host and
      * process show where a lease is held, and the random part tells one run of
      * a process from the next.
@@ -504,6 +551,16 @@ export class QueueWorker
         return ending;
     }
 
+    /**
+     * The ending a stopped worker reports, by what stopped it: `stopped`
+     * when it was asked to stop, and `stopped-after-fatal-failure` when a
+     * fatal failure in its process did.
+     */
+    private endingForStopCause(): QueueWorkerEnding
+    {
+        return this.isStoppingAfterFatalFailure ? { reason: "stopped-after-fatal-failure" } : { reason: "stopped" };
+    }
+
     private describeEnding(ending: QueueWorkerEnding, runtimeMs: number): string
     {
         const jobsTaken = `${this.jobsTaken} ${this.jobsTaken === 1 ? "job" : "jobs"}`;
@@ -513,6 +570,9 @@ export class QueueWorker
         {
             case "stopped":
                 return `it was asked to stop, by a signal or because its supervisor went away, after taking ${jobsTaken}.`;
+            case "stopped-after-fatal-failure":
+                return `a fatal failure in its process made it stop, after taking ${jobsTaken}. The process exits ` +
+                    "with code 1, and the fatal record in the log says what failed.";
             case "max-jobs":
                 return `it took ${jobsTaken}, the most it was started to take (--max-jobs), ${freshWorker}`;
             case "max-runtime":
@@ -572,7 +632,7 @@ export class QueueWorker
         {
             if (this.stopRequest !== "none")
             {
-                return { reason: "stopped" };
+                return this.endingForStopCause();
             }
 
             const recycle = this.recycleDue();
@@ -1033,6 +1093,11 @@ export class QueueWorker
      * `runOnce` job that started, or a `LeaseLost.Fail` job whose code was
      * still running, fails instead.
      *
+     * A drain that a fatal failure started (see
+     * {@link stopAfterFatalFailure}) fails those two the same way, and
+     * leaves every other job unsettled: its lease runs out, so the attempt
+     * counts.
+     *
      * A `LeaseLost.Fail` job's code is waited for first, while the job is
      * still held: a job that stops once its signal aborts has its code
      * still running at the moment the attempt ends, and only the wait shows
@@ -1087,6 +1152,23 @@ export class QueueWorker
                 lease,
                 { reason: "lease-lost", kind: JobFailureKind.OutcomeUnknown, countAttempt: true },
                 logContext
+            );
+
+            return unsettledWorkWait;
+        }
+
+        if (this.isStoppingAfterFatalFailure)
+        {
+            this.channel().warn(
+                `Job '${logContext.job}' was stopped by the worker's drain after a fatal failure in the worker's ` +
+                "process. Nothing is recorded for it: its lease runs out, and the worker that reclaims it treats " +
+                "it as a job whose worker was lost, so this attempt counts against its attempts.",
+                { ...logContext, durationMs: result.durationMs }
+            );
+            this.recordJobLeftUnsettled(
+                lease,
+                "a fatal failure in the worker's process stopped the worker, whose drain stopped the job and " +
+                "recorded nothing for it"
             );
 
             return unsettledWorkWait;

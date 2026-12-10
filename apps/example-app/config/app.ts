@@ -36,6 +36,15 @@ export const appConfig = {
         httpDrainTimeoutMs: env<number>('APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS'),
         timeoutMs: env<number>('APP_SHUTDOWN_TIMEOUT_MS'),
     },
+    /**
+     * What a served application or a queue worker does when a promise is
+     * rejected and nothing handles it: a call that was not awaited, whose
+     * rejection nothing caught.
+     * 'log': the rejection is logged as an error and the process continues.
+     * 'exit': it is treated as an uncaught exception always is: logged as
+     * fatal, then a graceful shutdown and exit code 1.
+     */
+    unhandledRejections: 'log',
     timezone: env<string>('APP_TIMEZONE', 'UTC'),
     /**
      * Currently affects Intl-mediated date/number formatting only

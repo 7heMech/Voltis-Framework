@@ -27,8 +27,8 @@ import { FRAMEWORK_CHANNELS, isFrameworkChannel } from "@voltis/modules/Logging/
  *
  * The invariant is **one-directional**: every emitted channel must be
  * reserved, but a reserved channel need not be emitted. Names are
- * deliberately reserved ahead of the code that will use them (`Router` and
- * `Container` are documented but not yet emitted on), and userland is
+ * deliberately reserved ahead of the code that will use them (`Router` is
+ * documented but not yet emitted on), and userland is
  * explicitly allowed to *write* to a reserved channel — it just cannot
  * reconfigure one. Do not "tighten" this into a two-way equality check.
  */
@@ -220,7 +220,7 @@ describe("Framework log output — every record lands on a reserved channel", ()
         expect(kernelLogLine).toBeGreaterThan(0);
         expect(scan.emissions.some((emission) => emission.location === `System/SystemKernel.ts:${kernelLogLine}`)).toBe(true);
 
-        for (const expectedChannel of ["Kernel", "HTTP", "Application", "Console", "Server", "Encryption", "Hashing", "Database", "Queue", "Events", "Session", "View", "Mail", "Auth"])
+        for (const expectedChannel of ["Kernel", "HTTP", "Application", "Console", "Container", "Server", "Encryption", "Hashing", "Database", "Queue", "Events", "Session", "View", "Mail", "Auth"])
         {
             expect(emittedChannels.has(expectedChannel)).toBe(true);
         }

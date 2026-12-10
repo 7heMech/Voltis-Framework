@@ -6,7 +6,8 @@ import { Application } from "@voltis/modules/System/Application";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
 import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
-import type { TerminationSignalPress } from "@voltis/modules/System/Types/TerminationSignalPress";
+import { TerminationCause } from "@voltis/modules/System/Enums/TerminationCause";
+import type { TerminationRequest } from "@voltis/modules/System/Types/TerminationRequest";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { CapturingTransport, flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -15,7 +16,7 @@ import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modu
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
- * `Application.onTerminationSignal()`, the seam a long-running command
+ * `Application.onTerminationRequest()`, the seam a long-running command
  * such as `queue:work` hears SIGTERM and SIGINT through: the first press
  * drains the worker, a later one stops it at once.
  *
@@ -56,7 +57,7 @@ const composer = new FixtureComposer({
 let fixtureAppBasePath: string;
 
 const ALREADY_BOUND_MESSAGE =
-    "SIGTERM and SIGINT are already handled by this application: run() and onTerminationSignal() each bind " +
+    "SIGTERM and SIGINT are already handled by this application: run() and onTerminationRequest() each bind " +
     "them once, and never both.";
 
 type Restorable = { readonly mockRestore: () => void };
@@ -114,7 +115,7 @@ class ForcedExitRecorder implements ShutdownObserver
 /** An application under test, the presses its listener heard, and its signal listeners. */
 type BoundApplication = {
     readonly application: Application;
-    readonly presses: TerminationSignalPress[];
+    readonly presses: TerminationRequest[];
     readonly listeners: SignalListenerSnapshot;
     readonly logs: CapturingTransport;
 };
@@ -156,14 +157,14 @@ function quietApplication(): { readonly application: Application; readonly logs:
     return { application: application, logs: logs };
 }
 
-/** Binds `onTerminationSignal()` on a quiet application, recording each press and the listeners it added. */
+/** Binds `onTerminationRequest()` on a quiet application, recording each press and the listeners it added. */
 function boundApplication(): BoundApplication
 {
     const { application, logs } = quietApplication();
-    const presses: TerminationSignalPress[] = [];
+    const presses: TerminationRequest[] = [];
     const binding = ProcessSignalListeners.boundBy(() =>
     {
-        application.onTerminationSignal((press) =>
+        application.onTerminationRequest((press) =>
         {
             presses.push(press);
         });
@@ -255,7 +256,7 @@ afterEach(async () =>
 
 listenersBeforeCase = ProcessSignalListeners.current();
 
-describe("Application.onTerminationSignal()", () =>
+describe("Application.onTerminationRequest()", () =>
 {
     describe("binding", () =>
     {
@@ -263,7 +264,7 @@ describe("Application.onTerminationSignal()", () =>
         {
             const { application } = quietApplication();
             const before = ProcessSignalListeners.current();
-            const returned = application.onTerminationSignal(() => {});
+            const returned = application.onTerminationRequest(() => {});
             const after = ProcessSignalListeners.current();
 
             expect(returned).toBe(application);
@@ -271,15 +272,15 @@ describe("Application.onTerminationSignal()", () =>
             expect(after.SIGINT.length - before.SIGINT.length).toBe(1);
         });
 
-        test("a second onTerminationSignal() on the same application is refused, and the first binding goes on hearing presses alone", () =>
+        test("a second onTerminationRequest() on the same application is refused, and the first binding goes on hearing presses alone", () =>
         {
             new HandMovedClock(10_000);
 
             const bound = boundApplication();
-            const secondPresses: TerminationSignalPress[] = [];
+            const secondPresses: TerminationRequest[] = [];
             const countsBefore = ProcessSignalListeners.current();
             const refusal = FailureCapture.thrown(() =>
-                bound.application.onTerminationSignal((press) =>
+                bound.application.onTerminationRequest((press) =>
                 {
                     secondPresses.push(press);
                 }), Error);
@@ -290,7 +291,7 @@ describe("Application.onTerminationSignal()", () =>
 
             deliver(bound, "SIGTERM");
 
-            expect(bound.presses).toEqual([{ signalName: "SIGTERM", isRepeat: false }]);
+            expect(bound.presses).toEqual([{ cause: TerminationCause.Signal, signalName: "SIGTERM", isRepeat: false }]);
             expect(secondPresses).toEqual([]);
         });
     });
@@ -305,7 +306,7 @@ describe("Application.onTerminationSignal()", () =>
 
             deliver(bound, "SIGINT");
 
-            expect(bound.presses).toEqual([{ signalName: "SIGINT", isRepeat: false }]);
+            expect(bound.presses).toEqual([{ cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: false }]);
         });
 
         test("deliveries inside the window are one press, whichever of the two signals each one is", () =>
@@ -322,7 +323,7 @@ describe("Application.onTerminationSignal()", () =>
             clock.set(10_000 + DUPLICATE_DELIVERY_WINDOW_MS - 1);
             deliver(bound, "SIGINT");
 
-            expect(bound.presses).toEqual([{ signalName: "SIGINT", isRepeat: false }]);
+            expect(bound.presses).toEqual([{ cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: false }]);
         });
 
         test("a delivery exactly at the end of the window is a new press, heard as a repeat", () =>
@@ -335,8 +336,8 @@ describe("Application.onTerminationSignal()", () =>
             deliver(bound, "SIGTERM");
 
             expect(bound.presses).toEqual([
-                { signalName: "SIGINT", isRepeat: false },
-                { signalName: "SIGTERM", isRepeat: true },
+                { cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: false },
+                { cause: TerminationCause.Signal, signalName: "SIGTERM", isRepeat: true },
             ]);
         });
 
@@ -352,8 +353,8 @@ describe("Application.onTerminationSignal()", () =>
             deliver(bound, "SIGINT");
 
             expect(bound.presses).toEqual([
-                { signalName: "SIGINT", isRepeat: false },
-                { signalName: "SIGINT", isRepeat: true },
+                { cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: false },
+                { cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: true },
             ]);
         });
 
@@ -371,9 +372,9 @@ describe("Application.onTerminationSignal()", () =>
             deliver(bound, "SIGTERM");
 
             expect(bound.presses).toEqual([
-                { signalName: "SIGINT", isRepeat: false },
-                { signalName: "SIGINT", isRepeat: true },
-                { signalName: "SIGTERM", isRepeat: true },
+                { cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: false },
+                { cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: true },
+                { cause: TerminationCause.Signal, signalName: "SIGTERM", isRepeat: true },
             ]);
         });
 
@@ -390,8 +391,8 @@ describe("Application.onTerminationSignal()", () =>
             deliver(bound, "SIGINT");
 
             expect(bound.presses).toEqual([
-                { signalName: "SIGINT", isRepeat: false },
-                { signalName: "SIGINT", isRepeat: true },
+                { cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: false },
+                { cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: true },
             ]);
         });
     });
@@ -442,16 +443,16 @@ describe("Application.onTerminationSignal()", () =>
 
     describe("once shutdown has begun", () =>
     {
-        test("Regression: onTerminationSignal() is refused, since nothing would detach the listeners and SIGTERM would never again end the process", async () =>
+        test("Regression: onTerminationRequest() is refused, since nothing would detach the listeners and SIGTERM would never again end the process", async () =>
         {
             const { application } = quietApplication();
             const before = ProcessSignalListeners.current();
 
             await application.shutdown();
 
-            const refusal = FailureCapture.thrown(() => application.onTerminationSignal(() => {}), Error);
+            const refusal = FailureCapture.thrown(() => application.onTerminationRequest(() => {}), Error);
 
-            expect(refusal.message).toBe("Cannot hand termination signals to a command once shutdown has begun.");
+            expect(refusal.message).toBe("Cannot hand termination requests to a command once shutdown has begun.");
             expect(ProcessSignalListeners.current()).toEqual(before);
         });
     });
@@ -514,7 +515,7 @@ describe("Application.onTerminationSignal()", () =>
 
             expect(exitCalls).toEqual([1]);
             expect(observer.forcedExits).toEqual(["SIGINT"]);
-            expect(bound.presses).toEqual([{ signalName: "SIGINT", isRepeat: false }]);
+            expect(bound.presses).toEqual([{ cause: TerminationCause.Signal, signalName: "SIGINT", isRepeat: false }]);
 
             shutdown.release();
             await shutdown.running;
@@ -573,7 +574,7 @@ describe("Application.onTerminationSignal()", () =>
 
     describe("never beside run()'s own handlers", () =>
     {
-        test("onTerminationSignal() on an application that run() has bound is refused, leaving run()'s listeners as they were", async () =>
+        test("onTerminationRequest() on an application that run() has bound is refused, leaving run()'s listeners as they were", async () =>
         {
             const { application } = quietApplication();
 
@@ -581,7 +582,7 @@ describe("Application.onTerminationSignal()", () =>
             application.run();
 
             const afterRun = ProcessSignalListeners.current();
-            const refusal = FailureCapture.thrown(() => application.onTerminationSignal(() => {}), Error);
+            const refusal = FailureCapture.thrown(() => application.onTerminationRequest(() => {}), Error);
 
             expect(refusal.message).toBe(ALREADY_BOUND_MESSAGE);
             expect(ProcessSignalListeners.current()).toEqual(afterRun);
@@ -592,7 +593,7 @@ describe("Application.onTerminationSignal()", () =>
             expect(ProcessSignalListeners.current().SIGTERM).toEqual([...listenersBeforeCase.SIGTERM]);
         });
 
-        test("run() on an application onTerminationSignal() has bound is refused, and only the command's listeners stay bound", async () =>
+        test("run() on an application onTerminationRequest() has bound is refused, and only the command's listeners stay bound", async () =>
         {
             const fatalBanner = spyOn(console, "error").mockImplementation(() => undefined);
 
@@ -604,7 +605,7 @@ describe("Application.onTerminationSignal()", () =>
 
             const before = ProcessSignalListeners.current();
 
-            application.onTerminationSignal(() => {});
+            application.onTerminationRequest(() => {});
 
             const afterBinding = ProcessSignalListeners.current();
             const refusal = FailureCapture.thrown(() => application.run(), Error);

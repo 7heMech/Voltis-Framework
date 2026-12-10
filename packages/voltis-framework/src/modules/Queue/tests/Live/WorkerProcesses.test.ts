@@ -63,7 +63,7 @@ const LONG_DRAIN_TIMEOUT_MS: number = 10_000;
 
 /**
  * How long after one SIGTERM or SIGINT another counts as a delivery of the
- * same press, as `Application.onTerminationSignal()` counts them.
+ * same press, as `Application.onTerminationRequest()` counts them.
  */
 const DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS: number = 500;
 

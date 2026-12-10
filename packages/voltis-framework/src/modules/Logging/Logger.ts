@@ -4,6 +4,7 @@ import { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 import type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerContract";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
 import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
@@ -15,6 +16,7 @@ import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
 import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
 import type { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
+import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
 import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
 
 export type LoggerOptions = {
@@ -333,17 +335,20 @@ export class Logger implements LoggerContract
      * record is still dispatched using whatever enrichment succeeded before the
      * failure so the message always reaches transports. Transport failures are
      * already swallowed individually by {@link dispatchToTransportsSync}.
+     *
+     * Returns what happened to the record, so a caller whose record must
+     * not be lost can report it another way when no transport wrote it.
      */
     public dispatchFromChannelSync(
         channelName: string,
         level: LogLevel,
         message: string,
         context?: Readonly<Record<string, unknown>>
-    ): void
+    ): SynchronousDispatchOutcome
     {
         if (!this.passesLevelGate(level, channelName))
         {
-            return;
+            return SynchronousDispatchOutcome.BelowMinimumLevel;
         }
 
         const record = this.buildRecord(channelName, level, message, context);
@@ -363,7 +368,7 @@ export class Logger implements LoggerContract
             );
         }
 
-        this.dispatchToTransportsSync(processedRecord);
+        return this.dispatchToTransportsSync(processedRecord);
     }
 
     private passesLevelGate(level: LogLevel, channelName: string): boolean
@@ -473,9 +478,10 @@ export class Logger implements LoggerContract
         }
     }
 
-    private dispatchToTransportsSync(record: LogRecord): void
+    private dispatchToTransportsSync(record: LogRecord): SynchronousDispatchOutcome
     {
         const writtenRecord = this.recordWriter.write(record);
+        let hasBeenWritten = false;
 
         for (const transport of this.transports)
         {
@@ -487,6 +493,12 @@ export class Logger implements LoggerContract
             try
             {
                 transport.handleSync(writtenRecord);
+
+                // A null transport takes every record and writes none.
+                if (transport instanceof NullTransport === false)
+                {
+                    hasBeenWritten = true;
+                }
             }
             catch (transportError)
             {
@@ -499,9 +511,11 @@ export class Logger implements LoggerContract
 
             if (transport.bubble === false)
             {
-                return;
+                break;
             }
         }
+
+        return hasBeenWritten ? SynchronousDispatchOutcome.Written : SynchronousDispatchOutcome.NotWritten;
     }
 
     private createQueue(maxSize: number): LogQueue

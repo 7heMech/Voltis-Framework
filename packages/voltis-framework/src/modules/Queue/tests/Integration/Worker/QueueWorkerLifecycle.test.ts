@@ -57,6 +57,11 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
  * started `runOnce` job, or a `LeaseLost.Fail` job whose code is still
  * running) fails as `outcome-unknown` instead, for someone to look at.
  *
+ * A stop that a fatal failure in the worker's process started drains the
+ * same way, with one difference that matters: a job the drain has to stop
+ * keeps its attempt. Put back uncounted, a job that causes the failure
+ * would be taken again for ever.
+ *
  * Settling outcomes and the rows a lost worker left, lease loss and the
  * lease check before a `failed()` hook, and real processes and signals
  * are covered by their own suites.
@@ -585,6 +590,190 @@ describe("QueueWorker", () =>
         });
     });
 
+    describe("a stop after a fatal failure in the worker's process", () =>
+    {
+        test("a job that finishes within the drain timeout is settled as finished, and the worker ends as stopped after a fatal failure", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ drainTimeoutMs: LONGER_THAN_ANY_CASE_MS });
+            const queued = await harness.push("LifeSignalJob", "finishes-after-failure", { sleepMs: 150 });
+            const ending = harness.run();
+
+            await startedNote(harness, "finishes-after-failure");
+            harness.worker.stopAfterFatalFailure();
+
+            expect(await ending).toEqual({ reason: "stopped-after-fatal-failure" });
+            expect(harness.notes("finishes-after-failure").at(-1)).toMatchObject({ woke: true, aborted: false });
+            expect(harness.driver.finishedJobs().map((finished) => finished.envelope.id)).toEqual([queued.id]);
+            expect(harness.driver.jobs()).toEqual([]);
+        });
+
+        test("once the drain timeout expires, the job is stopped and nothing is recorded for it: it stays reserved by this worker, its attempt counted", async () =>
+        {
+            // Putting the job back uncounted, as a stop that was asked for
+            // does, would let a job that causes the failure be taken again
+            // for ever. Left as it is, only its lease lapsing frees it, as
+            // after a process that died while holding it.
+            const drainTimeoutMs = 150;
+            const harness = await InProcessQueueWorker.create({ drainTimeoutMs: drainTimeoutMs });
+            const queued = await harness.push("LifeSignalJob", "left-held", { sleepMs: LONGER_THAN_ANY_CASE_MS });
+            const ending = harness.run();
+
+            await startedNote(harness, "left-held");
+
+            const stoppedAtMs = Date.now();
+
+            harness.worker.stopAfterFatalFailure();
+
+            expect(await ending).toEqual({ reason: "stopped-after-fatal-failure" });
+
+            const woke = harness.notes("left-held").at(-1) as ProbeNote;
+            const [stillHeld] = harness.driver.jobs();
+
+            expect(woke).toMatchObject({ woke: true, aborted: true });
+            // Not before the drain timeout: the job was given its chance to finish.
+            expect(woke["at"] as number).toBeGreaterThanOrEqual(stoppedAtMs + drainTimeoutMs - 5);
+            expect(stillHeld?.envelope.id).toBe(queued.id);
+            expect(stillHeld?.envelope.attempts).toBe(1);
+            expect(stillHeld?.reservedBy).toBe(WORKER_ID);
+            expect(harness.driver.callsOf("release")).toBe(0);
+            expect(harness.driver.failedJobs()).toEqual([]);
+            expect(harness.driver.finishedJobs()).toEqual([]);
+            expect(await queueMessages(harness, LogLevel.WARN)).toContain(
+                "Job 'LifeSignalJob' was stopped by the worker's drain after a fatal failure in the worker's " +
+                "process. Nothing is recorded for it: its lease runs out, and the worker that reclaims it treats " +
+                "it as a job whose worker was lost, so this attempt counts against its attempts."
+            );
+        });
+
+        test("the job the drain stopped runs again as its second attempt, on the worker that reclaims it once its lease has lapsed", async () =>
+        {
+            const leaseMs = 40;
+            const first = await InProcessQueueWorker.create({ drainTimeoutMs: 20, leaseMs: leaseMs });
+
+            await first.push("LifeSignalJob", "second-attempt", { sleepMs: LONGER_THAN_ANY_CASE_MS });
+
+            const firstEnding = first.run();
+
+            await startedNote(first, "second-attempt");
+            first.worker.stopAfterFatalFailure();
+            await firstEnding;
+            await Bun.sleep(leaseMs + 20);
+
+            const second = await InProcessQueueWorker.create({
+                driver: first.driver,
+                workerId: "second-host:4343:0197c0ffee43",
+                maxJobs: 1,
+                drainTimeoutMs: 20,
+            });
+            const secondEnding = second.run();
+
+            await waitUntil(
+                () => first.notes("second-attempt").filter((note) => note["started"] === true).length === 2,
+                "the job started again"
+            );
+            second.worker.stop();
+            await secondEnding;
+
+            expect(first.notes("second-attempt").filter((note) => note["started"] === true).map((note) => note["attempt"]))
+                .toEqual([1, 2]);
+        });
+
+        test("a job stopped on its last attempt is failed by the worker that reclaims it, and never runs again", async () =>
+        {
+            const leaseMs = 40;
+            const first = await InProcessQueueWorker.create({ drainTimeoutMs: 20, leaseMs: leaseMs });
+            const queued = await first.push("LifeSignalJob", "last-attempt", { sleepMs: LONGER_THAN_ANY_CASE_MS }, { maxAttempts: 1 });
+            const firstEnding = first.run();
+
+            await startedNote(first, "last-attempt");
+            first.worker.stopAfterFatalFailure();
+            await firstEnding;
+            await Bun.sleep(leaseMs + 20);
+
+            const second = await InProcessQueueWorker.create({
+                driver: first.driver,
+                workerId: "second-host:4343:0197c0ffee43",
+                drainTimeoutMs: 20,
+            });
+            const secondEnding = second.run();
+
+            await waitUntil(() => first.driver.failedJobs().length === 1, "the reclaimed job was failed");
+            second.worker.stop();
+            await secondEnding;
+
+            expect(first.driver.failedJobs().map((failed) => failed.envelope.id)).toEqual([queued.id]);
+            expect(first.driver.jobs()).toEqual([]);
+            expect(first.notes("last-attempt").filter((note) => note["started"] === true)).toHaveLength(1);
+        });
+
+        test("a fatal failure during a drain a signal began changes what happens to the job that drain stops: its attempt counts", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ drainTimeoutMs: 150 });
+
+            await harness.push("LifeSignalJob", "failure-mid-drain", { sleepMs: LONGER_THAN_ANY_CASE_MS });
+
+            const ending = harness.run();
+
+            await startedNote(harness, "failure-mid-drain");
+            harness.worker.stop();
+            harness.worker.stopAfterFatalFailure();
+            harness.worker.stopAfterFatalFailure();
+
+            expect(await ending).toEqual({ reason: "stopped-after-fatal-failure" });
+            expect(harness.driver.jobs().map((held) => [held.envelope.attempts, held.reservedBy])).toEqual([[1, WORKER_ID]]);
+            expect(harness.driver.callsOf("release")).toBe(0);
+
+            const messages = await queueMessages(harness);
+
+            expect(messages.filter((message) => message.startsWith("The queue worker is stopping after a fatal failure"))).toHaveLength(1);
+        });
+
+        test("a job reserved as the stop arrives never ran, so it goes back unstarted with its attempt not counted", async () =>
+        {
+            const store = new HookedQueueStore();
+            const harness = await InProcessQueueWorker.create({ driver: store });
+            const queued = await harness.push("NoteJob", "unstarted-after-failure", { label: "never runs" });
+
+            store.afterJobReserved = () => harness.worker.stopAfterFatalFailure();
+
+            expect(await harness.run()).toEqual({ reason: "stopped-after-fatal-failure" });
+            expect(harness.notes("unstarted-after-failure")).toEqual([]);
+            expect(store.jobs().map((held) => [held.envelope.id, held.envelope.attempts, held.reservedBy, held.hasStarted]))
+                .toEqual([[queued.id, 0, null, false]]);
+        });
+
+        test("a started runOnce job the drain stops fails as outcome-unknown, as it does after a stop that was asked for", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ drainTimeoutMs: 20 });
+            const queued = await harness.push("LifeSignalJob", "run-once-after-failure", { sleepMs: LONGER_THAN_ANY_CASE_MS }, { runOnce: true });
+            const ending = harness.run();
+
+            await startedNote(harness, "run-once-after-failure");
+            harness.worker.stopAfterFatalFailure();
+
+            expect(await ending).toEqual({ reason: "stopped-after-fatal-failure" });
+            expect(harness.driver.failedJobs().map((failed) => failed.envelope.id)).toEqual([queued.id]);
+            expect(harness.driver.jobs()).toEqual([]);
+        });
+
+        test("the stop while the worker waits for work ends the wait at once", async () =>
+        {
+            const harness = await InProcessQueueWorker.create({ pollIntervalMs: 60_000 });
+            const ending = harness.run();
+
+            await harness.whenTakingJobs();
+            await waitUntil(() => harness.driver.callsOf("reserve") === 1, "the worker looked for a job and found none");
+
+            const stoppedAtMs = performance.now();
+
+            harness.worker.stopAfterFatalFailure();
+
+            expect(await ending).toEqual({ reason: "stopped-after-fatal-failure" });
+            expect(performance.now() - stoppedAtMs).toBeLessThan(1_000);
+            expect(harness.driver.callsOf("reserve")).toBe(1);
+        }, 5_000);
+    });
+
     describe("a drain never cuts a running failed() hook short", () =>
     {
         test("a stop and a second press while the hook runs leave it to finish, and the failure is recorded after it", async () =>
@@ -786,6 +975,25 @@ describe("QueueWorker", () =>
                 runtimeMs: expect.any(Number),
             });
             expect(harness.worker.id).toBe(WORKER_ID);
+        });
+
+        test("a worker a fatal failure stopped says so, and that its process exits with code 1", async () =>
+        {
+            const harness = await InProcessQueueWorker.create();
+            const ending = harness.run();
+
+            await harness.whenTakingJobs();
+            harness.worker.stopAfterFatalFailure();
+
+            expect(await ending).toEqual({ reason: "stopped-after-fatal-failure" });
+
+            const stoppedLine = await stoppedLineOf(harness);
+
+            expect(stoppedLine.message).toBe(
+                "The queue worker stopped: a fatal failure in its process made it stop, after taking 0 jobs. The " +
+                "process exits with code 1, and the fatal record in the log says what failed."
+            );
+            expect(stoppedLine.context).toMatchObject({ worker: WORKER_ID, reason: "stopped-after-fatal-failure" });
         });
 
         test("a worker that took its --max-jobs says how many it took, and that whatever runs it can start a fresh one", async () =>

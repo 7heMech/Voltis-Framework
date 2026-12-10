@@ -19,7 +19,7 @@ export type ListenerBinding<ResultType> = {
 /**
  * Delivers SIGTERM, SIGINT and SIGHUP to the listeners the code under test bound
  * on this process, without a real signal: a unit suite of code that
- * stops on a signal (an application's `onTerminationSignal()`, the queue
+ * stops on a signal (an application's `onTerminationRequest()`, the queue
  * supervisor's `run()`) binds them, then has a signal delivered through
  * `process.emit()`, which calls the listeners `process.on()` bound.
  *
