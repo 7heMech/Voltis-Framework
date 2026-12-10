@@ -8,6 +8,7 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import { QueueManager } from "@voltis/modules/Queue/QueueManager";
 import { WorkerReporter } from "@voltis/modules/Queue/Supervisor/WorkerReporter";
 import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import { TerminationCause } from "@voltis/modules/System/Enums/TerminationCause";
 
 /**
  * Implements `voltis queue:work`: one queue worker in the foreground, taking
@@ -26,14 +27,19 @@ import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBud
  * the command line's normal shutdown follows, so a press during it forces
  * the exit.
  *
+ * A fatal failure in the process (an uncaught exception, or an unhandled
+ * rejection when `app.unhandledRejections` is `'exit'`) drains too, and a
+ * job that drain has to stop keeps its attempt.
+ *
  * Under the supervisor (`--detached`, with an IPC channel back to it), the
  * worker reports when it is taking jobs, and how long its stop may take,
  * and stops itself if the supervisor goes.
  *
- * However the worker stops, recycles included, the command exits with code
- * 0, so a supervisor starts a fresh worker with no crash backoff. A worker
- * that cannot start, on a sync connection, without its tables or without its
- * lease thread, fails instead.
+ * A worker that stops on a signal, or recycles, exits with code 0, so a
+ * supervisor starts a fresh worker with no crash backoff. One that a fatal
+ * failure stopped exits with code 1, which a supervisor takes as a crash.
+ * A worker that cannot start, on a sync connection, without its tables or
+ * without its lease thread, fails too.
  *
  * `--check` boots the app and checks the worker could start, on its
  * connection and with its tables and lease thread, then exits without
@@ -107,9 +113,13 @@ export class QueueWorkCommand extends Command
             return ExitCode.Success;
         }
 
-        application.onTerminationSignal((press) =>
+        application.onTerminationRequest((request) =>
         {
-            if (press.isRepeat)
+            if (request.cause === TerminationCause.FatalFailure)
+            {
+                worker.stopAfterFatalFailure();
+            }
+            else if (request.isRepeat)
             {
                 worker.stopNow();
             }

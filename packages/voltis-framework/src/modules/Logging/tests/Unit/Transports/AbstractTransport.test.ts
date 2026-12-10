@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -13,7 +14,9 @@ import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Log
  * as logged, or its JSON would hold doubly escaped text; any other formatter
  * must receive a record whose message is already escaped, or a userland
  * formatter could write an injected line break raw. This file pins both
- * sides of that rule on the asynchronous and synchronous paths.
+ * sides of that rule for a record from the queue and for one written
+ * immediately, and that the answer a subclass gives for an immediate write
+ * is the answer the transport gives the logger.
  */
 
 const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202E);
@@ -42,8 +45,9 @@ class EscapingStubFormatter implements FormatterContract
 
 class TestTransport extends AbstractTransport
 {
+    public immediateWriteAnswer: ImmediateWriteOutcome = ImmediateWriteOutcome.Written;
     public readonly asyncWrites: Array<{ record: WrittenLogRecord; line: string }> = [];
-    public readonly syncWrites: Array<{ record: WrittenLogRecord; line: string }> = [];
+    public readonly immediateWrites: Array<{ record: WrittenLogRecord; line: string }> = [];
 
     protected override writeFormattedRecord(record: WrittenLogRecord, formattedLine: string): Promise<void>
     {
@@ -51,9 +55,14 @@ class TestTransport extends AbstractTransport
         return Promise.resolve();
     }
 
-    protected override writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void
+    protected override writeFormattedRecordImmediately(
+        record: WrittenLogRecord,
+        formattedLine: string
+    ): ImmediateWriteOutcome
     {
-        this.syncWrites.push({ record: record, line: formattedLine });
+        this.immediateWrites.push({ record: record, line: formattedLine });
+
+        return this.immediateWriteAnswer;
     }
 }
 
@@ -92,7 +101,7 @@ describe("AbstractTransport", () => {
         });
     });
 
-    describe("handle and handleSync", () => {
+    describe("handle and writeImmediately", () => {
         test("handle formats the record and forwards the line to writeFormattedRecord", async () => {
             const transport = new TestTransport({ formatter: new StubFormatter() });
             const record = createWrittenTestLogRecord({ message: "async-path" });
@@ -103,14 +112,27 @@ describe("AbstractTransport", () => {
             expect(transport.asyncWrites[0]?.line).toBe("INFO|async-path");
         });
 
-        test("handleSync formats the record and forwards the line to writeFormattedRecordSync", () => {
+        test("writeImmediately formats the record and forwards the line to writeFormattedRecordImmediately", () => {
             const transport = new TestTransport({ formatter: new StubFormatter() });
-            const record = createWrittenTestLogRecord({ message: "sync-path" });
+            const record = createWrittenTestLogRecord({ message: "immediate-path" });
 
-            transport.handleSync(record);
+            transport.writeImmediately(record);
 
-            expect(transport.syncWrites).toHaveLength(1);
-            expect(transport.syncWrites[0]?.line).toBe("INFO|sync-path");
+            expect(transport.immediateWrites).toHaveLength(1);
+            expect(transport.immediateWrites[0]?.line).toBe("INFO|immediate-path");
+        });
+
+        test.each([
+            ImmediateWriteOutcome.Written,
+            ImmediateWriteOutcome.NotWritten,
+        ])("writeImmediately answers '%s' when that is what the subclass's write answered", (subclassAnswer) => {
+            // The logger counts a record as written, or queues it for
+            // handle(), on this answer alone, so the base must hand it on
+            // as it is and never substitute one of its own.
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            transport.immediateWriteAnswer = subclassAnswer;
+
+            expect(transport.writeImmediately(createWrittenTestLogRecord())).toBe(subclassAnswer);
         });
 
         test("flush and close return resolved promises by default", async () => {
@@ -141,13 +163,13 @@ describe("AbstractTransport", () => {
             expect(transport.asyncWrites[0]?.line).not.toContain("\n");
         });
 
-        test("handleSync sanitises injected newlines on the synchronous fatal/startup path", () => {
+        test("writeImmediately sanitises injected newlines for a fatal or startup record too", () => {
             const transport = new TestTransport({ formatter: new StubFormatter() });
             const record = createWrittenTestLogRecord({ message: "boot\rfaked" });
 
-            transport.handleSync(record);
+            transport.writeImmediately(record);
 
-            expect(transport.syncWrites[0]?.line).toBe("INFO|boot\\rfaked");
+            expect(transport.immediateWrites[0]?.line).toBe("INFO|boot\\rfaked");
         });
 
         test("handle escapes a bidi override in record.message before the formatter sees it", async () => {
@@ -198,14 +220,14 @@ describe("AbstractTransport", () => {
             expect(transport.asyncWrites[0]?.line).toBe("INFO|login failed\nforged line");
         });
 
-        test("handleSync hands it the record unchanged on the synchronous path too", () => {
+        test("writeImmediately hands it the record unchanged too", () => {
             const transport = new TestTransport({ formatter: new EscapingStubFormatter() });
             const record = createWrittenTestLogRecord({ message: "boot\rfaked" });
 
-            transport.handleSync(record);
+            transport.writeImmediately(record);
 
-            expect(transport.syncWrites[0]?.record).toBe(record);
-            expect(transport.syncWrites[0]?.line).toBe("INFO|boot\rfaked");
+            expect(transport.immediateWrites[0]?.record).toBe(record);
+            expect(transport.immediateWrites[0]?.line).toBe("INFO|boot\rfaked");
         });
     });
 
@@ -215,9 +237,9 @@ describe("AbstractTransport", () => {
             const record = createWrittenTestLogRecord({ message: "line one\nline two", context: { orderId: 7 }, extra: { env: "test" } });
 
             await transport.handle(record);
-            transport.handleSync(record);
+            transport.writeImmediately(record);
 
-            for (const written of [transport.asyncWrites[0]?.record, transport.syncWrites[0]?.record])
+            for (const written of [transport.asyncWrites[0]?.record, transport.immediateWrites[0]?.record])
             {
                 expect(written).not.toBe(record);
                 expect(written?.message).toBe("line one\\nline two");

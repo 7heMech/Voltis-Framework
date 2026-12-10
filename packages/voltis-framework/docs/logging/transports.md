@@ -43,7 +43,7 @@ Appends formatted lines to a single file. No rotation. Use for short-lived proce
 
 Parent directories are created lazily on first write — userland does not need to pre-create `storage/logs/`.
 
-The async path keeps a `node:fs` `WriteStream` open in append mode (`O_APPEND`) so writes are always added to the end of the file and never corrupt across process restarts. The sync path (used by `fatal()` / startup logs) uses `node:fs.appendFileSync`, which also uses `O_APPEND` at the OS level — both paths can safely coexist on the same file.
+The async path keeps a `node:fs` `WriteStream` open in append mode (`O_APPEND`) so writes are always added to the end of the file and never corrupt across process restarts. A record written immediately (a `fatal()` record, or a startup line) uses `node:fs.appendFileSync`, which also uses `O_APPEND` at the OS level — both paths can safely coexist on the same file.
 
 ---
 
@@ -172,6 +172,42 @@ transports: [
 
 ---
 
+## When every transport fails
+
+A transport that throws while writing a record does not stop the others: the failure is written to stderr, naming the record's channel and level, and the rest of the transports still receive the record.
+
+That line names the transport's failure, not what the record said. So when an `error` record, or one of a higher level, reaches no transport that took it — every transport it reached failed, apart from a `null` transport — the logger writes the record itself to stderr as well, with its level, channel, message and the error in its context, its secrets hidden:
+
+```
+[Voltis][Logging] No transport wrote this ERROR record on channel 'Billing', so it is written here: The invoice could not be sent. (Error: The mail server refused the connection.)
+```
+
+Records below `error` are not: a full disk fails every record, and writing each one to stderr would bury the errors among them.
+
+This covers a record a transport is handed from the logger's queue: every level but `fatal`, and a `fatal` record handed to a transport that could not write it immediately, unless another transport had written it then or the logger had already written it to stderr.
+
+### A fatal record no transport wrote immediately
+
+`fatal()` asks every transport to [write the record immediately](#writing-a-record-immediately), since the process may be about to end. When none of them answers `Written`, the logger writes the record to stderr itself, before `fatal()` returns, and before the process exits when the call passed `{ exit: true }`:
+
+```
+[Voltis][Logging] No transport wrote this FATAL record on channel 'Billing' immediately, so it is written here: The ledger is out of balance. (RangeError: The totals differ.)
+```
+
+That is the case when:
+
+- **every transport failed** while writing it, each failure written to stderr as well;
+- **the only transports cannot write a record immediately:** one that sends records over a network, or a `null` transport, which keeps nothing;
+- **the logger has no transport.**
+
+The line carries what the line for a queued record carries, with its secrets hidden and escaped in the same way. It says "immediately" because a transport that answered `NotWritten` is still handed the record from the queue when the process lives long enough, so the same record can be on stderr and in that transport's output. If that transport's `handle()` then fails, its failure is written to stderr, and the record is not written there a second time.
+
+A record the level gate drops is written nowhere: under `LOG_LEVEL=silent`, or a channel's own level of `silent`, the application's own setting dropped it.
+
+This is the rule for a `fatal()` call of the application's own. The framework's reports of failures no handler caught are written to stderr by the framework, in a line of their own, under the conditions that page lists ([Uncaught failures](../system/uncaught-failures.md#stderr-the-last-line-of-defence)).
+
+---
+
 ## Log injection defence
 
 User-controlled values end up in every part of a log record: interpolated into a message — `log().info(\`Coupon not found: ${code}\`)` is a common pattern — as a `context` key or value, or inside an exception's message. Written as they are, they can do more than show their text:
@@ -240,15 +276,23 @@ Extending `AbstractTransport` is the recommended path — it gives you the forma
 
 ## Writing a custom transport
 
-Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension). A transport receives each record as a `WrittenLogRecord`: the logger has written every value in its readable form and [hidden its secrets](./masking.md), once, for every transport:
+Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension). A transport receives each record as a `WrittenLogRecord`: the logger has written every value in its readable form and [hidden its secrets](./masking.md), once, for every transport.
+
+The logger reaches a transport through one of two methods, and chooses which for each record:
+
+- **`handle()`** is the normal path. It is given the records of `debug` to `error` log calls from the logger's queue, and may take its time: the logger awaits it before handing the transport its next record.
+- **`writeImmediately()`** is asked in its place when the logger cannot wait, because the process may end as soon as the call returns. The transport writes the record before it returns, and answers whether it did ([Writing a record immediately](#writing-a-record-immediately)).
+
+A transport that sends records over a network does all of its work in `handle()`. It cannot finish a request before `writeImmediately()` returns, so it answers that it has not written the record, and the logger hands that record to its `handle()` like any other:
 
 ```typescript
 import type { TransportContract, WrittenLogRecord } from 'voltis/logging';
-import { JsonFormatter, LogLevel, log } from 'voltis/logging';
+import { ImmediateWriteOutcome, JsonFormatter, LogLevel, log } from 'voltis/logging';
 
 export class HttpLogTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.WARN;
+
     public readonly bubble: boolean = true;
 
     private readonly formatter = new JsonFormatter();
@@ -261,13 +305,21 @@ export class HttpLogTransport implements TransportContract
         });
     }
 
-    public handleSync(_record: WrittenLogRecord): void
+    public writeImmediately(_record: WrittenLogRecord): ImmediateWriteOutcome
     {
-        // Nothing useful we can do synchronously over HTTP — drop or buffer.
+        // A request cannot finish before this returns, so the logger hands the record to handle().
+        return ImmediateWriteOutcome.NotWritten;
     }
 
-    public flush(): Promise<void> { return Promise.resolve(); }
-    public close(): Promise<void> { return Promise.resolve(); }
+    public flush(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+
+    public close(): Promise<void>
+    {
+        return Promise.resolve();
+    }
 }
 
 // Anywhere after Application has booted:
@@ -279,6 +331,73 @@ Write a record through a formatter, as `HttpLogTransport` does: it gives the sam
 A transport that needs a live value, such as the class of the `Error` that was thrown, reads it from `record.asLogged()`, the record as the log call made it. Nothing in it is masked, so decide with what you read there, and send or write only the written record's values ([Custom transports and formatters](./masking.md#custom-transports-and-formatters)).
 
 The Logger fans every record to your transport in the same order it appears in the list. `flush()` is awaited during graceful shutdown; `close()` is awaited last and should release any file handles, sockets, or HTTP keepalive sessions. Keep both prompt — the whole shutdown sequence, this close included, races the [shutdown watchdog](../system/shutdown.md#failure-and-timeout-semantics), and a transport that hangs is what the timed-out diagnosis will name.
+
+### Writing a record immediately
+
+`writeImmediately()` is for a transport that can finish a write before it returns. A file or the console can, so a record that must outlast a process about to end is on disk before `fatal()` returns. `handle()` would only run later, from a queue that process may never get to.
+
+A transport that cannot finish a write in time, such as one that reports to an error tracker, gains nothing from the method itself. It answers `NotWritten` and receives the record through `handle()`, exactly as it receives every other record. Its answer still does two things:
+
+- **It tells the logger to hand the record on,** to that transport and no other.
+- **It tells the framework that nothing has the record yet.** When no transport answers `Written` for a failure no handler caught, the framework writes that failure to stderr as well, so it is on record if the process ends before `handle()` runs.
+
+Such a transport may also choose to do something of its own at that moment, as the spool example below does.
+
+The logger asks `writeImmediately()` in place of `handle()` for:
+
+- every `fatal()` record;
+- a record logged once a shutdown has begun, such as the framework's report of a failure no handler caught;
+- the lines the framework writes as the app starts, before the logging config is applied;
+- the notice that the logger's own queue overflowed.
+
+Every transport implements it, and answers with an `ImmediateWriteOutcome`:
+
+| Answer | Means | What the logger does next |
+|---|---|---|
+| `Written` | The write has finished: a line appended to a file, or handed to the console | Nothing more for this transport |
+| `NotWritten` | The transport could not write it before returning | Hands the record to that transport's `handle()` from the queue |
+
+Neither way of writing a transport has a default answer: a class that implements `TransportContract` without `writeImmediately()`, and a subclass of `AbstractTransport` without `writeFormattedRecordImmediately()`, does not compile. A subclass of `AbstractTransport` returns its answer from that method, which is given the record and its formatted line.
+
+The built-in transports answer:
+
+| Transport | Answer |
+|---|---|
+| `console`, `file`, `rotating-file` | `Written`: each writes the line before it returns |
+| `null` | `NotWritten`: it keeps no record |
+
+A transport may still deal with such a record itself, at the moment it is asked. One that must not lose a fatal record to a process that exits a moment later writes it somewhere of its own first, and answers `Written` because that write has finished:
+
+```typescript
+// Illustrative — a transport that sends each record on later from a spool file of its own
+public writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome
+{
+    appendFileSync(this.spoolPath, `${this.formatter.format(record)}\n`, 'utf-8');
+
+    return ImmediateWriteOutcome.Written;
+}
+```
+
+What follows from an answer of `NotWritten`:
+
+- **The record arrives through `handle()` in order,** behind the records already waiting in the queue, and only at the transports that answered `NotWritten`. A transport that answered `Written` is never handed the same record a second time.
+- **A process that exits at once never hands it on.** The queue hands a record on at the event loop's next turn, and the [graceful shutdown](../system/shutdown.md) waits for the queue to empty, so the record of a fatal failure does reach `handle()` before the process exits. After `fatal(..., { exit: true })`, a second fatal failure during a shutdown, or a kill, the process ends before that turn comes. A `fatal()` record that no transport wrote is on stderr by then ([A fatal record no transport wrote immediately](#a-fatal-record-no-transport-wrote-immediately)).
+- **It waits in the same queue as every other record,** so it can be dropped when the queue overflows `queue.maxSize`, with the overflow notice an ordinary record gets.
+- **A transport that throws from `writeImmediately()` is not handed the record later.** Its failure is written to stderr, as a failure in `handle()` is.
+
+Answer `Written` only for a write that has finished, never for one that has only been started. When no transport answers `Written` for a `fatal()` record, or for the report of a failure no handler caught, it is written to stderr as well, so it is on record while it waits for `handle()`, and when the process ends before it gets there ([A fatal record no transport wrote immediately](#a-fatal-record-no-transport-wrote-immediately), [Uncaught failures — Stderr](../system/uncaught-failures.md#stderr-the-last-line-of-defence)).
+
+#### A network request inside `writeImmediately()`
+
+`writeImmediately()` is the last chance to put a record somewhere before a process that may be about to end, so it is tempting to send the request from it. Nothing stops a transport from starting one there, but the request does not finish there:
+
+- **The method is synchronous, and a request is not.** A `fetch` completes on a later turn of the event loop, after `writeImmediately()` has returned. A process that exits straight after, as `fatal(..., { exit: true })` does, cuts the request off.
+- **So a request that has only been started is never `Written`.** Answering `Written` for it tells the framework the record is safe when it is not, and the stderr line that would have covered it is never written.
+- **A send that blocks until it finishes would hold the whole process,** every request it is serving included, for as long as the remote server takes to answer. Do not make one.
+
+For a transport that sends over a network, the real last chance is `handle()`: the graceful shutdown that follows a fatal failure waits for the queue to empty, and for each `handle()` it calls, before the process exits. Answer `NotWritten` and send from `handle()`, or write to a file of the transport's own and answer `Written`, as the spool example does.
+
+Keep a `file`, `rotating-file` or `console` transport beside a transport that sends over a network, as most apps do. Then a record that must not be lost is always written at once, whatever becomes of the request.
 
 ---
 
@@ -360,6 +479,7 @@ log().addTransport(new RotatingFileTransport({
 ## Related
 
 - [Logging](./index.md) — the `transports` block of `config/logging.ts`, channels and levels, and `log().flush()`.
+- [Uncaught failures](../system/uncaught-failures.md) — the records the framework writes immediately, and the stderr line it writes when no transport wrote one.
 - [Formatters](./formatters.md) — the formatter every built-in transport and a custom `RotatingFileTransport` writes with.
 - [Hiding secrets](./masking.md) — what every transport's records have hidden before it receives them, and `asLogged()` for a transport that needs the live values.
 - [Request logging](./request-logging.md) — the request id that tells one request's lines apart in a shared file.

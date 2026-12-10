@@ -108,7 +108,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            transport.handleSync(createWrittenTestLogRecord({ message: "fatal-line" }));
+            transport.writeImmediately(createWrittenTestLogRecord({ message: "fatal-line" }));
 
             const fileContents = readFileSync(logFilePath, "utf8");
             expect(fileContents).toContain("fatal-line");
@@ -120,7 +120,7 @@ describe("FileTransport (real disk writes)", () => {
                 formatter: new JsonFormatter(),
             });
 
-            transport.handleSync(createWrittenTestLogRecord({ message: "first" }));
+            transport.writeImmediately(createWrittenTestLogRecord({ message: "first" }));
 
             expect(existsSync(joinPath(temporaryDirectory, "nested"))).toBe(true);
         });

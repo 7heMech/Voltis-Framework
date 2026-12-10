@@ -173,7 +173,7 @@ How the scope ends decides what the unit of work reports:
 
 - **Any exit code `handle()` returns ends the scope completed.** Returning `0`, a non-zero code or nothing, the invocation completed, so the request-end report runs: writes staged and never committed, and callbacks no commit took, are logged as warnings on the `Database` channel, as are objects changed but never staged, outside production by default ([The unit of work — the request-end report](../database/orm/unit-of-work.md#the-request-end-report)).
 - **A throw ends it failed.** An uncaught error — `this.fail()` included, and whether the command's own exception handler renders it or the chain does — ends the scope failed, and the report stays silent: what the failed run staged was abandoned with it. A failed declared validation (exit `2`) is a throw too, and so is a failure constructing the command.
-- **Work that outlives `handle()` is refused.** A promise left running when `handle()` returns, or a timer set inside it, that later calls a commit method is refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`scope-ended`). Work a transaction inside `handle()` started and did not await is refused sooner, once that transaction has begun to settle: a staging, `unstage()`, `discard()`, `afterCommit()` or `commit()` it makes for the transaction throws [`TransactionSettledError`](../database/errors.md#transactionsettlederror) ([The unit of work — Work a settled transaction left running](../database/orm/unit-of-work.md#work-a-settled-transaction-left-running)). Await the work before the command, or the transaction's work, returns.
+- **Work that outlives `handle()` is refused,** and nothing awaits its refusal, so no exception handler sees it ([Uncaught failures](../system/uncaught-failures.md)). A promise left running when `handle()` returns, or a timer set inside it, that later calls a commit method is refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`scope-ended`). Work a transaction inside `handle()` started and did not await is refused sooner, once that transaction has begun to settle: a staging, `unstage()`, `discard()`, `afterCommit()` or `commit()` it makes for the transaction throws [`TransactionSettledError`](../database/errors.md#transactionsettlederror) ([The unit of work — Work a settled transaction left running](../database/orm/unit-of-work.md#work-a-settled-transaction-left-running)). Await the work before the command, or the transaction's work, returns.
 
 Each commit method, inside a scope and outside one, is taught on [The application layer](../core-concepts/application-layer.md); how a commit plans and writes is on [The unit of work](../database/orm/unit-of-work.md).
 
@@ -219,6 +219,8 @@ public async handle(): Promise<void>
 ```
 
 Trappable signals: `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`, `SIGUSR2`. Every trapped listener is removed automatically once `handle()` settles, so traps never leak into later invocations in the same process.
+
+A trap hears signals only. A command that should also stop gracefully after a failure no handler caught, and end with exit `1`, takes the application's termination requests instead ([Uncaught failures — A long-running command of your own](../system/uncaught-failures.md#a-long-running-command-of-your-own)).
 
 ## The invocation state map
 
@@ -331,3 +333,4 @@ A command that declares `runsInRequestScope = false` is the exception: it leaves
 - [Where state lives](../database/orm/where-state-lives.md) — a command called in-process, its caller's objects, and `container.runInScope()`.
 - [Events — Dispatching](../events/dispatching.md) — what `this.dispatch()` guarantees, and what it refuses.
 - [Jobs](../queue/jobs.md) — the job a command queues with `this.queue()` for work that should outlive it, and a command that queues one by hand.
+- [Uncaught failures](../system/uncaught-failures.md) — a failure from work a command did not await, and `app.onTerminationRequest()` for a command that runs until it is told to stop.

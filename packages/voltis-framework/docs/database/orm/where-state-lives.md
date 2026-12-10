@@ -342,7 +342,7 @@ A command that declares `runsInRequestScope = false` runs with no scope at all, 
 - **A `#private` field takes what it is given as it is.** A value stored in one is not copied in, and one a method returns from it is handed out unowned. The check on another request's part held there comes at the commit's planning, which refuses it before any SQL.
 - **A `Map`'s keys and a `Set`'s members are kept as they are.** A collection finds them by identity, so they are neither copied nor checked on the way in, and come back as they were given: a plain object held as one is handed out as the caller's own, unowned, and another request's row or entity added as one is not refused. `copyOf()` keeps them as they are too.
 - **Class instances the framework does not own are shared.** A value object, a datetime primitive or any other class instance an object holds is handed out and stored as it is, taken as immutable. Keep value objects immutable, and keep a collection's keys and members to primitives, entities and immutable values.
-- **In-process work that outlives its caller** cannot read its own objects. Detached work with a lifetime of its own is a job, which a worker runs in a request scope of its own. Await what a request starts.
+- **In-process work that outlives its caller** cannot read its own objects. Detached work with a lifetime of its own is a job, which a worker runs in a request scope of its own. Await what a request starts: a refusal in work nothing awaits reaches no exception handler, and is logged as an unhandled rejection, or, thrown straight from a timer's callback, as an uncaught exception, which ends the process ([Uncaught failures](../../system/uncaught-failures.md)).
 
 ---
 
@@ -378,3 +378,4 @@ A command that declares `runsInRequestScope = false` runs with no scope at all, 
 - [Console commands](../../console/commands.md) — calling a command from application code, and `runsInRequestScope`.
 - [Events — Where deliveries run](../../events/where-deliveries-run.md) — the scope a listener gets, and why an event carries plain values.
 - [Where jobs run](../../queue/where-jobs-run.md) — the request scope each attempt at a job gets, and why a job carries ids rather than rows.
+- [Uncaught failures](../../system/uncaught-failures.md) — what happens to a refusal in work that outlived its request, which no handler sees.

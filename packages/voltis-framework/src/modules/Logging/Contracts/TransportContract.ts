@@ -1,3 +1,4 @@
+import type { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
@@ -28,15 +29,35 @@ export interface TransportContract
      */
     readonly bubble: boolean;
 
+    /**
+     * The normal path: a record from the logger's queue, which the
+     * transport may take its time over. The logger awaits it before it
+     * hands the transport its next record.
+     */
     handle(record: WrittenLogRecord): Promise<void> | void;
 
     /**
-     * Synchronous fast path for fatal/startup logs that must reach disk before
-     * the process can safely continue (or exit). Implementations that cannot
-     * write synchronously (rare on Bun) may fall back to `handle()` — but
-     * console and file transports both have legitimate sync paths.
+     * Asked in place of {@link handle} when the logger cannot wait: for
+     * every `fatal()` record, for a record logged once a shutdown has
+     * begun, and for the lines written before the queue is set up. The
+     * process may end as soon as this returns, so the transport writes the
+     * record before it returns, and says whether it did.
+     *
+     * `Written` is for a write that has finished, such as a line appended
+     * to a file. A transport that cannot finish one in time, as one that
+     * sends records over a network cannot, answers `NotWritten` and keeps
+     * nothing: the logger hands the record to its {@link handle} from the
+     * queue, behind the records already waiting there. A process that
+     * exits first, as after `fatal(..., { exit: true })`, never hands it
+     * on, so a transport that must not lose such a record writes it
+     * somewhere of its own here and answers `Written`.
+     *
+     * When no transport answers `Written` for a record that must not be
+     * lost, such as the report of a fatal failure, the framework writes it
+     * to stderr as well. So never answer `Written` for a write that has
+     * only been started.
      */
-    handleSync(record: WrittenLogRecord): void;
+    writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome;
 
     flush(): Promise<void>;
 

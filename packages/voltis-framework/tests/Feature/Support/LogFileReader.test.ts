@@ -88,6 +88,24 @@ describe("LogFileReader", () => {
         expect(entries.map((entry) => entry.message)).toEqual(["before", "awaited"]);
     });
 
+    test("reads a file another process wrote when this process has no logger, as for a spawned application", async () => {
+        await logger.close();
+        resetGlobalLogger();
+        await mkdir(dirnamePath(logFilePath), { recursive: true });
+        await writeFile(
+            logFilePath,
+            JSON.stringify({ ts: "t1", level: "fatal", channel: "Application", message: "from the child", context: {}, extra: {} }) + "\n",
+            "utf-8"
+        );
+
+        expect((await LogFileReader.entries(logFilePath)).map((entry) => entry.message)).toEqual(["from the child"]);
+        expect((await LogFileReader.entriesThrough(logFilePath, "the child's record", (entry) => entry.level === "fatal"))
+            .map((entry) => entry.message)).toEqual(["from the child"]);
+
+        // The teardown closes and resets the logger again; give it one to close.
+        logger = bindFileLogger(logFilePath);
+    });
+
     test("entriesThrough() fails naming the record awaited and the messages it read, when none arrives in time", async () => {
         logger.channel("App").info("unrelated");
 

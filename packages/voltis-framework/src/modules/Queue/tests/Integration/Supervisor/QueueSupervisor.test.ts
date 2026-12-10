@@ -24,8 +24,8 @@ import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTermin
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { ProcessSignalListeners } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
-import type { SignalListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessSignalListeners";
+import { ProcessTerminationListeners } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import type { TerminationListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
 import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
 import type { FakeWorkerProcess } from "@voltis/modules/Testing/Internal/Queue/FakeWorkerSpawner";
 import { FakeWorkerSpawner } from "@voltis/modules/Testing/Internal/Queue/FakeWorkerSpawner";
@@ -211,7 +211,7 @@ type SupervisorRun = {
      * The SIGTERM and SIGINT listeners `run()` bound, empty when it
      * returned before binding them.
      */
-    readonly listeners: SignalListenerSnapshot;
+    readonly listeners: TerminationListenerSnapshot;
 
     readonly hasSettled: () => boolean;
 };
@@ -228,7 +228,7 @@ const temporaryBasePaths: string[] = [];
 const supervisorRuns: SupervisorRun[] = [];
 let capturedLogs: CapturingTransport;
 let restoreLogger: () => void = () => {};
-let listenersBeforeCase: SignalListenerSnapshot = { SIGTERM: [], SIGINT: [], SIGHUP: [] };
+let listenersBeforeCase: TerminationListenerSnapshot = ProcessTerminationListeners.none();
 
 function temporaryBasePath(): string
 {
@@ -262,7 +262,7 @@ function startSupervisor(setUp: SupervisorSetUp = {}): SupervisorRun
         spawner: spawner,
     });
     let hasSettled = false;
-    const { result: exitCode, listeners } = ProcessSignalListeners.boundBy(() => supervisor.run());
+    const { result: exitCode, listeners } = ProcessTerminationListeners.boundBy(() => supervisor.run());
     const markSettled = (): void =>
     {
         hasSettled = true;
@@ -293,7 +293,7 @@ function startSupervisor(setUp: SupervisorSetUp = {}): SupervisorRun
  */
 function deliverSignal(run: SupervisorRun, signalName: TerminationSignalName): void
 {
-    ProcessSignalListeners.deliver(signalName, run.listeners, "the supervisor under test");
+    ProcessTerminationListeners.deliver(signalName, run.listeners, "the supervisor under test");
 }
 
 /**
@@ -426,7 +426,7 @@ async function settleAbandonedRun(run: SupervisorRun): Promise<void>
 
 beforeEach(() =>
 {
-    listenersBeforeCase = ProcessSignalListeners.current();
+    listenersBeforeCase = ProcessTerminationListeners.current();
     jest.useFakeTimers();
     Clock.bind(new FrozenClock(STARTED_AT));
 
@@ -456,7 +456,7 @@ afterEach(async () =>
 
     // A run that could not be settled must still not leave a listener
     // behind for the next suite.
-    ProcessSignalListeners.removeBoundSince(listenersBeforeCase);
+    ProcessTerminationListeners.removeBoundSince(listenersBeforeCase);
 
     jest.useRealTimers();
     Clock.bind(new SystemClock());
@@ -1137,7 +1137,7 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
                 expect(run.spawner.spawned.map((worker) => worker.signalsReceived)).toEqual([["SIGTERM"], ["SIGTERM"]]);
                 expect(await run.exitCode).toBe(0);
                 expect(instanceFilesAreGone(run)).toBe(true);
-                expect(ProcessSignalListeners.current()).toEqual(listenersBeforeCase);
+                expect(ProcessTerminationListeners.current()).toEqual(listenersBeforeCase);
                 expect(jest.getTimerCount()).toBe(0);
                 expect((await queueLines()).slice(-5)).toEqual([
                     ["INFO", `Received ${signalName}, so the queue workers are stopped once their running jobs finish.`],
@@ -1480,7 +1480,7 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
             expect(failure.message).toContain("EISDIR");
             expect(existsSync(run.pidFile.path)).toBe(false);
             expect(run.spawner.spawnAttemptCount).toBe(0);
-            expect(run.listeners).toEqual({ SIGTERM: [], SIGINT: [], SIGHUP: [] });
+            expect(run.listeners).toEqual(ProcessTerminationListeners.none());
             expect(jest.getTimerCount()).toBe(0);
         });
 
@@ -1536,7 +1536,7 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
             expect(lock.read()).toBe(OTHER_SUPERVISOR_PID);
             expect(existsSync(run.statusFile.path)).toBe(false);
             expect(run.spawner.spawnAttemptCount).toBe(0);
-            expect(run.listeners).toEqual({ SIGTERM: [], SIGINT: [], SIGHUP: [] });
+            expect(run.listeners).toEqual(ProcessTerminationListeners.none());
             expect(signaller.alivenessCheckedPids).toEqual([OTHER_SUPERVISOR_PID]);
             expect([signaller.terminatedPids, signaller.killedPids]).toEqual([[], []]);
 
@@ -1645,7 +1645,7 @@ describe("QueueSupervisor, run in-process over faked workers", () =>
 
             expect(afterSettled.message).toBe("A queue supervisor runs once.");
             expect(existsSync(run.pidFile.path)).toBe(false);
-            expect(ProcessSignalListeners.current()).toEqual(listenersBeforeCase);
+            expect(ProcessTerminationListeners.current()).toEqual(listenersBeforeCase);
         });
     });
 });

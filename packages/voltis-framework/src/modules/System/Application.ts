@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { ConfigBootstrapper } from "@voltis/modules/Config/ConfigBootstrapper";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
@@ -33,6 +35,7 @@ import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigu
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
@@ -45,6 +48,9 @@ import {
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
 } from "@voltis/modules/System/Config/ShutdownConfig";
 import { ShutdownConfigResolver } from "@voltis/modules/System/Config/ShutdownConfigResolver";
+import { UnhandledRejectionPolicyResolver } from "@voltis/modules/System/Config/UnhandledRejectionPolicyResolver";
+import { TerminationCause } from "@voltis/modules/System/Enums/TerminationCause";
+import type { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
@@ -55,7 +61,9 @@ import type { ShutdownCallback, ShutdownReport } from "@voltis/modules/System/Sh
 import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
-import type { TerminationSignalListener } from "@voltis/modules/System/Types/TerminationSignalPress";
+import type { TerminationRequestListener } from "@voltis/modules/System/Types/TerminationRequest";
+import { UncaughtFailureGuard } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureGuard";
+import { UncaughtFailureReporter } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
 
 const DEFAULT_APPLICATION_NAME = "Voltis Application";
 const DEFAULT_APPLICATION_ENVIRONMENT: ApplicationEnvironment = ApplicationEnvironment.DEVELOPMENT;
@@ -148,19 +156,55 @@ export class Application
     // that same press (see DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS) are
     // measured against this.
     private firstShutdownSignalAtMs: number | null = null;
-    // When the last press onTerminationSignal() acted on arrived — its
-    // duplicate deliveries are measured against this, so an echo of a
-    // deliberate second press is ignored too.
+    /**
+     * When the last press onTerminationRequest() acted on arrived — its
+     * duplicate deliveries are measured against this, so an echo of a
+     * deliberate second press is ignored too.
+     */
     private lastTerminationPressAtMs: number | null = null;
-    // The SIGTERM/SIGINT listeners run() or onTerminationSignal() bound,
-    // kept so they can be detached once the shutdown sequence settles — a
-    // multi-boot process (embedded hosts, test suites) must not accumulate
-    // listeners closed over disposed applications. Empty before either
-    // binds them and after detachment.
-    private boundShutdownSignalListeners: ReadonlyArray<{
+
+    /**
+     * The SIGTERM/SIGINT listeners run() or onTerminationRequest() bound,
+     * kept so they can be detached once the shutdown sequence settles — a
+     * multi-boot process (embedded hosts, test suites) must not accumulate
+     * listeners closed over disposed applications. Empty before either
+     * binds them and after detachment.
+     */
+    private boundTerminationSignalListeners: ReadonlyArray<{
         readonly signalName: "SIGTERM" | "SIGINT";
         readonly listener: () => void;
     }> = [];
+
+    /**
+     * Bound beside the signal listeners, and detached with them: the guard
+     * listens for the failures no kernel sees. Null before run() or
+     * onTerminationRequest() binds it and after detachment, so a one-shot
+     * command, which calls neither, never has one.
+     */
+    private uncaughtFailureGuard: UncaughtFailureGuard | null = null;
+    private readonly uncaughtFailureReporter: UncaughtFailureReporter;
+
+    /**
+     * Runs work in the async context this application was constructed in.
+     * An entry file constructs its application before any request,
+     * transaction or log frame exists, so work run here is in none.
+     */
+    private readonly runOutsideAnyRequest: <ReturnType>(work: () => ReturnType) => ReturnType;
+
+    /**
+     * True from the first fatal failure the guard reports. The process
+     * then exits with a failure code however its shutdown was started.
+     */
+    private hasSeenFatalFailure: boolean = false;
+
+    /**
+     * `app.unhandledRejections`, resolved during boot(). The framework's
+     * default applies to an application that has not booted.
+     */
+    private unhandledRejectionPolicy: UnhandledRejectionPolicy = UnhandledRejectionPolicyResolver.DEFAULT_POLICY;
+
+    // Built during boot(); null for an application that has not booted.
+    private instanceRecorder: ServerInstanceRecorder | null = null;
     private readonly registeredShutdownCallbacks: ShutdownCallback[] = [];
     private readonly shutdownObservers: ShutdownObserver[] = [];
     // Resolved once during boot() from the optional `app.shutdown` block;
@@ -176,6 +220,8 @@ export class Application
         // output. Phase 2 reconfigures this same instance from
         // config('logging.*') after the repository is available.
         this.logger = new LoggerBootstrapper().bootDefault();
+        this.uncaughtFailureReporter = new UncaughtFailureReporter(this.logger, () => this.activeShutdown !== null);
+        this.runOutsideAnyRequest = AsyncLocalStorage.snapshot();
 
         // In a production bundle, `voltis build` embeds the absolute app root
         // in the compiled artefacts. In dev (bun run main.ts), no artefacts are
@@ -461,31 +507,41 @@ export class Application
     }
 
     /**
-     * Hands SIGTERM and SIGINT to a long-running command for as long as it
-     * runs, as `queue:work` drains its running job on the first press and
-     * stops waiting on a second. One press of Ctrl+C can reach the process
-     * more than once (see `DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS`), so
+     * Hands a long-running command each request that it stop, for as long
+     * as it runs: SIGTERM and SIGINT, and a fatal failure.
+     *
+     * `queue:work` drains its running job on the first press of a signal
+     * and stops waiting on a second. One press of Ctrl+C can reach the
+     * process more than once (see `DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS`), so
      * deliveries inside that window count as one, and `listener` hears each
      * press once, with `isRepeat` set on every press after the first.
      *
-     * The listeners stay bound until `shutdown()` settles, so a press during
-     * the shutdown that follows the command is never left to the runtime's
-     * default, which would end the process with its logs unflushed. If no
-     * press came before the shutdown began, the first press during it waits
-     * for the shutdown, which the entry exits after. A press when one has
-     * already come, before the shutdown or during it, forces the exit, as it
-     * does for `serve`.
+     * A fatal failure is an uncaught exception, or an unhandled rejection
+     * when `app.unhandledRejections` is `'exit'`. `listener` hears the
+     * first one, so the command can stop its work and return, and
+     * {@link handleCommand} then answers with a failure code whatever the
+     * command returned. A second one exits the process at once.
+     *
+     * The listeners stay bound until `shutdown()` settles, so a press or a
+     * failure during the shutdown that follows the command is never left to
+     * the runtime's default, which would end the process with its logs
+     * unflushed. If no press came before the shutdown began, the first
+     * press during it waits for the shutdown, which the entry exits after.
+     * A press when one has already come, before the shutdown or during it,
+     * forces the exit, as it does for `serve`. A fatal failure during that
+     * shutdown is not handed to `listener`: the process exits with code 1
+     * when the shutdown settles.
      *
      * Bound once per application, and never beside `run()`'s own handlers.
      * Refused once shutdown has begun: the listeners are detached when it
      * settles, so ones bound after that would never be detached, and
      * SIGTERM and SIGINT would never again end the process.
      */
-    public onTerminationSignal(listener: TerminationSignalListener): this
+    public onTerminationRequest(listener: TerminationRequestListener): this
     {
         if (this.activeShutdown !== null)
         {
-            throw new Error("Cannot hand termination signals to a command once shutdown has begun.");
+            throw new Error("Cannot hand termination requests to a command once shutdown has begun.");
         }
 
         const handleTerminationSignal = (signalName: "SIGTERM" | "SIGINT"): void =>
@@ -514,10 +570,15 @@ export class Application
                 return;
             }
 
-            listener({ signalName: signalName, isRepeat: lastPressAtMs !== null });
+            listener({ cause: TerminationCause.Signal, signalName: signalName, isRepeat: lastPressAtMs !== null });
         };
 
-        this.bindShutdownSignalListeners(handleTerminationSignal);
+        const handOnFatalFailure = (): void =>
+        {
+            listener({ cause: TerminationCause.FatalFailure });
+        };
+
+        this.bindTerminationListeners(handleTerminationSignal, handOnFatalFailure);
 
         return this;
     }
@@ -628,6 +689,12 @@ export class Application
      * commands, and a caller that dispatches in-process (a test, an
      * embedder) owns calling {@link shutdown} the same way once it is
      * done with the application.
+     *
+     * A long-running command that stopped because of a fatal failure (see
+     * {@link onTerminationRequest}) is answered with `ExitCode.Failure`,
+     * whatever the command itself returned: the process must not report
+     * success, and a supervisor reads a worker's exit code 0 as a planned
+     * recycle to replace at once, with no crash backoff.
      */
     public async handleCommand(argumentVector: readonly string[]): Promise<number>
     {
@@ -639,8 +706,9 @@ export class Application
         }
 
         const consoleKernel = await this.resolveConsoleKernel();
+        const exitCode = await consoleKernel.handle(argumentVector);
 
-        return consoleKernel.handle(argumentVector);
+        return this.hasSeenFatalFailure ? ExitCode.Failure : exitCode;
     }
 
     /**
@@ -756,6 +824,13 @@ export class Application
      *     command succeeded — a run that cannot tear down cleanly is
      *     not a clean run. The coordinator has already logged the
      *     failing step.
+     *   - A fatal failure in a long-running command that took the
+     *     termination requests (`queue:work`) returns `ExitCode.Failure`
+     *     through `handleCommand()`. One that arrives during the
+     *     shutdown, after the command's exit code was read, exits the
+     *     process with code 1 as the shutdown settles, before this method
+     *     returns. A one-shot command binds no listener for such
+     *     failures, so the runtime's own handling applies to it.
      *
      * The granular calls (`bootForCommand` / `handleCommand` /
      * `shutdown`) stay public for embedders that need to interleave
@@ -916,6 +991,9 @@ export class Application
             this.requireApplicationConfig();
             const resolvedShutdownConfig = this.resolveShutdownConfig();
             this.resolvedShutdownConfig = resolvedShutdownConfig;
+            this.unhandledRejectionPolicy = UnhandledRejectionPolicyResolver.resolve(
+                this.requireConfigRepository().get<unknown>("app.unhandledRejections", undefined)
+            );
             this.applyLoggerConfig();
             this.warnOfDebugModeInProduction();
             this.configureCorsFromConfig();
@@ -950,6 +1028,7 @@ export class Application
                     logFiles: this.logger.describeFileTransportPaths(),
                 },
             });
+            this.instanceRecorder = instanceRecorder;
 
             log().channel("Application").info("Initialising system kernel...");
             this.kernel = new SystemKernel({
@@ -1081,7 +1160,7 @@ export class Application
      * Deliberately does not call `process.exit()` — the framework stays
      * embeddable and testable, and the caller (typically the signal handler
      * registered by `run()`) decides the exit code: 0 on resolution, 1 on
-     * rejection.
+     * rejection, and 1 either way once a fatal failure has been seen.
      *
      * Idempotent: concurrent and repeated calls coalesce onto one
      * sequence. The shutdown announcement is logged at `warn` when the
@@ -1121,13 +1200,13 @@ export class Application
 
         this.activeShutdown = shutdownCoordinator.run();
 
-        // The signal listeners' job ends with the sequence — detach on
-        // settle, whichever way it settles. This is a side-observer: the
+        // The termination listeners' job ends with the sequence — detach
+        // on settle, whichever way it settles. This is a side-observer: the
         // rejection stays observable to callers on the returned promise,
         // and the force-exit window stays open for the whole in-flight
         // sequence.
-        const detachSignalListeners = (): void => this.detachShutdownSignalListeners();
-        this.activeShutdown.then(detachSignalListeners, detachSignalListeners);
+        const detachTerminationListeners = (): void => this.detachTerminationListeners();
+        this.activeShutdown.then(detachTerminationListeners, detachTerminationListeners);
 
         // Serving ends with the sequence — reopen the slots' write
         // surface on settle (whichever way it settles) so tests and a
@@ -1327,8 +1406,11 @@ export class Application
      * terminate behaviour and the signal would be dropped entirely — under
      * an orchestrator the pod would then hang until SIGKILL.
      *
+     * A fatal failure takes the same graceful path and always exits 1 —
+     * see {@link endRunAfterFatalFailure}.
+     *
      * The listeners are detached once the shutdown sequence settles — see
-     * {@link detachShutdownSignalListeners}.
+     * {@link detachTerminationListeners}.
      */
     private registerShutdownSignalHandlers(): void
     {
@@ -1362,20 +1444,30 @@ export class Application
             this.exitWhenShutdownSettles();
         };
 
-        this.bindShutdownSignalListeners(handleShutdownSignal);
+        const shutDownAfterFatalFailure = (): void =>
+        {
+            this.exitWithFailureWhenShutdownSettles();
+        };
+
+        this.bindTerminationListeners(handleShutdownSignal, shutDownAfterFatalFailure);
     }
 
     /**
-     * Binds one handler to SIGTERM and SIGINT, kept for
-     * {@link detachShutdownSignalListeners}. Two owners would each act on
-     * every press, so a second binding is refused.
+     * Binds everything that can end the process's run, kept for
+     * {@link detachTerminationListeners}: one handler for SIGTERM and
+     * SIGINT, and the guard that listens for uncaught failures and hands
+     * the first fatal one to `stopAfterFatalFailure`. Two owners would each
+     * act on every press and every failure, so a second binding is refused.
      */
-    private bindShutdownSignalListeners(handleSignal: (signalName: "SIGTERM" | "SIGINT") => void): void
+    private bindTerminationListeners(
+        handleSignal: (signalName: "SIGTERM" | "SIGINT") => void,
+        stopAfterFatalFailure: () => void
+    ): void
     {
-        if (this.boundShutdownSignalListeners.length > 0)
+        if (this.boundTerminationSignalListeners.length > 0)
         {
             throw new Error(
-                "SIGTERM and SIGINT are already handled by this application: run() and onTerminationSignal() " +
+                "SIGTERM and SIGINT are already handled by this application: run() and onTerminationRequest() " +
                 "each bind them once, and never both."
             );
         }
@@ -1386,46 +1478,147 @@ export class Application
         process.on("SIGTERM", terminationListener);
         process.on("SIGINT", interruptListener);
 
-        this.boundShutdownSignalListeners = [
+        this.boundTerminationSignalListeners = [
             { signalName: "SIGTERM", listener: terminationListener },
             { signalName: "SIGINT", listener: interruptListener },
         ];
+
+        this.uncaughtFailureGuard = new UncaughtFailureGuard({
+            eventSource: process,
+            reporter: this.uncaughtFailureReporter,
+            unhandledRejectionPolicy: this.unhandledRejectionPolicy,
+            runOutsideFailingContext: (work) => this.runOutsideAnyRequest(work),
+            onFatalFailure: () => this.endRunAfterFatalFailure(stopAfterFatalFailure),
+            onRepeatedFatalFailure: () => this.exitAtOnceAfterRepeatedFatalFailure(),
+        });
+        this.uncaughtFailureGuard.attach();
     }
 
     /**
-     * Remove the SIGTERM/SIGINT listeners `run()` or `onTerminationSignal()`
-     * bound. Called once the shutdown sequence settles — their job (starting
-     * a graceful shutdown or a drain, force-exiting on an insisting second
-     * signal) ends with the sequence, and leaving them attached would
-     * accumulate listeners over disposed applications in a process that
-     * boots more than one app. Idempotent, and a no-op when neither bound
-     * them.
+     * Remove the SIGTERM/SIGINT listeners and the uncaught-failure guard
+     * that `run()` or `onTerminationRequest()` bound. Called once the
+     * shutdown sequence settles — their job (starting a graceful shutdown
+     * or a drain, force-exiting on an insisting second signal or a second
+     * fatal failure) ends with the sequence, and leaving them attached
+     * would accumulate listeners over disposed applications in a process
+     * that boots more than one app. Idempotent, and a no-op when neither
+     * bound them.
      */
-    private detachShutdownSignalListeners(): void
+    private detachTerminationListeners(): void
     {
-        for (const { signalName, listener } of this.boundShutdownSignalListeners)
+        for (const { signalName, listener } of this.boundTerminationSignalListeners)
         {
             process.off(signalName, listener);
         }
 
-        this.boundShutdownSignalListeners = [];
+        this.boundTerminationSignalListeners = [];
+
+        this.uncaughtFailureGuard?.detach();
+        this.uncaughtFailureGuard = null;
     }
 
     /**
      * Chain the process exit code onto the active shutdown sequence —
      * `shutdown()` coalesces, so calling it here either starts the
      * sequence or joins the one already running. Exit 0 on a clean run,
-     * 1 when it failed or timed out.
+     * and 1 when it failed, timed out, or a fatal failure was seen before
+     * it settled.
      */
     private exitWhenShutdownSettles(): void
     {
         this.shutdown()
-            .then(function() {
-                process.exit(0);
+            .then(() =>
+            {
+                process.exit(this.hasSeenFatalFailure ? ExitCode.Failure : ExitCode.Success);
             })
             .catch(function() {
-                process.exit(1);
+                process.exit(ExitCode.Failure);
             });
+    }
+
+    /**
+     * What the first fatal failure does: the process is to end with a
+     * failure code, after a graceful shutdown.
+     *
+     * With no shutdown running, `stopAfterFatalFailure` decides how the
+     * work stops: `serve` starts the shutdown itself, and a long-running
+     * command is told, so it can stop its own work and return to the entry
+     * that shuts down after it.
+     *
+     * With a shutdown already running, whatever started it (a signal, a
+     * programmatic call, or the teardown that follows a command), the
+     * process exits with code 1 when that shutdown settles. That covers a
+     * command's teardown after its exit code has already been read, which
+     * would otherwise report the command's own code.
+     *
+     * A served instance's pid and status files are left on disk, so
+     * `server:status` reports an unclean exit.
+     */
+    private endRunAfterFatalFailure(stopAfterFatalFailure: () => void): void
+    {
+        this.hasSeenFatalFailure = true;
+        this.instanceRecorder?.recordEndedByFatalFailure();
+
+        if (this.activeShutdown !== null)
+        {
+            this.exitWithFailureWhenShutdownSettles();
+
+            return;
+        }
+
+        stopAfterFatalFailure();
+    }
+
+    /**
+     * Exit with code 1 once the shutdown sequence settles, whichever way it
+     * settles, starting the sequence when none is running.
+     */
+    private exitWithFailureWhenShutdownSettles(): void
+    {
+        const exitWithFailure = (): void =>
+        {
+            process.exit(ExitCode.Failure);
+        };
+
+        if (this.activeShutdown === null)
+        {
+            this.shutdown().then(exitWithFailure, exitWithFailure);
+
+            return;
+        }
+
+        // Chained on the running sequence itself, never on a new call to
+        // shutdown(): this reaction then runs before the code that was
+        // already awaiting the shutdown resumes, so an entry file holding
+        // a command's exit code cannot exit with it first.
+        this.activeShutdown.then(exitWithFailure, exitWithFailure);
+    }
+
+    /**
+     * A fatal failure after the first: the shutdown the first one started
+     * can no longer be trusted to finish, so the process exits now. The
+     * guard has already written the failure's record synchronously, and
+     * only synchronous output survives the exit, so observers are told
+     * synchronously too.
+     */
+    private exitAtOnceAfterRepeatedFatalFailure(): void
+    {
+        for (const observer of this.shutdownObservers)
+        {
+            try
+            {
+                observer.forcedExitAfterFatalFailure?.();
+            }
+            catch (observerError)
+            {
+                LastResortErrorWriter.write(
+                    "A shutdown observer failed while announcing the exit after a repeated fatal failure",
+                    observerError
+                );
+            }
+        }
+
+        process.exit(ExitCode.Failure);
     }
 
     /**
@@ -1463,16 +1656,17 @@ export class Application
                 // The forced exit proceeds regardless — but surface the
                 // observer failure synchronously (the logger cannot be
                 // trusted this close to process.exit).
-                process.stderr.write(
-                    `A shutdown observer failed while announcing the forced exit: ${ThrownValueDescriber.textOf(observerError)}\n`
+                LastResortErrorWriter.write(
+                    "A shutdown observer failed while announcing the forced exit",
+                    observerError
                 );
             }
         }
 
         if (this.shutdownObservers.length === 0)
         {
-            process.stderr.write(
-                `Forced exit: second ${signalName} received during graceful shutdown — exiting immediately.\n`
+            LastResortErrorWriter.writeLine(
+                `Forced exit: second ${signalName} received during graceful shutdown — exiting immediately.`
             );
         }
     }

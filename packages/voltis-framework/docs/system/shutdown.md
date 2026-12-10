@@ -1,6 +1,6 @@
 # Graceful Shutdown
 
-When a Voltis application receives a termination signal — `SIGTERM` from an orchestrator, or `SIGINT` from `Ctrl+C` in development — the framework runs a coordinated, bounded shutdown sequence before the process exits: it drains in-flight HTTP work (a queue worker [drains its running job](#draining-a-queue-worker) first), runs your cleanup hooks, tears down modules and the container, flushes the logger, and exits with the right code. The same sequence is available programmatically as `await app.shutdown()` for embedded and test use.
+When a Voltis application receives a termination signal — `SIGTERM` from an orchestrator, or `SIGINT` from `Ctrl+C` in development — or meets an [uncaught exception](./uncaught-failures.md), the framework runs a coordinated, bounded shutdown sequence before the process exits: it drains in-flight HTTP work (a queue worker [drains its running job](#draining-a-queue-worker) first), runs your cleanup hooks, tears down modules and the container, flushes the logger, and exits with the right code. The same sequence is available programmatically as `await app.shutdown()` for embedded and test use.
 
 The design goals, in order:
 
@@ -47,6 +47,10 @@ A repeat signal while a shutdown is already running is treated as the operator i
 
 One subtlety makes this safe to use from a terminal: a single `Ctrl+C` is delivered to the whole foreground process group **and** re-forwarded by wrapper processes (`bun voltis serve` runs your app under one), so the same physical key press can land as several signal deliveries within milliseconds. Deliveries inside a short duplicate-delivery window (500ms) are recognised as echoes of the first press and ignored — one `Ctrl+C` always gets the graceful path, and only a genuinely separate second press forces the exit.
 
+### A fatal failure takes the same path
+
+`run()` also listens for failures no handler caught. An uncaught exception, or an unhandled rejection when `app.unhandledRejections` is `'exit'`, is logged at `fatal` and starts this same sequence, and the process then exits with code `1` whatever the sequence's outcome. A second fatal failure while the sequence runs forces the exit at once, as a second signal does, and a fatal failure during a shutdown a signal started makes that shutdown end with code `1` rather than `0`. What counts as a fatal failure, and what is only logged, is on [Uncaught failures](./uncaught-failures.md).
+
 ### Exit codes
 
 | Outcome | Exit code |
@@ -55,6 +59,8 @@ One subtlety makes this safe to use from a terminal: a single `Ctrl+C` is delive
 | A step failed (sequence still completed) | `1` |
 | Watchdog fired (sequence abandoned) | `1` |
 | Second signal during shutdown (forced) | `1` |
+| A fatal failure was seen, whatever the sequence's outcome | `1` |
+| A second fatal failure during shutdown (forced) | `1` |
 
 ## Draining HTTP requests
 
@@ -114,7 +120,7 @@ A second signal during the drain stops the running job at once, without the drai
 
 ### Then the shutdown sequence runs
 
-Once its job has settled, the worker runs the sequence above: the Queue module's `shutdown()` hook closes the queue, the Database module's drains the connection pools the jobs used, and the logger flushes last. The worker exits with code `0`, logging the reason `stopped`, or with `1` when a signal forced the exit or the sequence failed ([Workers — How a worker ends](../queue/workers.md#how-a-worker-ends)).
+Once its job has settled, the worker runs the sequence above: the Queue module's `shutdown()` hook closes the queue, the Database module's drains the connection pools the jobs used, and the logger flushes last. The worker exits with code `0`, logging the reason `stopped`, or with `1` when a signal forced the exit, the sequence failed, or a fatal failure stopped it, which it logs as the reason `stopped-after-fatal-failure` ([Workers — How a worker ends](../queue/workers.md#how-a-worker-ends)). A job that drain has to stop keeps its attempt ([Uncaught failures — A queue worker](./uncaught-failures.md#a-queue-worker)).
 
 ### Budgeting a worker's stop
 
@@ -279,7 +285,7 @@ Each step record's `outcome` is `"completed"`, `"failed"`, or `"skipped"` — a 
 
 ## Failure and timeout semantics
 
-`app.shutdown()` has exactly three endings, and the signal handler maps them to exit codes mechanically:
+`app.shutdown()` has exactly three endings, and the signal handler maps them to exit codes mechanically, except that once a fatal failure has been seen the exit code is `1` whichever ending the sequence had:
 
 - **Clean** — resolves with the report. Exit `0`.
 - **A step failed** — the sequence still ran to completion (best-effort teardown), then rejects with `ShutdownStepFailedError`: the first failure's step and detail, the underlying error as `cause`, and the full report attached (later failures are in the step records). Exit `1`.
@@ -334,7 +340,7 @@ On a timed-out run the final line becomes `✗ Shutdown timed out after 30.0s du
 - **Tests** drive full shutdowns without killing the test process.
 - **Embedded callers** (CLI tools, harnesses, multi-app runners) call `await app.shutdown()`, inspect the report or catch the typed rejection, and carry on.
 - **Idempotency**: concurrent and repeated `shutdown()` calls — including a signal racing a programmatic call — coalesce onto one sequence and share its outcome. A signal that lands while a programmatic sequence is mid-flight also chains the process exit onto it (`0` clean, `1` failed), so an orchestrator's `SIGTERM` is honoured even when the application started the shutdown itself.
-- **Process hygiene**: once the sequence settles, the `SIGTERM`/`SIGINT` listeners `run()` registered are removed — a process that boots several applications in turn (embedded hosts, test harnesses) never accumulates listeners over disposed apps.
+- **Process hygiene**: once the sequence settles, the `SIGTERM`/`SIGINT` listeners and the uncaught-failure listeners `run()` registered are removed — a process that boots several applications in turn (embedded hosts, test harnesses) never accumulates listeners over disposed apps.
 - **A never-served boot** is fine: with no listener bound, the drain has nothing to do and completes immediately. A never-*booted* application is fine too — the kernel-dependent steps are recorded `skipped` and the framework defaults stand in for the unresolved config.
 - **`app.serverUrl` / `app.serverPort` stay readable during the drain** (in-flight requests are still being served) and throw once the drain completes.
 
@@ -351,12 +357,13 @@ The honest list of what the shutdown lifecycle does not cover yet:
 
 ## Stopping from outside the process
 
-Everything on this page is triggered the same way from another terminal: [`bun voltis server:stop`](../console/detached-server.md#serverstop) sends the `SIGTERM` this page describes to the recorded instance — foreground or detached — waits out the app's own resolved `timeoutMs` (self-reported through the instance status file, so `stop` never reads your config), and escalates to `SIGKILL` only when the process's identity is corroborated. A force-exit or `SIGKILL` skips the teardown steps above and leaves the instance files behind; `server:status` reads exactly that leftover as its unclean-exit state.
+Everything on this page is triggered the same way from another terminal: [`bun voltis server:stop`](../console/detached-server.md#serverstop) sends the `SIGTERM` this page describes to the recorded instance — foreground or detached — waits out the app's own resolved `timeoutMs` (self-reported through the instance status file, so `stop` never reads your config), and escalates to `SIGKILL` only when the process's identity is corroborated. A force-exit or `SIGKILL` skips the teardown steps above and leaves the instance files behind; `server:status` reads exactly that leftover as its unclean-exit state. A fatal failure runs the teardown but leaves the files on purpose, so it reads the same way.
 
 ---
 
 ## Related
 
+- [Uncaught failures](./uncaught-failures.md) — the failures that start this sequence without a signal, and the exit code they end it with.
 - [Detached server management](../console/detached-server.md) — `server:stop` / `server:status`: driving and observing this shutdown sequence from outside the process.
 - [HTTP server](../servers/http.md) — the listener the drain stops, and the `app.serverPort` / `app.serverUrl` accessors.
 - [Modules — the `shutdown()` hook](../core-concepts/modules.md#the-shutdown-hook) — the module lifecycle the `userland-module-hooks` step runs.

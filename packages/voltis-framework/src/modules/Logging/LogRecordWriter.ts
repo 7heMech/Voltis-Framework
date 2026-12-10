@@ -44,6 +44,17 @@ export class LogRecordWriter
         return new LogRecordWriter(null);
     }
 
+    /**
+     * `text` with the secrets written inside it hidden, as a record's
+     * message is: for text the framework writes outside a record, such as
+     * a line on stderr about a record no transport wrote. Unchanged when
+     * this writer masks nothing.
+     */
+    public maskText(text: string): string
+    {
+        return this.secretMasker === null ? text : this.secretMasker.maskText(text);
+    }
+
     public write(record: LogRecord): WrittenLogRecord
     {
         const writtenFields = this.writeFields(record);

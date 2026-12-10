@@ -245,6 +245,17 @@ class RecordingShutdownObserver implements ShutdownObserver
     }
 }
 
+/** How many listeners the process holds for each event run() binds one to. */
+function listenerCountsOfTerminationEvents(): Readonly<Record<"SIGTERM" | "SIGINT" | "uncaughtException" | "unhandledRejection", number>>
+{
+    return {
+        SIGTERM: process.listenerCount("SIGTERM"),
+        SIGINT: process.listenerCount("SIGINT"),
+        uncaughtException: process.listenerCount("uncaughtException"),
+        unhandledRejection: process.listenerCount("unhandledRejection"),
+    };
+}
+
 describe("Application graceful shutdown lifecycle over a real boot", () => {
     beforeEach(() => {
         resetFrameworkGlobals();
@@ -714,25 +725,26 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
         });
     });
 
-    describe("the SIGTERM/SIGINT listeners run() binds", () => {
+    describe("the SIGTERM/SIGINT and uncaught-failure listeners run() binds", () => {
         test("are detached once the shutdown sequence resolves — repeated boots in one process cannot accumulate listeners over disposed applications", async () => {
-            const terminationListenersBeforeRun = process.listeners("SIGTERM").length;
-            const interruptListenersBeforeRun = process.listeners("SIGINT").length;
+            const listenersBeforeRun = listenerCountsOfTerminationEvents();
 
             const application = await bootAndRunFixtureApplication();
 
-            expect(process.listeners("SIGTERM").length).toBe(terminationListenersBeforeRun + 1);
-            expect(process.listeners("SIGINT").length).toBe(interruptListenersBeforeRun + 1);
+            expect(listenerCountsOfTerminationEvents()).toEqual({
+                SIGTERM: listenersBeforeRun.SIGTERM + 1,
+                SIGINT: listenersBeforeRun.SIGINT + 1,
+                uncaughtException: listenersBeforeRun.uncaughtException + 1,
+                unhandledRejection: listenersBeforeRun.unhandledRejection + 1,
+            });
 
             await application.shutdown();
 
-            expect(process.listeners("SIGTERM").length).toBe(terminationListenersBeforeRun);
-            expect(process.listeners("SIGINT").length).toBe(interruptListenersBeforeRun);
+            expect(listenerCountsOfTerminationEvents()).toEqual(listenersBeforeRun);
         });
 
         test("are detached even when the sequence rejects — a failed teardown must not strand listeners either", async () => {
-            const terminationListenersBeforeRun = process.listeners("SIGTERM").length;
-            const interruptListenersBeforeRun = process.listeners("SIGINT").length;
+            const listenersBeforeRun = listenerCountsOfTerminationEvents();
 
             const application = await bootAndRunFixtureApplication();
 
@@ -745,8 +757,7 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
             forgetApplication(application);
 
             expect(shutdownFailure).toBeInstanceOf(ShutdownStepFailedError);
-            expect(process.listeners("SIGTERM").length).toBe(terminationListenersBeforeRun);
-            expect(process.listeners("SIGINT").length).toBe(interruptListenersBeforeRun);
+            expect(listenerCountsOfTerminationEvents()).toEqual(listenersBeforeRun);
         });
     });
 

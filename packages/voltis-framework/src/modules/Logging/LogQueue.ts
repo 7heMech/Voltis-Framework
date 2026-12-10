@@ -1,13 +1,13 @@
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
-export type LogQueueOptions = {
+export type LogQueueOptions<QueuedRecord = LogRecord> = {
     readonly maxSize: number;
-    readonly processRecord: (record: LogRecord) => Promise<void>;
+    readonly processRecord: (record: QueuedRecord) => Promise<void>;
     /**
      * Called once per drain cycle when at least one record was dropped due to
      * queue overflow. Receives the number dropped this cycle and the lifetime
-     * total. The callback must use the sync transport path — it must never
-     * enqueue back into this queue or any queue that shares the same drain loop.
+     * total. It runs after the cycle's last record, with the queue empty, so
+     * a record it queues is processed by the next cycle.
      */
     readonly onOverflow?: (droppedThisCycle: number, totalDropped: number) => void;
 };
@@ -29,18 +29,21 @@ export type LogQueueOptions = {
  * a hint to increase `queue.maxSize`. One diagnostic per drain cycle means a
  * burst of drops produces one visible message rather than flooding stderr.
  * Drops are noisy by design — the operator should always see them.
+ *
+ * `QueuedRecord` is what the queue holds for each record: the record
+ * itself, or the record with whatever its owner needs to process it.
  */
-export class LogQueue
+export class LogQueue<QueuedRecord = LogRecord>
 {
     private maxSize: number;
-    private readonly processRecord: (record: LogRecord) => Promise<void>;
+    private readonly processRecord: (record: QueuedRecord) => Promise<void>;
     private readonly onOverflow: ((droppedThisCycle: number, totalDropped: number) => void) | undefined;
-    private readonly pendingRecords: LogRecord[];
+    private readonly pendingRecords: QueuedRecord[];
     private currentDrainPromise: Promise<void> | null;
     private droppedRecordCount: number;
     private droppedSinceLastDrain: number;
 
-    public constructor(options: LogQueueOptions)
+    public constructor(options: LogQueueOptions<QueuedRecord>)
     {
         this.maxSize = options.maxSize;
         this.processRecord = options.processRecord;
@@ -51,7 +54,7 @@ export class LogQueue
         this.droppedSinceLastDrain = 0;
     }
 
-    public enqueue(record: LogRecord): void
+    public enqueue(record: QueuedRecord): void
     {
         if (this.pendingRecords.length >= this.maxSize)
         {
@@ -133,6 +136,15 @@ export class LogQueue
                     })
                     .finally(() => {
                         this.currentDrainPromise = null;
+
+                        // A record queued after the drain's last look at
+                        // the queue, and before this line, found a drain
+                        // still running and scheduled none.
+                        if (this.pendingRecords.length > 0)
+                        {
+                            this.scheduleDrain();
+                        }
+
                         resolve();
                     });
             });
@@ -143,7 +155,7 @@ export class LogQueue
     {
         while (this.pendingRecords.length > 0)
         {
-            const nextRecord = this.pendingRecords.shift() as LogRecord;
+            const nextRecord = this.pendingRecords.shift() as QueuedRecord;
             await this.processRecord(nextRecord);
         }
 

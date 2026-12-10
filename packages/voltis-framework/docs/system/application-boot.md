@@ -70,7 +70,10 @@ exists until `boot()` has run.
    opaque `undefined`: `AppConfigMissingError` (missing `app.hostname` / `app.port`),
    `LoggingConfigMissingError`, `CorsConfigMissingError`. The optional
    `app.shutdown` block is resolved here too — a malformed timeout throws
-   `InvalidShutdownTimeoutError` (see [Graceful shutdown](./shutdown.md#configuration)).
+   `InvalidShutdownTimeoutError` (see [Graceful shutdown](./shutdown.md#configuration)) —
+   and so is `app.unhandledRejections`, where a value other than `'log'` or
+   `'exit'` throws `InvalidUnhandledRejectionPolicyError` (see
+   [Uncaught failures](./uncaught-failures.md#appunhandledrejections)).
    The logger is then reconfigured from `config/logging.ts`, and CORS from
    `config/cors.ts`. A production app (`app.environment` is `production`)
    that boots with `app.debug` on is warned about on the `Application`
@@ -161,7 +164,8 @@ queue worker, which serves no request, never pays for them:
 5. **Start the bound listener** so the server begins accepting requests, and
    record the running instance under `storage/framework/`.
 
-It registers `SIGTERM` / `SIGINT` handlers for [graceful shutdown](./shutdown.md).
+It registers `SIGTERM` / `SIGINT` handlers for [graceful shutdown](./shutdown.md),
+and beside them the listeners for [uncaught failures](./uncaught-failures.md).
 From here, every request flows through the [request lifecycle](../architecture/request-lifecycle.md).
 
 ## When the global accessors come alive

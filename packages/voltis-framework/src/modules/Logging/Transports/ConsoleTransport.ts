@@ -1,3 +1,4 @@
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -11,8 +12,7 @@ import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
  * streams classify severity without parsing the formatted line.
  *
  * `console.log` and `console.error` are inherently synchronous on Node/Bun, so
- * the sync path is identical to the async path. The async path still exists
- * because the queue's drain loop awaits each transport.
+ * a record from the queue and one written immediately take the same write.
  */
 export class ConsoleTransport extends AbstractTransport
 {
@@ -23,11 +23,22 @@ export class ConsoleTransport extends AbstractTransport
 
     protected override writeFormattedRecord(record: WrittenLogRecord, formattedLine: string): Promise<void>
     {
-        this.writeFormattedRecordSync(record, formattedLine);
+        this.writeLineToConsole(record, formattedLine);
         return Promise.resolve();
     }
 
-    protected override writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void
+    protected override writeFormattedRecordImmediately(
+        record: WrittenLogRecord,
+        formattedLine: string
+    ): ImmediateWriteOutcome
+    {
+        this.writeLineToConsole(record, formattedLine);
+
+        // The line is handed to stdout or stderr before the write returns.
+        return ImmediateWriteOutcome.Written;
+    }
+
+    private writeLineToConsole(record: WrittenLogRecord, formattedLine: string): void
     {
         if (record.level >= LogLevel.WARN)
         {

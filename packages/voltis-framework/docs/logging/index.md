@@ -14,7 +14,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
 - Log any value: a date, a `bigint`, a `Map`, a class instance, an error with its own fields. Each one reaches the line readably, the same way in both formats, and nothing is dropped — see [How each value is written](./formatters.md#how-each-value-is-written).
-- `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
+- `fatal()` bypasses the queue and has every transport write the record immediately, so the message lands even if the process is about to exit, and a record no transport wrote is written to stderr. Pass `{ exit: true }` to terminate the process immediately after writing.
 - Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`, `View`, `Mail`, `Auth`) are reserved and protected from userland config.
 
 ---
@@ -73,13 +73,13 @@ File output (`storage/logs/app.log`, JSON one record per line):
 
 The `level` field in `config/logging.ts` is the **minimum** level: any record below it is dropped without ever reaching a transport. Setting `level: 'info'` in production means every `log().debug(...)` call costs essentially nothing.
 
-`fatal()` is special: it bypasses the async queue and writes synchronously through every transport's sync path so the message is guaranteed to appear before the process exits. See [`fatal()` and the exit option](#fatal-and-the-exit-option) for details.
+`fatal()` is special: it bypasses the async queue and asks every transport to write the record immediately, so the message is in every transport that can write at once before the process exits. See [`fatal()` and the exit option](#fatal-and-the-exit-option) for details.
 
 ---
 
 ## `fatal()` and the exit option
 
-`fatal()` always writes synchronously, bypassing the async queue and calling every transport's sync path directly. The record is guaranteed to land even if the event loop is draining or the process is seconds from dying.
+`fatal()` bypasses the async queue and asks every transport to write the record immediately, so the record lands even if the event loop is draining or the process is seconds from dying. When `fatal()` returns, each transport that can write at once has written it: the built-in `console`, `file` and `rotating-file` transports do. A transport that cannot, such as one that sends records over a network, is handed the record from the queue afterwards, which a process that exits first never does ([Transports — Writing a record immediately](./transports.md#writing-a-record-immediately)).
 
 In addition to the standard `(message, context)` signature, `fatal()` accepts an optional `FatalOptions` third argument:
 
@@ -104,7 +104,9 @@ log().fatal('Config schema invalid — cannot start', { error }, { exit: true, e
 | `exitCode` | `number`  | `1`     | Exit code passed to `process.exit()`.             |
 
 **Why `process.exit()` and not graceful shutdown?**  
-`fatal()` is synchronous by design, and `Application.shutdown()` (which drains the async queue) is async. Calling `process.exit()` after the sync write is safe because the fatal record has already been persisted. Any records still pending in the async queue were produced by work that did not complete — losing them is expected and acceptable in a truly unrecoverable scenario. If you want to drain the queue before exiting, call `await log().close()` manually and then `process.exit()`.
+`fatal()` is synchronous by design, and `Application.shutdown()` (which drains the async queue) is async. Calling `process.exit()` after the sync write is safe because the fatal record has already been persisted by every transport that writes at once. Any records still pending in the async queue were produced by work that did not complete — losing them is expected and acceptable in a truly unrecoverable scenario. That queue also holds the fatal record itself for a transport that could not write it immediately, such as one that reports to an error tracker, which is then never handed it. The record is not lost with the queue: when no transport wrote it immediately, `fatal()` writes it to stderr before it exits ([Transports — A fatal record no transport wrote immediately](./transports.md#a-fatal-record-no-transport-wrote-immediately)). If you want to drain the queue before exiting, leave `exit` out, call `await log().close()` manually and then `process.exit()`.
+
+A failure no handler caught does not need either: the framework logs it at `fatal` and runs the graceful shutdown itself ([Uncaught failures](../system/uncaught-failures.md)).
 
 ---
 
@@ -148,12 +150,12 @@ These channel names are owned by the framework. You cannot declare them in your 
 
 | Channel       | Used by                                       |
 |---------------|-----------------------------------------------|
-| `Application` | Application boot/init/shutdown messages, and a production boot with `app.debug` on (at `warn`). |
+| `Application` | Application boot/init/shutdown messages, a production boot with `app.debug` on (at `warn`), and a failure no handler caught: an uncaught exception (at `fatal`) and an unhandled rejection (at `error`, or at `fatal` when `app.unhandledRejections` is `'exit'`). |
 | `Kernel`      | Module discovery, dependency map, route compilation. |
 | `Console`     | CLI command invocation, console exception reports. |
 | `HTTP`        | Request lifecycle, middleware errors, and, at debug level, each request refused by the CSRF check or the forwarded-request firewall, with what the request sent ([CSRF protection](../session/csrf.md#finding-why-requests-are-refused)). |
 | `Router`      | Route resolution, redirect logic.             |
-| `Container`   | DI resolution events (debug only).            |
+| `Container`   | DI resolution events (debug only), and a failure the framework contained where no caller could be told of it, such as a listener that threw while a request's scope was ending (at `error`). |
 | `Server`      | HTTP server lifecycle.                        |
 | `Encryption`  | Key-material warnings, encryption boot summary. |
 | `Hashing`     | Argon2id calibration results.                 |
@@ -339,7 +341,7 @@ LogRecordWriter.write(record)        ← once, for every transport
         - stop iteration if transport.bubble === false
 ```
 
-`fatal()` skips the queue entirely: it writes the record the same way, then walks the transport list synchronously through `transport.handleSync(writtenRecord)`. If `{ exit: true }` is passed, `process.exit()` is called immediately after all sync transports complete.
+`fatal()` skips the queue: it writes the record the same way, then walks the transport list synchronously through `transport.writeImmediately(writtenRecord)`. The record is queued only for the transports that answered `NotWritten`, which receive it through `handle()`. When no transport answered `Written`, the logger writes the record to stderr. If `{ exit: true }` is passed, `process.exit()` is then called, before the queue can hand the record to those transports.
 
 ---
 
@@ -416,7 +418,7 @@ The logger's drain — flushing the async queue, awaiting each transport's `flus
 
 A misbehaving sink cannot stall the process indefinitely: the whole sequence — the logger close included — races the shutdown watchdog (`app.shutdown.timeoutMs`, default 30s). If a transport's `close()` hangs, the watchdog names the `logger-close` step, flushes what it can within a short grace, and the process exits with code 1 rather than hanging until the orchestrator's `SIGKILL`.
 
-The full sequence — signal handling, drain behaviour, hooks, and failure semantics — lives in [Graceful Shutdown](../system/shutdown.md). You should not wire your own `SIGTERM`/`SIGINT` handlers in `main.ts` — the framework registers them automatically.
+The full sequence — signal handling, drain behaviour, hooks, and failure semantics — lives in [Graceful Shutdown](../system/shutdown.md). You should not wire your own `SIGTERM`/`SIGINT` handlers, or `uncaughtException`/`unhandledRejection` listeners, in `main.ts` — the framework registers them automatically ([Uncaught failures](../system/uncaught-failures.md)).
 
 ---
 
@@ -424,6 +426,7 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 
 - [`fatal()` and the exit option](#fatal-and-the-exit-option) — sync write + optional process termination
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
+- [Uncaught failures](../system/uncaught-failures.md) — the `fatal` and `error` records the framework writes for a failure no handler caught, and the stderr line when no transport wrote one
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
 - [Hiding secrets](./masking.md) — the `masking` block: the field names and the secrets inside text hidden in every record
 - [Processors](./processors.md) — env, memory, request-id, user-id, introspection, timestamp

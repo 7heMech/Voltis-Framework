@@ -301,7 +301,7 @@ describe("RotatingFileTransport sharing one log file", () => {
 
         if (writePath === "sync")
         {
-            transport.handleSync(record);
+            transport.writeImmediately(record);
 
             return;
         }

@@ -358,7 +358,7 @@ The documentation lives in this repository, beside the framework's code, in [`pa
 
 - [Deployment](./packages/voltis-framework/docs/README.md#deployment) — production builds, HTTPS and TLS, and config and environment variables in production.
 - [Logging](./packages/voltis-framework/docs/logging/index.md) — channels, transports, request logging and hiding secrets.
-- [System](./packages/voltis-framework/docs/README.md#system) — how an app boots, its kernels, and graceful shutdown.
+- [System](./packages/voltis-framework/docs/README.md#system) — how an app boots, its kernels, graceful shutdown, and failures no handler caught.
 - [Servers](./packages/voltis-framework/docs/servers/http.md) — the HTTP server.
 
 ## Internal framework testing

@@ -239,6 +239,10 @@ A second press, or a second SIGTERM, stops the running job at once, without the 
 
 Once its job has settled, the worker returns, and the app's normal shutdown follows, bounded by `app.shutdown.timeoutMs` ([Graceful shutdown](../system/shutdown.md)). A press during that shutdown, after an earlier press, forces the exit, with code `1`.
 
+### A drain after a fatal failure
+
+A fatal failure in the worker's process — an uncaught exception, or an unhandled rejection when `app.unhandledRejections` is `'exit'` — starts the same drain, with one difference: a job still running at the drain's deadline is stopped through its abort signal but not put back on its queue. Its attempt is kept, its lease runs out, and the worker that reclaims it treats it as a job whose worker was lost ([Failures and retries — When a worker is lost](./failures-and-retries.md#when-a-worker-is-lost)). A job that causes the failure itself, put back without counting the attempt, would be run again for ever. The worker then exits with code `1` ([Uncaught failures — A queue worker](../system/uncaught-failures.md#a-queue-worker)).
+
 ### A `failed()` hook can hold a drain
 
 A job that fails for the last time during a drain runs its `failed()` hook, and neither `worker.drainTimeout` nor a second press cuts a running hook short. So a hook holds the drain for up to its own deadline: the job's timeout, 5 minutes by default, or 60 seconds for a job with no timeout.
@@ -249,19 +253,22 @@ Keep a `failed()` hook small and quick. An orchestrator whose grace period must 
 
 ## How a worker ends
 
-A worker that ends for any reason but a failure exits with code `0`, recycles included, so a process manager starts a fresh one without treating it as a crash.
+A worker that ends for any reason but a failure exits with code `0`, recycles included, so a process manager starts a fresh one without treating it as a crash. A worker a fatal failure stopped exits with code `1`, whatever else ended it, so it is treated as a crash.
 
 | Why it ended | The `reason` it logs | Exit code |
 |---|---|---|
 | It was asked to stop: SIGTERM, Ctrl+C, or its supervisor went away | `stopped` | `0` |
+| A [fatal failure](../system/uncaught-failures.md) in its process stopped it: an uncaught exception, or an unhandled rejection when `app.unhandledRejections` is `'exit'` | `stopped-after-fatal-failure` | `1` |
 | It took `--max-jobs` jobs | `max-jobs` | `0` |
 | It ran for `--max-seconds` | `max-runtime` | `0` |
-| A job's code kept running 10 seconds after its attempt ended | `job-outlived-timeout` | `0` |
+| A job's code kept running 10 seconds after its attempt ended | `job-outlived-timeout` | `0`, or `1` when a fatal failure had stopped the worker |
 | Its lease thread died, and its running job has settled | `lease-thread-lost` | `0` |
 | It could not start, or could not go on: an unknown or `sync` connection, missing or mismatched tables, a lease thread that could not start, or a database the app had already closed | — | `1` |
 | A press forced the exit during its shutdown, or the shutdown itself failed | — | `1` |
 | An option outside its domain | — | `2` |
 | Its lease thread killed it, past a deadline | — | none: SIGKILL |
+
+When a stop after a fatal failure ends with a job's code still running, the worker's ending line names both causes: the job that outlived its attempt, and the fatal failure, with `stoppedAfterFatalFailure: true` in its context.
 
 Each recycle and stop is logged on the `Queue` channel, with how many jobs the worker took from its queues (`jobsTaken`), how many it took from the framework's own (`frameworkJobsTaken`), and how long it ran. `--max-jobs` and `--max-seconds` are for recycling a worker on purpose, such as one whose memory grows over many jobs: each is counted per worker, never across workers.
 
@@ -341,4 +348,5 @@ Each worker is a process of its own, with its own database pools, plus one conne
 - [Connections and drivers](./connections-and-drivers.md) — the `worker.*` settings and the tables a worker takes jobs from.
 - [Inspecting the queue](./inspecting-the-queue.md) — what is waiting, running and failed, and how long the oldest job has waited.
 - [Transports](../logging/transports.md) — the log files workers share with the server.
+- [Uncaught failures](../system/uncaught-failures.md) — the failures that stop a worker with exit `1`, and what is logged for each.
 - [Mail — Queueing mail](../mail/queueing-mail.md) — the queue a queued mail goes on, and the worker that sends it.

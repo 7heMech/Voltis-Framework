@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /** A value as a JSON log line carries it. */
@@ -25,8 +26,10 @@ export type LoggedEntry = {
  * so a suite can assert on what the framework recorded while serving a
  * request or running a command.
  *
- * Each read flushes the global logger first, which hands every queued
- * record to the file transport. The transport's stream then writes them
+ * When this process has a logger, each read flushes it first, which hands
+ * every queued record to the file transport. A file a spawned application
+ * wrote is read as it stands: this process has no logger of its own then,
+ * and the spawned one writes its records itself. The transport's stream then writes them
  * to disk on its own, in the order they were logged, so a record logged
  * just before a read may not be in the file yet: a suite that must see
  * one waits for it with {@link entriesThrough}.
@@ -44,7 +47,7 @@ export class LogFileReader
     /** Every record the file holds, in the order they were written. */
     public static async entries(logFilePath: string): Promise<readonly LoggedEntry[]>
     {
-        await flushTestLogger();
+        await LogFileReader.flushThisProcessLogger();
 
         const logText = await readFile(logFilePath, "utf-8");
 
@@ -70,7 +73,7 @@ export class LogFileReader
 
         while (true)
         {
-            await flushTestLogger();
+            await LogFileReader.flushThisProcessLogger();
 
             lastRead = await LogFileReader.readIfWritten(logFilePath);
 
@@ -90,6 +93,15 @@ export class LogFileReader
             }
 
             await Bun.sleep(LogFileReader.POLL_INTERVAL_MS);
+        }
+    }
+
+    /** Flushes this process's logger, when it has one: an application booted in-process. */
+    private static async flushThisProcessLogger(): Promise<void>
+    {
+        if (hasGlobalLogger())
+        {
+            await flushTestLogger();
         }
     }
 

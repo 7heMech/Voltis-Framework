@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import {
+    CannotWriteImmediatelyTransport,
+    CapturingTransport,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The queue overflow diagnostic is wired through Logger.createQueue so a real
@@ -45,6 +48,39 @@ describe("Queue overflow diagnostic (integration)", () => {
         expect(overflowDiagnostics[0]?.message).toContain("3 record(s) dropped this cycle");
         expect(overflowDiagnostics[0]?.message).toContain("3 total");
         expect(overflowDiagnostics[0]?.message).toContain("Increase queue.maxSize");
+    });
+
+    test("the diagnostic reaches a transport that cannot write immediately, through handle(), after the records that survived", async () => {
+        // The diagnostic is written immediately, from the end of the drain
+        // that dropped the records. A transport that answers NotWritten,
+        // such as one reporting to an error tracker, is handed it from the
+        // queue, so an app with only such a transport still learns its
+        // queue overflowed.
+        const transport = new CannotWriteImmediatelyTransport();
+
+        const logger = new Logger({
+            minimumLevel: LogLevel.DEBUG,
+            defaultChannel: "Test",
+            transports: [transport],
+            processors: [],
+            queueMaxSize: 2,
+        });
+
+        for (let index = 0; index < 5; index++)
+        {
+            logger.info(`burst-${index}`);
+        }
+
+        await logger.flush();
+
+        expect(transport.handed.map((record) => record.message)).toEqual([
+            "burst-3",
+            "burst-4",
+            "Log queue overflow: 3 record(s) dropped this cycle (3 total). " +
+            "Increase queue.maxSize in config/logging.ts to prevent data loss.",
+        ]);
+        expect(transport.handed[2]?.channel).toBe("Application");
+        expect(transport.handed[2]?.level).toBe(LogLevel.ERROR);
     });
 
     test("does not emit a diagnostic when no records were dropped during the drain", async () => {

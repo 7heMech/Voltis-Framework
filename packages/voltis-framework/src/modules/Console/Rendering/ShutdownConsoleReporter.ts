@@ -192,6 +192,12 @@ export class ShutdownConsoleReporter implements ShutdownObserver
         this.io.error(`Force quit — second ${signalName} received during shutdown; exiting immediately.`);
     }
 
+    public forcedExitAfterFatalFailure(): void
+    {
+        this.endSpinner();
+        this.io.error("Force quit — a second fatal failure during shutdown; exiting immediately (see logs).");
+    }
+
     private finishDrainOutput(record: ShutdownStepRecord): void
     {
         this.drainEnded = true;

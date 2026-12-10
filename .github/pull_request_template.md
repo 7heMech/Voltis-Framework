@@ -7,7 +7,7 @@
 - [ ] Tests added or updated where appropriate
   - [ ] Considered running `/test-suite-audit-voltis` (a local Claude Code skill, run from a fresh session) to audit this PR's test suite
 - [ ] Documentation updated under `packages/voltis-framework/docs` (and `docs/README.md` index if structure changed)
-- [ ] `apps/example-app/` and `packages/create-voltis/template/` are in sync where applicable
+- [ ] `apps/example-app/` and `packages/create-voltis/template/` each take this PR's framework changes where they apply: a new setting, a renamed API or a changed convention. They are kept up to date with the framework, not made the same as each other
 - [ ] Claude rules under `.claude/rules/` updated if conventions or patterns changed
 - [ ] Security implications considered (input validation, auth, secrets, injection, minification safety)
 - [ ] Built with `bun voltis build --minify` if changes touch DI registration, module discovery, exception dispatch, controllers, routing, or any reflection-adjacent feature

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
@@ -73,6 +73,43 @@ function stubOpenStream(options: {
     };
 
     return stubStream;
+}
+
+/**
+ * Makes the Database channel's warning throw for a message that holds
+ * `fragment`, as a logger in a bad state during teardown can, and records
+ * every line written to stderr meanwhile, writing none of them. Both are
+ * put back by `restore()`.
+ */
+function failWarningsHolding(fragment: string): { readonly stderrLines: string[]; readonly restore: () => void }
+{
+    const channel = log().channel("Database");
+    const realWarn = channel.warn.bind(channel);
+    const stderrLines: string[] = [];
+    const warnSpy = spyOn(channel, "warn").mockImplementation((message: string, context?: Readonly<Record<string, unknown>>): void =>
+    {
+        if (message.includes(fragment))
+        {
+            throw new Error("the logger could not write the warning");
+        }
+
+        realWarn(message, context);
+    });
+    const stderrSpy = spyOn(process.stderr, "write").mockImplementation(((line: string | Uint8Array): boolean =>
+    {
+        stderrLines.push(String(line));
+
+        return true;
+    }) as never);
+
+    return {
+        stderrLines: stderrLines,
+        restore: (): void =>
+        {
+            warnSpy.mockRestore();
+            stderrSpy.mockRestore();
+        },
+    };
 }
 
 function databaseWarnings(capturedLogs: CapturingTransport): readonly string[]
@@ -273,6 +310,42 @@ describe("DatabaseRequestState", () => {
             expect(sweepWarnings.some((message) => message.includes("still open when its request settled"))).toBe(true);
             expect(sweepWarnings.some((message) => message.includes("failed"))).toBe(true);
         });
+
+        test("when the logger fails while reporting a failed rollback, one line on stderr says so, and nothing is handed to the runtime as an uncaught failure", async () => {
+            captureLogs();
+
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+            const failing = failWarningsHolding("Rolling back the leaked manual transaction");
+            const realReportError = globalThis.reportError;
+            const reportedToRuntime: unknown[] = [];
+
+            globalThis.reportError = (failure: unknown): void =>
+            {
+                reportedToRuntime.push(failure);
+            };
+
+            try
+            {
+                requestState.registerOpenManualTransaction(
+                    stubOpenTransaction({ connectionName: "primary", rollbackFailure: new Error("the connection is already gone") }),
+                    store
+                );
+                store.dispose({ outcome: "completed" });
+                await new Promise((resolve) => setTimeout(resolve, 10));
+
+                expect(failing.stderrLines).toEqual([
+                    "The logger failed while a leaked manual transaction's failed rollback was being reported: " +
+                    "Error: the logger could not write the warning\n",
+                ]);
+                expect(reportedToRuntime).toEqual([]);
+            }
+            finally
+            {
+                globalThis.reportError = realReportError;
+                failing.restore();
+            }
+        });
     });
 
     describe("hasOpenManualTransactionOn — the handle the unit of work refuses to commit beside", () => {
@@ -426,6 +499,33 @@ describe("DatabaseRequestState", () => {
             expect(capturedLogs.records().some(
                 (record) => record.message.includes("Closing the leaked stream on 'primary' failed")
             )).toBe(true);
+        });
+
+        test("when the logger fails while reporting a failed close, one line on stderr says so, and the sweep still reaches the next stream", async () => {
+            captureLogs();
+
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+            const failing = failWarningsHolding("Closing the leaked stream");
+            const laterStream = stubOpenStream({ connectionName: "reports" });
+
+            try
+            {
+                requestState.registerOpenStream(stubOpenStream({ connectionName: "primary", closeFailure: new Error("gone") }), store);
+                requestState.registerOpenStream(laterStream, store);
+                store.dispose({ outcome: "completed" });
+                await new Promise((resolve) => setTimeout(resolve, 10));
+
+                expect(laterStream.closeCallCount).toBe(1);
+                expect(failing.stderrLines).toEqual([
+                    "The logger failed while a leaked stream's failed close was being reported: " +
+                    "Error: the logger could not write the warning\n",
+                ]);
+            }
+            finally
+            {
+                failing.restore();
+            }
         });
 
         test("one disposal listener serves both registries — a single dispose sweeps each exactly once", async () => {

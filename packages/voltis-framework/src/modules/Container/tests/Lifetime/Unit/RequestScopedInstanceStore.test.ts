@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
@@ -203,15 +204,18 @@ describe("RequestScopedInstanceStore", () => {
             );
         });
 
-        test("a throwing listener is isolated — later listeners still run, dispose() returns, and the failure is handed to reportError", () => {
+        test("a throwing listener is isolated — later listeners still run, dispose() returns, and the failure is handed to reportError inside an IsolatedFailure", () => {
             // Both kernels call dispose() from a finally, so a listener
             // failure that propagated would corrupt the response path or
             // a command's exit code; the contract is that it reaches
             // reportError instead — loud, but never through the
-            // disposer. The global sink is doubled here because bun's
-            // test runner attributes a real reportError call to the
-            // running test and fails it — the spy pins the hand-off,
-            // which IS the store's half of the contract.
+            // disposer. It is wrapped in an IsolatedFailure, which is
+            // what lets a served process log it and continue, where an
+            // unmarked uncaught exception ends the process. The global
+            // sink is doubled here because bun's test runner attributes
+            // a real reportError call to the running test and fails it
+            // — the spy pins the hand-off, which IS the store's half of
+            // the contract.
             const store = new RequestScopedInstanceStore();
             const observedOrder: string[] = [];
             const reportedFailures: unknown[] = [];
@@ -221,18 +225,21 @@ describe("RequestScopedInstanceStore", () => {
                 reportedFailures.push(failure);
             };
 
+            const listenerFailure = new Error("listener deliberately fails");
+
             try
             {
                 store.onDispose(() => {
-                    throw new Error("listener deliberately fails");
+                    throw listenerFailure;
                 });
                 store.onDispose(() => observedOrder.push("after-the-thrower"));
 
                 expect(() => store.dispose(COMPLETED_OUTCOME)).not.toThrow();
                 expect(observedOrder).toEqual(["after-the-thrower"]);
                 expect(reportedFailures).toHaveLength(1);
-                expect(reportedFailures[0]).toBeInstanceOf(Error);
-                expect((reportedFailures[0] as Error).message).toBe("listener deliberately fails");
+                expect(reportedFailures[0]).toBeInstanceOf(IsolatedFailure);
+                expect(IsolatedFailure.isIsolatedFailure(reportedFailures[0])).toBe(true);
+                expect((reportedFailures[0] as IsolatedFailure).cause).toBe(listenerFailure);
             }
             finally
             {

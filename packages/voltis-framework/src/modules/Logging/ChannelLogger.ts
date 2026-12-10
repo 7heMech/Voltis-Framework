@@ -1,3 +1,4 @@
+import type { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
 import type { FatalOptions, Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 
@@ -52,25 +53,41 @@ export class ChannelLogger
     }
 
     /**
-     * Fatal logs bypass the async queue and write synchronously through every
-     * transport's `handleSync` path. Use this when the process is about to
-     * crash and pending queued records would otherwise be lost.
+     * Whether a record of `level` logged on this channel now would be
+     * handed to a transport that keeps it. See
+     * {@link Logger.wouldReachTransport}.
+     */
+    public wouldReachTransport(level: LogLevel): boolean
+    {
+        return this.logger.wouldReachTransport(this.channelName, level);
+    }
+
+    /**
+     * Writes a record at once, by asking every transport to write it
+     * immediately, and says what happened to it. For a record that must not be lost and
+     * whose writer has another place to report it when no transport wrote
+     * it, as the framework's reports of uncaught failures do.
+     */
+    public dispatchSynchronously(
+        level: LogLevel,
+        message: string,
+        context?: Readonly<Record<string, unknown>>
+    ): SynchronousDispatchOutcome
+    {
+        return this.logger.dispatchFromChannelSync(this.channelName, level, message, context);
+    }
+
+    /**
+     * Fatal logs bypass the async queue: every transport is asked to write
+     * the record immediately, and a record none of them wrote is written
+     * to stderr. Use this when the process is about to crash and pending
+     * queued records would otherwise be lost.
      *
-     * Pass `{ exit: true }` to terminate the process immediately after the
-     * record has been written. `exitCode` defaults to `1`.
+     * Pass `{ exit: true }` to terminate the process as soon as that is
+     * done. `exitCode` defaults to `1`.
      */
     public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {
-        try
-        {
-            this.logger.dispatchFromChannelSync(this.channelName, LogLevel.FATAL, message, context);
-        }
-        finally
-        {
-            if (options?.exit === true)
-            {
-                process.exit(options.exitCode ?? 1);
-            }
-        }
+        this.logger.fatalFromChannel(this.channelName, message, context, options);
     }
 }

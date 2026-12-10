@@ -93,7 +93,7 @@ bun voltis queue:start --workers=3 --entry=custom/entry.ts  # any entry, relativ
 Once a slot's first worker has reported that it is taking jobs, the supervisor never gives up on that slot:
 
 - **A worker that exits with code `0` after it was ready** recycled as planned (`--max-jobs`, `--max-seconds`, a job that outlived its attempt, a lost lease thread), and is replaced at once.
-- **Any other exit is a crash,** a signal included, as when a worker's lease thread killed it past a job's deadline. The replacement starts after a wait of 1 second, doubling after each crash in a row, up to 60 seconds. A worker that was taking jobs for 30 seconds before it exited resets the wait. While it waits, the slot is shown as `failing`, with when its next worker starts.
+- **Any other exit is a crash,** a signal included, as when a worker's lease thread killed it past a job's deadline, or a worker a [fatal failure](../system/uncaught-failures.md) stopped, which exits with code `1`. The replacement starts after a wait of 1 second, doubling after each crash in a row, up to 60 seconds. A worker that was taking jobs for 30 seconds before it exited resets the wait. While it waits, the slot is shown as `failing`, with when its next worker starts.
 
 So a worker that keeps failing, such as one whose boot fails, is restarted at most once a minute once the wait has grown, never as fast as it can exit, and runs again once the cause is gone. Before a slot's first worker is ready, any exit fails the whole start instead.
 
@@ -190,7 +190,7 @@ The status file is written whole, to a temporary file that is then renamed, so a
 
 - **Each worker's log lines go to the app's log files,** through its configured transports, as a foreground worker's do. Its console transports are switched off, since nobody reads its terminal.
 - **The supervisor's own lines go to `queue-console.log`:** workers starting, becoming ready, recycling, crashing and being restarted, and its own start and stop. It boots nothing, so it has no file transports of its own.
-- **`queue-console.log` also catches what a worker cannot log,** such as a fatal error during its boot. It is what `queue:start` and `queue:restart` show you when a start fails.
+- **`queue-console.log` also catches what a worker cannot log,** such as a fatal error during its boot, and the line a worker writes to stderr for a failure no log transport wrote ([Uncaught failures — Stderr](../system/uncaught-failures.md#stderr-the-last-line-of-defence)). It is what `queue:start` and `queue:restart` show you when a start fails.
 
 ---
 
@@ -246,3 +246,4 @@ Each command also exits `1` when an instance file cannot be used (`QueueInstance
 - [Detached server management](../console/detached-server.md) — the HTTP server's own `server:start`, `server:stop`, `server:restart` and `server:status`.
 - [Serve and production](../console/serve-and-production.md) — the bootless tier these commands run on, and running commands from a compiled bundle.
 - [Graceful shutdown](../system/shutdown.md) — the shutdown each worker runs after its drain, and `app.shutdown.timeoutMs`.
+- [Uncaught failures](../system/uncaught-failures.md) — the failures that stop a worker with exit `1`, which the supervisor restarts after its crash wait.

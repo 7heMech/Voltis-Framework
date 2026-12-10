@@ -141,6 +141,21 @@ describe("LogRecordWriter", () => {
             expect(record.context).toEqual({ token: "tok_1", when: "1970-01-01T00:00:00.000Z" });
             expect(record.extra).toEqual({ authorization: "Bearer abc.def.ghi" });
         });
+
+        test("maskText() hides the secrets written inside text under the same rules a record's message is masked by", () => {
+            expect(maskingWriter().maskText("login failed: password=hunter2")).toBe(`login failed: password=${HIDDEN}`);
+        });
+
+        test("maskText() follows the rules of the masker it was given, and leaves text alone without one", () => {
+            const textMaskingOff = LogRecordWriter.masking(new LogSecretMasker({
+                namedFields: ["pin"],
+                fieldsContaining: [],
+                masksSecretsInText: false,
+            }));
+
+            expect(textMaskingOff.maskText("password=hunter2")).toBe("password=hunter2");
+            expect(LogRecordWriter.withoutMasking().maskText("password=hunter2")).toBe("password=hunter2");
+        });
     });
 
     describe("the record as it was logged", () => {

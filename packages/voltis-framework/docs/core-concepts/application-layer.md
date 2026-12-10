@@ -401,7 +401,7 @@ Each refusal is a [`UnitOfWorkUnavailableError`](../database/errors.md#unitofwor
 afterCommit() needs the unit of work, which lives in a request scope, and no scope is active: this code runs outside any HTTP request, console command or job (a module's boot(), the serve process, or a command declaring runsInRequestScope = false). Run work outside a request through container.runInScope(...), which opens a scope of its own and ends it when the work settles.
 ```
 
-After the scope has ended, its `reason` is `'scope-ended'`:
+After the scope has ended, its `reason` is `'scope-ended'`. Work that outlived its scope is work nothing awaits, so this error reaches no exception handler: the framework logs it as an unhandled rejection ([Uncaught failures](../system/uncaught-failures.md)).
 
 ```
 commit() ran after the request scope it belongs to had ended, or was still running when it ended: a promise or timer outlived the HTTP request, console command or job that started it, and that scope's unit of work is gone. Await the work before the handler, command or job returns.
@@ -609,3 +609,4 @@ Userland testing helpers, such as a way to run a test in a request scope over a 
 - [Transactions](../database/transactions.md) — the transaction under `transactional()`: its options, retries, savepoints and hooks.
 - [Errors — `UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) — the reference entry for the refusals outside and after a scope.
 - [Project structure — The shared bases](../getting-started/project-structure.md#the-shared-bases) — where the shared `Handler` and `Service` bases live in a new app.
+- [Uncaught failures](../system/uncaught-failures.md) — what happens to a refusal from work that outlived its scope, which no handler sees.

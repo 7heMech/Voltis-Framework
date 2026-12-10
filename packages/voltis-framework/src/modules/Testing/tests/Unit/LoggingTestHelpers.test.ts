@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import {
+    CannotWriteImmediatelyTransport,
     CapturingTransport,
     createTestLogRecord,
     createWrittenTestLogRecord,
@@ -187,10 +189,53 @@ describe("the capturing transport's two views of a record", () => {
         const transport = new CapturingTransport();
         const record = createWrittenTestLogRecord({ message: "handed over" });
 
-        transport.handleSync(record);
+        const answer = transport.writeImmediately(record);
 
         expect(transport.writtenRecords()).toEqual([record]);
         expect(transport.records()).toEqual([record.asLogged()]);
+        // A suite reads a fatal record from this transport as soon as it
+        // is logged, so the logger must count it as written and never
+        // hand it a second copy from the queue.
+        expect(answer).toBe(ImmediateWriteOutcome.Written);
+    });
+});
+
+describe("the transport that cannot write immediately", () => {
+    test("answers NotWritten and keeps what it was asked, taking nothing until handle() is called", () => {
+        const transport = new CannotWriteImmediatelyTransport();
+        const record = createWrittenTestLogRecord({ message: "asked at once" });
+
+        expect(transport.writeImmediately(record)).toBe(ImmediateWriteOutcome.NotWritten);
+        expect(transport.askedToWriteImmediately).toEqual([record]);
+        expect(transport.handed).toEqual([]);
+    });
+
+    test("keeps each record handle() is given, apart from the ones it was only asked to write immediately", async () => {
+        const transport = new CannotWriteImmediatelyTransport();
+        const record = createWrittenTestLogRecord({ message: "from the queue" });
+
+        await transport.handle(record);
+
+        expect(transport.handed).toEqual([record]);
+        expect(transport.askedToWriteImmediately).toEqual([]);
+    });
+
+    test("built with a failure, its handle() rejects with that failure and takes nothing", async () => {
+        const failure = new Error("the tracker is unreachable");
+        const transport = new CannotWriteImmediatelyTransport({ handleFailure: failure });
+
+        await expect(transport.handle(createWrittenTestLogRecord())).rejects.toBe(failure);
+        expect(transport.handed).toEqual([]);
+    });
+
+    test("takes every level and lets the fan-out go on by default, and the level and bubble it is built with otherwise", () => {
+        const byDefault = new CannotWriteImmediatelyTransport();
+        const configured = new CannotWriteImmediatelyTransport({ minimumLevel: LogLevel.FATAL, bubble: false });
+
+        expect(byDefault.minimumLevel).toBe(LogLevel.DEBUG);
+        expect(byDefault.bubble).toBe(true);
+        expect(configured.minimumLevel).toBe(LogLevel.FATAL);
+        expect(configured.bubble).toBe(false);
     });
 });
 

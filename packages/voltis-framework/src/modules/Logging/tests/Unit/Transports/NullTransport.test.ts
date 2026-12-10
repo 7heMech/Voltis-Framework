@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
 import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -19,12 +20,21 @@ describe("NullTransport", () => {
         expect(transport.bubble).toBe(true);
     });
 
-    test("handle and handleSync return without throwing for any record", async () => {
+    test("handle returns without throwing for any record", async () => {
         const transport = new NullTransport();
         const record = createWrittenTestLogRecord({ message: "discarded" });
 
         await expect(transport.handle(record)).resolves.toBeUndefined();
-        expect(() => transport.handleSync(record)).not.toThrow();
+    });
+
+    test("writeImmediately answers NotWritten: it keeps no record, so it must never count as having written one", () => {
+        // An answer of Written here would let a fatal failure's record
+        // count as written in an app whose only transport discards it, and
+        // the stderr line that reports it would never be written.
+        const transport = new NullTransport();
+        const record = createWrittenTestLogRecord({ message: "discarded" });
+
+        expect(transport.writeImmediately(record)).toBe(ImmediateWriteOutcome.NotWritten);
     });
 
     test("flush and close are no-op resolved promises", async () => {

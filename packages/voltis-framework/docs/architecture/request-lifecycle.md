@@ -226,7 +226,11 @@ drain.
 Disposal is what ends the scope's validity either way: work that outlives the
 settled request (a fire-and-forget continuation, a detached timer) still sees
 the frame, but a request-scoped read there fails loud with
-`RequestScopeEndedError` — never silently longer. A row or an entity the ORM
+`RequestScopeEndedError` — never silently longer. Nothing awaits that work, so
+its failure reaches no exception handler: the framework logs it as an
+unhandled rejection, or, thrown straight from a timer's callback, as an
+uncaught exception, which ends the process (see
+[Uncaught failures](../system/uncaught-failures.md)). A row or an entity the ORM
 handed out in that request gives up none of its values there: reading or
 writing one is refused with
 [`RequestOwnedObjectError`](../database/errors.md#requestownedobjecterror)
@@ -311,3 +315,4 @@ leaves the request `completed`. Recording it is *Not yet implemented*.
 - [Events](../events/index.md) — what a request's listeners do, and when they run.
 - [Sessions — Storage and saving](../session/storage-and-saving.md) — the session's one save per request, made as the response is finalised.
 - [Where jobs run](../queue/where-jobs-run.md) — the request scope each attempt at a job opens, on a worker or inside its caller under `sync`.
+- [Uncaught failures](../system/uncaught-failures.md) — the failures that escape the request pipeline, from work a request did not await.

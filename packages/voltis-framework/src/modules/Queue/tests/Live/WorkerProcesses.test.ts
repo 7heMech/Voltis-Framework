@@ -22,8 +22,8 @@ import type { ProbeNote, WorkerLogLine } from "@voltis/modules/Testing/Internal/
  * Real `queue:work` processes on real Postgres, for what only a separate
  * process can show: a worker killed mid-job and the worker that reclaims its
  * job, a lease handed to another worker while a job blocks its thread,
- * real SIGTERM and SIGINT deliveries, and the lease thread's own connection
- * over TLS. Each worker is spawned from an app composed over the queue's
+ * real SIGTERM and SIGINT deliveries, an uncaught exception in a job's
+ * code, and the lease thread's own connection over TLS. Each worker is spawned from an app composed over the queue's
  * live fixture, with a three-second lease (renewed every second) and the
  * fixture's probe jobs, which note what they did in a file the case names.
  * A case synchronises on those notes, the queue's rows and the worker's log
@@ -63,7 +63,7 @@ const LONG_DRAIN_TIMEOUT_MS: number = 10_000;
 
 /**
  * How long after one SIGTERM or SIGINT another counts as a delivery of the
- * same press, as `Application.onTerminationSignal()` counts them.
+ * same press, as `Application.onTerminationRequest()` counts them.
  */
 const DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS: number = 500;
 
@@ -89,6 +89,8 @@ const LOG_PHRASES = {
     reclaimed: "whose lease on it lapsed before the job settled, usually because that worker crashed or was killed.",
     stoppedByDrain: "was stopped by the worker's drain. It goes back on its queue, and this attempt does not count against its attempts.",
     stopping: "The queue worker is stopping: it takes no more jobs, and lets the running job finish.",
+    stoppingAfterFatalFailure: "The queue worker is stopping after a fatal failure in its process",
+    leftForItsLeaseAfterFatalFailure: "was stopped by the worker's drain after a fatal failure in the worker's process. Nothing is recorded for it",
     stoppingNow: "The queue worker is stopping now: the running job is stopped without waiting.",
     workerStopped: "The queue worker stopped: ",
 } as const;
@@ -656,6 +658,54 @@ describe("queue:work processes", () =>
             expect(queueLinesWith(worker, LOG_PHRASES.stoppedByDrain)).toHaveLength(1);
             expect(await onlyJobRow()).toMatchObject({ reserved_by: null, attempts: 0, has_lease: false });
         }, 30_000);
+    });
+
+    describe("an uncaught exception in a job's code", () =>
+    {
+        // Regression guard for the attempt it costs: a drain started by an
+        // operator puts the running job back without counting its attempt,
+        // and a fatal failure's drain must not, or a job whose code throws
+        // outside its awaited code would be taken again for ever.
+        liveTest("is logged as fatal, the drain leaves the stopped job reserved with its attempt counted, the worker exits 1, and the worker that reclaims the job runs it as its second attempt", async () =>
+        {
+            const app = await bootApp(QUEUE_CONFIG);
+            const noteFile = newNoteFile();
+
+            await pushJob(app, "ThrowsFromTimerJob", { noteFile: noteFile, sleepMs: 20_000, throwAfterMs: 100 });
+
+            const worker = await QueueLiveApp.startWorker(app.composedRoot);
+
+            await waitForNote(noteFile, isStartNote, "the job starts");
+
+            expect(await worker.waitForExit()).toEqual({ exitCode: 1, signalCode: null });
+
+            const fatalLines = QueueLiveApp.logLinesOf(worker).filter((line) => line.level === "fatal");
+
+            expect(fatalLines).toHaveLength(1);
+            expect(fatalLines[0]?.channel).toBe("Application");
+            expect(JSON.stringify(fatalLines[0]?.context)).toContain("probe: thrown from a timer while the job runs");
+            expect(queueLinesWith(worker, LOG_PHRASES.stoppingAfterFatalFailure)).toHaveLength(1);
+            expect(queueLinesWith(worker, LOG_PHRASES.leftForItsLeaseAfterFatalFailure)).toHaveLength(1);
+            expect(queueLinesWith(worker, LOG_PHRASES.stoppedByDrain)).toEqual([]);
+            expect(queueLinesWith(worker, LOG_PHRASES.workerStopped)).toEqual([
+                expect.objectContaining({ context: expect.objectContaining({ reason: "stopped-after-fatal-failure" }) }),
+            ]);
+            expect(notesMatching(noteFile, isSleepEndNote)).toEqual([]);
+            expect(notesMatching(noteFile, (note) => note["job"] === "ThrowsFromTimerJob" && note["aborted"] === true)).toHaveLength(1);
+            expect(await onlyJobRow()).toMatchObject({ attempts: 1, has_lease: true, last_error: null });
+            expect((await onlyJobRow())["reserved_by"]).not.toBeNull();
+            expect(await failedRows()).toEqual([]);
+
+            const reclaimingWorker = await QueueLiveApp.startWorker(app.composedRoot, QueueLiveApp.ONE_JOB_THEN_EXIT);
+
+            await waitForNote(
+                noteFile,
+                (note) => note["job"] === "ThrowsFromTimerJob" && note["started"] === true && note["attempt"] === 2,
+                "the reclaiming worker runs the job as its second attempt"
+            );
+            reclaimingWorker.signal("SIGTERM");
+            await reclaimingWorker.waitForExit();
+        }, 45_000);
     });
 
     describe("a worker over a TLS database connection", () =>
