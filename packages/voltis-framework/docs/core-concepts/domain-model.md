@@ -363,6 +363,63 @@ This page covers the class. When a commit releases an event, what withholds it, 
 
 ---
 
+## Domain services
+
+A domain service holds a business rule that spans several domain objects and belongs on none of them. It is a plain class in the module's `Domain/Services/`, named by its role (`OrderCreditPolicy`, never `OrderDomainService`), and extends nothing: it has no framework base, no commit methods and no IO.
+
+A customer may owe at most £5,000 across the orders they have placed. The rule reads all of a customer's orders, so no one `Order` can check it:
+
+```typescript
+// modules/Orders/Domain/Services/OrderCreditPolicy.ts
+import type { Order } from '@modules/Orders/Domain/Entities/Order';
+import { CreditLimitExceededException } from '@modules/Orders/Domain/Exceptions/CreditLimitExceededException';
+import { Money } from '@modules/Orders/Domain/ValueObjects/Money';
+
+/** How much a customer may owe across the orders they have placed. */
+export class OrderCreditPolicy
+{
+    private static readonly CREDIT_LIMIT: Money = Money.create(500_000);   // £5,000, in pence
+
+    public assertWithinLimit(newOrder: Order, customerOrders: readonly Order[]): void
+    {
+        let owed = newOrder.total();
+
+        for (const order of customerOrders)
+        {
+            if (order.getStatus() === 'placed')
+            {
+                owed = owed.add(order.total());
+            }
+        }
+
+        if (owed.getValue() > OrderCreditPolicy.CREDIT_LIMIT.getValue())
+        {
+            throw new CreditLimitExceededException();
+        }
+    }
+}
+```
+
+The handler that places an order takes the policy in its constructor, beside the repository, and asks it before staging the order:
+
+```typescript
+// Illustrative — PlaceOrderHandler.handle(), with the policy injected as creditPolicy
+const order = Order.place(action.customerId, lines);
+const customerOrders = await this.orders.findForCustomer(action.customerId);
+
+this.creditPolicy.assertWithinLimit(order, customerOrders);
+
+this.orders.stage(order);
+await this.commit();
+```
+
+- **It loads nothing.** The handler finds the objects the rule judges, through its contracts, and passes them in, so a unit test builds the orders and calls the policy with nothing booted.
+- **It throws a domain exception** when the rule is broken, as an entity does, and the interface layer maps that to a response ([Domain and Application Exceptions](./domain-exceptions.md)).
+- **It needs no binding.** It is a concrete class exported from a scanned file, so the container builds it for any constructor that asks for it.
+- **It judges what this request read.** Two requests placing orders for one customer at once each miss the other's new order, so both can pass. Where a rule must hold exactly under concurrent requests, let one aggregate guard it, with its table's `versionColumn` option, so the second commit fails with `StaleEntityError` ([Optimistic locking](../database/orm/optimistic-locking.md)).
+
+---
+
 ## Equality
 
 `ValueObject.equals()` compares two wrapped values by one set of rules. The unit of work tells whether a tracked value changed by the same rules, with one difference ([The unit of work](../database/orm/unit-of-work.md)): it compares a `Date` with the copy its snapshot holds by class and time, so a date edited in place counts as a change, and one replaced by a date of the same class and time does not — though a date a value object holds still compares as that value object's `equals()` compares it. Nested value objects, the datetime primitives and entities compare by their own `equals()`:
@@ -460,7 +517,7 @@ A module's `Domain/` imports only `voltis/domain`, `voltis/exceptions` (for `Dom
 
 - **Why.** The domain holds the rules, and nothing else: no SQL, no status codes, no commit. A rule written that way runs the same in a controller, a command or a job, and is tested with nothing booted.
 - **Where the rest goes.** Persistence lives in the module's Infrastructure layer, which maps rows to domain objects and back; HTTP in its Interface layer, which translates [domain exceptions](./domain-exceptions.md) to responses; and the commit in the code that stages its changes, its handlers and services ([The application layer](./application-layer.md)).
-- **A domain service** — rules that belong on no single entity or value object — lives in `Domain/Services/` and depends only on domain types and the imports above. It takes the objects it judges as arguments; the handler that calls it loads them.
+- **A domain service** — rules that belong on no single entity or value object — lives in `Domain/Services/` and depends only on domain types and the imports above. It takes the objects it judges as arguments; the handler that calls it loads them ([Domain services](#domain-services)).
 - **It is a convention.** The framework's own Domain module is pure, and its tests guard that; nothing checks an app's `Domain/` imports.
 
 The layers and their dependency rules are on [Module structure](../architecture/module-structure.md).

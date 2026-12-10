@@ -363,6 +363,7 @@ The words Voltis keeps apart are on Module structure: [the kinds of service](./m
 | Jobs | `Application/Jobs/` | A job is application work that runs later. It is not a way in ([Jobs](../queue/jobs.md)). |
 | Listeners and subscribers | `Application/Listeners/` | A reaction to an event is application work too ([Events](../events/index.md)). |
 | Mail classes and mail views | `Application/Mail/` | Handlers, listeners and jobs send mail, and none of them may import `Interface/` ([Mail classes](../mail/mail-classes.md)). |
+| Custom validation rules | `Infrastructure/Validation/Rules/` | A rule often depends on a service of this layer, such as an address lookup or a third-party API ([Custom rules](../validation/custom-rules.md)). |
 | Facades | `Interface/Facades/` | A convenience for route closures and glue code. The inner layers keep constructor injection ([Facades and helpers](../core-concepts/facades-and-helpers.md)). |
 
 ---

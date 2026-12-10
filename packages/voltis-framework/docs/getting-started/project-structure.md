@@ -22,6 +22,8 @@ my-app/
   tsconfig.server.json  ← the server's type-check
   tsconfig.resources.json ← the front end's type-check
   .env.example
+  .gitignore
+  README.md
 ```
 
 ---
@@ -80,20 +82,25 @@ modules/
       Exceptions/                         ← application-layer failures
       Jobs/                               ← queued work, with its exception handlers in Exceptions/
       Mail/                               ← mail classes, with their mail views in Mail/Views/
+        Views/                            ← mail views, the HTML body of each mail
+          Layouts/                        ← the module's own mail layouts
+          Components/                     ← the module's own mail components
     Infrastructure/
       Persistence/
         Schema/                           ← the module's table() declarations
         OrderRepository.ts                ← implements a contract from Application/Contracts/
       Services/                           ← adapters, clients and exporters
+      Validation/Rules/                   ← the module's own validation rules
       Providers/OrdersServiceProvider.ts  ← binds each contract to its implementation
     Interface/
       Controllers/                        ← controllers, with their exception handlers in Exceptions/
       Routes/
         orders.routes.ts                  ← the server's routes
         orders.pages.ts                   ← the pages' addresses, read by both sides
-      Requests/                           ← validate what a request sends
-      Resources/                          ← shape API responses
+      Requests/                           ← validate what a request sends, beside the plain input types a page reads
+      Resources/                          ← shape API responses, beside the plain JSON types a page reads
       Views/                              ← server-rendered pages, layouts and components
+        Components/                       ← pieces several of its pages place
       Commands/                           ← console commands
       Middleware/
       Facades/
@@ -110,9 +117,9 @@ The framework discovers every module at boot and calls its `register()` hook, th
 
 Inside, a module keeps its code in layer folders:
 
-- **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events and domain exceptions ([The domain model](../core-concepts/domain-model.md)).
+- **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events, domain exceptions and domain services ([The domain model](../core-concepts/domain-model.md)).
 - **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)), the jobs the queue runs, in `Application/Jobs/`, with a job's own exception handlers in `Application/Jobs/Exceptions/` ([Jobs](../queue/jobs.md)), and the emails the module sends, in `Application/Mail/`: its mail classes, with their mail views in `Application/Mail/Views/` ([Mail](../mail/index.md)). Mail is sent from handlers, listeners and jobs, which never import `Interface/`, so a mail view lives under `Application/` beside its mail class, though it renders HTML as a page's view does.
-- **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, and the service provider that binds the module's contracts.
+- **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, the module's own validation rules ([Custom rules](../validation/custom-rules.md)), and the service provider that binds the module's contracts.
 - **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades, the module's session schemas, in `Interface/Session/` ([Session schemas](../session/schemas.md)), and its server-rendered pages, in `Interface/Views/` ([Views](../views/index.md)).
 - **`resources/`**, lowercase, beside the layers — the module's browser code: its Vue pages and components, and the files they import, which Vite builds ([The front end](../frontend/index.md)).
 
@@ -141,6 +148,7 @@ shared/
     ValueObject.ts
     DomainEvent.ts
   Application/
+    Contracts/                    ← thin contracts several modules depend on (optional)
     Events/
       ApplicationEvent.ts
       Publisher.ts
@@ -149,21 +157,33 @@ shared/
       Listener.ts
       Subscriber.ts
     Services/Service.ts
-    Jobs/Job.ts
-    Mail/MailMessage.ts
+    Jobs/Job.ts                   ← beside it, scheduled jobs no one module owns
+    Mail/
+      MailMessage.ts
+      Views/                      ← mail views several modules use (optional)
+        Layouts/
+        Components/
   Infrastructure/
     Persistence/
       TableRepository.ts
       AggregateRepository.ts
       Schema/                     ← tables no single module owns
+    Services/                     ← implementations of the app-wide contracts (optional)
+    Validation/Rules/             ← validation rules several modules use (optional)
   Interface/
     Commands/ConsoleCommand.ts
     Middleware/                   ← app-wide middleware of the app's own
     Session/                      ← session schemas several modules read
-    Views/AppShellView.ts         ← the shell the Vue application starts in
+    Facades/                      ← app-wide facades (optional)
+    Exceptions/                   ← app-wide exception handlers (optional)
+    Views/
+      AppShellView.ts             ← the shell the Vue application starts in
+      Layouts/                    ← layouts several modules' pages share (optional)
+      Errors/                     ← error views the HTTP kernel maps (optional)
     Controllers/AppShellController.ts
-    Routes/shell.routes.ts        ← the fallback route
-    Routes/csrf.routes.ts         ← the route the browser's client asks for a CSRF token
+    Routes/
+      shell.routes.ts             ← the fallback route
+      csrf.routes.ts              ← the route the browser's client asks for a CSRF token
   resources/                      ← the browser code the modules share
     main.ts
     App.vue
@@ -223,7 +243,7 @@ export class PostRepository extends TableRepository<typeof posts>
 - **`Interface/Routes/csrf.routes.ts`** registers `GET /data/csrf-token`, in the web group, which the browser's client asks for the session's CSRF token before its first request that needs one, since the pages open outside the web group ([CSRF protection](../session/csrf.md#how-a-page-gets-the-token)).
 - **`resources/`** holds the browser code the modules share: the front end's entry (`main.ts`), its root component, the Vue router that gathers each module's pages, the client pages call the app through, who is signed in (`auth.ts`), what happens to an error no code caught (`UncaughtErrors.ts`), components several modules use, and the not-found page. A module's own pages live in its `resources/` folder. Nothing under a `resources/` folder runs on the server.
 - **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
-- **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, `shared/Application/Mail/Views/` for the mail layouts and components several modules' mail views use, in its `Layouts/` and `Components/` folders ([Mail views](../mail/mail-views.md)), and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
+- **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, `shared/Interface/Views/Layouts/` and `shared/Interface/Views/Errors/` for the layouts and error views several modules' pages use ([Views](../views/index.md#where-views-live)), `shared/Infrastructure/Validation/Rules/` for validation rules several modules use ([Custom rules](../validation/custom-rules.md)), `shared/Application/Mail/Views/` for the mail layouts and components several modules' mail views use, in its `Layouts/` and `Components/` folders ([Mail views](../mail/mail-views.md)), and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
 
 **`shared/` never holds an aggregate.** `shared/Domain/AggregateRoot.ts` is the class a root extends, not a root: every aggregate root, and its repository, belongs to the module whose rules it carries ([Module structure — Aggregates belong to a module](../architecture/module-structure.md#aggregates-belong-to-a-module)).
 
@@ -275,7 +295,7 @@ The welcome page needs no database. Its routes, and every page's route, sit outs
 - **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, and the commit that writes their aggregate releases them to their listeners; queued work goes in `Application/Jobs/` ([Jobs and Queues](../queue/index.md)).
 - **`Infrastructure/`** is empty, holding only a `.gitkeep`.
 
-The module is a starting point, not a feature: build your first module beside it, then delete it. A module of your own starts with its folder and its `<Name>Module.ts`, written by hand, since no generator writes a module (`create:module` is *Not yet implemented*). The generators then fill it in, such as `bun voltis create:controller PostController --module=Blog` or `bun voltis create:table Posts --module=Blog`: each refuses a `--module` that is not a folder under `modules/`, and with no `--module` it targets the only module there is, or, run interactively, asks which one. The [Generators](../console/generators.md) page lists every file they write.
+The module is a starting point, not a feature: build your first module beside it, then delete it. A module of your own starts with its folder and its `<Name>Module.ts`, written by hand as [Building a module — The module](../database/orm/building-a-module.md#the-module) shows, since no generator writes a module (`create:module` is *Not yet implemented*). The generators then fill it in, such as `bun voltis create:controller PostController --module=Blog` or `bun voltis create:table Posts --module=Blog`: each refuses a `--module` that is not a folder under `modules/`, and with no `--module` it targets the only module there is, or, run interactively, asks which one. The [Generators](../console/generators.md) page lists every file they write.
 
 The `shared/` bases ship empty, and so does `shared/Infrastructure/Persistence/Schema/`. A new app has no `shared/Application/Contracts/` or `shared/Infrastructure/Services/`: an app adds them with its first app-wide contract.
 

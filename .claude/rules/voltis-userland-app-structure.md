@@ -4,6 +4,8 @@ Voltis apps follow a modular MVC+DDD hybrid structure. The app is organised into
 
 The ideas behind the structure are written out in `packages/voltis-framework/docs/architecture/ddd-and-mvc.md`: what MVC's model, view and controller are in Voltis, the domain-driven design building blocks and where each lives, a module as roughly a bounded context, when a module needs no domain layer, and a table of where each kind of code goes. Read it when a question is about why code belongs in a layer, and keep it in step with this file when the structure changes.
 
+**The structure is written out in full, and kept complete and in step in every place it is written.** The trees in this file, and the main trees in the docs (the app's top level, `shared/` and a module on `docs/getting-started/project-structure.md`, and a module with its files on `docs/architecture/module-structure.md`), list every folder the framework gives a place, the optional ones included and marked as optional. They are the reference for everything an app can hold and where each piece goes, so detail is never trimmed from any of them. A change that adds, moves, renames or removes a folder or a kind of file, such as a framework feature with a home in an app, a new shared base or a new generator target, updates this file and every docs tree that shows it in the same change. A folder that one of them lists and another does not is a gap to fix.
+
 ## Top-level structure
 
 ```
@@ -61,6 +63,8 @@ shared/
       TableRepository.ts     ← app-level base for repositories that hand back a table's rows as tracked objects
       Schema/         ← table() declarations no single module owns (create:table --shared), scanned by schema:validate
     Services/         ← implementations of the app-wide contracts (optional)
+    Validation/
+      Rules/          ← custom validation rules several modules use (optional), one <Name>Rule.ts per rule
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
@@ -79,6 +83,10 @@ modules/
 public/               ← files served as they are, at their path under this folder (optional): images, fonts, robots.txt, the front-end build under build/
 storage/
   logs/               ← log files written by the framework's logging module
+package.json
+.env.example          ← the environment variables env.schema.ts declares, with example values
+.gitignore            ← ignores node_modules/, .env, storage/'s contents, dist/ and public/build/
+README.md
 ```
 
 `public/` is the one folder whose files a browser can request: the framework serves a file there at its path under the folder (`public/img/logo.png` at `/img/logo.png`), ahead of routing, and nothing under `modules/`, `shared/`, `config/` or any other folder is reachable by URL. A file or folder whose name starts with a dot is never served, apart from a `.well-known` folder directly inside `public/`, and neither is a symbolic link. It is read from disk, so a deploy of a built app ships `public/` beside `dist/`.
@@ -124,6 +132,7 @@ modules/Calendar/
     Persistence/
       Schema/                    ← table() declarations, one <Name>Table.ts per table (create:table) — THE place tables are declared
       <Name>Repository.ts        ← a table or aggregate repository over a Schema/ declaration (create:repository scaffolds either, --aggregate for the second)
+      <Name>ReadModel.ts         ← implements a read-model contract from Application/Contracts/, returning DTOs
       InMemory<Name>Repository.ts  ← an in-memory implementation of a contract, for a handler's unit test
     Services/
       <Name>Adapter.ts
@@ -131,6 +140,9 @@ modules/Calendar/
       <Name>Exporter.ts
       <Name>Client.ts
       etc.
+    Validation/
+      Rules/
+        <Name>Rule.ts            ← a custom validation rule, often over a service of this layer such as an address lookup (optional)
     Providers/
       <Name>ServiceProvider.ts   ← composition root: binds each Application contract to the Infrastructure class that implements it
   Interface/
@@ -146,7 +158,7 @@ modules/Calendar/
     Routes/                      ← one or more *.routes.ts files, and <name>.pages.ts, the addresses of the module's pages
     Requests/                    ← request validation classes, and beside one a plain type of what the browser sends (<Name>Input.ts)
     Resources/                   ← HTTP/API response transformers (not frontend assets; create:resource), and beside one a plain type of the JSON it sends (<Name>Json.ts)
-    Views/                       ← server-rendered pages and their components, one <Name>View.ts per view, with Layouts/ and Errors/
+    Views/                       ← server-rendered pages and their components, one <Name>View.ts per view, with Components/, Layouts/ and Errors/
   resources/                     ← the module's browser code (optional): routes.ts for the Vue router, pages/, components, assets
 ```
 
@@ -170,7 +182,7 @@ Interface → Infrastructure             (the tier-1 path only: a table reposito
 |---|---|---|---|
 | `Domain/` | Entities, aggregates, value objects, domain events, domain exceptions, domain services | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, `voltis/session`, `voltis/mail`, `voltis/view`, `voltis/auth`, Application, Infrastructure |
 | `Application/` | Action and query handlers, application services, contracts, DTOs, app exceptions, jobs, application events, listeners, subscribers, publishers, mail classes and mail views | `voltis/application`, `voltis/exceptions` (`AppException`), `voltis/datetime`, `voltis/events` (`EventDispatcher`, when injected), `voltis/job` (`Backoff`, `LeaseLost`, `JobOutcome`, `JobContext`, `JobExceptionHandler`), `voltis/queue` (`QueueManager`, when injected), `voltis/session` (`SessionManager`, when injected, and the session's events, to listen to), `voltis/mail` (`MailManager`, when injected, `MailView`, `text`, `MailAttachment`, and the mail events, to listen to), `voltis/view` (`html` and `Template`, in a mail view), `voltis/auth` (`AuthManager`, `PasswordManager`, `EmailVerifier` and `MagicLinkManager`, when injected, the auth events, to listen to, and the bases an auth mail class extends) | Infrastructure — it depends on its own contracts, which Infrastructure implements |
-| `Infrastructure/` | Schema, repositories, read models, adapters, providers | `voltis/database`, `voltis/system` (`ServiceProvider`), `voltis/container`, `voltis/datetime`, `voltis/auth` (`userColumns()`, in the users table's declaration) | `voltis/http`, Interface |
+| `Infrastructure/` | Schema, repositories, read models, adapters, custom validation rules, providers | `voltis/database`, `voltis/system` (`ServiceProvider`), `voltis/container`, `voltis/datetime`, `voltis/validation` (`ValidationRule` and its types, in a custom rule), `voltis/auth` (`userColumns()`, in the users table's declaration) | `voltis/http`, Interface |
 | `Interface/` | Controllers, routes, requests, resources, views, CLI commands, middleware, facades | `voltis/http`, `voltis/console`, `voltis/view` (`View`, `html`, `raw`), `voltis/container` (facades), `voltis/events` (the `Events` facade, `events()`), `voltis/queue` (the `Queue` facade, `queue()`), `voltis/mail` (the `Mail` facade, `mail()`, in route closures and controllers), `voltis/session` (`SessionSchema`, `SessionMiddleware`, `SessionLockMiddleware`), `voltis/auth` (the `Auth`, `Passwords`, `EmailVerification` and `MagicLinks` facades, their helper twins, and the middleware that load and require the signed-in user, in routes and controllers), `voltis/database` on the tier-1 path (`db()`, `InferRow`) | Infrastructure, except the tier-1 path: a table repository, or a `Schema/` table declaration (for the query builder, or a resource's row type) |
 | `resources/` | Browser code: Vue pages and components, the Vue router's route lists, the front end's entry and client | `voltis/client`, `vue`, `vue-router`, and server files that import nothing (page-path files, plain type files) | every other `voltis/*` path, and any server file that imports one |
 
@@ -328,6 +340,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - Domain events: plain past-tense facts, `CalendarEventCreated` (no suffix, lives in `Domain/Events/`); application events: `CalendarEventCreatedEvent` (`Event` suffix, lives in `Application/Events/`). The two kinds never share a name, so a module that publishes one as the other needs no import alias
 - Listeners: named for what they do, `SendWelcomeEmail`; subscribers for their concern, `AccountNotifications` (both live in `Application/Listeners/`); publishers: `CalendarPublisher` (`Publisher` suffix, lives in `Application/Events/`)
 - Service providers: `CalendarServiceProvider` (`ServiceProvider` suffix, lives in `Infrastructure/Providers/`)
+- Custom validation rules: `PostcodeRule` (`Rule` suffix, lives in `Infrastructure/Validation/Rules/`, or `shared/Infrastructure/Validation/Rules/` for a rule several modules use)
 - Facades: `Calendar` (**plain name, no `Facade` suffix** — matching the framework's `Hash` / `Lockbox` / `Clock`; lives in `Interface/Facades/`, generated by `create:facade`; the optional helper twin is camelCase — `calendar()`)
 - Page-path files: `calendar.pages.ts` exporting `calendarPages` (lives in `Interface/Routes/`, beside the module's `*.routes.ts`); plain type files: `CalendarEventJson` beside its resource, `CreateEventInput` beside its request. Each imports nothing
 - Vue pages: `CalendarIndex.vue` (PascalCase, no suffix, lives in the module's `resources/pages/`); the module's route list is `resources/routes.ts`, exporting `calendarRoutes`, typed `PageRoute[]` (`shared/resources/PageRoute.ts`), so every route declares `meta.title`, the page's title, which the router writes into the browser's title with the app's name after it. A route may also say what its page needs of sign-in, which `shared/resources/auth.ts` reads before the page opens: `meta.requiresAuth` sends a visitor who is not signed in to the sign-in page, `meta.requiresVerifiedEmail` sends a signed-in user whose address is not verified to the verify page, and `meta.usesAuth` marks a page that uses sign-in without needing a user, which, in a development build, shows the set-up guide in its place until sign-in is set up (a production build holds no guide). These checks are for the visitor's convenience: the protection is the middleware on the server's routes

@@ -52,7 +52,10 @@ Rules:
 
 ## Creating a Module
 
+A module is written by hand, since no generator writes one yet (`create:module` is *Not yet implemented*): a folder under `modules/`, and in it one class named after the folder.
+
 ```typescript
+// modules/Calendar/CalendarModule.ts
 import { Module } from 'voltis/system';
 import type { ServiceContainer } from 'voltis/container';
 

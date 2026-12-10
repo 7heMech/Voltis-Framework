@@ -28,6 +28,7 @@ modules/Orders/
       EmptyOrderException.ts            ← business-rule violations
       InvalidOrderLineException.ts
     Services/                           ← pure domain logic that fits no single entity
+      OrderCreditPolicy.ts
   Application/
     Actions/PlaceOrder/
       PlaceOrderAction.ts               ← an intent to change state
@@ -50,6 +51,8 @@ modules/Orders/
       OrderConfirmationMail.ts          ← mail classes: one kind of email the module sends
       Views/
         OrderConfirmationMailView.ts    ← mail views: an email's HTML body
+        Layouts/                        ← the module's own mail layouts
+        Components/                     ← the module's own mail components
   Infrastructure/
     Persistence/
       Schema/                           ← the table() declarations
@@ -59,22 +62,28 @@ modules/Orders/
       OrderSummaryReadModel.ts          ← implements OrderSummaryReadModelInterface
       InMemoryOrderRepository.ts        ← an in-memory implementation, for a handler's unit test
     Services/                           ← adapters, clients and exporters
+    Validation/Rules/                   ← the module's own validation rules
     Providers/OrdersServiceProvider.ts  ← binds each contract to its implementation
   Interface/
     Controllers/
       OrderController.ts                ← calls the handlers
       Exceptions/                       ← the controllers' exception handlers
-    Requests/PlaceOrderRequest.ts       ← validates the body
+    Requests/
+      PlaceOrderRequest.ts              ← validates the body
+      PlaceOrderInput.ts                ← the plain type of what a page sends, read by both sides
     Routes/
       orders.routes.ts
       orders.pages.ts                   ← the pages' addresses, read by both sides
     Resources/                          ← shape API responses
+      OrderSummaryResource.ts
+      OrderSummaryJson.ts               ← the plain type of the JSON it sends, read by both sides
     Commands/                           ← console commands
     Middleware/
     Facades/
     Session/                            ← the values the module keeps in the session
     Exceptions/                         ← module-scoped exception handlers
     Views/                              ← server-rendered pages and their components
+      Components/                       ← pieces several of its pages place
   resources/                            ← the module's browser code: Vue pages and components
     routes.ts                           ← its pages, for the Vue router
     pages/
@@ -142,11 +151,12 @@ The technology the use cases rely on, and the wiring that connects it to them:
 - **`Persistence/Schema/`** holds the module's `table()` declarations, one per file, and is the one place its tables are declared ([Schema](../database/schema/index.md)).
 - **`Persistence/`** holds the repositories and read models over those tables.
 - **`Services/`** holds adapters, clients and exporters for other systems, named by their role: `GoogleCalendarAdapter`, `IcsFileExporter`.
+- **`Validation/Rules/`** holds the module's own validation rules, which often depend on services of this layer, such as an address lookup ([Custom rules](../validation/custom-rules.md)).
 - **`Providers/`** holds the module's service provider, which binds each contract to the class that implements it ([below](#where-contracts-are-bound)).
 
 ### `Interface/` — the ways in
 
-How the outside world reaches the module: controllers, routes, form requests, resources, console commands, middleware, facades and exception handlers, and the module's [session schemas](../session/schemas.md), in `Session/`: the session is a request's, so only this layer reads it. The console is an interface like HTTP, so commands live here too. An interface class validates its input, calls a handler or a repository, and shapes the response; the rules it relies on live further in.
+How the outside world reaches the module: controllers, routes, form requests, resources, console commands, middleware, facades and exception handlers, the module's server-rendered pages, in `Views/`, with their components in `Views/Components/` ([Views](../views/index.md)), and the module's [session schemas](../session/schemas.md), in `Session/`: the session is a request's, so only this layer reads it. The console is an interface like HTTP, so commands live here too. An interface class validates its input, calls a handler or a repository, and shapes the response; the rules it relies on live further in.
 
 ---
 
@@ -404,7 +414,7 @@ An adapter whose client needs settings, such as an API key, is built in a factor
 | Application service | `Application/Services/` | Coordination that is not one action or query: orchestration several handlers share, or the state one request holds. Extends the shared `Service` and carries the commit methods. | `StockReservations`, `CalendarVisit` |
 | Infrastructure service | `Infrastructure/Services/` | An adapter, client or exporter for something outside the process, often implementing a contract. | `GoogleCalendarAdapter`, `IcsFileExporter` |
 
-A domain service is named by its role (`CalendarAvailabilityCalculator`, `CalendarReschedulingPolicy`), never a generic `CalendarDomainService`.
+A domain service is named by its role (`CalendarAvailabilityCalculator`, `CalendarReschedulingPolicy`), never a generic `CalendarDomainService`. [The domain model — Domain services](../core-concepts/domain-model.md#domain-services) shows one, and how a handler calls it.
 
 ---
 
@@ -445,7 +455,11 @@ The `create:*` commands write a file into its layer:
 
 `create:repository --aggregate` prints the steps that follow: creating the root and declaring the contract in `Application/Contracts/` while their files are missing, the mapping, binding the contract in the service provider, and injecting it. The options, output and refusals of every generator are on [Generators](../console/generators.md).
 
-Generators for the other files — actions and queries with their handlers, contracts, read models, DTOs, domain files, events, listeners, subscribers, publishers, jobs and application services — and a `create:module` that writes a module's folders are *Not yet implemented*.
+Generators for the other files — actions and queries with their handlers, contracts, read models, DTOs, domain files, events, listeners, subscribers, publishers, jobs and application services — and a `create:module` that writes a module's folders are *Not yet implemented*. Until they exist, write those files by hand, each in the folder the tree above gives it:
+
+- **The module and its tier-2 files:** [Building a module](../database/orm/building-a-module.md) writes a module from its entry file to its root, contract, actions and handlers, read model, DTOs and service provider.
+- **The Domain layer:** [The domain model](../core-concepts/domain-model.md) shows entities, aggregate roots, value objects, domain events and domain services, and [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) both kinds of exception.
+- **The Application layer:** [The application layer](../core-concepts/application-layer.md) shows handlers, application services and DTOs, [Events](../events/index.md) listeners, subscribers and publishers, [Jobs](../queue/jobs.md) jobs, and [Mail classes](../mail/mail-classes.md) mail classes.
 
 ---
 
@@ -473,5 +487,6 @@ Generators for the other files — actions and queries with their handlers, cont
 - [ORM](../database/orm/index.md) — the two tiers, table repositories and aggregate repositories, and the unit of work behind them.
 - [Service providers](../core-concepts/service-providers.md) — the class a module's contracts are bound in.
 - [Generators](../console/generators.md) — every `create:*` command, with its options, output and refusals.
+- [Building a module](../database/orm/building-a-module.md) — the guided build: a module on tier 1, then promoted to tier 2, with every file written by hand where no generator exists.
 - [Sessions](../session/index.md) — the session a module's `Interface/` layer reads, and the schemas in its `Interface/Session/`.
 - [Mail](../mail/index.md) — the mail classes and mail views in a module's `Application/Mail/`, and the shared ones in `shared/Application/Mail/`.

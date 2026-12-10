@@ -114,7 +114,7 @@ An application service coordinates work that is not a single action or query: or
 
 It is neither of the other kinds of service a module can hold:
 
-- **A domain service** (`Domain/Services/`) is pure business logic over domain types. It never commits, and extends nothing from `voltis/application` — see [The domain model](./domain-model.md).
+- **A domain service** (`Domain/Services/`) is pure business logic over domain types. It never commits, and extends nothing from `voltis/application` — see [The domain model — Domain services](./domain-model.md#domain-services).
 - **An infrastructure service** (`Infrastructure/Services/`, an `…Adapter`, `…Client` or `…Service`) adapts a technology, such as a payment provider's API.
 
 A console command that reads an import file hands its orders to `OrderImportService`, which places them all and writes them with one commit:
