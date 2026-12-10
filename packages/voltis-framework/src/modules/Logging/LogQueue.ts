@@ -131,7 +131,7 @@ export class LogQueue<QueuedRecord = LogRecord>
                         // caller (Logger). Reaching this branch means the drain loop itself
                         // failed unexpectedly — emit one diagnostic and keep the queue alive
                         // so subsequent records are not lost.
-                        // eslint-disable-next-line no-console
+                        // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
                         console.error("[Voltis][Logging] LogQueue drain failed:", error);
                     })
                     .finally(() => {
@@ -170,7 +170,7 @@ export class LogQueue<QueuedRecord = LogRecord>
             }
             else
             {
-                // eslint-disable-next-line no-console
+                // eslint-disable-next-line no-console -- with no overflow handler given, the queue cannot log its own dropped records through itself
                 console.error(
                     `[Voltis][Logging] Queue overflow: ${droppedThisCycle} record(s) dropped ` +
                     `(${this.droppedRecordCount} total). ` +

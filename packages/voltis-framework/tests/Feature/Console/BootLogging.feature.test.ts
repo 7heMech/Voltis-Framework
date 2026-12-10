@@ -60,9 +60,7 @@ async function bootCapturingOutput(argumentVector: readonly string[]): Promise<C
         capturedText += `${parts.map((part) => String(part)).join(" ")}\n`;
     });
 
-    // eslint-disable-next-line no-console
     console.log = capture as typeof console.log;
-    // eslint-disable-next-line no-console
     console.error = capture as typeof console.error;
 
     try
@@ -80,9 +78,7 @@ async function bootCapturingOutput(argumentVector: readonly string[]): Promise<C
     }
     finally
     {
-        // eslint-disable-next-line no-console
         console.log = originalConsoleLog;
-        // eslint-disable-next-line no-console
         console.error = originalConsoleError;
     }
 }

@@ -94,6 +94,7 @@ export class LogRecordWriter
         }
         catch (maskingFailure)
         {
+            // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
             console.error(
                 `[Voltis][Logging] Masking a log record failed (channel='${record.channel}', level=${record.levelName}); ` +
                 "the record is written without its message, context and extra:",

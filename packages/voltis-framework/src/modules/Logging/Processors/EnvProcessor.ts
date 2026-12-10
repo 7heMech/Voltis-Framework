@@ -30,7 +30,7 @@ export class EnvProcessor implements ProcessorContract
             // Cannot use `log()` here — this processor runs inside log dispatch; a
             // nested log would re-enter processors and recurse. `config()` is also
             // unavailable, so we surface this rare bootstrap-order edge case on stderr.
-            // eslint-disable-next-line no-console
+            // eslint-disable-next-line no-console -- a processor runs inside log dispatch, so logging from it would recurse
             console.error(
                 "[Voltis][Logging] EnvProcessor skipped attaching extra.env: global config is not available yet.",
                 error

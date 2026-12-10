@@ -420,7 +420,7 @@ export class Logger implements LoggerContract
         }
         catch (processorError)
         {
-            // eslint-disable-next-line no-console
+            // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
             console.error(
                 "[Voltis][Logging] A processor threw during sync dispatch — " +
                 "writing record with partial enrichment only.",
@@ -579,7 +579,7 @@ export class Logger implements LoggerContract
             {
                 hasTransportFailed = true;
 
-                // eslint-disable-next-line no-console
+                // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
                 console.error(
                     `[Voltis][Logging] Transport failed while handling record (channel='${record.channel}', level=${record.levelName}):`,
                     transportError
@@ -705,7 +705,7 @@ export class Logger implements LoggerContract
             }
             catch (transportError)
             {
-                // eslint-disable-next-line no-console
+                // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
                 console.error(
                     `[Voltis][Logging] Transport failed while writing a record immediately (channel='${record.channel}', level=${record.levelName}):`,
                     transportError

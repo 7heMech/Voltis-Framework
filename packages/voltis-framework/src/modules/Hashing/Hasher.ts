@@ -3,6 +3,8 @@ import { createHmac, hkdfSync, randomBytes as nodeRandomBytes, randomInt as node
 import { blake3 as nobleBlake3 } from "@noble/hashes/blake3.js";
 
 import { config } from "@voltis/modules/Config/Helpers/config";
+import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
 import { CryptoUtilities } from "@voltis/modules/Hashing/Internal/CryptoUtilities";
@@ -108,8 +110,8 @@ export abstract class Hasher
 
     /**
      * MD5. Legacy — non-cryptographic uses only (file checksums,
-     * ETags, cache keys against systems that mandate MD5). Triggers a
-     * one-shot console warning per process unless
+     * ETags, cache keys against systems that mandate MD5). Logs a
+     * one-shot warning per process unless
      * `hashing.legacyWarnings` is set to `false`.
      */
     public static md5(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding }): string
@@ -511,23 +513,18 @@ export abstract class Hasher
     }
 
     /**
-     * Emit a one-shot console warning the first time a legacy
-     * algorithm is used per process. Suppressed when
-     * `hashing.legacyWarnings` is `false` in config. If the config
-     * tree is not yet bound (e.g. `Hasher` is called from a config
-     * file during boot), the read is skipped and the warning fires
-     * unconditionally — a loud-by-default posture for a deliberately
-     * discouraged API.
+     * Warns, once per process, the first time a legacy algorithm is
+     * used, through `writeWarning()`. Suppressed when
+     * `hashing.legacyWarnings` is `false` in config. If no config
+     * tree is bound (as in a script that uses the Hasher without
+     * booting the app), the read is skipped and the warning is
+     * written regardless — a loud-by-default posture for a
+     * deliberately discouraged API.
      *
-     * Pre-fix this used a bare `catch` around the `config(...)` read,
-     * which silently absorbed every error from the helper, not just
-     * the expected pre-boot case — masking malformed values, real
-     * bugs in the resolver, or unbound dependencies further down the
-     * chain. The probe-and-fall-through pattern below makes the
-     * pre-boot case explicit (`config.isBound() === false`) and turns
-     * any *other* throw into a loud `console.warn` rather than a
-     * silent fallthrough, matching the module's "fail clearly"
-     * doctrine.
+     * Only that unbound case is skipped: when the config tree is
+     * bound, any other throw from reading the setting is written as a
+     * warning of its own, so a malformed value or a bug in the config
+     * resolver is never absorbed.
      */
     private static maybeWarnLegacy(algorithm: DigestAlgorithm): void
     {
@@ -558,11 +555,10 @@ export abstract class Hasher
                 // silently. Fall through to the loud-by-default value
                 // so the legacy warning still fires for the caller,
                 // but the operator gets a diagnostic on stderr.
-                console.warn(
-                    `[voltis/hashing] unexpected error reading 'hashing.legacyWarnings'; ` +
-                    `defaulting to warn-enabled. This indicates a config-resolver bug — ` +
-                    `please report it. Cause:`,
-                    error
+                this.writeWarning(
+                    "Reading 'hashing.legacyWarnings' threw unexpectedly, so the legacy-algorithm warning stays on. " +
+                    "This indicates a config-resolver bug — please report it.",
+                    { error }
                 );
             }
         }
@@ -575,10 +571,28 @@ export abstract class Hasher
         }
 
         this.warnedLegacyAlgorithms.add(algorithm);
-        console.warn(
-            `[voltis/hashing] '${algorithm}' is a legacy digest algorithm and must not be used for ` +
+        this.writeWarning(
+            `'${algorithm}' is a legacy digest algorithm and must not be used for ` +
             `security-sensitive purposes (passwords, tokens, signatures). Prefer SHA-256 or stronger. ` +
             `To suppress this warning, set 'hashing.legacyWarnings: false' in 'config/hashing.ts'.`
         );
+    }
+
+    /**
+     * Writes a warning to the log, on the `Hashing` channel. With no
+     * logger bound (a unit test, or a script that uses the Hasher
+     * without booting the app), `log()` would throw, so the warning
+     * goes to stderr instead.
+     */
+    private static writeWarning(message: string, context?: Readonly<Record<string, unknown>>): void
+    {
+        if (hasGlobalLogger())
+        {
+            log().channel("Hashing").warn(message, context);
+            return;
+        }
+
+        // eslint-disable-next-line no-console -- with no logger bound, there is nothing else to write the warning through
+        console.warn(`[voltis/hashing] ${message}`, ...(context === undefined ? [] : [context]));
     }
 }

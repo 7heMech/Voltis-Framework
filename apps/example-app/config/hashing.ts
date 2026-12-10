@@ -138,7 +138,7 @@ export const hashingConfig: HashingConfigShape = {
 
     /**
      * Controls whether `Hasher.md5` / `Hasher.sha1` (and HMAC with
-     * those algorithms) emit a one-shot console warning the first
+     * those algorithms) log a one-shot warning the first
      * time they are used per process. Disable only when you've
      * audited the call sites and confirmed they are legitimate
      * non-cryptographic uses (file checksums, ETags, git-style

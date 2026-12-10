@@ -755,6 +755,7 @@ export class RotatingFileTransport extends AbstractTransport
      */
     private static reportAfterRotationFailure(afterRotationError: unknown): void
     {
+        // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
         console.error(
             "[Voltis][Logging] Pruning the log archives after a rotation failed, so archives beyond the configured limit " +
             "stay on disk until a later rotation prunes them. The log line that caused the rotation was still written.",
@@ -770,6 +771,7 @@ export class RotatingFileTransport extends AbstractTransport
      */
     private static reportStaleLockEntryNotRemoved(setAsideError: RotationLockSetAsideError): void
     {
+        // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
         console.error(
             "[Voltis][Logging] Rotating the log file was skipped: the stale entry at the rotation lock path was moved aside " +
             "so the lock could be taken, but could not be removed, so it stays where the error below says until it is removed " +

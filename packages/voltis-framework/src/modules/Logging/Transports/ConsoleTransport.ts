@@ -42,12 +42,12 @@ export class ConsoleTransport extends AbstractTransport
     {
         if (record.level >= LogLevel.WARN)
         {
-            // eslint-disable-next-line no-console
+            // eslint-disable-next-line no-console -- writing to the terminal is this transport's job
             console.error(formattedLine);
             return;
         }
 
-        // eslint-disable-next-line no-console
+        // eslint-disable-next-line no-console -- writing to the terminal is this transport's job
         console.log(formattedLine);
     }
 }

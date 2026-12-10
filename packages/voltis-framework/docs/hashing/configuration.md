@@ -58,8 +58,10 @@ export const hashingConfig: HashingConfigShape = {
         digest: 'sha512',     // sha256 | sha384 | sha512.
     },
 
-    // Whether Hasher.md5 / Hasher.sha1 (and HMAC-MD5/HMAC-SHA1) emit
-    // a one-shot console.warn the first time each is used per process.
+    /**
+     * Whether Hasher.md5 / Hasher.sha1 (and HMAC-MD5/HMAC-SHA1) log
+     * a one-shot warning the first time each is used per process.
+     */
     legacyWarnings: env<boolean>('APP_HASH_LEGACY_WARN', true),
 };
 ```
@@ -170,7 +172,7 @@ scrypt's `N` (cost) is implicitly bounded by the existing `log2N ≤ 31` check; 
 | `hashing.bcrypt.rounds`                                     | bcrypt cost factor. Each `+1` doubles work.                                                     |
 | `hashing.scrypt.{cost,blockSize,parallelisation,keyLength}` | scrypt parameters (`N`, `r`, `p`, derived key length).                                          |
 | `hashing.pbkdf2.{iterations,keyLength,digest}`              | PBKDF2 iteration count, derived key length, and inner HMAC digest.                              |
-| `hashing.legacyWarnings`                                    | Whether `Hasher.md5` / `Hasher.sha1` emit a one-shot `console.warn` the first time they are used per process. |
+| `hashing.legacyWarnings`                                    | Whether `Hasher.md5` / `Hasher.sha1` log a one-shot warning the first time they are used per process. |
 
 ---
 

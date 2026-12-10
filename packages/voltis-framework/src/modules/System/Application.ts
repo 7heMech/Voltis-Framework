@@ -881,6 +881,7 @@ export class Application
             // so an exit code of 1 can never leave stderr empty.
             if (this.fatalBootErrorReporter.hasReported(bootError) === false)
             {
+                // eslint-disable-next-line no-console -- so a failed boot never exits with nothing on stderr, as the comment above says
                 console.error(ControlCharacterSanitiser.sanitiseMultiline(
                     ThrownValueDescriber.messageOf(bootError)
                 ));
@@ -900,6 +901,7 @@ export class Application
             // console.error rather than the logger, mirroring
             // FatalBootErrorReporter: the message must reach the
             // terminal regardless of the one-shot console log floor.
+            // eslint-disable-next-line no-console -- the command's failure must reach the terminal whatever the console log level
             console.error(ControlCharacterSanitiser.sanitiseMultiline(
                 ThrownValueDescriber.messageOf(dispatchError)
             ));
@@ -917,6 +919,7 @@ export class Application
             // terminal render names the teardown failure where the
             // operator is looking, and the run exits non-zero even when
             // the command itself succeeded.
+            // eslint-disable-next-line no-console -- the shutdown has logged the failing step; this shows it where the operator is looking
             console.error(ControlCharacterSanitiser.sanitiseMultiline(
                 ThrownValueDescriber.messageOf(shutdownError)
             ));

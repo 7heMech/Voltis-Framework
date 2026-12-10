@@ -73,8 +73,10 @@ export default tseslint.config(
                     trailingUnderscore: 'forbid',
                     format: null,
                 },
-                // A variable named only `_` is exempt: it marks a value the code never reads,
-                // such as a loop variable, as `_` already does for an unused parameter.
+                /**
+                 * A variable named only `_` is exempt: it marks a value the code never reads,
+                 * such as a loop variable, as `_` already does for an unused parameter.
+                 */
                 {
                     selector: 'variable',
                     leadingUnderscore: 'forbid',
@@ -88,6 +90,14 @@ export default tseslint.config(
             ],
 
             'no-restricted-syntax': ['error', ...baseRestrictedSyntax, ...dateRestrictedSyntax],
+
+            /**
+             * Server code's output goes through the logger. A console call there is
+             * allowed only where it is approved: in a file listed in an override
+             * below, or with a disable comment on the call that gives the reason.
+             * Browser code is exempt in its own override.
+             */
+            'no-console': 'error',
 
             'no-restricted-properties': [
                 'error',
@@ -135,6 +145,51 @@ export default tseslint.config(
         ],
         rules: {
             'no-restricted-properties': 'off',
+        },
+    },
+    {
+        /**
+         * Tests, the test infrastructure and the example app's tooling
+         * scripts write to the terminal as they need to: none of them is
+         * code an application runs.
+         */
+        files: [
+            '**/*.test.ts',
+            '**/tests/**/*.ts',
+            '**/Testing/Internal/**/*.ts',
+            'apps/example-app/scripts/**/*.ts',
+        ],
+        rules: {
+            'no-console': 'off',
+        },
+    },
+    {
+        /**
+         * Writing to the terminal is the whole job of these files: the
+         * report a failed boot prints, which may come before any logger
+         * exists, and the output of the command that creates a new app.
+         */
+        files: [
+            '**/System/FatalBootErrorReporter.ts',
+            'packages/create-voltis/src/cli.ts',
+        ],
+        rules: {
+            'no-console': 'off',
+        },
+    },
+    {
+        /**
+         * Browser code: an application's `resources/` folders and the
+         * framework's browser client. The logger is server code, so in a
+         * browser the console is the log.
+         */
+        files: [
+            '**/modules/*/resources/**/*.ts',
+            '**/shared/resources/**/*.ts',
+            '**/voltis-framework/src/modules/Client/**/*.ts',
+        ],
+        rules: {
+            'no-console': 'off',
         },
     },
     {

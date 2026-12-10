@@ -88,11 +88,13 @@ The list is intentionally narrow. Calling `Hasher.digest(data, { algorithm: 'sha
 
 Both still work for non-cryptographic use cases (file checksums, ETags, git compatibility). They are **not safe for password hashing, signature verification, or token generation** — the algorithms are vulnerable to collision attacks at modern compute scale.
 
-The first call to `Hasher.md5(...)` or `Hasher.sha1(...)` per process emits a one-shot `console.warn`:
+The first call to `Hasher.md5(...)` or `Hasher.sha1(...)` per process logs a one-shot warning on the `Hashing` channel:
 
 ```
-[voltis/hashing] 'md5' is a legacy digest algorithm and must not be used for security-sensitive purposes (passwords, tokens, signatures). Prefer SHA-256 or stronger. To suppress this warning, set 'hashing.legacyWarnings: false' in 'config/hashing.ts'.
+'md5' is a legacy digest algorithm and must not be used for security-sensitive purposes (passwords, tokens, signatures). Prefer SHA-256 or stronger. To suppress this warning, set 'hashing.legacyWarnings: false' in 'config/hashing.ts'.
 ```
+
+Where no logger is bound, such as in a unit test or a script that uses the Hasher without booting the app, the warning goes to stderr instead, prefixed `[voltis/hashing]`.
 
 Set `legacyWarnings: false` in `config/hashing.ts` only after auditing every call site to confirm the use is genuinely non-cryptographic.
 

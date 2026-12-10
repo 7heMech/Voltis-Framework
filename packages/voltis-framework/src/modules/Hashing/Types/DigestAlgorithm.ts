@@ -17,7 +17,7 @@
  *     external dep is isolated to one call site in `Hasher.blake3`.
  *   - MD5 / SHA-1                  — legacy only. Surfaced for git
  *     compatibility, ETag generation against older systems, and similar
- *     non-cryptographic checksum uses. Both emit a one-shot console
+ *     non-cryptographic checksum uses. Both log a one-shot
  *     warning when used (controlled by `hashing.legacyWarnings`); they
  *     must never be used for password, token, or signature work.
  */

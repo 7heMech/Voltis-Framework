@@ -188,6 +188,7 @@ export class FileTransport extends AbstractTransport
         this.writeStream = null;
         closingStream.once("error", (streamError: unknown) => {
             // The logger cannot log its own transport's failure.
+            // eslint-disable-next-line no-console -- the logger cannot log its own failure through itself
             console.error(
                 "[Voltis][Logging] A log file's stream failed while flushing its last lines before a rotation.",
                 streamError
