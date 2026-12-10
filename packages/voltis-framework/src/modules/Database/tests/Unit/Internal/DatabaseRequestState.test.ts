@@ -260,7 +260,7 @@ describe("DatabaseRequestState", () => {
 
             const brokenLeak = stubOpenTransaction({ connectionName: "primary" });
             Object.defineProperty(brokenLeak, "isSettled", {
-                get(): boolean
+                get: function(): boolean
                 {
                     throw new Error("this handle's state accessor is broken");
                 },

@@ -42,7 +42,7 @@ describe("RouteMiddleware", () => {
     describe("cloneRouteMiddlewareDefinition", () => {
         test("clones middleware arrays without sharing references", () => {
             const plainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },

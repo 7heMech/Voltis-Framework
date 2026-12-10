@@ -163,7 +163,6 @@ describe("Rotation flow (integration)", () => {
         for (let index = 0; index < 4; index++)
         {
             logger.info(`record-${index}`);
-            // eslint-disable-next-line no-await-in-loop
             await logger.flush();
         }
 
