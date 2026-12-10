@@ -3,7 +3,7 @@
     "version": "0.0.0",
     "type": "module",
     "engines": {
-        "bun": ">=1.4.2"
+        "bun": ">=1.4.5 <1.5.0"
     },
     "bin": {
         "create-voltis": "dist/cli.js"

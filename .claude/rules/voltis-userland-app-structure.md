@@ -83,7 +83,8 @@ modules/
 public/               ← files served as they are, at their path under this folder (optional): images, fonts, robots.txt, the front-end build under build/
 storage/
   logs/               ← log files written by the framework's logging module
-package.json
+package.json          ← the app's dependencies; engines.bun holds the Bun range the framework supports, and @types/bun is pinned to the Bun version
+.bun-version          ← the exact Bun version the app is developed and deployed on, the first version of that range
 .env.example          ← the environment variables env.schema.ts declares, with example values
 .gitignore            ← ignores node_modules/, .env, storage/'s contents, dist/ and public/build/
 README.md

@@ -2087,7 +2087,7 @@ describe("HttpServer bind failures", () => {
         expect(portInUseError.message).toContain(`127.0.0.1:${occupiedPort}`);
 
         // The message names every cause the code may stand for — on macOS
-        // (Bun 1.4.2) an occupied port, an unassignable address and an
+        // (Bun 1.4.5) an occupied port, an unassignable address and an
         // unresolvable hostname all report EADDRINUSE, so claiming only
         // one would send an operator hunting a process that may not exist.
         expect(portInUseError.message).toContain("already in use by another process");
@@ -2104,11 +2104,12 @@ describe("HttpServer bind failures", () => {
 
     test("a non-EADDRINUSE bind failure rethrows untouched — the mapping never wraps a failure it does not understand", () => {
         // Fault injection at the private factory seam, like the rejected-
-        // stop proxy above: on macOS (Bun 1.4.2) every listen failure
+        // stop proxy above: on macOS (Bun 1.4.5) every listen failure
         // probed reports EADDRINUSE, so no public-surface input reaches the
-        // pass-through branch there. On Linux 1.4.2 an unassignable address
-        // (EADDRNOTAVAIL) and an unresolvable hostname (ENOENT) do reach
-        // it; the seam keeps this case deterministic on both platforms.
+        // pass-through branch there. On Linux (Bun 1.4.5) an unassignable
+        // address and an unresolvable hostname, which both report
+        // EADDRNOTAVAIL, do reach it; the seam keeps this case
+        // deterministic on both platforms.
         const server = buildServer(new Router(), null);
         const nativeBindRefusal = Object.assign(
             new Error("listen EACCES: permission denied 127.0.0.1:80"),

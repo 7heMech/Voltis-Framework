@@ -164,9 +164,9 @@ At server start, Voltis forwards a single hard ceiling to Bun's HTTP runtime (`m
 
 > ceiling = max(`http.maxBodySize`, the largest route `.maxBodySize(...)` override) + 4 MiB
 
-The largest limit makes a generous upload route *admissible at the transport* while the kernel still enforces each route's own effective limit. The fixed 4 MiB margin keeps the answer with Voltis. Bun answers a body beyond the ceiling itself, with a terse `413` that no hook can change, so the ceiling has to sit above every route's limit for the framework's negotiated envelope to answer first. Bun also takes body bytes off the socket ahead of your handler — under 3 MiB on Bun 1.4.2, however slowly the handler reads — and the margin clears that lead, so the framework's own checks always see an oversized body first.
+The largest limit makes a generous upload route *admissible at the transport* while the kernel still enforces each route's own effective limit. The fixed 4 MiB margin keeps the answer with Voltis. Bun answers a body beyond the ceiling itself, with a terse `413` that no hook can change, so the ceiling has to sit above every route's limit for the framework's negotiated envelope to answer first. Bun also takes body bytes off the socket ahead of your handler — under 3 MiB on Bun 1.4.5, however slowly the handler reads — and the margin clears that lead, so the framework's own checks always see an oversized body first.
 
-Beyond the ceiling, Bun answers (verified on Bun 1.4.2):
+Beyond the ceiling, Bun answers (verified on Bun 1.4.5):
 
 - A body whose `Content-Length` declares more than the ceiling is refused before the framework runs.
 - A chunked body is cut off as it crosses the ceiling. Bun never hands over a byte past it: the read in progress fails, whether buffered or streamed, and Bun answers the client with its own `413`. The failed read surfaces in your code as `PayloadTooLargeException`, so the request unwinds as the client error it is, and nothing is logged by default; whatever the framework renders for it is discarded.

@@ -350,10 +350,14 @@ describe("streams against Postgres", () => {
 
         liveTest("a row the CLIENT cannot decode kills the connection mid-batch, and it is evicted rather than returned", async () => {
             // The third failure class, and the one only a cursor meets:
-            // the parser throws inside the driver's own read callback,
-            // leaving the client unqueryable. A scripted failure cannot
-            // reproduce it, and treating it as an ordinary query
-            // failure would return a broken connection to the pool.
+            // the parser throws while the native cursor decodes the row,
+            // inside the socket's data listener, where the cursor
+            // catches nothing and cannot carry on. The adapter ends the
+            // connection with the parser's error; left to leave that
+            // listener, the throw would be an uncaught exception, which
+            // ends the process. A scripted failure cannot reproduce it,
+            // and treating it as an ordinary query failure would return
+            // a broken connection to the pool.
             await harness.adminExecute(
                 "insert into voltis_live_qb_stream_poison (happened_at) values ('2026-01-01T00:00:00Z'), ('infinity')"
             );

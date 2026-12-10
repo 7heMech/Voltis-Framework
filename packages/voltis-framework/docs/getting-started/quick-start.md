@@ -6,6 +6,8 @@ A new Voltis app is a Vue 3 single-page application, in TypeScript, with a Volti
 
 ## Run it
 
+A new app needs Bun 1.4.5 or a later 1.4 release: see [The Bun version](./running-your-app.md#the-bun-version).
+
 In a new app's folder:
 
 ```bash

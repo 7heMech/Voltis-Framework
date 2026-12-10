@@ -5,6 +5,7 @@ import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryR
 import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
 import { QueueSupervisor } from "@voltis/modules/Queue/Supervisor/QueueSupervisor";
 import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
 import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
@@ -15,7 +16,7 @@ import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/P
  */
 export type QueueStartCheckEnding =
     | { readonly kind: "exited"; readonly exitCode: number }
-    | { readonly kind: "signalled"; readonly signal: NodeJS.Signals }
+    | { readonly kind: "signalled"; readonly signal: string }
     | { readonly kind: "unknown" };
 
 export type QueueStartCheckReport =
@@ -117,7 +118,7 @@ export class QueueStartCheck
 
         if (checkProcess.signalCode !== null)
         {
-            return { kind: "signalled", signal: checkProcess.signalCode };
+            return { kind: "signalled", signal: ExitSignalName.of(checkProcess.signalCode) };
         }
 
         return { kind: "unknown" };

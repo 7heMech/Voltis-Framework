@@ -216,6 +216,27 @@ Whichever way the app runs in production:
 
 ---
 
+## The Bun version
+
+This version of Voltis supports Bun `>=1.4.5 <1.5.0`: Bun 1.4.5 and every later 1.4 release. Voltis's own tests run on Bun 1.4.5.
+
+A new app names that version in three places, so the app, its type-check and its servers agree:
+
+- **`.bun-version`** holds the exact version, `1.4.5`, for your CI and deploy scripts to read when they install Bun.
+- **`engines.bun`** in `package.json` holds the supported range.
+- **`@types/bun`** in `package.json` is pinned to the same version, so the types match the Bun the app runs on.
+
+As it boots, the app checks the Bun it is running on:
+
+- **A Bun older than the range is refused.** The boot fails with `UnsupportedBunVersionError`, which names the running version and the range. Voltis relies on fixes that the range's first version has.
+- **A Bun newer than the range, such as Bun 1.5, boots with a warning** on the `Application` channel. Voltis was not tested on it, so try your app there before you rely on it.
+
+The commands that run without booting the app, such as `build` and the generators, do not check.
+
+When you upgrade Voltis to a version that supports a newer Bun, change the three together.
+
+---
+
 ## An app without a front end
 
 An app that serves only an API, or only server-rendered pages, has no front end to build. The Vite config file is the switch: with no `vite.config.ts` in the app's root, `dev` runs the server alone and `build` builds the server alone, and each says so:
