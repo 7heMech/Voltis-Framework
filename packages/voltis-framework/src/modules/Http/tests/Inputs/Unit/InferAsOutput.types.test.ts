@@ -6,6 +6,7 @@ import type { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import type { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
 import type { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
 import type { StringField } from "@voltis/modules/Validation/Fields/StringField";
+import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 import type { Result } from "@voltis/modules/Utilities/Result/Result";
 import type { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
@@ -25,13 +26,6 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 // `Equal<...>` below resolves to `false`, `Expect<false>` violates
 // its `extends true` constraint and the compile fails. Run the type
 // check as part of CI to keep this guard live.
-
-// Exact type-equality. `Expect<Equal<A, B>>` compiles only when A and
-// B are identical — catching both under-widening (missing `| null`)
-// and over-widening (a stray `| undefined`).
-type Equal<X, Y> =
-    (<T>() => T extends X ? 1 : 2) extends (<T>() => T extends Y ? 1 : 2) ? true : false;
-type Expect<T extends true> = T;
 
 // --- InferAsOutput<Field> directly: the widening matrix ---
 // IsOptional adds `| undefined`; IsNullable adds `| null`; neither

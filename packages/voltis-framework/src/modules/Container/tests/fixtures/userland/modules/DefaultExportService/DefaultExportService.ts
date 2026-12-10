@@ -8,6 +8,7 @@
  * end-to-end fixture path for the full compile pipeline.
  */
 
+// eslint-disable-next-line no-restricted-syntax -- the default export is the shape under test, as the docblock above says
 export default class DefaultExportService
 {
 }

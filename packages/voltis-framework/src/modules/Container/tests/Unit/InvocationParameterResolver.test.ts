@@ -19,13 +19,13 @@ describe("InvocationParameterResolver", () => {
                 className: "EmptyController",
             });
 
-            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+            const resolvedArguments = await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: ownerClassMetadata,
                 methodName: "index",
                 frameworkParameterProvider: () => undefined,
             });
 
-            expect(arguments_).toBeNull();
+            expect(resolvedArguments).toBeNull();
         });
 
         test("distinguishes a zero-parameter method ([]) from a missing method entry (null)", async () => {
@@ -67,13 +67,13 @@ describe("InvocationParameterResolver", () => {
                 methodParameters: methodParameters,
             });
 
-            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+            const resolvedArguments = await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: ownerClassMetadata,
                 methodName: "index",
                 frameworkParameterProvider: () => undefined,
             });
 
-            expect(arguments_).toEqual([]);
+            expect(resolvedArguments).toEqual([]);
         });
 
         test("uses the framework-provided value when the provider returns something defined", async () => {
@@ -94,13 +94,13 @@ describe("InvocationParameterResolver", () => {
 
             const providedValue = { marker: "framework-context" };
 
-            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+            const resolvedArguments = await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: ownerClassMetadata,
                 methodName: "index",
                 frameworkParameterProvider: () => providedValue,
             });
 
-            expect(arguments_).toEqual([providedValue]);
+            expect(resolvedArguments).toEqual([providedValue]);
         });
 
         test("falls back to the dependency resolver when the framework provider returns undefined", async () => {
@@ -126,13 +126,13 @@ describe("InvocationParameterResolver", () => {
                 methodParameters: methodParameters,
             });
 
-            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+            const resolvedArguments = await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: ownerClassMetadata,
                 methodName: "run",
                 frameworkParameterProvider: () => undefined,
             });
 
-            expect(arguments_).toEqual([undefined]);
+            expect(resolvedArguments).toEqual([undefined]);
         });
 
         // Regression for the bug where DependencyResolver.resolveParameter silently
@@ -196,7 +196,7 @@ describe("InvocationParameterResolver", () => {
                 methodParameters: methodParameters,
             });
 
-            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+            const resolvedArguments = await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: ownerClassMetadata,
                 methodName: "handle",
                 frameworkParameterProvider: (parameter) => {
@@ -209,7 +209,7 @@ describe("InvocationParameterResolver", () => {
                 },
             });
 
-            expect(arguments_).toEqual([
+            expect(resolvedArguments).toEqual([
                 { marker: "first" },
                 undefined,
                 { marker: "third" },
@@ -243,15 +243,15 @@ describe("InvocationParameterResolver", () => {
                 methodParameters: methodParameters,
             });
 
-            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+            const resolvedArguments = await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: ownerClassMetadata,
                 methodName: "execute",
                 frameworkParameterProvider: () => undefined,
             });
 
-            expect(arguments_).toHaveLength(1);
-            expect(arguments_?.[0]).toBeInstanceOf(MethodInjectedFrameworkService);
-            expect((arguments_?.[0] as MethodInjectedFrameworkService).identity).toBe(
+            expect(resolvedArguments).toHaveLength(1);
+            expect(resolvedArguments?.[0]).toBeInstanceOf(MethodInjectedFrameworkService);
+            expect((resolvedArguments?.[0] as MethodInjectedFrameworkService).identity).toBe(
                 "framework-singleton-via-method"
             );
         });
@@ -425,7 +425,7 @@ describe("InvocationParameterResolver", () => {
 
             const fakeContext = { marker: "request-context" };
 
-            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+            const resolvedArguments = await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: ownerClassMetadata,
                 methodName: "store",
                 frameworkParameterProvider: (parameter) => {
@@ -438,9 +438,9 @@ describe("InvocationParameterResolver", () => {
                 },
             });
 
-            expect(arguments_).toHaveLength(2);
-            expect(arguments_?.[0]).toBe(fakeContext);
-            expect(arguments_?.[1]).toBeInstanceOf(FrameworkAuditLogger);
+            expect(resolvedArguments).toHaveLength(2);
+            expect(resolvedArguments?.[0]).toBe(fakeContext);
+            expect(resolvedArguments?.[1]).toBeInstanceOf(FrameworkAuditLogger);
         });
 
         test("delegates unresolved parameters to the dependency resolver exactly once per parameter", async () => {

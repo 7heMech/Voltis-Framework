@@ -1,3 +1,4 @@
+import type { Instant } from 'voltis/datetime';
 import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
 
 /**
@@ -11,5 +12,5 @@ import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/Calend
  */
 export interface CalendarEventReadModelInterface
 {
-    events(fromDate: Date | undefined, toDate: Date | undefined): Promise<CalendarEventDTO[]>;
+    events(fromDate: Instant | undefined, toDate: Instant | undefined): Promise<CalendarEventDTO[]>;
 }

@@ -1,4 +1,5 @@
 import { GlobalServiceSlot, Lifetime } from 'voltis/container';
+import type { Instant } from 'voltis/datetime';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { GetEventsQuery } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsQuery';
 import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
@@ -79,7 +80,7 @@ export abstract class Calendar
      * absorbs the query-object construction so call sites never build
      * a GetEventsQuery themselves.
      */
-    public static async eventsBetween(fromDate: Date, toDate: Date): Promise<CalendarEventDTO[]>
+    public static async eventsBetween(fromDate: Instant, toDate: Instant): Promise<CalendarEventDTO[]>
     {
         return Calendar.current().handle(new GetEventsQuery(fromDate, toDate));
     }

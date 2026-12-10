@@ -70,7 +70,7 @@ export function bindController<ControllerInstance extends object>(
 
     const controllerActionProxy = new Proxy({}, {
 
-        get(_target, propertyKey)
+        get: function(_target, propertyKey)
         {
             // JS engines routinely probe objects for Symbol properties (Symbol.toPrimitive,
             // Symbol.toStringTag, Node's inspect symbol, etc.) during logging, template-literal

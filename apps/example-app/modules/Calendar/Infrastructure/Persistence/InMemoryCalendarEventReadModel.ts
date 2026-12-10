@@ -17,19 +17,19 @@ export class InMemoryCalendarEventReadModel implements CalendarEventReadModelInt
         { id: 'stub-2', title: 'Stub Event B', date: '2026-06-02' },
     ];
 
-    public async events(fromDate: Date | undefined, toDate: Date | undefined): Promise<CalendarEventDTO[]>
+    public async events(fromDate: Instant | undefined, toDate: Instant | undefined): Promise<CalendarEventDTO[]>
     {
         return InMemoryCalendarEventReadModel.EVENTS.filter((event) =>
         {
             // An event's date stands for the start of its day, in UTC.
             const eventStart = Instant.fromIso(`${event.date}T00:00:00Z`);
 
-            if (fromDate !== undefined && eventStart.isBefore(Instant.fromDate(fromDate)))
+            if (fromDate !== undefined && eventStart.isBefore(fromDate))
             {
                 return false;
             }
 
-            if (toDate !== undefined && eventStart.isAfter(Instant.fromDate(toDate)))
+            if (toDate !== undefined && eventStart.isAfter(toDate))
             {
                 return false;
             }

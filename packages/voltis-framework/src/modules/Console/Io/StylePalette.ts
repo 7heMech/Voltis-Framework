@@ -137,6 +137,7 @@ export class StylePalette
      */
     public static isNoColorRequested(): boolean
     {
+        // eslint-disable-next-line no-restricted-properties -- `NO_COLOR` is a convention across tools, read before any config tree exists, as the docblock above says
         const noColorValue = process.env["NO_COLOR"];
 
         return noColorValue !== undefined && noColorValue.length > 0;

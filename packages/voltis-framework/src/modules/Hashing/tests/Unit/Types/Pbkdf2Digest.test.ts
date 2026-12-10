@@ -55,7 +55,7 @@ describe("Pbkdf2Digest", () => {
             //
             // could not exhaustively cover the cases without an
             // explicit assertion. This test pins the type to
-            // `Pbkdf2Digest` — the `_exhaustive: never` line below
+            // `Pbkdf2Digest` — the `uncoveredDigest: never` line below
             // FAILS TO COMPILE if anyone widens the field back to
             // `string` (or adds a fourth digest variant without
             // covering it here).
@@ -89,8 +89,8 @@ describe("Pbkdf2Digest", () => {
                     // longer `never` and this assignment fails to
                     // compile. That compile-time guard is the whole
                     // point of this test.
-                    const _exhaustive: never = info.digest;
-                    throw new Error(`unreachable: digest widened to ${_exhaustive as string}`);
+                    const uncoveredDigest: never = info.digest;
+                    throw new Error(`unreachable: digest widened to ${uncoveredDigest as string}`);
                 }
             }
 

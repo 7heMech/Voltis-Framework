@@ -1,7 +1,9 @@
+import type { Instant } from 'voltis/datetime';
+
 export class GetEventsQuery
 {
     public constructor(
-        public readonly fromDate?: Date,
-        public readonly toDate?: Date,
+        public readonly fromDate?: Instant,
+        public readonly toDate?: Instant,
     ) {}
 }

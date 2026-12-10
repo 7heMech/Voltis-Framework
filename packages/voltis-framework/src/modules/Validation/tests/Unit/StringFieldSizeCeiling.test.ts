@@ -22,6 +22,7 @@ import { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
  * Most cases bind a ceiling of 5 with `setGlobalMaxStringLength()`, so
  * the values stay short; the default of 65,536 has cases of its own.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the helpers below take a field of any output type and flags.
 type AnyField = FieldValidator<any, any, any>;
 
 const SMALL_CEILING = 5;

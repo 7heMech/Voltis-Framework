@@ -57,7 +57,7 @@ class ClassIdentityMiddleware extends Middleware
 function createPlainObjectMiddleware(): MiddlewareContract
 {
     return {
-        handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+        handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
         {
             return next();
         },

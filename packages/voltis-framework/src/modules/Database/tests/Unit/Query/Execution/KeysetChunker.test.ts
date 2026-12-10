@@ -99,7 +99,7 @@ async function captureWalkRefusal(startWalk: () => AsyncIterable<readonly Databa
 {
     try
     {
-        for await (const _batch of startWalk())
+        for await (const _ of startWalk())
         {
             break;
         }

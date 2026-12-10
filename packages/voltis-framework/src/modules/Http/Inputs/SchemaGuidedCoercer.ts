@@ -50,6 +50,7 @@ export class SchemaGuidedCoercer
      */
     public static coerce(
         view: Readonly<Record<string, unknown>>,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see this method's docblock: a concrete schema shape must be free to narrow.
         schema: SchemaValidator<any>
     ): Record<string, unknown>
     {
@@ -83,6 +84,7 @@ export class SchemaGuidedCoercer
 
     private static coerceValue(
         value: unknown,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- accepts every field of a schema's shape, whatever its output and flags.
         field: FieldValidator<any, any, any>
     ): unknown
     {

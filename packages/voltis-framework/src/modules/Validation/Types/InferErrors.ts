@@ -47,8 +47,10 @@ import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator
  * — emits errors only at its own path).
  */
 type FieldErrorPaths<Field, Prefix extends string> =
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a wildcard: a schema field matches whatever its flags.
     Field extends SchemaValidator<infer InnerShape, any, any>
         ? Prefix | SchemaShapeErrorPaths<InnerShape, Prefix>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above, for an array field.
         : Field extends ArrayField<infer ItemField, any, any>
             ? Prefix | FieldErrorPaths<ItemField, `${Prefix}.${number}`>
             : Prefix;
@@ -121,6 +123,7 @@ export type InferErrors<Shape> = Partial<Record<SchemaErrorPath<Shape>, string[]
  * request class; client and server share types verbatim.
  */
 export type InferRequestErrors<RequestType extends RequestValidation> =
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a wildcard: the request's schema matches whatever its flags.
     ReturnType<RequestType["schema"]> extends SchemaValidator<infer Shape, any, any>
         ? InferErrors<Shape>
         : never;

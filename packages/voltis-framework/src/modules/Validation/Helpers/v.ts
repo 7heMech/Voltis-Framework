@@ -250,8 +250,10 @@ export const v = {
  * is `arg instanceof FieldValidator`; anything else is treated as a
  * shape.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- accepts every field validator, whatever its output and flags; `Item` keeps the exact type.
 function arrayField<Item extends FieldValidator<any, any, any>>(item: Item): ArrayField<Item>;
 function arrayField<Shape extends SchemaShape>(shape: Shape): ArrayField<SchemaValidator<Shape>>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the implementation signature, which callers never see, must cover both overloads above.
 function arrayField(arg: FieldValidator<any, any, any> | SchemaShape): ArrayField<any>
 {
     if (arg instanceof FieldValidator)

@@ -1,6 +1,7 @@
 import type { Router } from 'voltis/http';
 import { Cookie, HttpGroup, MediaType, NotFoundException } from 'voltis/http';
 import { ByteSize } from 'voltis/utilities';
+import { Instant } from 'voltis/datetime';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { app } from 'voltis/system';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
@@ -151,8 +152,8 @@ export function registerCalendarRoutes(router: Router): void
         // singleton in CalendarModule.register().
         return context.response.json({
             viaFacade: await Calendar.events(),
-            viaCuratedStatic: await Calendar.eventsBetween(new Date('2026-06-01'), new Date('2026-06-30')),
-            viaCuratedStaticNarrow: await Calendar.eventsBetween(new Date('2026-06-02'), new Date('2026-06-30')),
+            viaCuratedStatic: await Calendar.eventsBetween(Instant.fromIso('2026-06-01T00:00:00Z'), Instant.fromIso('2026-06-30T00:00:00Z')),
+            viaCuratedStaticNarrow: await Calendar.eventsBetween(Instant.fromIso('2026-06-02T00:00:00Z'), Instant.fromIso('2026-06-30T00:00:00Z')),
             viaHelper: await calendar().handle(new GetEventsQuery()),
             instanceShared: (await app().container.resolve(GetEventsHandler)) === Calendar.current(),
         });

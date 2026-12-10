@@ -523,7 +523,7 @@ export class DatabaseConnection
             );
         }
 
-        const { atomic: _atomicFlagAlreadyHandled, ...transactionOptions } = options ?? {};
+        const { atomic: atomicFlagAlreadyHandled, ...transactionOptions } = options ?? {};
 
         // The read-pin rule with the BATCH spelling: an atomic batch
         // IS a transaction, so a read-pinned one must declare

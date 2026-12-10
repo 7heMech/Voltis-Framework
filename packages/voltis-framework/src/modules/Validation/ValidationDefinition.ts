@@ -24,6 +24,7 @@ import { getGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/
  */
 export abstract class ValidationDefinition
 {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- holds what `schema()` returns, whose parameters are `any` for the reason its docblock gives.
     private builtSchema: SchemaValidator<any, any, any> | null = null;
 
     /**
@@ -51,6 +52,7 @@ export abstract class ValidationDefinition
      * `schema()` return type is inferred (the documented pattern) resolves
      * them to literals, so its payload is exactly as narrow as its chain.
      */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the docblock above gives the reason.
     public abstract schema(): SchemaValidator<any, any, any>;
 
     /**
@@ -64,6 +66,7 @@ export abstract class ValidationDefinition
      * instances are reusable across runs (an `ArrayField` already runs
      * one item validator against every element).
      */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- returns what `schema()` returns; see its docblock.
     public resolveSchema(): SchemaValidator<any, any, any>
     {
         this.builtSchema ??= this.schema();

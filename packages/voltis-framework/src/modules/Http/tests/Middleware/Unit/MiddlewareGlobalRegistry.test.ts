@@ -49,7 +49,7 @@ class DuplicateIdentityMiddleware extends Middleware
 function createPlainObjectMiddleware(): MiddlewareReference
 {
     return {
-        handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+        handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
         {
             return next();
         },

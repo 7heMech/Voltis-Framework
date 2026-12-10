@@ -30,7 +30,7 @@ describe("MiddlewareReference", () => {
 
         test("returns false for plain object middleware", () => {
             const plainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },
@@ -56,7 +56,7 @@ describe("MiddlewareReference", () => {
 
         test("returns false for a plain object middleware", () => {
             const plainObject = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },
@@ -79,7 +79,7 @@ describe("MiddlewareReference", () => {
 
         test("returns the same plain object middleware instance", () => {
             const plainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },
@@ -90,14 +90,14 @@ describe("MiddlewareReference", () => {
 
         test("does not collapse unrelated plain object middleware instances to the same identity", () => {
             const firstPlainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },
             } satisfies MiddlewareContract;
 
             const secondPlainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },

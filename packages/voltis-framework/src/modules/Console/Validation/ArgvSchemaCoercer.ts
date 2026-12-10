@@ -30,6 +30,7 @@ export class ArgvSchemaCoercer
 
     public static coerce(
         parsedValues: Readonly<Record<string, unknown>>,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as in `SchemaGuidedCoercer.coerce()`: a concrete schema shape must be free to narrow.
         schema: SchemaValidator<any>
     ): Record<string, unknown>
     {

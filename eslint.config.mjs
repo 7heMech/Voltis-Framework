@@ -68,10 +68,22 @@ export default tseslint.config(
                 },
                 // No underscore-prefixed class members or variables — use access modifiers instead.
                 {
-                    selector: ['classProperty', 'classMethod', 'variable'],
+                    selector: ['classProperty', 'classMethod'],
                     leadingUnderscore: 'forbid',
                     trailingUnderscore: 'forbid',
                     format: null,
+                },
+                // A variable named only `_` is exempt: it marks a value the code never reads,
+                // such as a loop variable, as `_` already does for an unused parameter.
+                {
+                    selector: 'variable',
+                    leadingUnderscore: 'forbid',
+                    trailingUnderscore: 'forbid',
+                    format: null,
+                    filter: {
+                        regex: '^_$',
+                        match: false,
+                    },
                 },
             ],
 

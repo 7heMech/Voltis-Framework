@@ -25,12 +25,15 @@ import type { ValidationDefinition } from "@voltis/modules/Validation/Validation
  */
 
 type ExtractOutputType<Field> =
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- wildcards: the slots this type does not infer match any value.
     Field extends FieldValidator<infer OutputType, any, any> ? OutputType : never;
 
 type ExtractIsOptional<Field> =
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- wildcards, as above.
     Field extends FieldValidator<any, infer IsOptionalFlag, any> ? IsOptionalFlag : never;
 
 type ExtractIsNullable<Field> =
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- wildcards, as above.
     Field extends FieldValidator<any, any, infer IsNullableFlag> ? IsNullableFlag : never;
 
 export type InferFieldOutput<Field> =

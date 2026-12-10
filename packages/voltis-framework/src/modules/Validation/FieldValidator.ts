@@ -62,23 +62,19 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     public declare readonly voltisIsOptional: IsOptional;
     public declare readonly voltisIsNullable: IsNullable;
 
-    // Internal storage uses `any` for the rule input and custom-validator
-    // input to defuse TypeScript's contravariance check when a subclass
-    // (e.g. `StringField<...>`) is assigned to the SchemaShape's
-    // `FieldValidator<any, any, any>` slot. Public chain methods
-    // (`pushRule`, `custom`) stay strongly typed in their parameter
-    // signatures so the user-facing API is unchanged.
     /** The default message for a field the input must carry and does not. */
     protected static readonly REQUIRED_MESSAGE: string = "The :attribute field is required.";
 
     /** The default message for a `null` a field that may be left out does not accept. */
     protected static readonly NULL_MESSAGE: string = "This :attribute must not be null.";
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- stored with `any` input so a subclass such as `StringField` stays assignable to a schema shape's field slot; `pushRule()` keeps its parameter typed.
     protected validationRules: RuleEntry<any>[] = [];
     protected optionalField: boolean = false;
     protected nullableField: boolean = false;
     protected hasDefaultValue: boolean = false;
     protected defaultValue: Output | undefined = undefined;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above; `custom()` keeps its parameter typed.
     protected customValidator: ((value: any) => true | string | Promise<true | string>) | null = null;
     protected bailModeActive: boolean = false;
     protected whenEntries: WhenEntry[] = [];
