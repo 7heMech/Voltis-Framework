@@ -242,12 +242,12 @@ describe("RotatingFileTransport (real disk writes)", () => {
             });
 
             // Force the async path to open the WriteStream first.
-            transport.handleSync(createWrittenTestLogRecord({ message: "before-rotate" }));
+            transport.writeImmediately(createWrittenTestLogRecord({ message: "before-rotate" }));
 
             const archivePath = joinPath(temporaryDirectory, "app-sync-archive.log");
             strategy.triggerNextRotation(archivePath);
 
-            transport.handleSync(createWrittenTestLogRecord({ message: "after-rotate" }));
+            transport.writeImmediately(createWrittenTestLogRecord({ message: "after-rotate" }));
 
             // Archive contains only pre-rotation; live file contains only
             // post-rotation. If the writer was not closed, async drain bytes
@@ -269,7 +269,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
 
             strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
 
-            expect(() => transport.handleSync(createWrittenTestLogRecord({ message: "first" }))).not.toThrow();
+            expect(() => transport.writeImmediately(createWrittenTestLogRecord({ message: "first" }))).not.toThrow();
             // The first record lands in the live file (archive was skipped
             // because the file did not exist yet at rename time).
             expect(readFileSync(livePath, "utf8")).toContain("first");
@@ -286,10 +286,10 @@ describe("RotatingFileTransport (real disk writes)", () => {
                 rotationStrategy: strategy,
             });
 
-            transport.handleSync(createWrittenTestLogRecord({ message: "before" }));
+            transport.writeImmediately(createWrittenTestLogRecord({ message: "before" }));
             strategy.triggerNextRotation(joinPath(temporaryDirectory, "sync-arch.log"));
 
-            expect(() => transport.handleSync(createWrittenTestLogRecord({ message: "after" }))).not.toThrow();
+            expect(() => transport.writeImmediately(createWrittenTestLogRecord({ message: "after" }))).not.toThrow();
 
             await new Promise<void>((resolve) => {
                 setImmediate(() => {

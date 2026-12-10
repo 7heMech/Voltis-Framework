@@ -114,7 +114,21 @@ An uncaught exception thrown by code that ran inside a request is logged in that
 }
 ```
 
-A fatal record is written at once, through each transport's synchronous path, before the shutdown it starts can close the logger. A record of a failure the process continues after is an ordinary error record: it goes through the logger's queue, in order with the records around it, so a transport that cannot write at once, such as one that reports to an error tracker, receives it too ([Transports — Writing a custom transport](../logging/transports.md#writing-a-custom-transport)).
+A fatal record is written immediately, by every transport that can, before the shutdown it starts can close the logger. A record of a failure the process continues after is an ordinary error record: it goes through the logger's queue, in order with the records around it.
+
+### A transport that cannot write immediately
+
+A transport that sends records over a network, such as one that reports to an error tracker, cannot write a record before the logger moves on. It still receives every record on this page:
+
+- **A failure the process continues after** reaches it from the queue, as any error record does.
+- **A fatal record** is handed to it from the queue as well, once the transports that can write at once have written it. The graceful shutdown waits for the queue to empty before the process exits, so the transport has been handed the record, and its request awaited, by then ([Transports — Writing a record immediately](../logging/transports.md#writing-a-record-immediately)).
+
+What to know about the fatal case:
+
+- **The record of a second fatal failure does not reach such a transport.** The process exits at once, before the queue hands it on. That record is in the log files and on the console, which wrote it immediately.
+- **Neither does a record whose turn has not come, or whose request has not finished, when the shutdown is cut short** by a second signal or a kill. A shutdown its watchdog ends gives the logger a short time to finish first.
+- **With no transport that can write at once, the stderr line is written as well,** though the transport receives the record a moment later. The line covers a process that ends first, so the same failure can show both on stderr and in the error tracker.
+- **The record waits in the same queue as every other,** so it is handed on behind the records already there, and can be dropped if the queue overflows `queue.maxSize`.
 
 ---
 
@@ -125,7 +139,7 @@ A failure that no transport wrote is written to stderr as one line: the record's
 - **the log level drops the record,** as `LOG_LEVEL=silent` or a `fatal` minimum does for an unhandled rejection;
 - **no transport takes it:** the only transport is a `null` one, or every transport takes only higher levels;
 - **every transport failed** while writing it, as on a full disk or a log folder that cannot be written;
-- **for a record written at once, no transport finished writing it:** each one buffers the record or sends it later. A fatal record is always written at once, and so is any record written once a shutdown has begun;
+- **for a record written immediately, no transport could write it:** each one answered that it cannot write before returning, as a transport that sends records over a network does. A fatal record is always written immediately, and so is any record written once a shutdown has begun;
 - **the logger itself failed** while writing it, in which case a second line names the logger's failure.
 
 ```
@@ -279,7 +293,7 @@ The test runner takes uncaught failures in its own process for itself: a test th
 
 - [Exception handling](../core-concepts/exception-handling.md) — what the HTTP kernel's handlers catch, and what reaches them.
 - [Graceful shutdown](./shutdown.md) — the sequence a fatal failure runs, and the exit codes it ends with.
-- [Transports](../logging/transports.md) — which transports count as having written a record, and the stderr line for an error record every transport failed on.
+- [Transports](../logging/transports.md) — what a transport answers when asked to write a record immediately, and the stderr line for an error record every transport failed on.
 - [Workers](../queue/workers.md) — how a worker stops after a fatal failure, and the reason it logs.
 - [Detached server management](../console/detached-server.md) — `server:status` after a fatal failure, and where a detached server's stderr goes.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — the checklist lines for `app.unhandledRejections` and a process manager's restart limit.

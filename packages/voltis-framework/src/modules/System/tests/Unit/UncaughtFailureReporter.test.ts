@@ -4,11 +4,13 @@ import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailur
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
 import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFailureOrigin";
 import { UncaughtFailureReporter } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import {
+    CannotWriteImmediatelyTransport,
+    CapturingTransport,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * How the record of a failure no kernel caught reaches the log, and the
@@ -35,47 +37,6 @@ const UNHANDLED_REJECTION_MESSAGE =
     "A promise was rejected and nothing handled it. The work it stood for did not finish, and the code that " +
     "started it was not told. The process continues, since 'app.unhandledRejections' is 'log'. Await the promise, " +
     "or catch its rejection where the work is started.";
-
-/**
- * A transport that keeps what `handleSync()` is handed to send later, as
- * one that reports to an error tracking service over a network must, and
- * says so through `writesSynchronously`.
- */
-class SendsLaterTransport implements TransportContract
-{
-    public readonly minimumLevel: LogLevel;
-    public readonly bubble: boolean = true;
-    public readonly writesSynchronously: boolean = false;
-    public readonly handledSynchronously: WrittenLogRecord[] = [];
-    public readonly handledFromQueue: WrittenLogRecord[] = [];
-
-    public constructor(minimumLevel: LogLevel = LogLevel.DEBUG)
-    {
-        this.minimumLevel = minimumLevel;
-    }
-
-    public handle(record: WrittenLogRecord): Promise<void>
-    {
-        this.handledFromQueue.push(record);
-
-        return Promise.resolve();
-    }
-
-    public handleSync(record: WrittenLogRecord): void
-    {
-        this.handledSynchronously.push(record);
-    }
-
-    public flush(): Promise<void>
-    {
-        return Promise.resolve();
-    }
-
-    public close(): Promise<void>
-    {
-        return Promise.resolve();
-    }
-}
 
 /** A logger whose every write throws, as one whose record writer is broken does. */
 class ThrowingLogger extends Logger
@@ -159,16 +120,25 @@ describe("UncaughtFailureReporter", () =>
             expect(capturing.records()[0]?.context["origin"]).toBe("unhandled-rejection");
         });
 
-        test("with only a transport that cannot write at once, that transport is handed the record and the stderr line is written too", async () =>
+        test("with only a transport that cannot write at once, the stderr line is written, and that transport still receives the record through handle()", async () =>
         {
-            const sendsLater = new SendsLaterTransport();
+            // The line covers the time the record spends waiting for the
+            // queue, and a process that ends before it drains. An error
+            // tracker must still get the fatal record once it does drain.
+            const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+            const logger = loggerWith([cannotWriteImmediately]);
             const lines = await stderrWrittenWhile(() =>
             {
-                reporterOver(loggerWith([sendsLater])).reportFatalFailure(UncaughtFailureOrigin.UncaughtException, new Error("thrown in a timer"));
+                reporterOver(logger).reportFatalFailure(UncaughtFailureOrigin.UncaughtException, new Error("thrown in a timer"));
             });
 
-            expect(sendsLater.handledSynchronously.map((record) => record.levelName)).toEqual(["FATAL"]);
+            expect(cannotWriteImmediately.askedToWriteImmediately.map((record) => record.levelName)).toEqual(["FATAL"]);
+            expect(cannotWriteImmediately.handed).toEqual([]);
             expect(lines).toEqual([`${UNCAUGHT_EXCEPTION_MESSAGE} What failed: Error: thrown in a timer\n`]);
+
+            await logger.flush();
+
+            expect(cannotWriteImmediately.handed.map((record) => record.message)).toEqual([UNCAUGHT_EXCEPTION_MESSAGE]);
         });
 
         test("beside a transport that writes at once, a transport that cannot does not stop the record counting as written", async () =>
@@ -176,7 +146,7 @@ describe("UncaughtFailureReporter", () =>
             const capturing = new CapturingTransport();
             const lines = await stderrWrittenWhile(() =>
             {
-                reporterOver(loggerWith([new SendsLaterTransport(), capturing])).reportFatalFailure(UncaughtFailureOrigin.UncaughtException, new Error("x"));
+                reporterOver(loggerWith([new CannotWriteImmediatelyTransport(), capturing])).reportFatalFailure(UncaughtFailureOrigin.UncaughtException, new Error("x"));
             });
 
             expect(capturing.records()).toHaveLength(1);
@@ -241,23 +211,23 @@ describe("UncaughtFailureReporter", () =>
 
         test("reaches a transport that cannot write at once through handle(), and no stderr line is written", async () =>
         {
-            const sendsLater = new SendsLaterTransport();
-            const logger = loggerWith([sendsLater]);
+            const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+            const logger = loggerWith([cannotWriteImmediately]);
             const lines = await stderrWrittenWhile(async () =>
             {
                 reporterOver(logger).reportUnhandledRejection(new Error("rejected"));
                 await logger.flush();
             });
 
-            expect(sendsLater.handledFromQueue.map((record) => record.message)).toEqual([UNHANDLED_REJECTION_MESSAGE]);
-            expect(sendsLater.handledSynchronously).toEqual([]);
+            expect(cannotWriteImmediately.handed.map((record) => record.message)).toEqual([UNHANDLED_REJECTION_MESSAGE]);
+            expect(cannotWriteImmediately.askedToWriteImmediately).toEqual([]);
             expect(lines).toEqual([]);
         });
 
         test.each([
             ["the logger's level drops error records", (): Logger => loggerWith([new CapturingTransport()], LogLevel.FATAL)],
             ["the only transport is a null one", (): Logger => loggerWith([new NullTransport()])],
-            ["the only transport takes fatal records alone", (): Logger => loggerWith([new SendsLaterTransport(LogLevel.FATAL)])],
+            ["the only transport takes fatal records alone", (): Logger => loggerWith([new CannotWriteImmediatelyTransport({ minimumLevel: LogLevel.FATAL })])],
         ])("when %s, it is written to stderr instead, and nothing is queued", async (_description, buildLogger: () => Logger) =>
         {
             const logger = buildLogger();
@@ -298,13 +268,13 @@ describe("UncaughtFailureReporter", () =>
 
         test("with only a transport that cannot write at once, the stderr line is written too", async () =>
         {
-            const sendsLater = new SendsLaterTransport();
+            const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
             const lines = await stderrWrittenWhile(() =>
             {
-                reporterOver(loggerWith([sendsLater]), true).reportUnhandledRejection(new Error("rejected during the drain"));
+                reporterOver(loggerWith([cannotWriteImmediately]), true).reportUnhandledRejection(new Error("rejected during the drain"));
             });
 
-            expect(sendsLater.handledSynchronously).toHaveLength(1);
+            expect(cannotWriteImmediately.askedToWriteImmediately).toHaveLength(1);
             expect(lines).toEqual([`${UNHANDLED_REJECTION_MESSAGE} What failed: Error: rejected during the drain\n`]);
         });
     });

@@ -5,6 +5,7 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
@@ -40,14 +41,13 @@ class RejectingTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
     public readonly bubble: boolean = true;
-    public readonly writesSynchronously: boolean = true;
 
     public handle(): Promise<void>
     {
         return Promise.reject(new Error("the log file could not be written"));
     }
 
-    public handleSync(): void
+    public writeImmediately(): ImmediateWriteOutcome
     {
         throw new Error("the log file could not be written");
     }
@@ -538,9 +538,8 @@ describe("Logger", () => {
                 {
                     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
                     public readonly bubble: boolean = true;
-                    public readonly writesSynchronously: boolean = true;
                     public handle(): Promise<void> { return Promise.reject(new Error("boom")); }
-                    public handleSync(): void { throw new Error("boom"); }
+                    public writeImmediately(): ImmediateWriteOutcome { throw new Error("boom"); }
                     public flush(): Promise<void> { return Promise.resolve(); }
                     public close(): Promise<void> { return Promise.resolve(); }
                 }
@@ -759,10 +758,10 @@ describe("Logger", () => {
             try
             {
                 // Sabotage by removing transports after construction so
-                // dispatchToTransportsSync runs an empty loop (no thrower
-                // available) — instead, install a transport whose handleSync
+                // writeImmediatelyThroughTransports runs an empty loop (no thrower
+                // available) — instead, install a transport whose writeImmediately
                 // throws unconditionally. The error will be swallowed inside
-                // dispatchToTransportsSync, so we use a different vector: a
+                // writeImmediatelyThroughTransports, so we use a different vector: a
                 // throwing channel-cache lookup. We can simulate a pre-exit
                 // failure by passing a custom processor that throws and then
                 // verifying exit still fires.
@@ -850,14 +849,13 @@ describe("Logger", () => {
             {
                 public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
                 public readonly bubble: boolean = true;
-                public readonly writesSynchronously: boolean = true;
                 public flushCalls: number = 0;
                 public closeCalls: number = 0;
 
                 public constructor(private readonly tag: string) {}
 
                 public handle(): Promise<void> { return Promise.resolve(); }
-                public handleSync(): void { /* noop */ }
+                public writeImmediately(): ImmediateWriteOutcome { return ImmediateWriteOutcome.Written; }
                 public flush(): Promise<void> { this.flushCalls++; closeOrder.push(`flush-${this.tag}`); return Promise.resolve(); }
                 public close(): Promise<void> { this.closeCalls++; closeOrder.push(`close-${this.tag}`); return Promise.resolve(); }
             }

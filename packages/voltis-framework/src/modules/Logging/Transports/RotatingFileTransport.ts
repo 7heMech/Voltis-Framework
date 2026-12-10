@@ -5,6 +5,7 @@ import { basename, dirname, extname, join as joinPath } from "node:path";
 
 import { Clock, Instant } from "voltis/datetime";
 
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
@@ -122,9 +123,6 @@ export class RotatingFileTransport extends AbstractTransport
 
     private static readonly ROTATION_ELSEWHERE_POLL_MS: number = 10;
 
-    // The line is appended to the live file before the write returns.
-    public override readonly writesSynchronously: boolean = true;
-
     private readonly fileTransport: FileTransport;
     private readonly rotationStrategy: RotationStrategy;
     private readonly absolutePath: string;
@@ -194,7 +192,10 @@ export class RotatingFileTransport extends AbstractTransport
         this.bytesAppendedSinceCheck += Buffer.byteLength(`${formattedLine}\n`, "utf8");
     }
 
-    protected override writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void
+    protected override writeFormattedRecordImmediately(
+        record: WrittenLogRecord,
+        formattedLine: string
+    ): ImmediateWriteOutcome
     {
         if (this.isLiveFileCheckDue())
         {
@@ -210,6 +211,9 @@ export class RotatingFileTransport extends AbstractTransport
 
         this.lastSyncWriteFile = this.fileTransport.appendLineSync(formattedLine);
         this.bytesAppendedSinceCheck += Buffer.byteLength(`${formattedLine}\n`, "utf8");
+
+        // The line is appended to the live file before the write returns.
+        return ImmediateWriteOutcome.Written;
     }
 
     private static identityOf(stats: BigIntStats): FileIdentity

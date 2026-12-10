@@ -192,7 +192,7 @@ export class SharedLogWriter
 
         if (this.settings.syncEvery > 0 && (lineNumber + 1) % this.settings.syncEvery === 0)
         {
-            this.transport.handleSync(record);
+            this.transport.writeImmediately(record);
 
             return;
         }

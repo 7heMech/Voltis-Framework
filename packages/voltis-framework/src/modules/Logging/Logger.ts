@@ -4,6 +4,8 @@ import { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 import type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerContract";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { QueuedRecordDelivery } from "@voltis/modules/Logging/Enums/QueuedRecordDelivery";
 import { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
@@ -19,6 +21,7 @@ import type { RequestIdProcessor } from "@voltis/modules/Logging/Processors/Requ
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
 import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
+import type { QueuedLogRecord } from "@voltis/modules/Logging/Types/QueuedLogRecord";
 
 export type LoggerOptions = {
     readonly minimumLevel: LogLevel;
@@ -32,9 +35,10 @@ export type LoggerOptions = {
  * Options accepted by {@link Logger.fatal} and {@link ChannelLogger.fatal}.
  *
  * `exit` — when `true`, the process is terminated via `process.exit(exitCode)`
- * immediately after the fatal record has been written synchronously. Because
- * `fatal()` bypasses the async queue, the record is guaranteed to land on
- * every transport's sync path before the process ends.
+ * as soon as every transport has been asked to write the fatal record
+ * immediately. A transport that wrote it then has it; one that answered
+ * `NotWritten` never receives it, since the process ends before the queue
+ * can hand it on.
  *
  * `exitCode` — the exit code passed to `process.exit()`. Defaults to `1`.
  * Pass `0` only when the fatal event is considered a clean termination (rare).
@@ -68,7 +72,7 @@ export class Logger implements LoggerContract
     private requestIdProcessor: RequestIdProcessor | null;
     private readonly channelCache: Map<string, ChannelLogger>;
     private recordWriter: LogRecordWriter;
-    private logQueue: LogQueue;
+    private logQueue: LogQueue<QueuedLogRecord>;
 
     public constructor(options: LoggerOptions)
     {
@@ -334,19 +338,19 @@ export class Logger implements LoggerContract
         const record = this.buildRecord(channelName, level, message, context);
         const processedRecord = this.runProcessors(record);
 
-        this.logQueue.enqueue(processedRecord);
+        this.logQueue.enqueue({ delivery: QueuedRecordDelivery.EveryTransport, record: processedRecord });
     }
 
     /**
-     * Synchronous escape hatch — bypasses the async queue and writes through
-     * every transport's `handleSync` path immediately. Used by `fatal()` and
-     * by startup logs emitted before the queue/transports are fully wired
-     * (Phase 1 of the bootstrap).
+     * Synchronous escape hatch — bypasses the async queue and asks every
+     * transport to write the record immediately (`writeImmediately()`).
+     * Used by `fatal()` and by startup logs emitted before the
+     * queue/transports are fully wired (Phase 1 of the bootstrap).
      *
      * Processor failures are caught and diagnosed via `console.error`; the
      * record is still dispatched using whatever enrichment succeeded before the
      * failure so the message always reaches transports. Transport failures are
-     * already swallowed individually by {@link dispatchToTransportsSync}.
+     * already swallowed individually by {@link writeImmediatelyThroughTransports}.
      *
      * Returns what happened to the record, so a caller whose record must
      * not be lost can report it another way when no transport wrote it.
@@ -380,7 +384,7 @@ export class Logger implements LoggerContract
             );
         }
 
-        return this.dispatchToTransportsSync(processedRecord);
+        return this.writeImmediatelyThroughTransports(processedRecord);
     }
 
     /**
@@ -478,25 +482,31 @@ export class Logger implements LoggerContract
     }
 
     /**
-     * Hands one queued record to every transport that takes its level. A
-     * transport that fails is reported on stderr and the rest still get
-     * the record.
+     * Hands one queued record to the transports it is for, each of which
+     * must also take its level: every transport for the record of a log
+     * call, and only the transports that answered `NotWritten` for a record
+     * written immediately. A transport that fails is reported on stderr and
+     * the rest still get the record.
      *
      * A record of `error` level or above that a transport failed on, and
      * that no transport took, is written to stderr as well, so an error is
      * never lost with its log: the failure line alone names the transport,
      * not what the record said. Lower levels are left out, since a full
-     * disk fails every record, and echoing each one would flood stderr.
+     * disk fails every record, and echoing each one would flood stderr. A
+     * record another transport wrote immediately counts as taken.
      */
-    private async processQueuedRecord(record: LogRecord): Promise<void>
+    private async processQueuedRecord(queuedRecord: QueuedLogRecord): Promise<void>
     {
+        const record = queuedRecord.record;
+
         // Written once, here, for every transport: each receives the same
         // record, its values readable and its secrets hidden.
         const writtenRecord = this.recordWriter.write(record);
-        let hasBeenTaken = false;
+        let hasBeenTaken = queuedRecord.delivery === QueuedRecordDelivery.TransportsLeftUnwritten
+            && queuedRecord.wasWrittenImmediately;
         let hasTransportFailed = false;
 
-        for (const transport of this.transports)
+        for (const transport of this.recipientsOf(queuedRecord))
         {
             if (record.level < transport.minimumLevel)
             {
@@ -537,6 +547,22 @@ export class Logger implements LoggerContract
     }
 
     /**
+     * The transports a queued record is handed to, in the logger's order.
+     * A record left for the transports that did not write it immediately
+     * goes only to those of them the logger still has: one replaced since
+     * (`setTransports()`) is no longer written to.
+     */
+    private recipientsOf(queuedRecord: QueuedLogRecord): readonly TransportContract[]
+    {
+        if (queuedRecord.delivery === QueuedRecordDelivery.EveryTransport)
+        {
+            return this.transports;
+        }
+
+        return this.transports.filter((transport) => queuedRecord.transports.includes(transport));
+    }
+
+    /**
      * Writes the record no transport took as one line on stderr: its
      * level, channel and message, and the name and message of the error
      * in its context when it holds one. The written record is used, so
@@ -564,9 +590,20 @@ export class Logger implements LoggerContract
         );
     }
 
-    private dispatchToTransportsSync(record: LogRecord): SynchronousDispatchOutcome
+    /**
+     * Asks every transport that takes the record's level to write it
+     * immediately, and queues it for the ones that answered `NotWritten`,
+     * which receive it through `handle()` behind the records already
+     * waiting. A transport that fails is reported on stderr, is handed
+     * nothing later, and the rest are still asked.
+     *
+     * The record counts as written when a transport answered `Written`. A
+     * transport that answers anything else has not written it.
+     */
+    private writeImmediatelyThroughTransports(record: LogRecord): SynchronousDispatchOutcome
     {
         const writtenRecord = this.recordWriter.write(record);
+        const transportsLeftUnwritten: TransportContract[] = [];
         let hasBeenWritten = false;
 
         for (const transport of this.transports)
@@ -578,21 +615,20 @@ export class Logger implements LoggerContract
 
             try
             {
-                transport.handleSync(writtenRecord);
-
-                // Only a transport that says its synchronous write has
-                // finished counts: one that buffers, sends later or
-                // discards has not written the record yet, or ever.
-                if (transport.writesSynchronously)
+                if (transport.writeImmediately(writtenRecord) === ImmediateWriteOutcome.Written)
                 {
                     hasBeenWritten = true;
+                }
+                else
+                {
+                    transportsLeftUnwritten.push(transport);
                 }
             }
             catch (transportError)
             {
                 // eslint-disable-next-line no-console
                 console.error(
-                    `[Voltis][Logging] Transport failed while handling sync record (channel='${record.channel}', level=${record.levelName}):`,
+                    `[Voltis][Logging] Transport failed while writing a record immediately (channel='${record.channel}', level=${record.levelName}):`,
                     transportError
                 );
             }
@@ -603,14 +639,24 @@ export class Logger implements LoggerContract
             }
         }
 
+        if (transportsLeftUnwritten.length > 0)
+        {
+            this.logQueue.enqueue({
+                delivery: QueuedRecordDelivery.TransportsLeftUnwritten,
+                record: record,
+                transports: transportsLeftUnwritten,
+                wasWrittenImmediately: hasBeenWritten,
+            });
+        }
+
         return hasBeenWritten ? SynchronousDispatchOutcome.Written : SynchronousDispatchOutcome.NotWritten;
     }
 
-    private createQueue(maxSize: number): LogQueue
+    private createQueue(maxSize: number): LogQueue<QueuedLogRecord>
     {
-        return new LogQueue({
+        return new LogQueue<QueuedLogRecord>({
             maxSize: this.resolveEffectiveQueueMaxSize(maxSize),
-            processRecord: (record) => this.processQueuedRecord(record),
+            processRecord: (queuedRecord) => this.processQueuedRecord(queuedRecord),
             onOverflow: (droppedThisCycle, totalDropped) => {
                 this.dispatchFromChannelSync(
                     "Application",

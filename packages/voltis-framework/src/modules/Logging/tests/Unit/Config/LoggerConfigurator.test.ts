@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
 import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -67,9 +68,8 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                writesSynchronously: true,
                 handle: function(record) { captured.push(record.message); return Promise.resolve(); },
-                handleSync: function(record) { captured.push(record.message); },
+                writeImmediately: function(record) { captured.push(record.message); return ImmediateWriteOutcome.Written; },
                 flush: function() { return Promise.resolve(); },
                 close: function() { return Promise.resolve(); },
             }]);
@@ -97,9 +97,8 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                writesSynchronously: true,
                 handle: function(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
-                handleSync: function(record) { captured.push({ channel: record.channel, level: record.level }); },
+                writeImmediately: function(record) { captured.push({ channel: record.channel, level: record.level }); return ImmediateWriteOutcome.Written; },
                 flush: function() { return Promise.resolve(); },
                 close: function() { return Promise.resolve(); },
             }]);
@@ -200,9 +199,8 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                writesSynchronously: true,
                 handle: function(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
-                handleSync: function(record) { captured.push({ channel: record.channel, level: record.level }); },
+                writeImmediately: function(record) { captured.push({ channel: record.channel, level: record.level }); return ImmediateWriteOutcome.Written; },
                 flush: function() { return Promise.resolve(); },
                 close: function() { return Promise.resolve(); },
             }]);
@@ -229,9 +227,8 @@ describe("LoggerConfigurator", () => {
             const capturingTransport = {
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                writesSynchronously: true,
                 handle: function(record: { message: string }) { captured.push(record.message); return Promise.resolve(); },
-                handleSync: function(record: { message: string }) { captured.push(record.message); },
+                writeImmediately: function(record: { message: string }) { captured.push(record.message); return ImmediateWriteOutcome.Written; },
                 flush: function() { return Promise.resolve(); },
                 close: function() { return Promise.resolve(); },
             };
@@ -274,13 +271,14 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                writesSynchronously: true,
                 handle: function(record) {
                     captured.push(record.channel);
                     return Promise.resolve();
                 },
-                handleSync: function(record) {
+                writeImmediately: function(record) {
                     captured.push(record.channel);
+
+                    return ImmediateWriteOutcome.Written;
                 },
                 flush: function() {
                     return Promise.resolve();

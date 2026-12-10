@@ -29,6 +29,9 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
  * - A failure the framework had contained is logged and the process
  *   carries on.
  * - Nothing is lost: a failure no transport wrote reaches stderr.
+ * - A transport that cannot write a record immediately, as one reporting
+ *   to an error tracker cannot, still receives a fatal record before the
+ *   process exits, and the log file beside it holds that record once.
  * - A one-shot command keeps the runtime's own handling, and a
  *   long-running command is told of the fatal failure and still exits 1.
  *
@@ -350,6 +353,46 @@ describe("failures no kernel catches, in a spawned application", () =>
                 app.signal("SIGTERM");
 
                 expect(await app.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
+            },
+            PROCESS_TEST_TIMEOUT_MS
+        );
+    });
+
+    describe("a transport that cannot write a record immediately", () =>
+    {
+        test(
+            "receives the fatal record of an uncaught exception before the process exits, and the log file beside it holds that record once",
+            async () =>
+            {
+                // The transport answers NotWritten when the fatal record
+                // is written, so the record can only reach its file by the
+                // logger handing it to handle() from the queue, which the
+                // shutdown drains before the process exits.
+                const applicationRoot = await UncaughtFailuresAppFixture.compose();
+                const handedLaterLogPath = join(applicationRoot, UncaughtFailuresAppFixture.HANDED_LATER_LOG_FILE);
+                const app = await SubprocessApp.start(applicationRoot, {
+                    env: { CRASH_PROBE_HANDED_LATER_LOG: handedLaterLogPath },
+                    readiness: { kind: "http-server" },
+                });
+
+                await app.fetch("/crash/timer");
+
+                expect(await app.waitForExit()).toEqual({ exitCode: 1, signalCode: null });
+
+                const handedLater = (await LogFileReader.entries(handedLaterLogPath)).filter((entry) => entry.level === "fatal");
+
+                expect(handedLater).toHaveLength(1);
+                expect(handedLater[0]?.message).toBe(UNCAUGHT_EXCEPTION_MESSAGE);
+                expect(handedLater[0]?.context["origin"]).toBe("uncaught-exception");
+                expect(loggedErrorMessage(handedLater[0] as LoggedEntry)).toBe("crash probe: thrown in a timer");
+
+                // The file transport wrote the record immediately, so it
+                // is not handed that record a second time from the queue,
+                // and no stderr line reports it as unwritten.
+                const writtenToLogFile = (await loggedEntries(applicationRoot)).filter((entry) => entry.level === "fatal");
+
+                expect(writtenToLogFile).toHaveLength(1);
+                expect(app.standardError).not.toContain("What failed:");
             },
             PROCESS_TEST_TIMEOUT_MS
         );

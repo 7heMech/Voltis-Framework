@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -40,17 +41,23 @@ class SerialisingTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
     public readonly bubble: boolean = true;
-    public readonly writesSynchronously: boolean = true;
     public readonly lines: string[] = [];
     public readonly errorsReadFromLoggedRecords: unknown[] = [];
 
     public handle(record: WrittenLogRecord): Promise<void>
     {
-        this.handleSync(record);
+        this.serialise(record);
         return Promise.resolve();
     }
 
-    public handleSync(record: WrittenLogRecord): void
+    public writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome
+    {
+        this.serialise(record);
+
+        return ImmediateWriteOutcome.Written;
+    }
+
+    private serialise(record: WrittenLogRecord): void
     {
         this.lines.push(JSON.stringify({ message: record.message, context: record.context, extra: record.extra }));
         this.errorsReadFromLoggedRecords.push(record.asLogged().context["error"]);
@@ -80,7 +87,6 @@ class KeyValueFormatter implements FormatterContract
 
 class LineCollectingTransport extends AbstractTransport
 {
-    public override readonly writesSynchronously: boolean = true;
     public readonly lines: string[] = [];
 
     protected override writeFormattedRecord(_record: WrittenLogRecord, formattedLine: string): Promise<void>
@@ -89,9 +95,14 @@ class LineCollectingTransport extends AbstractTransport
         return Promise.resolve();
     }
 
-    protected override writeFormattedRecordSync(_record: WrittenLogRecord, formattedLine: string): void
+    protected override writeFormattedRecordImmediately(
+        _record: WrittenLogRecord,
+        formattedLine: string
+    ): ImmediateWriteOutcome
     {
         this.lines.push(formattedLine);
+
+        return ImmediateWriteOutcome.Written;
     }
 }
 

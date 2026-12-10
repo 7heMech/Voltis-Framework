@@ -14,19 +14,20 @@ import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFail
  * masked under the logger's rules, so it never shows a secret the record
  * would have hidden.
  *
- * A fatal failure's record goes through the logger's synchronous path, so
- * it is written before the shutdown it starts. It counts as written only
- * when a transport that writes synchronously wrote it. A transport that
- * buffers, sends later or discards does not count, so with only such
- * transports the stderr line is written too.
+ * A fatal failure's record is written immediately, so it is written
+ * before the shutdown it starts. It counts as written only when a
+ * transport answered that it wrote it. A transport that cannot write
+ * immediately, or that discards, does not count, so with only such
+ * transports the stderr line is written too, and the logger hands the
+ * record to those transports from its queue.
  *
  * A failure the process continues after is an ordinary error record: it
  * goes through the logger's queue, in order with the records around it,
- * to every transport, one that cannot write synchronously included. It is
+ * to every transport, one that cannot write immediately included. It is
  * written to stderr instead when the level gate would drop it, or no
  * transport would take it.
  *
- * Once a shutdown has begun, every record takes the synchronous path: the
+ * Once a shutdown has begun, every record is written immediately: the
  * queue may never be drained again, and a record appended through a
  * descriptor of its own opens no log stream that nothing would close.
  */
@@ -123,8 +124,8 @@ export class UncaughtFailureReporter
 
     /**
      * Writes the record through `channel` now. `whatFailed` is the thrown
-     * value the stderr line names when no transport that writes
-     * synchronously wrote the record.
+     * value the stderr line names when no transport answered that it
+     * wrote the record.
      */
     private writeAtOnce(
         channel: ChannelLogger,

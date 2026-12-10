@@ -20,4 +20,10 @@ export const envSchema = defineEnvSchema({
      * reaches stderr when no transport writes it.
      */
     LOG_LEVEL: { type: "string", default: "info" },
+    /**
+     * The absolute path of the file the handed-later transport appends
+     * to. Set, the app adds that transport beside its log file; unset, it
+     * adds none.
+     */
+    CRASH_PROBE_HANDED_LATER_LOG: { type: "string", optional: true },
 });

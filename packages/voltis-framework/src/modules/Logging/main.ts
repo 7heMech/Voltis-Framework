@@ -23,6 +23,8 @@ export { log } from "@voltis/modules/Logging/Helpers/log";
 // Contracts — implement these to write a custom transport, formatter, or processor
 export type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerContract";
 export type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+// What a transport's `writeImmediately()` answers.
+export { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 export type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 export type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 

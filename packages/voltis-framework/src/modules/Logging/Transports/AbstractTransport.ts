@@ -1,5 +1,6 @@
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import type { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
 import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -13,7 +14,7 @@ export type AbstractTransportOptions = {
 /**
  * Shared base for built-in transports. Owns level, bubble, and formatter
  * wiring; subclasses implement only the actual write semantics in
- * `writeFormattedRecord` / `writeFormattedRecordSync`.
+ * `writeFormattedRecord` / `writeFormattedRecordImmediately`.
  *
  * A formatter that declares `escapesUnsafeCharacters: true`, as both
  * built-in formatters do, escapes every field it writes, and receives each
@@ -27,16 +28,6 @@ export abstract class AbstractTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel;
     public readonly bubble: boolean;
-
-    /**
-     * Whether `writeFormattedRecordSync()` has written the record by the
-     * time it returns, which is where `handleSync()` ends. Every subclass
-     * states it, and there is no default: a subclass that buffers the
-     * record or sends it later would otherwise inherit `true`, and a
-     * record it had not written would count as written. See
-     * {@link TransportContract.writesSynchronously}.
-     */
-    public abstract readonly writesSynchronously: boolean;
 
     protected readonly formatter: FormatterContract;
 
@@ -54,11 +45,12 @@ export abstract class AbstractTransport implements TransportContract
         await this.writeFormattedRecord(recordToFormat, formattedLine);
     }
 
-    public handleSync(record: WrittenLogRecord): void
+    public writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome
     {
         const recordToFormat = this.sanitiseMessageUnlessFormatterEscapes(record);
         const formattedLine = this.formatter.format(recordToFormat);
-        this.writeFormattedRecordSync(recordToFormat, formattedLine);
+
+        return this.writeFormattedRecordImmediately(recordToFormat, formattedLine);
     }
 
     /**
@@ -96,5 +88,15 @@ export abstract class AbstractTransport implements TransportContract
 
     protected abstract writeFormattedRecord(record: WrittenLogRecord, formattedLine: string): Promise<void>;
 
-    protected abstract writeFormattedRecordSync(record: WrittenLogRecord, formattedLine: string): void;
+    /**
+     * Writes the line before returning, and says whether it did. Every
+     * subclass answers for itself, and there is no default: one that keeps
+     * the line to write later answers `NotWritten`, and would otherwise
+     * have a line it had not written counted as written. See
+     * {@link TransportContract.writeImmediately}.
+     */
+    protected abstract writeFormattedRecordImmediately(
+        record: WrittenLogRecord,
+        formattedLine: string
+    ): ImmediateWriteOutcome;
 }

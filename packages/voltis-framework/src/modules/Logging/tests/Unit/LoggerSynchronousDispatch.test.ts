@@ -1,77 +1,48 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import {
+    CannotWriteImmediatelyTransport,
+    CapturingTransport,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The logger's answers to a caller whose record must not be lost: what
- * happened to a record sent through the synchronous path, whether a record
- * logged now would reach a transport that keeps it, and the masking rules
- * applied to text written outside a record. The framework's reports of
- * uncaught failures read these answers to decide when to write a failure
- * to stderr as well, so a wrong answer either loses a failure or writes a
- * needless line.
+ * happened to a record it wrote immediately, whether a record logged now
+ * would reach a transport that keeps it, and the masking rules applied to
+ * text written outside a record. The framework's reports of uncaught
+ * failures read these answers to decide when to write a failure to stderr
+ * as well, so a wrong answer either loses a failure or writes a needless
+ * line.
  *
- * A record counts as written only by a transport that says its
- * synchronous write has finished when `handleSync()` returns: one that
- * buffers, sends later or discards never counts, wherever it stands in the
- * list of transports.
+ * A record counts as written only when a transport answered `Written` to
+ * `writeImmediately()`. A transport that answered `NotWritten` never
+ * counts, wherever it stands in the list of transports, and is handed the
+ * record through `handle()` from the queue: once, in order, and never
+ * beside a second copy for a transport that had already written it.
  */
 
-/** A transport whose synchronous path keeps the record to send later, and says so. */
-class SendsLaterTransport implements TransportContract
-{
-    public readonly minimumLevel: LogLevel;
-    public readonly bubble: boolean;
-    public readonly writesSynchronously: boolean = false;
-    public readonly handedSynchronously: WrittenLogRecord[] = [];
-
-    public constructor(options: { readonly minimumLevel?: LogLevel; readonly bubble?: boolean } = {})
-    {
-        this.minimumLevel = options.minimumLevel ?? LogLevel.DEBUG;
-        this.bubble = options.bubble ?? true;
-    }
-
-    public handle(): Promise<void>
-    {
-        return Promise.resolve();
-    }
-
-    public handleSync(record: WrittenLogRecord): void
-    {
-        this.handedSynchronously.push(record);
-    }
-
-    public flush(): Promise<void>
-    {
-        return Promise.resolve();
-    }
-
-    public close(): Promise<void>
-    {
-        return Promise.resolve();
-    }
-}
-
-/** A transport that says it writes at once, and whose every write fails. */
+/** A transport whose every write fails, immediate or not, and which counts the records `handle()` was given. */
 class FailingTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
     public readonly bubble: boolean = true;
-    public readonly writesSynchronously: boolean = true;
+    public handleCallCount: number = 0;
 
     public handle(): Promise<void>
     {
+        this.handleCallCount += 1;
+
         return Promise.reject(new Error("the disk is full"));
     }
 
-    public handleSync(): void
+    public writeImmediately(): ImmediateWriteOutcome
     {
         throw new Error("the disk is full");
     }
@@ -105,7 +76,7 @@ function loggerWith(transports: readonly TransportContract[], minimumLevel: LogL
     return new Logger({ minimumLevel: minimumLevel, defaultChannel: "App", transports: transports, processors: [], queueMaxSize: 100 });
 }
 
-/** Sends one fatal record through the synchronous path, silencing the diagnostic a failing transport prints. */
+/** Writes one fatal record immediately, silencing the diagnostic a failing transport prints. */
 function dispatchFatal(logger: Logger, channelName: string = "Billing"): SynchronousDispatchOutcome
 {
     const consoleError = spyOn(console, "error").mockImplementation(() => undefined);
@@ -117,6 +88,29 @@ function dispatchFatal(logger: Logger, channelName: string = "Billing"): Synchro
     finally
     {
         consoleError.mockRestore();
+    }
+}
+
+/**
+ * Drains the logger's queue, and hands back what was written to stderr
+ * while it drained: the diagnostic for a transport that failed, and the
+ * line for a record no transport took.
+ */
+async function drainQueueCollectingStderr(logger: Logger): Promise<string>
+{
+    const consoleError = spyOn(console, "error").mockImplementation(() => undefined);
+    const stderrWrite = spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    try
+    {
+        await logger.flush();
+
+        return stderrWrite.mock.calls.map((call) => String(call[0])).join("");
+    }
+    finally
+    {
+        consoleError.mockRestore();
+        stderrWrite.mockRestore();
     }
 }
 
@@ -132,11 +126,11 @@ describe("Logger's synchronous dispatch", () =>
             expect(capturing.records()).toHaveLength(1);
         });
 
-        test("when one transport that writes at once took it among others that failed or write later", () =>
+        test("when one transport that writes at once took it among others that failed or could not", () =>
         {
             const capturing = new CapturingTransport();
 
-            expect(dispatchFatal(loggerWith([new SendsLaterTransport(), new FailingTransport(), capturing, new NullTransport()])))
+            expect(dispatchFatal(loggerWith([new CannotWriteImmediatelyTransport(), new FailingTransport(), capturing, new NullTransport()])))
                 .toBe(SynchronousDispatchOutcome.Written);
         });
 
@@ -153,22 +147,39 @@ describe("Logger's synchronous dispatch", () =>
 
     describe("says the record was not written", () =>
     {
-        test("when the only transport writes later, though that transport was handed the record", () =>
+        test("when the only transport cannot write immediately, though that transport was asked", () =>
         {
-            const sendsLater = new SendsLaterTransport();
+            const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
 
-            expect(dispatchFatal(loggerWith([sendsLater]))).toBe(SynchronousDispatchOutcome.NotWritten);
-            expect(sendsLater.handedSynchronously).toHaveLength(1);
+            expect(dispatchFatal(loggerWith([cannotWriteImmediately]))).toBe(SynchronousDispatchOutcome.NotWritten);
+            expect(cannotWriteImmediately.askedToWriteImmediately).toHaveLength(1);
         });
 
-        test("when a transport that writes later stands beside a null transport", () =>
+        test("when a transport that cannot write immediately stands beside a null transport", () =>
         {
-            expect(dispatchFatal(loggerWith([new SendsLaterTransport(), new NullTransport()]))).toBe(SynchronousDispatchOutcome.NotWritten);
+            expect(dispatchFatal(loggerWith([new CannotWriteImmediatelyTransport(), new NullTransport()])))
+                .toBe(SynchronousDispatchOutcome.NotWritten);
         });
 
-        test("when a transport that writes later stands beside one that failed", () =>
+        test("when a transport that cannot write immediately stands beside one that failed", () =>
         {
-            expect(dispatchFatal(loggerWith([new SendsLaterTransport(), new FailingTransport()]))).toBe(SynchronousDispatchOutcome.NotWritten);
+            expect(dispatchFatal(loggerWith([new CannotWriteImmediatelyTransport(), new FailingTransport()])))
+                .toBe(SynchronousDispatchOutcome.NotWritten);
+        });
+
+        test("when a transport answers with nothing, as one written without the types could", () =>
+        {
+            // Only an answer of Written counts. Counting anything else
+            // would let a transport that returns nothing mark a record
+            // written that it never wrote.
+            const answersNothing = new CannotWriteImmediatelyTransport();
+
+            answersNothing.writeImmediately = function(): ImmediateWriteOutcome
+            {
+                return undefined as unknown as ImmediateWriteOutcome;
+            };
+
+            expect(dispatchFatal(loggerWith([answersNothing]))).toBe(SynchronousDispatchOutcome.NotWritten);
         });
 
         test("when the only transport that writes at once failed", () =>
@@ -195,11 +206,12 @@ describe("Logger's synchronous dispatch", () =>
             expect(capturing.records()).toEqual([]);
         });
 
-        test("when a transport that writes later stops the fan-out before the one that would have written it", () =>
+        test("when a transport that cannot write immediately stops the fan-out before the one that would have written it", () =>
         {
             const capturing = new CapturingTransport();
 
-            expect(dispatchFatal(loggerWith([new SendsLaterTransport({ bubble: false }), capturing]))).toBe(SynchronousDispatchOutcome.NotWritten);
+            expect(dispatchFatal(loggerWith([new CannotWriteImmediatelyTransport({ bubble: false }), capturing])))
+                .toBe(SynchronousDispatchOutcome.NotWritten);
             expect(capturing.records()).toEqual([]);
         });
     });
@@ -222,6 +234,200 @@ describe("Logger's synchronous dispatch", () =>
     });
 });
 
+describe("a record a transport could not write immediately", () =>
+{
+    test("is handed to that transport through handle(), once, when the queue drains", async () =>
+    {
+        const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+        const logger = loggerWith([cannotWriteImmediately]);
+
+        dispatchFatal(logger);
+
+        // Asked at once, and handed nothing until the queue runs.
+        expect(cannotWriteImmediately.askedToWriteImmediately).toHaveLength(1);
+        expect(cannotWriteImmediately.handed).toEqual([]);
+
+        await logger.flush();
+
+        expect(cannotWriteImmediately.handed).toHaveLength(1);
+        expect(cannotWriteImmediately.handed[0]?.message).toBe("a record that must not be lost");
+        expect(cannotWriteImmediately.handed[0]?.level).toBe(LogLevel.FATAL);
+        expect(cannotWriteImmediately.handed[0]?.channel).toBe("Billing");
+    });
+
+    test("is not handed a second time to a transport that had already written it", async () =>
+    {
+        // The file a fatal record was appended to must not get the line
+        // twice because a network transport beside it needed the queue.
+        const capturing = new CapturingTransport();
+        const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+        const logger = loggerWith([capturing, cannotWriteImmediately]);
+
+        dispatchFatal(logger);
+        await logger.flush();
+
+        expect(capturing.records()).toHaveLength(1);
+        expect(cannotWriteImmediately.handed).toHaveLength(1);
+    });
+
+    test("reaches handle() behind the records that were already waiting in the queue", async () =>
+    {
+        const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+        const logger = loggerWith([cannotWriteImmediately]);
+
+        logger.channel("Billing").info("logged first");
+        logger.channel("Billing").fatal("logged second, and written immediately");
+        logger.channel("Billing").info("logged third");
+        await logger.flush();
+
+        expect(cannotWriteImmediately.handed.map((record) => record.message)).toEqual([
+            "logged first",
+            "logged second, and written immediately",
+            "logged third",
+        ]);
+    });
+
+    test("is handed on from Logger.fatal() and from a channel's fatal() alike", async () =>
+    {
+        const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+        const logger = loggerWith([cannotWriteImmediately]);
+
+        logger.fatal("from the logger");
+        logger.channel("Billing").fatal("from a channel");
+        await logger.flush();
+
+        expect(cannotWriteImmediately.handed.map((record) => `${record.channel}: ${record.message}`)).toEqual([
+            "App: from the logger",
+            "Billing: from a channel",
+        ]);
+    });
+
+    test("is handed with its secrets hidden, as every record a transport receives is", async () =>
+    {
+        const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+        const logger = loggerWith([cannotWriteImmediately]);
+
+        logger.channel("Billing").fatal("could not connect", { password: "hunter2" });
+        await logger.flush();
+
+        expect(JSON.stringify(cannotWriteImmediately.handed[0]?.context)).not.toContain("hunter2");
+    });
+
+    test("is not handed to a transport whose immediate write failed: a failure is reported, never tried again", async () =>
+    {
+        const failing = new FailingTransport();
+        const logger = loggerWith([failing]);
+
+        dispatchFatal(logger);
+        await drainQueueCollectingStderr(logger);
+
+        expect(failing.handleCallCount).toBe(0);
+    });
+
+    test("is not handed to a transport the logger no longer has when the queue drains", async () =>
+    {
+        // The logger's transports are replaced when the logging config is
+        // applied, and a transport that was replaced has been let go.
+        const replaced = new CannotWriteImmediatelyTransport();
+        const replacement = new CannotWriteImmediatelyTransport();
+        const logger = loggerWith([replaced]);
+
+        dispatchFatal(logger);
+        logger.setTransports([replacement]);
+        await logger.flush();
+
+        expect(replaced.handed).toEqual([]);
+        expect(replacement.handed).toEqual([]);
+    });
+
+    test("is never handed to a transport that stands behind one that stops the fan-out", async () =>
+    {
+        const stopsTheFanOut = new CannotWriteImmediatelyTransport({ bubble: false });
+        const standsBehind = new CannotWriteImmediatelyTransport();
+        const logger = loggerWith([stopsTheFanOut, standsBehind]);
+
+        dispatchFatal(logger);
+        await logger.flush();
+
+        expect(stopsTheFanOut.handed).toHaveLength(1);
+        expect(standsBehind.askedToWriteImmediately).toEqual([]);
+        expect(standsBehind.handed).toEqual([]);
+    });
+
+    test("is neither asked of nor handed to a transport that takes only a higher level", async () =>
+    {
+        const takesFatalOnly = new CannotWriteImmediatelyTransport({ minimumLevel: LogLevel.FATAL });
+        const logger = loggerWith([takesFatalOnly]);
+
+        logger.dispatchFromChannelSync("Billing", LogLevel.ERROR, "below that transport's level");
+        await logger.flush();
+
+        expect(takesFatalOnly.askedToWriteImmediately).toEqual([]);
+        expect(takesFatalOnly.handed).toEqual([]);
+    });
+
+    test("is handed to a transport that answered with nothing, which has not written it", async () =>
+    {
+        const answersNothing = new CannotWriteImmediatelyTransport();
+
+        answersNothing.writeImmediately = function(): ImmediateWriteOutcome
+        {
+            return undefined as unknown as ImmediateWriteOutcome;
+        };
+
+        const logger = loggerWith([answersNothing]);
+
+        dispatchFatal(logger);
+        await logger.flush();
+
+        expect(answersNothing.handed).toHaveLength(1);
+    });
+
+    describe("when the transport's handle() then fails", () =>
+    {
+        const LOST_RECORD_LINE = "No transport wrote this FATAL record";
+
+        test("the record is written to stderr when no transport had written it immediately", async () =>
+        {
+            const failsLater = new CannotWriteImmediatelyTransport({ handleFailure: new Error("the tracker is unreachable") });
+            const logger = loggerWith([failsLater]);
+
+            dispatchFatal(logger);
+
+            const stderr = await drainQueueCollectingStderr(logger);
+
+            expect(stderr).toContain(LOST_RECORD_LINE);
+            expect(stderr).toContain("a record that must not be lost");
+        });
+
+        test("nothing says the record was lost when another transport had written it immediately", async () =>
+        {
+            // The line would be false: the record is in the other
+            // transport's output, and only one copy of it failed.
+            const capturing = new CapturingTransport();
+            const failsLater = new CannotWriteImmediatelyTransport({ handleFailure: new Error("the tracker is unreachable") });
+            const logger = loggerWith([capturing, failsLater]);
+
+            dispatchFatal(logger);
+
+            const stderr = await drainQueueCollectingStderr(logger);
+
+            expect(capturing.records()).toHaveLength(1);
+            expect(stderr).not.toContain(LOST_RECORD_LINE);
+        });
+
+        test("nothing is written to stderr when handle() takes the record", async () =>
+        {
+            const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+            const logger = loggerWith([cannotWriteImmediately]);
+
+            dispatchFatal(logger);
+
+            expect(await drainQueueCollectingStderr(logger)).toBe("");
+        });
+    });
+});
+
 describe("Logger.wouldReachTransport()", () =>
 {
     test("is true when the gate lets the level through and a transport that keeps records takes it", () =>
@@ -229,9 +435,9 @@ describe("Logger.wouldReachTransport()", () =>
         expect(loggerWith([new CapturingTransport()]).wouldReachTransport("Billing", LogLevel.ERROR)).toBe(true);
     });
 
-    test("counts a transport that writes later: it keeps a queued record, which reaches it through handle()", () =>
+    test("counts a transport that cannot write immediately: it keeps a queued record, which reaches it through handle()", () =>
     {
-        expect(loggerWith([new SendsLaterTransport()]).wouldReachTransport("Billing", LogLevel.ERROR)).toBe(true);
+        expect(loggerWith([new CannotWriteImmediatelyTransport()]).wouldReachTransport("Billing", LogLevel.ERROR)).toBe(true);
     });
 
     test("is false when the logger's minimum is above the level", () =>

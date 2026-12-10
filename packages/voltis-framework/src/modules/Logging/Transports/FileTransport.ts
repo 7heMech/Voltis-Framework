@@ -3,6 +3,7 @@ import type { WriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { FileIdentity } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
@@ -25,19 +26,16 @@ export type FileTransportOptions = AbstractTransportOptions & {
  * while guaranteeing that every write — including across process restarts —
  * always adds to the end of the file and never overwrites existing content.
  *
- * The sync path (used for `fatal()` and startup logs) uses `appendFileSync`
- * on a descriptor opened with `flags: 'a'`, so it also uses `O_APPEND` at the
- * OS level. Both paths are safe to coexist because `O_APPEND` writes are
- * atomic at the filesystem layer.
+ * A record written immediately (a `fatal()` record, or a startup line) uses
+ * `appendFileSync` on a descriptor opened with `flags: 'a'`, so it also uses
+ * `O_APPEND` at the OS level. Both paths are safe to coexist because
+ * `O_APPEND` writes are atomic at the filesystem layer.
  *
  * Parent directories are created lazily on first write — userland does not
  * need to pre-create `storage/logs/`.
  */
 export class FileTransport extends AbstractTransport
 {
-    // The line is appended to the file before the write returns.
-    public override readonly writesSynchronously: boolean = true;
-
     private readonly absolutePath: string;
     private writeStream: WriteStream | null;
     private hasEnsuredDirectory: boolean;
@@ -79,9 +77,15 @@ export class FileTransport extends AbstractTransport
         await this.appendLine(formattedLine);
     }
 
-    protected override writeFormattedRecordSync(_record: WrittenLogRecord, formattedLine: string): void
+    protected override writeFormattedRecordImmediately(
+        _record: WrittenLogRecord,
+        formattedLine: string
+    ): ImmediateWriteOutcome
     {
         this.appendLineSync(formattedLine);
+
+        // The line is appended to the file before the write returns.
+        return ImmediateWriteOutcome.Written;
     }
 
     /**

@@ -63,8 +63,8 @@ export class ChannelLogger
     }
 
     /**
-     * Writes a record at once, through every transport's `handleSync` path,
-     * and says what happened to it. For a record that must not be lost and
+     * Writes a record at once, by asking every transport to write it
+     * immediately, and says what happened to it. For a record that must not be lost and
      * whose writer has another place to report it when no transport wrote
      * it, as the framework's reports of uncaught failures do.
      */
@@ -78,12 +78,12 @@ export class ChannelLogger
     }
 
     /**
-     * Fatal logs bypass the async queue and write synchronously through every
-     * transport's `handleSync` path. Use this when the process is about to
-     * crash and pending queued records would otherwise be lost.
+     * Fatal logs bypass the async queue: every transport is asked to write
+     * the record immediately. Use this when the process is about to crash
+     * and pending queued records would otherwise be lost.
      *
-     * Pass `{ exit: true }` to terminate the process immediately after the
-     * record has been written. `exitCode` defaults to `1`.
+     * Pass `{ exit: true }` to terminate the process as soon as every
+     * transport has been asked. `exitCode` defaults to `1`.
      */
     public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {

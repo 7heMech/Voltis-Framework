@@ -1,4 +1,5 @@
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
@@ -14,16 +15,16 @@ export class NullTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.SILENT;
     public readonly bubble: boolean = true;
-    public readonly writesSynchronously: boolean = false;
 
     public handle(_record: WrittenLogRecord): Promise<void>
     {
         return Promise.resolve();
     }
 
-    public handleSync(_record: WrittenLogRecord): void
+    public writeImmediately(_record: WrittenLogRecord): ImmediateWriteOutcome
     {
-        // intentional no-op
+        // It keeps no record, so it has written none.
+        return ImmediateWriteOutcome.NotWritten;
     }
 
     public flush(): Promise<void>

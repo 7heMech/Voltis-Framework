@@ -1,3 +1,4 @@
+import type { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 
@@ -29,29 +30,34 @@ export interface TransportContract
     readonly bubble: boolean;
 
     /**
-     * Whether a record handed to {@link handleSync} has been written by the
-     * time that call returns: `true` for a transport that writes to the
-     * console or appends to a file, `false` for one that buffers the record,
-     * sends it later, or discards it.
-     *
-     * The logger counts a record sent through its synchronous path as
-     * written only by a transport that declares `true`. When none wrote a
-     * record that must not be lost, such as the report of a fatal failure,
-     * the framework writes it to stderr as well, so a transport must never
-     * declare `true` for a write it has only started.
+     * The normal path: a record from the logger's queue, which the
+     * transport may take its time over. The logger awaits it before it
+     * hands the transport its next record.
      */
-    readonly writesSynchronously: boolean;
-
     handle(record: WrittenLogRecord): Promise<void> | void;
 
     /**
-     * Synchronous fast path for fatal/startup logs that must reach disk before
-     * the process can safely continue (or exit). A transport that cannot
-     * write synchronously, such as one that sends records over a network,
-     * keeps the record here and sends it from its next `handle()` or its
-     * `flush()`, and declares {@link writesSynchronously} `false`.
+     * Asked in place of {@link handle} when the logger cannot wait: for
+     * every `fatal()` record, for a record logged once a shutdown has
+     * begun, and for the lines written before the queue is set up. The
+     * process may end as soon as this returns, so the transport writes the
+     * record before it returns, and says whether it did.
+     *
+     * `Written` is for a write that has finished, such as a line appended
+     * to a file. A transport that cannot finish one in time, as one that
+     * sends records over a network cannot, answers `NotWritten` and keeps
+     * nothing: the logger hands the record to its {@link handle} from the
+     * queue, behind the records already waiting there. A process that
+     * exits first, as after `fatal(..., { exit: true })`, never hands it
+     * on, so a transport that must not lose such a record writes it
+     * somewhere of its own here and answers `Written`.
+     *
+     * When no transport answers `Written` for a record that must not be
+     * lost, such as the report of a fatal failure, the framework writes it
+     * to stderr as well. So never answer `Written` for a write that has
+     * only been started.
      */
-    handleSync(record: WrittenLogRecord): void;
+    writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome;
 
     flush(): Promise<void>;
 

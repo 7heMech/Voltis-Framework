@@ -2,6 +2,7 @@ import { Instant } from "voltis/datetime";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -56,8 +57,8 @@ describe("ConsoleTransport", () => {
             expect(stdoutWrites).toHaveLength(0);
         });
 
-        test("handleSync routes by severity exactly like the async path", () => {
-            // The sync path is the one fatal() takes — same routing must apply.
+        test("writeImmediately routes by severity exactly like the async path, and answers Written", () => {
+            // An immediate write is the one fatal() takes — same routing must apply.
             const stdoutWrites: string[] = [];
             const stderrWrites: string[] = [];
             console.log = function(line: string) { stdoutWrites.push(line); };
@@ -65,11 +66,13 @@ describe("ConsoleTransport", () => {
 
             const transport = new ConsoleTransport({ formatter: new JsonFormatter() });
 
-            transport.handleSync(createWrittenTestLogRecord({ level: LogLevel.INFO, message: "sync-info" }));
-            transport.handleSync(createWrittenTestLogRecord({ level: LogLevel.FATAL, message: "sync-fatal" }));
+            const infoAnswer = transport.writeImmediately(createWrittenTestLogRecord({ level: LogLevel.INFO, message: "sync-info" }));
+            const fatalAnswer = transport.writeImmediately(createWrittenTestLogRecord({ level: LogLevel.FATAL, message: "sync-fatal" }));
 
             expect(stdoutWrites.some((line) => line.includes("sync-info"))).toBe(true);
             expect(stderrWrites.some((line) => line.includes("sync-fatal"))).toBe(true);
+            expect(infoAnswer).toBe(ImmediateWriteOutcome.Written);
+            expect(fatalAnswer).toBe(ImmediateWriteOutcome.Written);
         });
     });
 

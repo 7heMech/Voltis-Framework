@@ -15,6 +15,7 @@ import {
     setGlobalLogger,
 } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 
@@ -63,9 +64,6 @@ export class CapturingTransport implements TransportContract
     public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
     public readonly bubble: boolean = true;
 
-    // Captured in memory before `handleSync()` returns.
-    public readonly writesSynchronously: boolean = true;
-
     private readonly capturedRecords: LogRecord[] = [];
     private readonly capturedWrittenRecords: WrittenLogRecord[] = [];
 
@@ -91,15 +89,79 @@ export class CapturingTransport implements TransportContract
         return Promise.resolve();
     }
 
-    public handleSync(record: WrittenLogRecord): void
+    public writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome
     {
         this.capture(record);
+
+        // Captured in memory, which is all this transport ever does with a record.
+        return ImmediateWriteOutcome.Written;
     }
 
     private capture(record: WrittenLogRecord): void
     {
         this.capturedRecords.push(record.asLogged());
         this.capturedWrittenRecords.push(record);
+    }
+
+    public flush(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+
+    public close(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+}
+
+/**
+ * A transport that cannot write a record before it returns, as one that
+ * sends records over a network cannot. It answers `NotWritten` to
+ * `writeImmediately()`, keeping what it was asked in
+ * `askedToWriteImmediately`, and takes its records through `handle()`,
+ * keeping them in `handed`. Built with a `handleFailure`, its `handle()`
+ * rejects with it and takes nothing.
+ *
+ * For a suite about what the logger does with a record no transport could
+ * write immediately: whether it counts as written, and when and to whom
+ * it is handed afterwards.
+ */
+export class CannotWriteImmediatelyTransport implements TransportContract
+{
+    public readonly minimumLevel: LogLevel;
+    public readonly bubble: boolean;
+    public readonly askedToWriteImmediately: WrittenLogRecord[] = [];
+    public readonly handed: WrittenLogRecord[] = [];
+    private readonly handleFailure: Error | null;
+
+    public constructor(options: {
+        readonly minimumLevel?: LogLevel;
+        readonly bubble?: boolean;
+        readonly handleFailure?: Error;
+    } = {})
+    {
+        this.minimumLevel = options.minimumLevel ?? LogLevel.DEBUG;
+        this.bubble = options.bubble ?? true;
+        this.handleFailure = options.handleFailure ?? null;
+    }
+
+    public handle(record: WrittenLogRecord): Promise<void>
+    {
+        if (this.handleFailure !== null)
+        {
+            return Promise.reject(this.handleFailure);
+        }
+
+        this.handed.push(record);
+
+        return Promise.resolve();
+    }
+
+    public writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome
+    {
+        this.askedToWriteImmediately.push(record);
+
+        return ImmediateWriteOutcome.NotWritten;
     }
 
     public flush(): Promise<void>

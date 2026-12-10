@@ -9,6 +9,18 @@ function makeRecord(message: string): LogRecord
     return createTestLogRecord({ message: message });
 }
 
+/** Lets the event loop turn `turns` times, which is how a scheduled drain gets to run. */
+async function waitForEventLoopTurns(turns: number): Promise<void>
+{
+    for (let turn = 0; turn < turns; turn += 1)
+    {
+        await new Promise<void>((resolve) =>
+        {
+            setImmediate(resolve);
+        });
+    }
+}
+
 describe("LogQueue", () => {
     describe("enqueue", () => {
         test("returns synchronously — enqueueing must never block the call site", () => {
@@ -317,6 +329,57 @@ describe("LogQueue", () => {
             expect(processedRecords.map((r) => r.message)).toEqual(["first", "late-arrival"]);
             expect(queue.size()).toBe(0);
         });
+    });
+
+    describe("a record queued as a drain ends", () => {
+        test.each([1, 2])(
+            "is processed without another enqueue or a flush to start it (queued %i microtask(s) after the drain's last record)",
+            async (microtasksAfterLastRecord) => {
+                // Regression: the drain has seen an empty queue but has not
+                // yet cleared itself, so this enqueue finds a drain running
+                // and schedules none. Unless the finishing drain schedules
+                // one, the record waits for the app's next log call, which
+                // may be hours away.
+                const processedMessages: string[] = [];
+                let hasQueuedLateRecord = false;
+
+                const queue: LogQueue = new LogQueue({
+                    maxSize: 10,
+                    processRecord: async function(record) {
+                        processedMessages.push(record.message);
+
+                        if (hasQueuedLateRecord)
+                        {
+                            return;
+                        }
+
+                        hasQueuedLateRecord = true;
+
+                        let afterLastRecord: Promise<void> = Promise.resolve();
+
+                        for (let hop = 0; hop < microtasksAfterLastRecord; hop += 1)
+                        {
+                            afterLastRecord = afterLastRecord.then(() => undefined);
+                        }
+
+                        void afterLastRecord.then(() =>
+                        {
+                            queue.enqueue(makeRecord("queued-as-the-drain-ended"));
+                        });
+                    },
+                });
+
+                queue.enqueue(makeRecord("first"));
+
+                // Never flush() here: a flush starts a drain for whatever
+                // is waiting, which is the very thing this case must see
+                // happen on its own.
+                await waitForEventLoopTurns(5);
+
+                expect(processedMessages).toEqual(["first", "queued-as-the-drain-ended"]);
+                expect(queue.size()).toBe(0);
+            }
+        );
     });
 
     describe("drain failures", () => {
