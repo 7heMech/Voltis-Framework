@@ -7,11 +7,12 @@ import type { TransportContract } from "@voltis/modules/Logging/Contracts/Transp
 import { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
+import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
 import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
 import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { LogQueue } from "@voltis/modules/Logging/LogQueue";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { LogRecord, WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
 import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
 import type { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
@@ -465,11 +466,24 @@ export class Logger implements LoggerContract
         return currentRecord;
     }
 
+    /**
+     * Hands one queued record to every transport that takes its level. A
+     * transport that fails is reported on stderr and the rest still get
+     * the record.
+     *
+     * A record of `error` level or above that a transport failed on, and
+     * that no transport took, is written to stderr as well, so an error is
+     * never lost with its log: the failure line alone names the transport,
+     * not what the record said. Lower levels are left out, since a full
+     * disk fails every record, and echoing each one would flood stderr.
+     */
     private async processQueuedRecord(record: LogRecord): Promise<void>
     {
         // Written once, here, for every transport: each receives the same
         // record, its values readable and its secrets hidden.
         const writtenRecord = this.recordWriter.write(record);
+        let hasBeenTaken = false;
+        let hasTransportFailed = false;
 
         for (const transport of this.transports)
         {
@@ -481,9 +495,17 @@ export class Logger implements LoggerContract
             try
             {
                 await transport.handle(writtenRecord);
+
+                // A null transport is handed every record and keeps none.
+                if (transport instanceof NullTransport === false)
+                {
+                    hasBeenTaken = true;
+                }
             }
             catch (transportError)
             {
+                hasTransportFailed = true;
+
                 // eslint-disable-next-line no-console
                 console.error(
                     `[Voltis][Logging] Transport failed while handling record (channel='${record.channel}', level=${record.levelName}):`,
@@ -493,9 +515,42 @@ export class Logger implements LoggerContract
 
             if (transport.bubble === false)
             {
-                return;
+                break;
             }
         }
+
+        if (hasTransportFailed && hasBeenTaken === false && record.level >= LogLevel.ERROR)
+        {
+            Logger.writeLostRecordToStderr(writtenRecord);
+        }
+    }
+
+    /**
+     * Writes the record no transport took as one line on stderr: its
+     * level, channel and message, and the name and message of the error
+     * in its context when it holds one. The written record is used, so
+     * every secret the masking rules name is already hidden.
+     */
+    private static writeLostRecordToStderr(writtenRecord: WrittenLogRecord): void
+    {
+        const loggedError: unknown = writtenRecord.context["error"];
+        let errorSummary = "";
+
+        if (typeof loggedError === "object" && loggedError !== null)
+        {
+            const errorName: unknown = Reflect.get(loggedError, "name");
+            const errorMessage: unknown = Reflect.get(loggedError, "message");
+
+            if (typeof errorName === "string" && typeof errorMessage === "string")
+            {
+                errorSummary = ` (${errorName}: ${errorMessage})`;
+            }
+        }
+
+        LastResortErrorWriter.writeLine(
+            `[Voltis][Logging] No transport wrote this ${writtenRecord.levelName} record on channel ` +
+            `'${writtenRecord.channel}', so it is written here: ${writtenRecord.message}${errorSummary}`
+        );
     }
 
     private dispatchToTransportsSync(record: LogRecord): SynchronousDispatchOutcome

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -33,6 +33,64 @@ function buildLogger(options?: Partial<{
     });
 
     return { logger: logger, transport: transport };
+}
+
+/** A transport whose every write fails, as one whose disk is full or whose log folder cannot be written does. */
+class RejectingTransport implements TransportContract
+{
+    public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
+    public readonly bubble: boolean = true;
+    public readonly writesSynchronously: boolean = true;
+
+    public handle(): Promise<void>
+    {
+        return Promise.reject(new Error("the log file could not be written"));
+    }
+
+    public handleSync(): void
+    {
+        throw new Error("the log file could not be written");
+    }
+
+    public flush(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+
+    public close(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+}
+
+/**
+ * Logs through `logRecords` on a logger with `transports`, lets the queue
+ * drain, and hands back each line the logger wrote to stderr itself. The
+ * failing transport's own diagnostic goes through `console.error`, which is
+ * silenced, so only the lines about lost records are returned.
+ */
+async function stderrLinesWrittenWhile(
+    transports: readonly TransportContract[],
+    logRecords: (logger: Logger) => void
+): Promise<readonly string[]>
+{
+    const stderrWrite = spyOn(process.stderr, "write").mockImplementation(() => true);
+    const consoleError = spyOn(console, "error").mockImplementation(() => undefined);
+
+    try
+    {
+        const { logger } = buildLogger({ transports: transports });
+
+        logRecords(logger);
+        await logger.flush();
+
+        return stderrWrite.mock.calls.map((writeArguments) => String(writeArguments[0]));
+    }
+    finally
+    {
+        stderrWrite.mockRestore();
+        consoleError.mockRestore();
+    }
 }
 
 describe("Logger", () => {
@@ -507,6 +565,82 @@ describe("Logger", () => {
             {
                 console.error = originalErrorWriter;
             }
+        });
+    });
+
+    describe("an error record no transport took", () => {
+        // A transport that fails is reported by naming the transport, never
+        // what the record said. When every transport fails, that alone
+        // would lose the error with its log, so the record goes to stderr.
+
+        test("an error record whose only transport fails is written to stderr, with its level, channel, message and the error it carried", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                logger.channel("Billing").error("Charging the card failed.", { error: new RangeError("amount out of range") });
+            });
+
+            expect(lines).toEqual([
+                "[Voltis][Logging] No transport wrote this ERROR record on channel 'Billing', so it is written here: " +
+                "Charging the card failed. (RangeError: amount out of range)\n",
+            ]);
+        });
+
+        test("a record with no error in its context is written with its message alone", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                logger.error("The nightly export did not run.");
+            });
+
+            expect(lines).toEqual([
+                "[Voltis][Logging] No transport wrote this ERROR record on channel 'Test', so it is written here: " +
+                "The nightly export did not run.\n",
+            ]);
+        });
+
+        test("an error record another transport took is not written to stderr, since it was not lost", async () => {
+            const taking = new CapturingTransport();
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport(), taking], (logger) => {
+                logger.error("kept by the second transport");
+            });
+
+            expect(taking.records().map((record) => record.message)).toEqual(["kept by the second transport"]);
+            expect(lines).toEqual([]);
+        });
+
+        test("a record below error level is not written to stderr, so a log file that cannot be written does not flood it", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                logger.debug("debug detail");
+                logger.info("routine line");
+                logger.notice("worth a look");
+                logger.warn("getting close to a limit");
+            });
+
+            expect(lines).toEqual([]);
+        });
+
+        test("a null transport beside the failing one does not count as having taken the record", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport(), new NullTransport()], (logger) => {
+                logger.error("discarded by the null transport");
+            });
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain("discarded by the null transport");
+        });
+
+        test("an error record handed only to a null transport is not written to stderr: nothing failed, and discarding it was configured", async () => {
+            const lines = await stderrLinesWrittenWhile([new NullTransport()], (logger) => {
+                logger.error("discarded on purpose");
+            });
+
+            expect(lines).toEqual([]);
+        });
+
+        test("the line is escaped as a log line is, so a line break in the message cannot add a line of its own", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                logger.error("first line\nFORGED second line");
+            });
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain("first line\\nFORGED second line");
+            expect((lines[0] as string).match(/\n/g)).toHaveLength(1);
         });
     });
 
