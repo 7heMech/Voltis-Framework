@@ -79,7 +79,7 @@ The `level` field in `config/logging.ts` is the **minimum** level: any record be
 
 ## `fatal()` and the exit option
 
-`fatal()` always writes synchronously, bypassing the async queue and calling every transport's sync path directly. The record is guaranteed to land even if the event loop is draining or the process is seconds from dying.
+`fatal()` always writes synchronously, bypassing the async queue and calling every transport's sync path directly, so the record lands even if the event loop is draining or the process is seconds from dying. It has been written when `fatal()` returns by each transport that writes synchronously: the built-in `console`, `file` and `rotating-file` transports do, and a transport that sends records over a network keeps the record and sends it later ([Transports — Writing synchronously](./transports.md#writing-synchronously)).
 
 In addition to the standard `(message, context)` signature, `fatal()` accepts an optional `FatalOptions` third argument:
 
@@ -105,6 +105,8 @@ log().fatal('Config schema invalid — cannot start', { error }, { exit: true, e
 
 **Why `process.exit()` and not graceful shutdown?**  
 `fatal()` is synchronous by design, and `Application.shutdown()` (which drains the async queue) is async. Calling `process.exit()` after the sync write is safe because the fatal record has already been persisted. Any records still pending in the async queue were produced by work that did not complete — losing them is expected and acceptable in a truly unrecoverable scenario. If you want to drain the queue before exiting, call `await log().close()` manually and then `process.exit()`.
+
+A failure no handler caught does not need either: the framework logs it at `fatal` and runs the graceful shutdown itself ([Uncaught failures](../system/uncaught-failures.md)).
 
 ---
 
@@ -148,12 +150,12 @@ These channel names are owned by the framework. You cannot declare them in your 
 
 | Channel       | Used by                                       |
 |---------------|-----------------------------------------------|
-| `Application` | Application boot/init/shutdown messages, and a production boot with `app.debug` on (at `warn`). |
+| `Application` | Application boot/init/shutdown messages, a production boot with `app.debug` on (at `warn`), and a failure no handler caught: an uncaught exception (at `fatal`) and an unhandled rejection (at `error`, or at `fatal` when `app.unhandledRejections` is `'exit'`). |
 | `Kernel`      | Module discovery, dependency map, route compilation. |
 | `Console`     | CLI command invocation, console exception reports. |
 | `HTTP`        | Request lifecycle, middleware errors, and, at debug level, each request refused by the CSRF check or the forwarded-request firewall, with what the request sent ([CSRF protection](../session/csrf.md#finding-why-requests-are-refused)). |
 | `Router`      | Route resolution, redirect logic.             |
-| `Container`   | DI resolution events (debug only).            |
+| `Container`   | DI resolution events (debug only), and a failure the framework contained where no caller could be told of it, such as a listener that threw while a request's scope was ending (at `error`). |
 | `Server`      | HTTP server lifecycle.                        |
 | `Encryption`  | Key-material warnings, encryption boot summary. |
 | `Hashing`     | Argon2id calibration results.                 |
@@ -416,7 +418,7 @@ The logger's drain — flushing the async queue, awaiting each transport's `flus
 
 A misbehaving sink cannot stall the process indefinitely: the whole sequence — the logger close included — races the shutdown watchdog (`app.shutdown.timeoutMs`, default 30s). If a transport's `close()` hangs, the watchdog names the `logger-close` step, flushes what it can within a short grace, and the process exits with code 1 rather than hanging until the orchestrator's `SIGKILL`.
 
-The full sequence — signal handling, drain behaviour, hooks, and failure semantics — lives in [Graceful Shutdown](../system/shutdown.md). You should not wire your own `SIGTERM`/`SIGINT` handlers in `main.ts` — the framework registers them automatically.
+The full sequence — signal handling, drain behaviour, hooks, and failure semantics — lives in [Graceful Shutdown](../system/shutdown.md). You should not wire your own `SIGTERM`/`SIGINT` handlers, or `uncaughtException`/`unhandledRejection` listeners, in `main.ts` — the framework registers them automatically ([Uncaught failures](../system/uncaught-failures.md)).
 
 ---
 
@@ -424,6 +426,7 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 
 - [`fatal()` and the exit option](#fatal-and-the-exit-option) — sync write + optional process termination
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
+- [Uncaught failures](../system/uncaught-failures.md) — the `fatal` and `error` records the framework writes for a failure no handler caught, and the stderr line when no transport wrote one
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
 - [Hiding secrets](./masking.md) — the `masking` block: the field names and the secrets inside text hidden in every record
 - [Processors](./processors.md) — env, memory, request-id, user-id, introspection, timestamp

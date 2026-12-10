@@ -83,7 +83,7 @@ Nothing on the job's thread can stop code that is running, so a job that passes 
 A job's code failed after its attempt had already ended.
 ```
 
-What a worker does about a job whose code outlives its timeout is on [Workers — When a job ignores its signal](./workers.md#when-a-job-ignores-its-signal). The fix is the same in every case: await everything `handle()` starts, and pass `this.context.signal` to whatever can take it.
+What a worker does about a job whose code outlives its timeout is on [Workers — When a job ignores its signal](./workers.md#when-a-job-ignores-its-signal). The fix is the same in every case: await everything `handle()` starts, and pass `this.context.signal` to whatever can take it. A refusal in work `handle()` did not await reaches none of the job's exception handlers: it is an unhandled rejection, logged by the framework, and a throw from a timer's callback is an uncaught exception, which stops the worker ([Uncaught failures](../system/uncaught-failures.md)).
 
 ---
 
@@ -114,3 +114,4 @@ How these add up against a database server's connection limit is on [Running in 
 - [Where deliveries run](../events/where-deliveries-run.md) — the scope an in-process listener runs in, for comparison.
 - [Connections and drivers](./connections-and-drivers.md) — what the `sync` driver does beyond the scope it gives a job.
 - [Workers](./workers.md) — timeouts, the abort signal, and a worker's logs.
+- [Uncaught failures](../system/uncaught-failures.md) — what happens to a failure from work a job did not await, which none of its handlers sees.

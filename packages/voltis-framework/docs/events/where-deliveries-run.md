@@ -62,7 +62,7 @@ A promise nothing awaited, or a timer set inside a handler, can outlive the requ
 
 The check runs as each event's delivery starts, not between its listeners. A request that ends while one listener runs leaves the next to run, and that listener fails only if it needs something the request held, such as a request-scoped dependency.
 
-The fix is the same in each: await the work before the handler or command returns. [The unit of work — Outside a request, and after one](../database/orm/unit-of-work.md#outside-a-request-and-after-one) has the commit's side of this.
+The fix is the same in each: await the work before the handler or command returns. [The unit of work — Outside a request, and after one](../database/orm/unit-of-work.md#outside-a-request-and-after-one) has the commit's side of this. Nothing awaits such work, so its refusal reaches no exception handler: the framework logs it as an unhandled rejection, or, thrown straight from a timer's callback, as an uncaught exception, which ends the process ([Uncaught failures](../system/uncaught-failures.md)).
 
 ---
 
@@ -155,3 +155,4 @@ Once the dispatcher has closed, every dispatch and delivery is refused with [`Ev
 - [Session events](../session/events.md) — the framework events dispatched as a response is finalised.
 - [Auth events](../auth/events.md) — the Auth module's framework events, and where each is dispatched.
 - [Mail events](../mail/events.md) — the framework events a `send()` and a queued mail dispatch.
+- [Uncaught failures](../system/uncaught-failures.md) — what the framework does with the refusal of work nothing awaited.

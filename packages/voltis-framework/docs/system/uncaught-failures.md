@@ -1,0 +1,285 @@
+# Uncaught Failures
+
+Most failures in a Voltis app are caught: an error thrown by code a request, a command or a job awaits reaches that channel's exception handlers, which log it and answer with a 500, an exit code or a retry. Some failures escape every handler, because no code of yours was waiting for them. This page is about those: what the framework does with each one, where its record goes, and what you can set.
+
+The short version:
+
+- **An uncaught exception ends the process.** It is logged as fatal, requests already in flight finish, and the process exits with code `1`.
+- **An unhandled rejection is logged as an error, and the process carries on.** The `app.unhandledRejections` setting can make it end the process instead.
+- **Nothing is lost.** A failure no log transport wrote is written to stderr.
+
+---
+
+## What the kernels catch, and what escapes them
+
+A kernel catches what the code it runs awaits. Two kinds of failure never reach it:
+
+- **An uncaught exception** is a throw from code the runtime calls directly, not from code of yours that is awaited: a timer's callback, an event listener, a callback from `node:fs` or another Node API.
+- **An unhandled rejection** is a promise that rejects with nothing awaiting it and nothing catching it.
+
+```typescript
+// Illustrative — inside a controller action
+// Caught: the action awaits it, so the HTTP kernel's handlers answer with a 500.
+await this.orders.place(order);
+
+// An unhandled rejection: nothing awaits the promise, so its failure reaches no handler.
+void this.receipts.send(order);
+
+// An uncaught exception: the runtime calls the timer's callback, after the action has returned.
+setTimeout(() =>
+{
+    throw new Error('The nightly export could not start.');
+}, 1_000);
+```
+
+The same holds in a command and in a job: an attempt's exception chain sees what `handle()` awaits, and nothing it started without awaiting.
+
+---
+
+## What happens to each
+
+| Failure | Logged | Then |
+|---|---|---|
+| An uncaught exception | At `fatal` on the `Application` channel | A graceful shutdown, then exit `1` |
+| An unhandled rejection, `app.unhandledRejections` is `'log'` (the default) | At `error` on the `Application` channel | The process continues |
+| An unhandled rejection, `app.unhandledRejections` is `'exit'` | At `fatal` on the `Application` channel | As an uncaught exception |
+| A failure the framework had already contained | At `error` on the `Container` channel | The process continues |
+
+**Why an uncaught exception always ends the process.** The throw interrupted whatever was calling that code, part-way through. Nothing can tell what it left half done: a shared value half changed, a lock never released, a library's internal state broken. A process in that state may go on serving wrong answers, so the framework shuts it down gracefully and exits with code `1` for a process manager to start a fresh one. There is no setting for this.
+
+**Why an unhandled rejection continues by default.** An async function that threw stopped at a clean point, as an error a kernel catches does: the work it stood for did not finish, and the code that started it was never told, but nothing was interrupted half-way. Logging it and carrying on is the same treatment a request's own error gets. Ending the process for one would also let any client that reaches a route with a missing `await` restart your server at will.
+
+**A failure the framework contained** is one it caught where it had no caller to hand it to, such as a listener that threw while a request's scope was being disposed. It is logged and the process continues, under either setting.
+
+### A second fatal failure
+
+A fatal failure that arrives while the shutdown the first one started is still running ends the process at once, with code `1`. A second failure means the shutdown itself cannot be trusted to finish, and waiting on it could hang the process. Both failures are logged, and under `serve` the console prints `Force quit — a second fatal failure during shutdown; exiting immediately (see logs).`
+
+A fatal failure during a shutdown that something else started, such as a `SIGTERM`, lets that shutdown finish, then makes the process exit with code `1` rather than `0`.
+
+---
+
+## `app.unhandledRejections`
+
+The one setting, in `config/app.ts`:
+
+```typescript
+// Illustrative — an excerpt of config/app.ts
+export const appConfig = {
+    // ...
+
+    /**
+     * What a served application or a queue worker does when a promise is
+     * rejected and nothing handles it: a call that was not awaited, whose
+     * rejection nothing caught.
+     * 'log': the rejection is logged as an error and the process continues.
+     * 'exit': it is treated as an uncaught exception always is: logged as
+     * fatal, then a graceful shutdown and exit code 1.
+     */
+    unhandledRejections: 'log',
+};
+```
+
+| Value | An unhandled rejection is |
+|---|---|
+| `'log'` (the default, and what a new app ships) | Logged at `error`, and the process continues |
+| `'exit'` | Logged at `fatal`, then a graceful shutdown and exit `1` |
+
+Any other value fails the boot with `InvalidUnhandledRejectionPolicyError`, naming the setting and the two values it takes, so a misspelt policy is never read as one you did not choose. An app that has not booted yet takes the default.
+
+Choose `'exit'` when a promise left unhandled should count as a crash, and a process manager starts a fresh process after one.
+
+---
+
+## Where the record goes
+
+Each record goes through the logger, so it reaches every transport `config/logging.ts` names, with its secrets hidden under the [masking rules](../logging/masking.md), like any other record. Its context holds:
+
+- **`origin`:** `uncaught-exception` or `unhandled-rejection`. A contained failure's record, on the `Container` channel, has none.
+- **`error`:** what was thrown, with its name, message, stack and cause, as the log writes any error.
+
+An uncaught exception thrown by code that ran inside a request is logged in that request's context, so with the [request id processor](../logging/processors.md) on, its record carries that request's id. An unhandled rejection's record carries none: the runtime reports a rejection outside the code that started it.
+
+```json
+{
+    "ts": "2026-12-10T09:14:07.512Z",
+    "level": "fatal",
+    "channel": "Application",
+    "message": "An exception was thrown and nothing caught it, so the process is no longer in a known state. It shuts down and exits with code 1.",
+    "context": {
+        "origin": "uncaught-exception",
+        "error": { "name": "Error", "message": "The nightly export could not start.", "stack": ["…"] }
+    },
+    "extra": { "requestId": "0193f8c2-…" }
+}
+```
+
+A fatal record is written at once, through each transport's synchronous path, before the shutdown it starts can close the logger. A record of a failure the process continues after is an ordinary error record: it goes through the logger's queue, in order with the records around it, so a transport that cannot write at once, such as one that reports to an error tracker, receives it too ([Transports — Writing a custom transport](../logging/transports.md#writing-a-custom-transport)).
+
+---
+
+## Stderr: the last line of defence
+
+A failure that no transport wrote is written to stderr as one line: the record's message, then `What failed:` and the error. This happens when:
+
+- **the log level drops the record,** as `LOG_LEVEL=silent` or a `fatal` minimum does for an unhandled rejection;
+- **no transport takes it:** the only transport is a `null` one, or every transport takes only higher levels;
+- **every transport failed** while writing it, as on a full disk or a log folder that cannot be written;
+- **for a record written at once, no transport finished writing it:** each one buffers the record or sends it later. A fatal record is always written at once, and so is any record written once a shutdown has begun;
+- **the logger itself failed** while writing it, in which case a second line names the logger's failure.
+
+```
+An exception was thrown and nothing caught it, so the process is no longer in a known state. It shuts down and exits with code 1. What failed: Error: The nightly export could not start.
+```
+
+The line is escaped as a log line is, so a failure's message can neither add a line of its own nor drive the terminal that shows it, and its secrets are hidden under the same masking rules. If masking the line fails, the error's text is left out rather than written unmasked.
+
+An unhandled rejection or a contained failure logged before any shutdown goes through the logger's queue, so when every transport fails on it, the line is the logger's own, the one it writes for any error record no transport took ([Transports — When every transport fails](../logging/transports.md#when-every-transport-fails)).
+
+Stderr is where the runtime would have printed the failure had the framework not been listening, and where it goes depends on how the process runs:
+
+| The process | Its stderr |
+|---|---|
+| In a terminal | The terminal |
+| Under systemd | The journal (`journalctl -u <service>`) |
+| In a container | The container's log (`docker logs`) |
+| A detached server (`server:start`) | `storage/logs/server-console.log` ([Detached server management](../console/detached-server.md#where-output-goes-when-detached)) |
+| A worker the queue supervisor started | `storage/logs/queue-console.log` ([The supervisor](../queue/supervisor.md#where-output-goes)) |
+
+An error tracker or an alert can be fed from there as well as from the log files, so a failure that never reached a transport still reaches whoever watches for one.
+
+The logger keeps the same rule for the application's own error records: an `error` record that a transport failed on, and that no transport took, is written to stderr by the logger itself ([Transports — When every transport fails](../logging/transports.md#when-every-transport-fails)).
+
+---
+
+## Which processes listen
+
+The framework listens for uncaught failures in the processes that run for a long time:
+
+- **A served application:** `bun voltis serve`, `bun main.ts`, the built bundle, or any entry that calls `app.run()`.
+- **A queue worker:** `queue:work`, run in the foreground or by the supervisor.
+- **A long-running command of your own** that takes termination requests through `app.onTerminationRequest()` ([below](#a-long-running-command-of-your-own)).
+
+The listeners are bound beside the `SIGTERM` and `SIGINT` handlers, and removed with them once the shutdown settles. Everywhere else, the runtime's own handling applies, which prints the failure to stderr and exits with code `1`:
+
+- **A one-shot command,** which ends on its own and exits with its own code.
+- **The bootless commands,** which boot no application: the queue supervisor, `voltis dev`, the `server:*` commands, `build` and the generators.
+- **Anything before `run()` binds its listeners:** a failure the boot awaits is reported by the boot itself ([Application boot](./application-boot.md)), and one that escapes it gets the runtime's handling.
+
+---
+
+## A served application
+
+After an uncaught exception, a served application:
+
+1. writes the fatal record;
+2. runs the [graceful shutdown](./shutdown.md): its HTTP drain lets the requests already in flight finish, within the drain window, and refuses new ones;
+3. exits with code `1`.
+
+It leaves its pid and status files in `storage/framework/` in place, so `bun voltis server:status` reports that the last instance exited uncleanly, with its last snapshot, rather than that it stopped cleanly ([Detached server management — `server:status`](../console/detached-server.md#serverstatus)).
+
+Nothing in the framework starts the server again: the process manager does. Give it a restart limit, so a server that fails as it starts is not restarted for ever:
+
+```ini
+# Illustrative — the [Unit] and [Service] sections of a systemd unit
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Restart=on-failure
+RestartSec=2
+```
+
+Under Docker, `restart: on-failure:5` stops after five attempts to restart it. A detached server (`server:start`) has no supervisor at all ([Detached server management — Limitations](../console/detached-server.md#limitations)).
+
+---
+
+## A queue worker
+
+After an uncaught exception, a queue worker stops as a drain does, with one difference: a job the drain has to stop keeps its attempt.
+
+- **It takes no more jobs,** and lets its running job finish, for up to `worker.drainTimeout`.
+- **A job still running at the drain's deadline** is stopped through its abort signal and is not put back on its queue: nothing is recorded for it, so its lease runs out and the worker that reclaims it treats it as a job whose worker was lost, with the attempt counted ([Failures and retries — When a worker is lost](../queue/failures-and-retries.md#when-a-worker-is-lost)). A job put back without counting the attempt, as an operator's stop does, could cause the same failure for ever.
+- **It exits with code `1`**, logging the reason `stopped-after-fatal-failure`, so the supervisor or a process manager treats it as a crash and waits before starting a fresh one ([Workers — How a worker ends](../queue/workers.md#how-a-worker-ends)).
+
+---
+
+## A long-running command of your own
+
+A command that runs until it is told to stop, as `queue:work` does, takes the application's termination requests with `onTerminationRequest()` on the booted application. Its listener hears each `SIGTERM` or `SIGINT` (with `isRepeat` set on every press after the first), and the first fatal failure:
+
+```typescript
+// modules/Reports/Interface/Commands/WatchReportsCommand.ts
+import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
+import { defineSignature } from 'voltis/console';
+import { TerminationCause } from 'voltis/system';
+
+export class WatchReportsCommand extends ConsoleCommand
+{
+    public static readonly signature = defineSignature('reports:watch');
+
+    public static readonly description = 'Watch for report requests until told to stop.';
+
+    // It runs for as long as the process does, so it opens no scope of its own.
+    public static override readonly runsInRequestScope: boolean = false;
+
+    public async handle(): Promise<number>
+    {
+        const application = this.context.application;
+
+        if (application === null)
+        {
+            this.fail('reports:watch needs a booted application.');
+        }
+
+        const stopRequested = Promise.withResolvers<void>();
+
+        application.onTerminationRequest((request) =>
+        {
+            if (request.cause === TerminationCause.FatalFailure)
+            {
+                this.io.warn('A fatal failure ended the run; stopping now.');
+            }
+
+            stopRequested.resolve();
+        });
+
+        await stopRequested.promise;
+
+        return ConsoleCommand.SUCCESS;
+    }
+}
+```
+
+The command stops its work and returns. After a fatal failure the process exits with code `1` whatever the command returned, so a supervisor never reads the run as a clean stop. A fatal failure during the shutdown that follows the command is not handed to the listener: the process exits with code `1` once that shutdown settles.
+
+`onTerminationRequest()` is called once per run, and is refused once a shutdown has begun. A command that traps signals itself with `this.trap()` ([Writing commands — Trapping signals](../console/commands.md#trapping-signals)) hears no fatal failure, and the runtime's own handling applies to its uncaught failures, as it does for a command that takes neither.
+
+---
+
+## Work that outlives its request
+
+The commonest source of both kinds of failure is work a request starts and does not await: a `void` call, a promise left in a variable, a timer. It escapes the kernel's handlers, and, once the request has ended, the framework refuses what such work reaches for: a commit, a facade read, a row the request loaded. Nothing awaits that refusal either, so it arrives as an unhandled rejection.
+
+Await what a request starts. For work that should happen after a request, use the homes built for it:
+
+- **After a commit stands:** `afterCommit()`, or the events declared on `commit({ events })` ([The application layer](../core-concepts/application-layer.md)).
+- **In the background, with retries:** queue a job ([Jobs and queues](../queue/index.md)).
+
+---
+
+## In tests
+
+The test runner takes uncaught failures in its own process for itself: a test that leaves a rejection unhandled fails, even while it serves an application in-process, so the framework's listener never hides one from your suite.
+
+---
+
+## Related
+
+- [Exception handling](../core-concepts/exception-handling.md) — what the HTTP kernel's handlers catch, and what reaches them.
+- [Graceful shutdown](./shutdown.md) — the sequence a fatal failure runs, and the exit codes it ends with.
+- [Transports](../logging/transports.md) — which transports count as having written a record, and the stderr line for an error record every transport failed on.
+- [Workers](../queue/workers.md) — how a worker stops after a fatal failure, and the reason it logs.
+- [Detached server management](../console/detached-server.md) — `server:status` after a fatal failure, and where a detached server's stderr goes.
+- [Config and env in production](../deployment/config-and-env-in-production.md) — the checklist lines for `app.unhandledRejections` and a process manager's restart limit.

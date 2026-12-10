@@ -16,6 +16,8 @@ A command that runs with no request scope meets the framework default alone, too
 
 The bootless tier holds the framework's own commands that run without booting the app (`queue:start`, `queue:stop`, `queue:restart`, `queue:status`, the `server:*` and `key:*` commands, `build`, `compile`, `schema:validate` and the generators), and it is the same whichever entry runs them: `bun voltis`, the app's `main.ts` through `runFromCommandLine()`, or the compiled bundle. This matters only to an app that mapped a handler for an error one of these commands throws: such a mapping never runs for them, and the default handler decides.
 
+An error from work a command does not await — a promise it never awaits, a timer it sets — reaches none of these layers. In a one-shot command the runtime prints it and exits `1`; in a long-running command such as `queue:work`, the framework logs it and decides by its kind ([Uncaught failures](../system/uncaught-failures.md)).
+
 An event listener that fails during `this.dispatch()` reaches this chain as if `handle()` had thrown its error. One that fails once a commit has stood is logged instead, unless `afterCommitHookFailure` is `"throw"` ([Events after a commit](../events/events-after-a-commit.md#when-a-delivery-fails)).
 
 A handler that itself crashes is contained: the crash is logged at error level — an app-wide handler's crash is also printed to stderr — and the default handler still renders the original error. The original is never logged twice — if the crashing handler had already reported it, the floor skips its own report.
@@ -110,3 +112,4 @@ One failure renders here **without** consulting your handlers, by design: dispat
 - [Configuration](./configuration.md#the-userland-consolekernel) — where the `exceptionHandlers` field lives alongside the kernel's other declarations.
 - [Exceptions](../core-concepts/exceptions.md) — the channel-agnostic `report()` / `ExceptionReport` contract shared with HTTP handlers.
 - [Prompts](./prompts.md#cancellation-is-one-path) — where `PromptCancelledError` comes from.
+- [Uncaught failures](../system/uncaught-failures.md) — errors from work a command does not await, which reach none of these layers.

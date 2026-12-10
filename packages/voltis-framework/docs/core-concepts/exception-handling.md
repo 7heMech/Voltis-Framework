@@ -62,6 +62,15 @@ The framework default never goes away — it remains the safety floor regardless
 
 An event listener that fails during `dispatch()` has its error rethrown as it is, so it reaches this flow as if the action had thrown it, and a mapping for its class matches. A listener that fails once a commit has stood does not reach it by default: the failure is logged, wrapped in `EventDeliveryFailedError`, and the request goes on. Under the `afterCommitHookFailure: "throw"` setting the call waiting on those hooks — the `commit()`, or inside a transaction the call that opened it — rejects with `AfterCommitHookError`, which does ([Events after a commit](../events/events-after-a-commit.md#when-a-delivery-fails)).
 
+### What never reaches this flow
+
+This flow catches what the request awaits. A failure from work the request started without awaiting it reaches none of these layers, and the client is not told of it:
+
+- **A promise nothing awaits** that rejects, such as `void this.receipts.send(order)`, is an unhandled rejection. It is logged at `error`, and the server carries on, unless `app.unhandledRejections` is `'exit'`.
+- **A throw from code the runtime calls directly**, such as a timer's callback or a `node:fs` callback, is an uncaught exception. It is logged at `fatal`, and the server shuts down gracefully and exits with code `1`.
+
+Await what a request starts, and move work meant to happen later to `afterCommit()` or a queued job. What the framework does with each kind of failure is on [Uncaught failures](../system/uncaught-failures.md).
+
 ---
 
 ## The default framework handler
@@ -1253,6 +1262,7 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 - [Flash data and redirects](../session/flash-data-and-redirects.md) — the errors and old input that redirect flashes, and how the next request reads them.
 - [Content negotiation — `wantsHtml()`](./http/content-negotiation.md#wantshtml-did-the-client-ask-for-a-page) — the check that tells a browser's form from a script.
 - [Middleware](./middleware.md) — throwing from middleware.
+- [Uncaught failures](../system/uncaught-failures.md) — the failures that escape this flow, from work a request did not await, and what the framework does with them.
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — where `HttpKernel.exceptionHandlers` sits in the request lifecycle, and the per-layer crash semantics in full.
 - [Request lifecycle](../architecture/request-lifecycle.md) — the full request pipeline the three-layer exception dispatch unwinds into.
 - [Errors — `RecordNotFoundError`](../database/errors.md#recordnotfounderror) — the not-found family, `EntityNotFoundError` included, and its fields.

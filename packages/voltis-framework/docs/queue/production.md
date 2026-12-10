@@ -33,7 +33,7 @@ bun dist/main.compiled.js queue:work
 
 ### Restart on every exit
 
-A worker exits with code `0` when it recycles: after `--max-jobs` or `--max-seconds`, when a job's code outlived its attempt, or when its lease thread died ([Workers — How a worker ends](./workers.md#how-a-worker-ends)). So the manager must restart it on every exit, never only on a failure:
+A worker exits with code `0` when it recycles: after `--max-jobs` or `--max-seconds`, when a job's code outlived its attempt, or when its lease thread died ([Workers — How a worker ends](./workers.md#how-a-worker-ends)). It exits with code `1` when a [fatal failure](../system/uncaught-failures.md) stopped it. So the manager must restart it on every exit, never only on a failure:
 
 - Docker: `restart: always` (or `unless-stopped`), never `on-failure`.
 - systemd: `Restart=always`.
@@ -198,3 +198,4 @@ A server and its workers can write to one log file, each rotating it in turn, wi
 - [Graceful shutdown](../system/shutdown.md) — the shutdown each worker runs after its drain, and `app.shutdown.timeoutMs`.
 - [Pooling](../database/pooling.md) — the pools each process opens, and `pool.max`.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — what ships beside a build, and the deployment checklist.
+- [Uncaught failures](../system/uncaught-failures.md) — what ends a worker or the server with exit `1`, and where the stderr line goes.

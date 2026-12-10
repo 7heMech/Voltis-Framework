@@ -126,7 +126,7 @@ A handler that throws, while it is resolved, in `report()` or in `render()`, nev
 
 ## Retries and backoff
 
-- **An attempt counts when a worker takes the job,** before any of its code runs. A job that crashes its worker uses an attempt each time, and stops once they are used ([When a worker is lost](#when-a-worker-is-lost)). A job a stopping worker puts back is the exception: it does not use an attempt ([Workers — Stopping a worker: the drain](./workers.md#stopping-a-worker-the-drain)).
+- **An attempt counts when a worker takes the job,** before any of its code runs. A job that crashes its worker uses an attempt each time, and stops once they are used ([When a worker is lost](#when-a-worker-is-lost)). A job a stopping worker puts back is the exception: it does not use an attempt ([Workers — Stopping a worker: the drain](./workers.md#stopping-a-worker-the-drain)). A worker a fatal failure stopped puts nothing back, so a job it had to stop keeps its attempt ([Workers — A drain after a fatal failure](./workers.md#a-drain-after-a-fatal-failure)).
 - **`maxAttempts` is how many attempts a job gets in all,** 3 by default (`jobs.maxAttempts`), set on the call, the job class or `config/queue.ts` ([Queueing — Options](./queueing.md#options)).
 - **The backoff is how long the job waits after a failed attempt** before a worker can take it again, set the same ways, from `Backoff.fixed()` or `Backoff.exponential()` ([Queueing — Backoff](./queueing.md#backoff)).
 
@@ -213,7 +213,7 @@ So write `failed()` to be safe to run twice, keyed by `this.context.jobId`: the 
 
 ## When a worker is lost
 
-A worker holds the job it runs by a lease, `worker.lease` (60 seconds by default), which the worker's lease thread renews while the job runs ([Workers — The lease and the lease thread](./workers.md#the-lease-and-the-lease-thread)). A worker that crashes, is killed, or cannot reach the database stops renewing. Once the lease lapses, the next worker looking for a job reclaims it. A reclaim that runs the job again counts as its next attempt, and one that fails it without running it adds none. Nobody knows how far the job got, so the reclaiming worker decides by the job's options, in this order:
+A worker holds the job it runs by a lease, `worker.lease` (60 seconds by default), which the worker's lease thread renews while the job runs ([Workers — The lease and the lease thread](./workers.md#the-lease-and-the-lease-thread)). A worker that crashes, is killed, or cannot reach the database stops renewing, and so does one a [fatal failure](../system/uncaught-failures.md) stopped while its job was still running. Once the lease lapses, the next worker looking for a job reclaims it. A reclaim that runs the job again counts as its next attempt, and one that fails it without running it adds none. Nobody knows how far the job got, so the reclaiming worker decides by the job's options, in this order:
 
 | The job | The worker that reclaims it |
 |---|---|
@@ -340,3 +340,4 @@ The framework's own jobs, such as the hourly prune of finished jobs, fail and re
 - [Exception handling](../core-concepts/exception-handling.md) — the `report()` contract every channel's handlers share.
 - [Errors](./errors.md) — every error a job and the queue raise.
 - [Mail — Queueing mail](../mail/queueing-mail.md) — the retries a queued mail gets, and the failures its own handler decides.
+- [Uncaught failures](../system/uncaught-failures.md) — a worker stopped by a failure no handler caught, and why its stopped job keeps its attempt.

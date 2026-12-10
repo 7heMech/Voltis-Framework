@@ -56,12 +56,12 @@ The command to develop with, and the one to reach for whenever the app has a fro
 ```
 
 - **The spinner shows the live in-flight count** while requests drain; it only appears when there is actually work in flight, and degrades to plain lines in non-TTY and production-bundle contexts like every other console component.
-- **A second Ctrl+C forces the exit** — `Force quit — second SIGINT received during shutdown; exiting immediately.` and exit code 1. (One press never force-quits by accident: signal echoes from the process group and the CLI wrapper are recognised and ignored.)
+- **A second Ctrl+C forces the exit** — `Force quit — second SIGINT received during shutdown; exiting immediately.` and exit code 1. (One press never force-quits by accident: signal echoes from the process group and the CLI wrapper are recognised and ignored.) A second [fatal failure](../system/uncaught-failures.md) during the shutdown forces it the same way, with `Force quit — a second fatal failure during shutdown; exiting immediately (see logs).`
 - **Failures stay visible.** A failed step prints a `⚠` warning naming the step and continues; a timed-out run prints `✗ Shutdown timed out after 30.0s during '<step>' — forcing exit` on stderr.
 - **`--quiet` silences the happy path** — errors and warnings still emit on stderr.
 - The log lines keep interleaving on the terminal — the reporter lines carry the operator-only extras (the force-quit hint, live counts), the log carries the channel-stamped record.
 
-Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired, or the exit was forced.
+Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired, the exit was forced, or an [uncaught exception](../system/uncaught-failures.md) started the shutdown.
 
 ## The two dispatch tiers
 
@@ -130,6 +130,7 @@ For embedders that need to interleave their own work between the stages, the gra
 - [Output](./output.md#degradation) — exactly how each UX component behaves without its library.
 - [Application boot](../system/application-boot.md) — what the boot narrative is narrating.
 - [Graceful shutdown](../system/shutdown.md) — what Ctrl+C on `serve` actually does.
+- [Uncaught failures](../system/uncaught-failures.md) — what `serve` does with an exception or a rejection no handler caught.
 - [Where state lives](../database/orm/where-state-lives.md) — what runs outside a request scope in the serve process, and `container.runInScope()` for work of its own.
 - [Workers](../queue/workers.md) — `queue:work`, the other application-tier command whose terminal is its console, and the entry file its lease thread starts from.
 - [The supervisor](../queue/supervisor.md) — the queue's bootless commands, and the supervisor `queue:start` runs from the app's entry.

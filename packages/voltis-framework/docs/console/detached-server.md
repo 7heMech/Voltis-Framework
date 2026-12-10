@@ -117,7 +117,7 @@ Clean up the stale files with
   bun voltis server:stop
 ```
 
-The forensics come free from the final heartbeat snapshot. The wording is deliberately honest — "crashed **or was force-killed**" — because a `kill -9`, a double-Ctrl+C force exit, and a genuine crash before the shutdown's drain has finished all leave identical evidence. `server:status` never mutates the files; sweeping them is `server:stop`'s job.
+The forensics come free from the final heartbeat snapshot. The wording is deliberately honest — "crashed **or was force-killed**" — because a `kill -9`, a double-Ctrl+C force exit, and a genuine crash before the shutdown's drain has finished all leave identical evidence. An [uncaught exception](../system/uncaught-failures.md) reads this way too: the server shuts down gracefully and exits `1`, but leaves its files in place, with one last snapshot, so this state reports it. `server:status` never mutates the files; sweeping them is `server:stop`'s job.
 
 ## `server:stop`
 
@@ -169,7 +169,7 @@ A detached child's terminal is nobody's terminal, so its output model changes de
 
 - **Structured logs are unaffected** — everything flows to your configured file transports (`storage/logs/app.log` and friends) exactly as in the foreground. The console log transport is replaced with a null transport for the detached child only; your `config/logging.ts` is untouched.
 - **At least one file-backed transport is required.** A config whose only transports are consoles would leave the detached child logging to nothing at all once the console is suppressed — so the boot fails loudly instead, and `server:start` surfaces the error (with the fix spelled out) in your terminal and exits `1`. A detached server with nowhere to log is a misconfiguration, not a mode; add a `file` or `rotating-file` transport, or serve in the foreground.
-- **`storage/logs/server-console.log` is the safety net**, not a log file. The child's raw stdout/stderr are redirected there to catch the output that *cannot* go through the logger: fatal boot errors that strike before file logging is configured, and the few deliberately-raw lines the shutdown sequence writes after the logger has closed. It stays empty while a healthy instance runs, and each graceful stop appends the shutdown's progress lines — anything else in it is always worth reading, and it is what `server:start` tails into your terminal when a boot fails. It is append-only and never rotated.
+- **`storage/logs/server-console.log` is the safety net**, not a log file. The child's raw stdout/stderr are redirected there to catch the output that *cannot* go through the logger: fatal boot errors that strike before file logging is configured, and the few deliberately-raw lines the shutdown sequence writes after the logger has closed. It stays empty while a healthy instance runs, and each graceful stop appends the shutdown's progress lines — anything else in it is always worth reading, and it is what `server:start` tails into your terminal when a boot fails. The line the framework writes for a failure no log transport wrote lands here too ([Uncaught failures — Stderr](../system/uncaught-failures.md#stderr-the-last-line-of-defence)). It is append-only and never rotated.
 
 Nothing else changes: the graceful-shutdown machinery, the request pipeline, and every config setting behave identically to a foreground `serve`.
 
@@ -184,7 +184,7 @@ Nothing else changes: the graceful-shutdown machinery, the request pipeline, and
 
 ## Limitations
 
-- **No supervision.** The framework does not watch or restart a crashed instance — `server:status` makes the crash visible, but bringing it back is yours (or a supervisor's — see the boundary above).
+- **No supervision.** The framework does not watch or restart a crashed instance — `server:status` makes the crash visible, but bringing it back is yours (or a supervisor's — see the boundary above). An uncaught exception ends the server with exit `1`, so a server that must come back on its own runs in the foreground under a process manager with a restart limit ([Uncaught failures — A served application](../system/uncaught-failures.md#a-served-application)).
 - **One instance per app directory.** The lock is the app root; named multi-instance management is not supported, yet.
 - **macOS and Linux.** The lifecycle is built on POSIX sessions and signals; Windows is not a supported platform for Voltis.
 
@@ -195,6 +195,7 @@ Nothing else changes: the graceful-shutdown machinery, the request pipeline, and
 - [`voltis dev`](./dev.md) — the command to develop with, which runs its own server and refuses to start beside one `server:start` began.
 - [Serve and production](./serve-and-production.md) — the foreground `voltis serve`, the bootless vs application dispatch tiers, and running commands from a compiled bundle.
 - [Graceful shutdown](../system/shutdown.md) — the full teardown sequence `server:stop`'s SIGTERM triggers, and the `app.shutdown.*` settings its default wait is derived from.
+- [Uncaught failures](../system/uncaught-failures.md) — the failures that end a server with exit `1`, and the unclean exit `server:status` reports after one.
 - [Production builds](../deployment/production-builds.md) — `voltis build` and the `dist/main.compiled.js` bundle that `--dist` spawns.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — what must be deployed beside the bundle, and the writable-`storage/` requirement.
 - [HTTP server](../servers/http.md) — the listener the detached instance binds, and `app.hostname` / `app.port`.

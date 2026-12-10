@@ -172,6 +172,22 @@ transports: [
 
 ---
 
+## When every transport fails
+
+A transport that throws while writing a record does not stop the others: the failure is written to stderr, naming the record's channel and level, and the rest of the transports still receive the record.
+
+That line names the transport's failure, not what the record said. So when an `error` record, or one of a higher level, reaches no transport that took it — every transport it reached failed, apart from a `null` transport — the logger writes the record itself to stderr as well, with its level, channel, message and the error in its context, its secrets hidden:
+
+```
+[Voltis][Logging] No transport wrote this error record on channel 'Billing', so it is written here: The invoice could not be sent. (Error: The mail server refused the connection.)
+```
+
+Records below `error` are not: a full disk fails every record, and writing each one to stderr would bury the errors among them.
+
+This covers records written through the logger's queue, which is every level but `fatal`. A `fatal()` call writes through each transport's synchronous path, where a transport's failure is written to stderr in the same way but the record itself is not; the framework's own reports of failures no handler caught are written to stderr by the framework ([Uncaught failures](../system/uncaught-failures.md#stderr-the-last-line-of-defence)).
+
+---
+
 ## Log injection defence
 
 User-controlled values end up in every part of a log record: interpolated into a message — `log().info(\`Coupon not found: ${code}\`)` is a common pattern — as a `context` key or value, or inside an exception's message. Written as they are, they can do more than show their text:
@@ -240,7 +256,9 @@ Extending `AbstractTransport` is the recommended path — it gives you the forma
 
 ## Writing a custom transport
 
-Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension). A transport receives each record as a `WrittenLogRecord`: the logger has written every value in its readable form and [hidden its secrets](./masking.md), once, for every transport:
+Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension). A transport receives each record as a `WrittenLogRecord`: the logger has written every value in its readable form and [hidden its secrets](./masking.md), once, for every transport.
+
+A transport that sends records over a network cannot send one synchronously, so it keeps what `handleSync()` is given and sends it from its next `handle()` and from its `flush()`, and declares `writesSynchronously` `false`:
 
 ```typescript
 import type { TransportContract, WrittenLogRecord } from 'voltis/logging';
@@ -249,25 +267,55 @@ import { JsonFormatter, LogLevel, log } from 'voltis/logging';
 export class HttpLogTransport implements TransportContract
 {
     public readonly minimumLevel: LogLevel = LogLevel.WARN;
+
     public readonly bubble: boolean = true;
+
+    // handleSync() keeps a record to send later, so it has not written it when it returns.
+    public readonly writesSynchronously: boolean = false;
 
     private readonly formatter = new JsonFormatter();
 
+    private readonly recordsToSend: WrittenLogRecord[] = [];
+
     public async handle(record: WrittenLogRecord): Promise<void>
+    {
+        await this.sendKeptRecords();
+        await this.send(record);
+    }
+
+    public handleSync(record: WrittenLogRecord): void
+    {
+        // A request cannot be made synchronously, so the next handle() or flush() sends it.
+        this.recordsToSend.push(record);
+    }
+
+    public async flush(): Promise<void>
+    {
+        await this.sendKeptRecords();
+    }
+
+    public close(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+
+    private async sendKeptRecords(): Promise<void>
+    {
+        const keptRecords = this.recordsToSend.splice(0);
+
+        for (const keptRecord of keptRecords)
+        {
+            await this.send(keptRecord);
+        }
+    }
+
+    private async send(record: WrittenLogRecord): Promise<void>
     {
         await fetch('https://logs.example.com/ingest', {
             method: 'POST',
             body: this.formatter.format(record),
         });
     }
-
-    public handleSync(_record: WrittenLogRecord): void
-    {
-        // Nothing useful we can do synchronously over HTTP — drop or buffer.
-    }
-
-    public flush(): Promise<void> { return Promise.resolve(); }
-    public close(): Promise<void> { return Promise.resolve(); }
 }
 
 // Anywhere after Application has booted:
@@ -277,6 +325,20 @@ log().addTransport(new HttpLogTransport());
 Write a record through a formatter, as `HttpLogTransport` does: it gives the same line the built-in transports write, with its timestamp and level in their usual form and every field escaped. A record's `context` and `extra` are already plain values, so `JSON.stringify(record.context)` is safe too, where the record as it was logged would write an `Error` as `{}` and throw on a `bigint`.
 
 A transport that needs a live value, such as the class of the `Error` that was thrown, reads it from `record.asLogged()`, the record as the log call made it. Nothing in it is masked, so decide with what you read there, and send or write only the written record's values ([Custom transports and formatters](./masking.md#custom-transports-and-formatters)).
+
+### Writing synchronously
+
+Every transport declares `writesSynchronously`: whether a record handed to `handleSync()` has been written by the time that call returns. A transport that implements `TransportContract` and one that extends `AbstractTransport` must each declare it; neither has a default, so a transport that leaves it out does not compile.
+
+| Transport | `writesSynchronously` |
+|---|---|
+| `console`, `file`, `rotating-file` | `true`: each writes the line before `handleSync()` returns |
+| `null` | `false`: it discards the record |
+| One that buffers, or sends over a network | `false` |
+
+It matters for the records the logger writes synchronously: `fatal()`, and the report of a failure no handler caught. A fatal record reaches a transport only through `handleSync()`, never through `handle()`, so a transport that drops what `handleSync()` is given never sees one. One that keeps it, as `HttpLogTransport` does, sends it from `flush()`, which the [graceful shutdown](../system/shutdown.md) that follows a fatal failure calls before the process exits.
+
+When no transport that declares `true` wrote the report of a failure no handler caught, the framework writes it to stderr as well, so the failure is never lost while a buffered copy waits to be sent ([Uncaught failures — Stderr](../system/uncaught-failures.md#stderr-the-last-line-of-defence)). So declare `true` only for a write that has finished, never for one that has only started.
 
 The Logger fans every record to your transport in the same order it appears in the list. `flush()` is awaited during graceful shutdown; `close()` is awaited last and should release any file handles, sockets, or HTTP keepalive sessions. Keep both prompt — the whole shutdown sequence, this close included, races the [shutdown watchdog](../system/shutdown.md#failure-and-timeout-semantics), and a transport that hangs is what the timed-out diagnosis will name.
 
@@ -360,6 +422,7 @@ log().addTransport(new RotatingFileTransport({
 ## Related
 
 - [Logging](./index.md) — the `transports` block of `config/logging.ts`, channels and levels, and `log().flush()`.
+- [Uncaught failures](../system/uncaught-failures.md) — the records the framework writes synchronously, and the stderr line it writes when no transport wrote one.
 - [Formatters](./formatters.md) — the formatter every built-in transport and a custom `RotatingFileTransport` writes with.
 - [Hiding secrets](./masking.md) — what every transport's records have hidden before it receives them, and `asLogged()` for a transport that needs the live values.
 - [Request logging](./request-logging.md) — the request id that tells one request's lines apart in a shared file.
