@@ -32,6 +32,8 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
  * - A transport that cannot write a record immediately, as one reporting
  *   to an error tracker cannot, still receives a fatal record before the
  *   process exits, and the log file beside it holds that record once.
+ * - A fatal record the application logs itself with `exit: true` is on
+ *   stderr when the process ends, if no transport wrote it immediately.
  * - A one-shot command keeps the runtime's own handling, and a
  *   long-running command is told of the fatal failure and still exits 1.
  *
@@ -413,6 +415,34 @@ describe("failures no kernel catches, in a spawned application", () =>
 
                 expect(await app.waitForExit()).toEqual({ exitCode: 1, signalCode: null });
                 expect(app.standardError).toContain(`${UNCAUGHT_EXCEPTION_MESSAGE} What failed: Error: crash probe: thrown in a timer`);
+            },
+            PROCESS_TEST_TIMEOUT_MS
+        );
+    });
+
+    describe("a fatal record the application logs itself with exit: true", () =>
+    {
+        test(
+            "is on stderr when the process ends, though its only transport could not write it immediately and is never handed it",
+            async () =>
+            {
+                // The process ends inside fatal(), before the queue can
+                // hand the record to the transport. Only a real process
+                // shows that the line written just before process.exit()
+                // still reaches whatever reads stderr.
+                const applicationRoot = await UncaughtFailuresAppFixture.compose();
+                const handedLaterLogPath = join(applicationRoot, UncaughtFailuresAppFixture.HANDED_LATER_LOG_FILE);
+                const run = await SubprocessApp.runToExit(applicationRoot, {
+                    arguments: ["crash-probe:fatal-exit"],
+                    env: { CRASH_PROBE_HANDED_LATER_LOG: handedLaterLogPath },
+                });
+
+                run.expectExitCode(7);
+                expect(run.standardError).toContain(
+                    "[Voltis][Logging] No transport wrote this FATAL record on channel 'CrashProbe' immediately, so it is " +
+                    "written here: crash probe: the ledger is out of balance (RangeError: crash probe: the totals differ)\n"
+                );
+                expect(existsSync(handedLaterLogPath)).toBe(false);
             },
             PROCESS_TEST_TIMEOUT_MS
         );

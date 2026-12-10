@@ -155,14 +155,38 @@ Stderr is where the runtime would have printed the failure had the framework not
 | The process | Its stderr |
 |---|---|
 | In a terminal | The terminal |
-| Under systemd | The journal (`journalctl -u <service>`) |
+| Under systemd | The journal, systemd's own log store ([Reading the journal](#reading-the-journal-under-systemd)) |
 | In a container | The container's log (`docker logs`) |
 | A detached server (`server:start`) | `storage/logs/server-console.log` ([Detached server management](../console/detached-server.md#where-output-goes-when-detached)) |
 | A worker the queue supervisor started | `storage/logs/queue-console.log` ([The supervisor](../queue/supervisor.md#where-output-goes)) |
 
 An error tracker or an alert can be fed from there as well as from the log files, so a failure that never reached a transport still reaches whoever watches for one.
 
-The logger keeps the same rule for the application's own error records: an `error` record that a transport failed on, and that no transport took, is written to stderr by the logger itself ([Transports — When every transport fails](../logging/transports.md#when-every-transport-fails)).
+The logger keeps the same rule for the application's own records. An `error` record that a transport failed on, and that no transport took, is written to stderr by the logger itself, and so is a `fatal()` record that no transport wrote immediately, before `fatal()` returns or exits ([Transports — When every transport fails](../logging/transports.md#when-every-transport-fails)).
+
+### Reading the journal under systemd
+
+systemd is the service manager on most Linux servers, Ubuntu included: it starts the server from a unit file, such as the one under [A served application](#a-served-application), and keeps track of the process. A service it runs has no terminal, so systemd captures everything the process writes to stdout and to stderr and keeps it in its own log store, the journal, each line with its time and the unit it came from. Nothing in the application is set up for this: it is what systemd does for every service by default.
+
+So on a server run this way, "check stderr" means reading the journal, with `journalctl`. For a unit file named `my-app.service`:
+
+```bash
+# Everything the service wrote, oldest first
+journalctl -u my-app
+
+# The last 100 lines, then each new line as it is written
+journalctl -u my-app -n 100 -f
+
+# What it wrote in the last hour
+journalctl -u my-app --since "1 hour ago"
+
+# Only the lines about failures no log transport wrote
+journalctl -u my-app | grep -e "What failed:" -e "No transport wrote"
+```
+
+`systemctl status my-app` shows the last few of those lines as well, beside whether the service is running and the exit code of its last run, which is the quickest look after a crash.
+
+The journal holds stdout too, so the console transport's lines are there beside the stderr lines. The log files under `storage/logs/` are separate and are still written: the journal is where to look for what never reached them.
 
 ---
 

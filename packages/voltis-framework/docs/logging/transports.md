@@ -184,7 +184,27 @@ That line names the transport's failure, not what the record said. So when an `e
 
 Records below `error` are not: a full disk fails every record, and writing each one to stderr would bury the errors among them.
 
-This covers a record a transport is handed from the logger's queue: every level but `fatal`, and a `fatal` record handed to a transport that could not write it immediately, unless another transport had written it then. A transport that fails when asked to [write a record immediately](#writing-a-record-immediately) has its failure written to stderr in the same way, but the record itself is not; the framework's own reports of failures no handler caught are written to stderr by the framework ([Uncaught failures](../system/uncaught-failures.md#stderr-the-last-line-of-defence)).
+This covers a record a transport is handed from the logger's queue: every level but `fatal`, and a `fatal` record handed to a transport that could not write it immediately, unless another transport had written it then or the logger had already written it to stderr.
+
+### A fatal record no transport wrote immediately
+
+`fatal()` asks every transport to [write the record immediately](#writing-a-record-immediately), since the process may be about to end. When none of them answers `Written`, the logger writes the record to stderr itself, before `fatal()` returns, and before the process exits when the call passed `{ exit: true }`:
+
+```
+[Voltis][Logging] No transport wrote this FATAL record on channel 'Billing' immediately, so it is written here: The ledger is out of balance. (RangeError: The totals differ.)
+```
+
+That is the case when:
+
+- **every transport failed** while writing it, each failure written to stderr as well;
+- **the only transports cannot write a record immediately:** one that sends records over a network, or a `null` transport, which keeps nothing;
+- **the logger has no transport.**
+
+The line carries what the line for a queued record carries, with its secrets hidden and escaped in the same way. It says "immediately" because a transport that answered `NotWritten` is still handed the record from the queue when the process lives long enough, so the same record can be on stderr and in that transport's output. If that transport's `handle()` then fails, its failure is written to stderr, and the record is not written there a second time.
+
+A record the level gate drops is written nowhere: under `LOG_LEVEL=silent`, or a channel's own level of `silent`, the application's own setting dropped it.
+
+This is the rule for a `fatal()` call of the application's own. The framework's reports of failures no handler caught are written to stderr by the framework, in a line of their own, under the conditions that page lists ([Uncaught failures](../system/uncaught-failures.md#stderr-the-last-line-of-defence)).
 
 ---
 
@@ -361,11 +381,11 @@ public writeImmediately(record: WrittenLogRecord): ImmediateWriteOutcome
 What follows from an answer of `NotWritten`:
 
 - **The record arrives through `handle()` in order,** behind the records already waiting in the queue, and only at the transports that answered `NotWritten`. A transport that answered `Written` is never handed the same record a second time.
-- **A process that exits at once never hands it on.** The queue hands a record on at the event loop's next turn, and the [graceful shutdown](../system/shutdown.md) waits for the queue to empty, so the record of a fatal failure does reach `handle()` before the process exits. After `fatal(..., { exit: true })`, a second fatal failure during a shutdown, or a kill, the process ends before that turn comes.
+- **A process that exits at once never hands it on.** The queue hands a record on at the event loop's next turn, and the [graceful shutdown](../system/shutdown.md) waits for the queue to empty, so the record of a fatal failure does reach `handle()` before the process exits. After `fatal(..., { exit: true })`, a second fatal failure during a shutdown, or a kill, the process ends before that turn comes. A `fatal()` record that no transport wrote is on stderr by then ([A fatal record no transport wrote immediately](#a-fatal-record-no-transport-wrote-immediately)).
 - **It waits in the same queue as every other record,** so it can be dropped when the queue overflows `queue.maxSize`, with the overflow notice an ordinary record gets.
 - **A transport that throws from `writeImmediately()` is not handed the record later.** Its failure is written to stderr, as a failure in `handle()` is.
 
-Answer `Written` only for a write that has finished, never for one that has only been started. When no transport answers `Written` for the report of a failure no handler caught, the framework writes it to stderr as well, so the failure is on record while it waits for `handle()`, and when the process ends before it gets there ([Uncaught failures — Stderr](../system/uncaught-failures.md#stderr-the-last-line-of-defence)).
+Answer `Written` only for a write that has finished, never for one that has only been started. When no transport answers `Written` for a `fatal()` record, or for the report of a failure no handler caught, it is written to stderr as well, so it is on record while it waits for `handle()`, and when the process ends before it gets there ([A fatal record no transport wrote immediately](#a-fatal-record-no-transport-wrote-immediately), [Uncaught failures — Stderr](../system/uncaught-failures.md#stderr-the-last-line-of-defence)).
 
 #### A network request inside `writeImmediately()`
 

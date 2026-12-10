@@ -14,7 +14,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
 - Log any value: a date, a `bigint`, a `Map`, a class instance, an error with its own fields. Each one reaches the line readably, the same way in both formats, and nothing is dropped — see [How each value is written](./formatters.md#how-each-value-is-written).
-- `fatal()` bypasses the queue and has every transport write the record immediately, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
+- `fatal()` bypasses the queue and has every transport write the record immediately, so the message lands even if the process is about to exit, and a record no transport wrote is written to stderr. Pass `{ exit: true }` to terminate the process immediately after writing.
 - Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`, `Queue`, `Events`, `Session`, `View`, `Mail`, `Auth`) are reserved and protected from userland config.
 
 ---
@@ -104,7 +104,7 @@ log().fatal('Config schema invalid — cannot start', { error }, { exit: true, e
 | `exitCode` | `number`  | `1`     | Exit code passed to `process.exit()`.             |
 
 **Why `process.exit()` and not graceful shutdown?**  
-`fatal()` is synchronous by design, and `Application.shutdown()` (which drains the async queue) is async. Calling `process.exit()` after the sync write is safe because the fatal record has already been persisted by every transport that writes at once. Any records still pending in the async queue were produced by work that did not complete — losing them is expected and acceptable in a truly unrecoverable scenario. That queue also holds the fatal record itself for a transport that could not write it immediately, such as one that reports to an error tracker. If you want to drain the queue before exiting, leave `exit` out, call `await log().close()` manually and then `process.exit()`.
+`fatal()` is synchronous by design, and `Application.shutdown()` (which drains the async queue) is async. Calling `process.exit()` after the sync write is safe because the fatal record has already been persisted by every transport that writes at once. Any records still pending in the async queue were produced by work that did not complete — losing them is expected and acceptable in a truly unrecoverable scenario. That queue also holds the fatal record itself for a transport that could not write it immediately, such as one that reports to an error tracker, which is then never handed it. The record is not lost with the queue: when no transport wrote it immediately, `fatal()` writes it to stderr before it exits ([Transports — A fatal record no transport wrote immediately](./transports.md#a-fatal-record-no-transport-wrote-immediately)). If you want to drain the queue before exiting, leave `exit` out, call `await log().close()` manually and then `process.exit()`.
 
 A failure no handler caught does not need either: the framework logs it at `fatal` and runs the graceful shutdown itself ([Uncaught failures](../system/uncaught-failures.md)).
 
@@ -341,7 +341,7 @@ LogRecordWriter.write(record)        ← once, for every transport
         - stop iteration if transport.bubble === false
 ```
 
-`fatal()` skips the queue: it writes the record the same way, then walks the transport list synchronously through `transport.writeImmediately(writtenRecord)`. The record is queued only for the transports that answered `NotWritten`, which receive it through `handle()`. If `{ exit: true }` is passed, `process.exit()` is called as soon as every transport has been asked, before the queue can hand the record to those transports.
+`fatal()` skips the queue: it writes the record the same way, then walks the transport list synchronously through `transport.writeImmediately(writtenRecord)`. The record is queued only for the transports that answered `NotWritten`, which receive it through `handle()`. When no transport answered `Written`, the logger writes the record to stderr. If `{ exit: true }` is passed, `process.exit()` is then called, before the queue can hand the record to those transports.
 
 ---
 

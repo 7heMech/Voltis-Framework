@@ -92,6 +92,25 @@ function dispatchFatal(logger: Logger, channelName: string = "Billing"): Synchro
 }
 
 /**
+ * Runs `logRecords` with stderr silenced. `fatal()` writes a record no
+ * transport wrote immediately to stderr, which a case about where the
+ * record is handed afterwards keeps out of the test run's output.
+ */
+function withStderrSilenced(logRecords: () => void): void
+{
+    const stderrWrite = spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    try
+    {
+        logRecords();
+    }
+    finally
+    {
+        stderrWrite.mockRestore();
+    }
+}
+
+/**
  * Drains the logger's queue, and hands back what was written to stderr
  * while it drained: the diagnostic for a transport that failed, and the
  * line for a record no transport took.
@@ -206,6 +225,25 @@ describe("Logger's synchronous dispatch", () =>
             expect(capturing.records()).toEqual([]);
         });
 
+        test("and leaves reporting it to the caller: the dispatch itself writes nothing to stderr", () =>
+        {
+            // The framework's reports of uncaught failures write their own
+            // stderr line when they get this answer. A line from the
+            // dispatch too would report each of those failures twice.
+            const stderrWrite = spyOn(process.stderr, "write").mockImplementation(() => true);
+
+            try
+            {
+                expect(dispatchFatal(loggerWith([new FailingTransport()]))).toBe(SynchronousDispatchOutcome.NotWritten);
+                expect(dispatchFatal(loggerWith([new CannotWriteImmediatelyTransport()]))).toBe(SynchronousDispatchOutcome.NotWritten);
+                expect(stderrWrite).not.toHaveBeenCalled();
+            }
+            finally
+            {
+                stderrWrite.mockRestore();
+            }
+        });
+
         test("when a transport that cannot write immediately stops the fan-out before the one that would have written it", () =>
         {
             const capturing = new CapturingTransport();
@@ -275,9 +313,12 @@ describe("a record a transport could not write immediately", () =>
         const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
         const logger = loggerWith([cannotWriteImmediately]);
 
-        logger.channel("Billing").info("logged first");
-        logger.channel("Billing").fatal("logged second, and written immediately");
-        logger.channel("Billing").info("logged third");
+        withStderrSilenced(() =>
+        {
+            logger.channel("Billing").info("logged first");
+            logger.channel("Billing").fatal("logged second, and written immediately");
+            logger.channel("Billing").info("logged third");
+        });
         await logger.flush();
 
         expect(cannotWriteImmediately.handed.map((record) => record.message)).toEqual([
@@ -292,8 +333,11 @@ describe("a record a transport could not write immediately", () =>
         const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
         const logger = loggerWith([cannotWriteImmediately]);
 
-        logger.fatal("from the logger");
-        logger.channel("Billing").fatal("from a channel");
+        withStderrSilenced(() =>
+        {
+            logger.fatal("from the logger");
+            logger.channel("Billing").fatal("from a channel");
+        });
         await logger.flush();
 
         expect(cannotWriteImmediately.handed.map((record) => `${record.channel}: ${record.message}`)).toEqual([
@@ -307,7 +351,10 @@ describe("a record a transport could not write immediately", () =>
         const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
         const logger = loggerWith([cannotWriteImmediately]);
 
-        logger.channel("Billing").fatal("could not connect", { password: "hunter2" });
+        withStderrSilenced(() =>
+        {
+            logger.channel("Billing").fatal("could not connect", { password: "hunter2" });
+        });
         await logger.flush();
 
         expect(JSON.stringify(cannotWriteImmediately.handed[0]?.context)).not.toContain("hunter2");
@@ -424,6 +471,48 @@ describe("a record a transport could not write immediately", () =>
             dispatchFatal(logger);
 
             expect(await drainQueueCollectingStderr(logger)).toBe("");
+        });
+
+        test.each([
+            {
+                entryPoint: "Logger.fatal()",
+                logFatal: function(logger: Logger): void
+                {
+                    logger.fatal("already on stderr");
+                },
+            },
+            {
+                entryPoint: "a channel's fatal()",
+                logFatal: function(logger: Logger): void
+                {
+                    logger.channel("Billing").fatal("already on stderr");
+                },
+            },
+        ])("a record $entryPoint already wrote to stderr is not written there a second time", async ({ logFatal }) =>
+        {
+            // fatal() wrote the record to stderr when no transport wrote
+            // it immediately. The transport's later failure is still
+            // reported, but the record itself is on stderr once.
+            const failsLater = new CannotWriteImmediatelyTransport({ handleFailure: new Error("the tracker is unreachable") });
+            const logger = loggerWith([failsLater]);
+            const stderrWrite = spyOn(process.stderr, "write").mockImplementation(() => true);
+            let writtenByFatal: string;
+
+            try
+            {
+                logFatal(logger);
+                writtenByFatal = stderrWrite.mock.calls.map((call) => String(call[0])).join("");
+            }
+            finally
+            {
+                stderrWrite.mockRestore();
+            }
+
+            const writtenWhileDraining = await drainQueueCollectingStderr(logger);
+
+            expect(writtenByFatal.match(/already on stderr/g)).toHaveLength(1);
+            expect(writtenWhileDraining).not.toContain("already on stderr");
+            expect(writtenWhileDraining).not.toContain(LOST_RECORD_LINE);
         });
     });
 });

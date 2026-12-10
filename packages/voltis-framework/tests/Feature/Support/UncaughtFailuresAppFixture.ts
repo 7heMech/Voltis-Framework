@@ -6,9 +6,10 @@ import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
  * root holds, which the `server:*` commands look for, an env schema declaring the settings a spawning test
  * turns (the policy for an unhandled rejection and the log level), console
  * and file logging, and the `CrashProbe` module, whose routes and commands
- * fail in each of the ways no kernel catches and which can add a
- * transport that cannot write immediately, and the canary test file a
- * child `bun test` runs.
+ * fail in each of the ways no kernel catches, which can add a transport
+ * that cannot write immediately, and one of whose commands logs a fatal
+ * record of its own with `exit: true`, and the canary test file a child
+ * `bun test` runs.
  *
  * Every case spawns the composed app as a real OS process, since the test
  * runner takes uncaught failures in its own process for itself.
@@ -47,6 +48,7 @@ export class UncaughtFailuresAppFixture
                 "modules/CrashProbe/Interface/Routes/crash-probe.routes.ts",
                 "modules/CrashProbe/Interface/Commands/CrashProbeWaitCommand.ts",
                 "modules/CrashProbe/Interface/Commands/CrashProbeListenersCommand.ts",
+                "modules/CrashProbe/Interface/Commands/CrashProbeFatalExitCommand.ts",
                 "stray-rejection.canary.ts",
             ]),
         });

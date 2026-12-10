@@ -79,24 +79,15 @@ export class ChannelLogger
 
     /**
      * Fatal logs bypass the async queue: every transport is asked to write
-     * the record immediately. Use this when the process is about to crash
-     * and pending queued records would otherwise be lost.
+     * the record immediately, and a record none of them wrote is written
+     * to stderr. Use this when the process is about to crash and pending
+     * queued records would otherwise be lost.
      *
-     * Pass `{ exit: true }` to terminate the process as soon as every
-     * transport has been asked. `exitCode` defaults to `1`.
+     * Pass `{ exit: true }` to terminate the process as soon as that is
+     * done. `exitCode` defaults to `1`.
      */
     public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {
-        try
-        {
-            this.logger.dispatchFromChannelSync(this.channelName, LogLevel.FATAL, message, context);
-        }
-        finally
-        {
-            if (options?.exit === true)
-            {
-                process.exit(options.exitCode ?? 1);
-            }
-        }
+        this.logger.fatalFromChannel(this.channelName, message, context, options);
     }
 }

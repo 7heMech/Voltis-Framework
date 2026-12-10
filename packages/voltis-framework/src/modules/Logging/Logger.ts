@@ -7,6 +7,7 @@ import type { TransportContract } from "@voltis/modules/Logging/Contracts/Transp
 import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
 import { QueuedRecordDelivery } from "@voltis/modules/Logging/Enums/QueuedRecordDelivery";
 import { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
+import { UnwrittenRecordFallback } from "@voltis/modules/Logging/Enums/UnwrittenRecordFallback";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
 import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
@@ -38,7 +39,8 @@ export type LoggerOptions = {
  * as soon as every transport has been asked to write the fatal record
  * immediately. A transport that wrote it then has it; one that answered
  * `NotWritten` never receives it, since the process ends before the queue
- * can hand it on.
+ * can hand it on. When no transport wrote it, the record is on stderr
+ * before the process ends.
  *
  * `exitCode` — the exit code passed to `process.exit()`. Defaults to `1`.
  * Pass `0` only when the fatal event is considered a clean termination (rare).
@@ -154,9 +156,33 @@ export class Logger implements LoggerContract
 
     public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {
+        this.fatalFromChannel(this.defaultChannelName, message, context, options);
+    }
+
+    /**
+     * Writes a fatal record on `channelName` immediately: what `fatal()`
+     * does on the logger and on a channel alike.
+     *
+     * When no transport answered that it wrote the record, the logger
+     * writes it to stderr before this method returns or exits. Every
+     * transport may have failed, or the only ones left take the record
+     * later from the queue, which a process that is about to end may never
+     * drain. A record the level gate dropped is written nowhere, since the
+     * application's own setting dropped it.
+     *
+     * With `exit: true` the process ends as soon as that is done, whatever
+     * happened to the record.
+     */
+    public fatalFromChannel(
+        channelName: string,
+        message: string,
+        context: Readonly<Record<string, unknown>> | undefined,
+        options: FatalOptions | undefined
+    ): void
+    {
         try
         {
-            this.dispatchFromChannelSync(this.defaultChannelName, LogLevel.FATAL, message, context);
+            this.dispatchImmediately(channelName, LogLevel.FATAL, message, context, UnwrittenRecordFallback.WriteToStderr);
         }
         finally
         {
@@ -344,22 +370,40 @@ export class Logger implements LoggerContract
     /**
      * Synchronous escape hatch — bypasses the async queue and asks every
      * transport to write the record immediately (`writeImmediately()`).
-     * Used by `fatal()` and by startup logs emitted before the
-     * queue/transports are fully wired (Phase 1 of the bootstrap).
      *
-     * Processor failures are caught and diagnosed via `console.error`; the
-     * record is still dispatched using whatever enrichment succeeded before the
-     * failure so the message always reaches transports. Transport failures are
-     * already swallowed individually by {@link writeImmediatelyThroughTransports}.
-     *
-     * Returns what happened to the record, so a caller whose record must
-     * not be lost can report it another way when no transport wrote it.
+     * Returns what happened to the record, and leaves a record no
+     * transport wrote to the caller: one whose record must not be lost
+     * reports it another way, as the framework's reports of uncaught
+     * failures do. `fatal()` does not come through here, since the logger
+     * writes a fatal record no transport wrote to stderr itself
+     * ({@link fatalFromChannel}).
      */
     public dispatchFromChannelSync(
         channelName: string,
         level: LogLevel,
         message: string,
         context?: Readonly<Record<string, unknown>>
+    ): SynchronousDispatchOutcome
+    {
+        return this.dispatchImmediately(channelName, level, message, context, UnwrittenRecordFallback.LeftToCaller);
+    }
+
+    /**
+     * Builds the record and asks every transport to write it immediately,
+     * with `unwrittenRecordFallback` deciding who reports a record no
+     * transport wrote.
+     *
+     * Processor failures are caught and diagnosed via `console.error`; the
+     * record is still dispatched using whatever enrichment succeeded before the
+     * failure so the message always reaches transports. Transport failures are
+     * already swallowed individually by {@link writeImmediatelyThroughTransports}.
+     */
+    private dispatchImmediately(
+        channelName: string,
+        level: LogLevel,
+        message: string,
+        context: Readonly<Record<string, unknown>> | undefined,
+        unwrittenRecordFallback: UnwrittenRecordFallback
     ): SynchronousDispatchOutcome
     {
         if (!this.passesLevelGate(level, channelName))
@@ -384,7 +428,7 @@ export class Logger implements LoggerContract
             );
         }
 
-        return this.writeImmediatelyThroughTransports(processedRecord);
+        return this.writeImmediatelyThroughTransports(processedRecord, unwrittenRecordFallback);
     }
 
     /**
@@ -493,7 +537,9 @@ export class Logger implements LoggerContract
      * never lost with its log: the failure line alone names the transport,
      * not what the record said. Lower levels are left out, since a full
      * disk fails every record, and echoing each one would flood stderr. A
-     * record another transport wrote immediately counts as taken.
+     * record another transport wrote immediately counts as taken, and a
+     * record the logger wrote to stderr when it was written immediately is
+     * not written there again.
      */
     private async processQueuedRecord(queuedRecord: QueuedLogRecord): Promise<void>
     {
@@ -502,9 +548,15 @@ export class Logger implements LoggerContract
         // Written once, here, for every transport: each receives the same
         // record, its values readable and its secrets hidden.
         const writtenRecord = this.recordWriter.write(record);
-        let hasBeenTaken = queuedRecord.delivery === QueuedRecordDelivery.TransportsLeftUnwritten
-            && queuedRecord.wasWrittenImmediately;
+        let hasBeenTaken = false;
+        let isAlreadyOnStderr = false;
         let hasTransportFailed = false;
+
+        if (queuedRecord.delivery === QueuedRecordDelivery.TransportsLeftUnwritten)
+        {
+            hasBeenTaken = queuedRecord.wasWrittenImmediately;
+            isAlreadyOnStderr = queuedRecord.wasWrittenToStderr;
+        }
 
         for (const transport of this.recipientsOf(queuedRecord))
         {
@@ -540,7 +592,9 @@ export class Logger implements LoggerContract
             }
         }
 
-        if (hasTransportFailed && hasBeenTaken === false && record.level >= LogLevel.ERROR)
+        const isLostWithItsLog = hasTransportFailed && hasBeenTaken === false && isAlreadyOnStderr === false;
+
+        if (isLostWithItsLog && record.level >= LogLevel.ERROR)
         {
             Logger.writeLostRecordToStderr(writtenRecord);
         }
@@ -563,15 +617,38 @@ export class Logger implements LoggerContract
     }
 
     /**
-     * Writes the record no transport took as one line on stderr: its
-     * level, channel and message, and the name and message of the error
-     * in its context when it holds one. The written record is used, so
-     * every secret the masking rules name is already hidden.
+     * Writes the record no transport took from the queue as one line on
+     * stderr: its level, channel and message, and the name and message of
+     * the error in its context when it holds one. The written record is
+     * used, so every secret the masking rules name is already hidden.
      */
     private static writeLostRecordToStderr(writtenRecord: WrittenLogRecord): void
     {
+        LastResortErrorWriter.writeLine(
+            `[Voltis][Logging] No transport wrote this ${writtenRecord.levelName} record on channel ` +
+            `'${writtenRecord.channel}', so it is written here: ${Logger.summariseForStderr(writtenRecord)}`
+        );
+    }
+
+    /**
+     * Writes the record no transport wrote immediately as one line on
+     * stderr, in the form {@link writeLostRecordToStderr} gives a record.
+     * The line says "immediately" because a transport that answered
+     * `NotWritten` may still be handed the record from the queue, so the
+     * same record can be on stderr and in that transport's output.
+     */
+    private static writeRecordNotWrittenImmediatelyToStderr(writtenRecord: WrittenLogRecord): void
+    {
+        LastResortErrorWriter.writeLine(
+            `[Voltis][Logging] No transport wrote this ${writtenRecord.levelName} record on channel ` +
+            `'${writtenRecord.channel}' immediately, so it is written here: ${Logger.summariseForStderr(writtenRecord)}`
+        );
+    }
+
+    /** The written record's message, then the name and message of the error in its context when it holds one. */
+    private static summariseForStderr(writtenRecord: WrittenLogRecord): string
+    {
         const loggedError: unknown = writtenRecord.context["error"];
-        let errorSummary = "";
 
         if (typeof loggedError === "object" && loggedError !== null)
         {
@@ -580,14 +657,11 @@ export class Logger implements LoggerContract
 
             if (typeof errorName === "string" && typeof errorMessage === "string")
             {
-                errorSummary = ` (${errorName}: ${errorMessage})`;
+                return `${writtenRecord.message} (${errorName}: ${errorMessage})`;
             }
         }
 
-        LastResortErrorWriter.writeLine(
-            `[Voltis][Logging] No transport wrote this ${writtenRecord.levelName} record on channel ` +
-            `'${writtenRecord.channel}', so it is written here: ${writtenRecord.message}${errorSummary}`
-        );
+        return writtenRecord.message;
     }
 
     /**
@@ -598,9 +672,14 @@ export class Logger implements LoggerContract
      * nothing later, and the rest are still asked.
      *
      * The record counts as written when a transport answered `Written`. A
-     * transport that answers anything else has not written it.
+     * transport that answers anything else has not written it. When none
+     * wrote it and `unwrittenRecordFallback` asks for it, the record is
+     * written to stderr before it is queued, and the queued copy says so.
      */
-    private writeImmediatelyThroughTransports(record: LogRecord): SynchronousDispatchOutcome
+    private writeImmediatelyThroughTransports(
+        record: LogRecord,
+        unwrittenRecordFallback: UnwrittenRecordFallback
+    ): SynchronousDispatchOutcome
     {
         const writtenRecord = this.recordWriter.write(record);
         const transportsLeftUnwritten: TransportContract[] = [];
@@ -639,6 +718,14 @@ export class Logger implements LoggerContract
             }
         }
 
+        const isWrittenToStderr = hasBeenWritten === false
+            && unwrittenRecordFallback === UnwrittenRecordFallback.WriteToStderr;
+
+        if (isWrittenToStderr)
+        {
+            Logger.writeRecordNotWrittenImmediatelyToStderr(writtenRecord);
+        }
+
         if (transportsLeftUnwritten.length > 0)
         {
             this.logQueue.enqueue({
@@ -646,6 +733,7 @@ export class Logger implements LoggerContract
                 record: record,
                 transports: transportsLeftUnwritten,
                 wasWrittenImmediately: hasBeenWritten,
+                wasWrittenToStderr: isWrittenToStderr,
             });
         }
 

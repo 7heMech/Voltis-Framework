@@ -13,7 +13,10 @@ import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport"
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
 import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
 import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import {
+    CannotWriteImmediatelyTransport,
+    CapturingTransport,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 function buildLogger(options?: Partial<{
     minimumLevel: LogLevel;
@@ -71,7 +74,8 @@ class RejectingTransport implements TransportContract
  */
 async function stderrLinesWrittenWhile(
     transports: readonly TransportContract[],
-    logRecords: (logger: Logger) => void
+    logRecords: (logger: Logger) => void,
+    minimumLevel: LogLevel = LogLevel.DEBUG
 ): Promise<readonly string[]>
 {
     const stderrWrite = spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -79,7 +83,7 @@ async function stderrLinesWrittenWhile(
 
     try
     {
-        const { logger } = buildLogger({ transports: transports });
+        const { logger } = buildLogger({ transports: transports, minimumLevel: minimumLevel });
 
         logRecords(logger);
         await logger.flush();
@@ -92,6 +96,37 @@ async function stderrLinesWrittenWhile(
         consoleError.mockRestore();
     }
 }
+
+/** Where an application calls `fatal()`: on the logger, and on a channel. Both must behave alike. */
+type FatalEntryPoint = {
+    readonly name: string;
+    readonly channelName: string;
+    readonly logFatal: (
+        logger: Logger,
+        message: string,
+        context?: Readonly<Record<string, unknown>>,
+        options?: { readonly exit?: boolean; readonly exitCode?: number }
+    ) => void;
+};
+
+const FATAL_ENTRY_POINTS: FatalEntryPoint[] = [
+    {
+        name: "Logger.fatal()",
+        channelName: "Test",
+        logFatal: function(logger, message, context, options)
+        {
+            logger.fatal(message, context, options);
+        },
+    },
+    {
+        name: "a channel's fatal()",
+        channelName: "Billing",
+        logFatal: function(logger, message, context, options)
+        {
+            logger.channel("Billing").fatal(message, context, options);
+        },
+    },
+];
 
 describe("Logger", () => {
     describe("level convenience methods", () => {
@@ -787,6 +822,153 @@ describe("Logger", () => {
                 process.exit = originalProcessExit;
                 console.error = originalErrorWriter;
             }
+        });
+    });
+
+    describe.each(FATAL_ENTRY_POINTS)("a fatal record no transport wrote immediately, logged through $name", (entryPoint) => {
+        // fatal() is called when the process is about to end. A record
+        // that is only in a failed transport, or only in the queue, would
+        // be lost with it, so the logger writes it to stderr before
+        // fatal() returns or exits.
+
+        test("is written to stderr when every transport fails, with its level, channel, message and the error it carried", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                entryPoint.logFatal(logger, "The ledger is out of balance.", { error: new RangeError("the totals differ") });
+            });
+
+            expect(lines).toEqual([
+                `[Voltis][Logging] No transport wrote this FATAL record on channel '${entryPoint.channelName}' immediately, ` +
+                "so it is written here: The ledger is out of balance. (RangeError: the totals differ)\n",
+            ]);
+        });
+
+        test("is written to stderr when its only transport cannot write immediately, and that transport is still handed it from the queue", async () => {
+            const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+            const lines = await stderrLinesWrittenWhile([cannotWriteImmediately], (logger) => {
+                entryPoint.logFatal(logger, "handed on later");
+            });
+
+            expect(lines).toEqual([
+                `[Voltis][Logging] No transport wrote this FATAL record on channel '${entryPoint.channelName}' immediately, ` +
+                "so it is written here: handed on later\n",
+            ]);
+            expect(cannotWriteImmediately.handed.map((record) => record.message)).toEqual(["handed on later"]);
+        });
+
+        test("is written to stderr when the only transport is a null one, which keeps nothing", async () => {
+            const lines = await stderrLinesWrittenWhile([new NullTransport()], (logger) => {
+                entryPoint.logFatal(logger, "discarded by the null transport");
+            });
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain("discarded by the null transport");
+        });
+
+        test("is written to stderr when the logger has no transport at all", async () => {
+            const lines = await stderrLinesWrittenWhile([], (logger) => {
+                entryPoint.logFatal(logger, "nowhere to go");
+            });
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain("nowhere to go");
+        });
+
+        test("is not written to stderr when a transport wrote it, alone or beside transports that failed or could not", async () => {
+            const alone = new CapturingTransport();
+            const besideOthers = new CapturingTransport();
+
+            const linesAlone = await stderrLinesWrittenWhile([alone], (logger) => {
+                entryPoint.logFatal(logger, "kept by its transport");
+            });
+            const linesBesideOthers = await stderrLinesWrittenWhile(
+                [new RejectingTransport(), new CannotWriteImmediatelyTransport(), besideOthers],
+                (logger) => {
+                    entryPoint.logFatal(logger, "kept by the third transport");
+                }
+            );
+
+            expect(alone.records().map((record) => record.message)).toEqual(["kept by its transport"]);
+            expect(besideOthers.records().map((record) => record.message)).toEqual(["kept by the third transport"]);
+            expect(linesAlone).toEqual([]);
+            expect(linesBesideOthers).toEqual([]);
+        });
+
+        test("is written nowhere when the application silenced its logs, since its own setting dropped the record", async () => {
+            const transport = new CapturingTransport();
+            const lines = await stderrLinesWrittenWhile(
+                [transport],
+                (logger) => {
+                    entryPoint.logFatal(logger, "silenced by the level");
+                },
+                LogLevel.SILENT
+            );
+
+            expect(transport.records()).toEqual([]);
+            expect(lines).toEqual([]);
+        });
+
+        test("the line hides the secrets the masking rules name, in the message and in the error it carried", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                entryPoint.logFatal(
+                    logger,
+                    "Login failed: password=hunter2",
+                    { error: new Error("connect postgres://app:s3cret@db.internal/app") }
+                );
+            });
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).not.toContain("hunter2");
+            expect(lines[0]).not.toContain("s3cret");
+            expect(lines[0]).toContain("password=[hidden]");
+            expect(lines[0]).toContain("postgres://app:[hidden]@db.internal/app");
+        });
+
+        test("the line is escaped as a log line is, so a line break in the message cannot add a line of its own", async () => {
+            const lines = await stderrLinesWrittenWhile([new RejectingTransport()], (logger) => {
+                entryPoint.logFatal(logger, "first line\nFORGED second line");
+            });
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain("first line\\nFORGED second line");
+            expect((lines[0] as string).match(/\n/g)).toHaveLength(1);
+        });
+
+        test("with exit: true, the line is on stderr before the process exits, and a transport that could not write immediately is never handed the record", () => {
+            // The exit happens inside fatal(), so nothing after it runs:
+            // the queue never hands the record on, and stderr is the only
+            // place it can be.
+            const whatHappened: string[] = [];
+            const cannotWriteImmediately = new CannotWriteImmediatelyTransport();
+            const { logger } = buildLogger({ transports: [cannotWriteImmediately] });
+            const originalProcessExit = process.exit;
+            const stderrWrite = spyOn(process.stderr, "write").mockImplementation((text) => {
+                whatHappened.push(`stderr: ${String(text)}`);
+
+                return true;
+            });
+
+            process.exit = function(code?: number | string | null): never {
+                whatHappened.push(`exit: ${String(code)}`);
+                throw new Error("process.exit was called");
+            } as typeof process.exit;
+
+            try
+            {
+                expect(() => entryPoint.logFatal(logger, "lost unless it is on stderr", undefined, { exit: true, exitCode: 3 }))
+                    .toThrow("process.exit was called");
+            }
+            finally
+            {
+                process.exit = originalProcessExit;
+                stderrWrite.mockRestore();
+            }
+
+            expect(whatHappened).toEqual([
+                `stderr: [Voltis][Logging] No transport wrote this FATAL record on channel '${entryPoint.channelName}' ` +
+                "immediately, so it is written here: lost unless it is on stderr\n",
+                "exit: 3",
+            ]);
+            expect(cannotWriteImmediately.handed).toEqual([]);
         });
     });
 
